@@ -28,6 +28,7 @@ export function Apiker() {
   const [requests, setRequests] = useState<ApikerRequest[]>([])
   const [environments, setEnvironments] = useState<ApikerEnvironment[]>([])
   const [newModule, setNewModule] = useState("")
+  const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [curlName, setCurlName] = useState("")
   const [curlCommand, setCurlCommand] = useState("")
   const [openApiName, setOpenApiName] = useState("")
@@ -63,8 +64,9 @@ export function Apiker() {
   const createModule = async () => {
     if (!newModule.trim()) return
     try {
-      await apikerApi.createModule(newModule.trim(), selected)
+      await apikerApi.createModule(newModule.trim(), newModuleParent)
       setNewModule("")
+      setNewModuleParent(null)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create module")
@@ -143,6 +145,16 @@ export function Apiker() {
             ))}
             <div className="mt-2 flex gap-2">
               <Input value={newModule} onChange={(e) => setNewModule(e.target.value)} placeholder="New module name" />
+              <select
+                className="h-9 w-24 cursor-pointer rounded border bg-background p-2 text-sm"
+                value={newModuleParent ?? ""}
+                onChange={(e) => setNewModuleParent(e.target.value === "" ? null : e.target.value)}
+              >
+                <option value="">Root</option>
+                {tree.map((n) => (
+                  <option key={n.id} value={n.id}>{n.name}</option>
+                ))}
+              </select>
               <Button onClick={() => void createModule()} className="cursor-pointer">Add</Button>
             </div>
           </CardContent>
