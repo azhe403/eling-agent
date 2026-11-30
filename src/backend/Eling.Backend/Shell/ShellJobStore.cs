@@ -96,7 +96,7 @@ public sealed class ShellJobStore
 
             var clampedTail = Math.Clamp(tail, 1, 2_000);
             var clampedMaxBytes = Math.Clamp(maxBytes, 1_024, 1_048_576);
-            var lines = File.Exists(record.LogPath) ? File.ReadAllLines(record.LogPath) : [];
+            var lines = ReadLinesShared(record.LogPath);
 
             var selected = new List<string>();
             var bytes = 0;
@@ -118,6 +118,29 @@ public sealed class ShellJobStore
             selected.Reverse();
             return new ShellJobLogTail(id, record.Status, [.. selected], truncated);
         });
+
+    /// <summary>
+    /// The writing shell holds the log open for the life of the job, so the
+    /// reader must explicitly allow sharing rather than using File.ReadAllLines.
+    /// </summary>
+    private static string ReadTextShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private static string[] ReadLinesShared(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+    }
 
     private int FindIndex(string id)
     {
@@ -244,7 +267,7 @@ public sealed class ShellJobStore
             int? exitCode = null;
             var status = ShellJobStatus.Lost;
             if (File.Exists(record.ExitCodePath)
-                && int.TryParse(File.ReadAllText(record.ExitCodePath).Trim(), out var parsed))
+                && int.TryParse(ReadTextShared(record.ExitCodePath).Trim(), out var parsed))
             {
                 exitCode = parsed;
                 status = ShellJobStatus.Exited;
@@ -292,6 +315,11 @@ public sealed class ShellJobStore
     {
         TryDelete(record.LogPath);
         TryDelete(record.ExitCodePath);
+        var jobDirectory = Path.GetDirectoryName(record.LogPath) ?? _shellRoot;
+        TryDelete(Path.Combine(jobDirectory, $"{record.Id}.cmd"));
+        TryDelete(Path.Combine(jobDirectory, $"{record.Id}.sh"));
+        TryDelete(Path.Combine(jobDirectory, $"{record.Id}.stdout"));
+        TryDelete(Path.Combine(jobDirectory, $"{record.Id}.stderr"));
     }
 
     private void TryDelete(string path)

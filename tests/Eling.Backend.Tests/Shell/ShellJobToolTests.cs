@@ -1,0 +1,228 @@
+using System.Text.Json;
+using Eling.Backend.Mcp.Tools;
+using Eling.Backend.Shell;
+using Eling.Backend.Tools;
+using Eling.Core.Scope;
+using Eling.Core.Shell;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Eling.Backend.Tests.Shell;
+
+public sealed class ShellJobToolTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"eling-jobtools-{Guid.NewGuid():N}");
+    private readonly string _workspace;
+    private readonly ShellConfigStore _configStore;
+    private readonly ShellJobStore _jobStore;
+    private readonly FakeProbe _probe;
+    private readonly ShellJobTools _tools;
+
+    public ShellJobToolTests()
+    {
+        _workspace = Path.Combine(_root, "workspace");
+        Directory.CreateDirectory(_workspace);
+        var scope = new UserScope(_root);
+        var session = new ShellSessionRoot(_workspace);
+        _configStore = new ShellConfigStore(scope, NullLogger<ShellConfigStore>.Instance);
+        var guard = new ShellGuard(_configStore, session, NullLogger<ShellGuard>.Instance);
+        _probe = new FakeProbe();
+        _jobStore = new ShellJobStore(scope, _probe, NullLogger<ShellJobStore>.Instance);
+        var launcher = new ShellJobLauncher(_jobStore, NullLogger<ShellJobLauncher>.Instance);
+        _tools = new ShellJobTools(guard, launcher, _jobStore, _probe, _configStore, NullLogger<ShellJobTools>.Instance);
+    }
+
+    private void Enable(params string[] blocked)
+        => _configStore.Update(config => config with
+        {
+            Enabled = true,
+            BlockedCommands = blocked.Select(pattern => new BlockedCommandRule { Pattern = pattern }).ToList()
+        });
+
+    private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    private static string Code(string json) => Parse(json).GetProperty("code").GetString() ?? "";
+
+    private static string LongRunningCommand => OperatingSystem.IsWindows()
+        ? "ping -n 30 127.0.0.1 >nul"
+        : "sleep 30";
+
+    [Fact]
+    public async Task Start_ReturnsJobIdAndPid()
+    {
+        Enable();
+
+        var result = Parse(await _tools.StartAsync("echo hi", "."));
+
+        Assert.True(result.GetProperty("ok").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("jobId").GetString()));
+        Assert.True(result.GetProperty("pid").GetInt32() > 0);
+        Assert.Equal("Running", result.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Start_RefusedByGuardrail()
+    {
+        Enable();
+
+        var result = await _tools.StartAsync("rm -rf /", ".");
+
+        Assert.Equal("guardrail_violation", Code(result));
+    }
+
+    [Fact]
+    public async Task Start_WhenDisabled_ReturnsShellDisabled()
+    {
+        Enable();
+        _configStore.Update(config => config with { Enabled = false });
+
+        var result = await _tools.StartAsync("echo hi", ".");
+
+        Assert.Equal("shell_disabled", Code(result));
+    }
+
+    [Fact]
+    public async Task List_NewestFirst()
+    {
+        Enable();
+        var older = NewRecord("older", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        var newer = NewRecord("newer", DateTimeOffset.Parse("2026-11-30T01:00:00Z"));
+        _jobStore.Add(older);
+        _jobStore.Add(newer);
+
+        var result = Parse(await _tools.ListAsync());
+        var jobs = result.GetProperty("jobs").EnumerateArray().ToList();
+
+        Assert.Equal("newer", jobs[0].GetProperty("id").GetString());
+        Assert.Equal("older", jobs[1].GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Log_ReturnsTail()
+    {
+        Enable();
+        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        File.WriteAllLines(record.LogPath, ["one", "two", "three"]);
+        _jobStore.Add(record);
+
+        var result = Parse(await _tools.LogAsync("a", 2, 1024));
+
+        Assert.Equal("a", result.GetProperty("jobId").GetString());
+        Assert.Equal(["two", "three"], result.GetProperty("lines").EnumerateArray().Select(line => line.GetString()));
+    }
+
+    [Fact]
+    public async Task Stop_TreeTerminatedAndRecordStopped()
+    {
+        Enable();
+        var started = Parse(await _tools.StartAsync(LongRunningCommand, "."));
+        var id = started.GetProperty("jobId").GetString()!;
+        var pid = started.GetProperty("pid").GetInt32();
+        _probe.States[pid] = ShellProcessState.Live;
+
+        var stopped = Parse(await _tools.StopAsync(id));
+
+        Assert.True(stopped.GetProperty("ok").GetBoolean());
+        Assert.Equal("Stopped", stopped.GetProperty("status").GetString());
+        Assert.Equal("stopped-by-user", stopped.GetProperty("stopReason").GetString());
+    }
+
+    [Fact]
+    public async Task Stop_ReusedPid_DoesNotSignal()
+    {
+        Enable();
+        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z")) with
+        {
+            Pid = Environment.ProcessId,
+            Status = ShellJobStatus.Running
+        };
+        _jobStore.Add(record);
+        _probe.States[record.Pid] = ShellProcessState.Reused;
+
+        var stopped = Parse(await _tools.StopAsync("a"));
+
+        // A recycled pid must never be signalled, whatever the response shape.
+        Assert.False(stopped.GetProperty("ok").GetBoolean());
+        using var stillAlive = System.Diagnostics.Process.GetProcessById(Environment.ProcessId);
+        Assert.False(stillAlive.HasExited);
+    }
+
+    [Fact]
+    public async Task UnknownJobId_ReturnsNotFound()
+    {
+        Enable();
+
+        Assert.Equal("not_found", Code(await _tools.LogAsync("missing", 2, 1024)));
+        Assert.Equal("not_found", Code(await _tools.StopAsync("missing")));
+    }
+
+    [Fact]
+    public void Catalog_ContainsTheFourNewTools()
+    {
+        Assert.True(ToolCatalog.Exists("shell_job_start"));
+        Assert.True(ToolCatalog.Exists("shell_job_list"));
+        Assert.True(ToolCatalog.Exists("shell_job_log"));
+        Assert.True(ToolCatalog.Exists("shell_job_stop"));
+    }
+
+    private ShellJobRecord NewRecord(string id, DateTimeOffset started)
+        => new()
+        {
+            Id = id,
+            Command = "echo hi",
+            WorkingDirectory = _workspace,
+            Pid = 4242,
+            ProcessStartTicks = 100,
+            Status = ShellJobStatus.Stopped,
+            StartedAt = started,
+            FinishedAt = started,
+            LogPath = Path.Combine(_root, $"{id}.log"),
+            ExitCodePath = Path.Combine(_root, $"{id}.exit")
+        };
+
+    public void Dispose()
+    {
+        foreach (var record in _jobStore.List())
+        {
+            if (record.Status == ShellJobStatus.Running && record.Pid > 0)
+            {
+                try
+                {
+                    _probe.KillTree(record.Pid);
+                    using var child = System.Diagnostics.Process.GetProcessById(record.Pid);
+                    child.WaitForExit(TimeSpan.FromSeconds(5));
+                }
+                catch (ArgumentException ex)
+                {
+                    TestLogs.Log("shell job tool test cleanup: child already exited", ex);
+                }
+            }
+        }
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(_root))
+                {
+                    Directory.Delete(_root, recursive: true);
+                }
+
+                break;
+            }
+            catch (IOException ex) when (attempt < 9)
+            {
+                TestLogs.Log("shell job tool test cleanup: directory still locked, retrying", ex);
+                Thread.Sleep(200);
+            }
+        }
+    }
+
+    private sealed class FakeProbe : ShellProcessProbe
+    {
+        public Dictionary<int, ShellProcessState> States { get; } = [];
+
+        public override ShellProcessState Check(int pid, long expectedStartTicks)
+            => States.TryGetValue(pid, out var state) ? state : ShellProcessState.Live;
+    }
+}

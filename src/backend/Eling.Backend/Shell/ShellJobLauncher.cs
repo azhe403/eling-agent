@@ -1,0 +1,129 @@
+using System.Collections.Concurrent;
+using CliWrap;
+using Eling.Core.Shell;
+using Microsoft.Extensions.Logging;
+
+namespace Eling.Backend.Shell;
+
+/// <summary>
+/// Starts a long-running job as a detached process. Output goes to OS file
+/// handles rather than pipes owned by the backend, and the launched shell
+/// writes its own exit status to a sidecar file as its last action, so neither
+/// the log nor the exit code depends on the launching process staying alive.
+/// </summary>
+public sealed class ShellJobLauncher
+{
+    private static readonly ConcurrentDictionary<string, CommandTask<CommandResult>> ShellTasks = new();
+
+    private static readonly string ShellExecutable = OperatingSystem.IsWindows()
+        ? Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe"
+        : "/bin/sh";
+
+    private readonly ShellJobStore _shellStore;
+    private readonly ILogger<ShellJobLauncher>? _shellLogger;
+
+    public ShellJobLauncher(ShellJobStore store, ILogger<ShellJobLauncher>? logger)
+    {
+        _shellStore = store;
+        _shellLogger = logger;
+    }
+
+    public ShellJobRecord Start(string command, string directory)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var record = new ShellJobRecord
+        {
+            Id = id,
+            Command = command,
+            WorkingDirectory = directory,
+            Status = ShellJobStatus.Running,
+            StartedAt = DateTimeOffset.UtcNow,
+            LogPath = Path.Combine(_shellStore.JobDirectory, $"{id}.log"),
+            ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit")
+        };
+
+        // Record before launch: a crash in the gap still leaves a traceable row
+        // that reconciliation can resolve to Lost.
+        _shellStore.Add(record);
+
+        try
+        {
+            var invocation = WriteScript(id, command, record.LogPath, record.ExitCodePath);
+            var pidSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var task = Cli.Wrap(invocation.Shell)
+                .WithArguments(invocation.Arguments)
+                .WithWorkingDirectory(directory)
+                .WithStandardOutputPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stdout")))
+                .WithStandardErrorPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stderr")))
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteAsync(
+                    startInfo => startInfo.CreateNoWindow = true,
+                    process => pidSource.TrySetResult(process.Id));
+
+            var pid = pidSource.Task.GetAwaiter().GetResult();
+            var launched = _shellStore.Update(id, current => current with
+            {
+                Pid = pid,
+                ProcessStartTicks = ShellProcessProbe.ReadStartTicks(pid)
+            });
+
+            // Keeping the task alive prevents a finalizer from disposing the
+            // child handle while the job is still running. This is not a job
+            // registry: the file-backed store remains authoritative.
+            ShellTasks[id] = task;
+            _ = task.Task.ContinueWith(
+                completed => ShellTasks.TryRemove(id, out _),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+
+            return launched;
+        }
+        catch (Exception ex)
+        {
+            _shellLogger?.LogWarning(ex, "Shell job {JobId} could not be launched", id);
+            return _shellStore.Update(id, current => current with
+            {
+                Status = ShellJobStatus.Lost,
+                FinishedAt = DateTimeOffset.UtcNow
+            });
+        }
+    }
+
+    /// <summary>
+    /// Builds the shell invocation that runs the user's command and records its
+    /// exit status. stderr is folded into stdout so one file target is enough.
+    /// The wrapper never changes the working directory or the command's status.
+    /// </summary>
+    /// <summary>
+    /// Writes a small platform script that runs the command and records its
+    /// exit status. A script file keeps the command line free of nested quote
+    /// escaping, and the shell itself opens the log so the dashboard can tail
+    /// it while the job is running. No pipe is owned by the backend.
+    /// </summary>
+    private ShellCommandInvocation WriteScript(string id, string command, string logPath, string exitPath)
+    {
+        var scriptPath = Path.Combine(
+            _shellStore.JobDirectory,
+            OperatingSystem.IsWindows() ? $"{id}.cmd" : $"{id}.sh");
+
+        string arguments;
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(scriptPath,
+                $"({command}) >\"{logPath}\" 2>&1{Environment.NewLine}" +
+                $"(echo %ERRORLEVEL%)>\"{exitPath}\"{Environment.NewLine}");
+            arguments = $"/c \"\"{scriptPath}\"\"";
+            return new ShellCommandInvocation(ShellExecutable, arguments);
+        }
+
+        File.WriteAllText(scriptPath,
+            $"{{ {command}; }} >\"{logPath}\" 2>&1{Environment.NewLine}" +
+            $"printf '%s' \"$?\" > \"{exitPath}\"{Environment.NewLine}");
+        arguments = $"\"{scriptPath}\"";
+        return File.Exists("/usr/bin/setsid")
+            ? new ShellCommandInvocation("/usr/bin/setsid", $"\"{ShellExecutable}\" {arguments}")
+            : new ShellCommandInvocation(ShellExecutable, arguments);
+    }
+}

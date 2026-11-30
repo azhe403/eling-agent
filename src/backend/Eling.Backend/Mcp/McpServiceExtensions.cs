@@ -113,6 +113,7 @@ public static class McpServiceExtensions
                 ?? NullLogger<ToolPolicyStore>.Instance));
 
         AddShellConfigStore(services, userScope);
+        AddShellJobs(services, userScope);
 
         return services;
     }
@@ -247,6 +248,7 @@ public static class McpServiceExtensions
                 ?? NullLogger<ToolPolicyStore>.Instance));
 
         AddShellConfigStore(services, userScope);
+        AddShellJobs(services, userScope);
 
         // Update-check graph (cache readers only — no background pump here, so MCP
         // peers never fetch; the dashboard owner writes the shared cache file).
@@ -328,11 +330,39 @@ public static class McpServiceExtensions
             sp.GetService<ILogger<DocsDirWatcher>>()));
     }
 
+
     private static void AddShellConfigStore(IServiceCollection services, UserScope userScope)
         => services.AddSingleton(sp => new ShellConfigStore(
             userScope,
             sp.GetService<ILoggerFactory>()?.CreateLogger<ShellConfigStore>()
                 ?? NullLogger<ShellConfigStore>.Instance));
+
+    /// <summary>
+    /// Background-job services are registered in both host paths so the
+    /// dashboard host can resolve the same file-backed registry as every MCP
+    /// stdio host. No in-memory list is authoritative.
+    /// </summary>
+    private static void AddShellJobs(IServiceCollection services, UserScope userScope)
+    {
+        services.AddSingleton(sp => new ShellProcessProbe(
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ShellProcessProbe>()
+                ?? NullLogger<ShellProcessProbe>.Instance));
+
+        services.AddSingleton(sp => new ShellJobStore(
+            userScope,
+            sp.GetRequiredService<ShellProcessProbe>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ShellJobStore>()
+                ?? NullLogger<ShellJobStore>.Instance));
+
+        services.AddSingleton(sp => new ShellGuard(
+            sp.GetRequiredService<ShellConfigStore>(),
+            sp.GetRequiredService<ShellSessionRoot>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ShellGuard>()));
+
+        services.AddSingleton(sp => new ShellJobLauncher(
+            sp.GetRequiredService<ShellJobStore>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ShellJobLauncher>()));
+    }
 
     /// <summary>
     /// Registers the audit trail's writer for one host container: the JSONL file
