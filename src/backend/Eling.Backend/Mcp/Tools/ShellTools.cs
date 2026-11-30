@@ -63,13 +63,13 @@ public sealed class ShellTools
 
     private readonly ShellConfigStore _store;
     private readonly ILogger<ShellTools>? _logger;
-    private readonly ShellSessionRoot _sessionRoot;
+    private readonly ShellGuard _shellGuard;
 
     public ShellTools(ShellConfigStore store, ILogger<ShellTools>? logger, ShellSessionRoot sessionRoot)
     {
         _store = store;
         _logger = logger;
-        _sessionRoot = sessionRoot;
+        _shellGuard = new ShellGuard(store, sessionRoot, logger);
     }
 
     [McpServerTool(Name = "shell_execute"), Description("Run a shell command line (cmd.exe /c on Windows, /bin/sh -c elsewhere) and return exitCode, standardOutput, standardError, truncated, timedOut and durationMs. Pipes and redirection work. Disabled by default; the user enables it in shell-config.json. Refused with a code before anything runs when: the command is empty (invalid_argument), the tool is disabled (shell_disabled), the command targets a system root or disk volume (guardrail_violation), a user-blocked pattern matches (command_blocked), or the working directory is missing (not_found) or outside the sandbox (sandbox_violation). A non-zero exitCode is a normal result, not an error. Use the dedicated file tools for reading and writing files.")]
@@ -82,11 +82,6 @@ public sealed class ShellTools
         McpServer? server = null,
         RequestContext<CallToolRequestParams>? context = null)
     {
-        if (string.IsNullOrWhiteSpace(command))
-        {
-            return Error("command is required and must not be blank.", "invalid_argument");
-        }
-
         var config = _store.GetConfig();
 
         // Unspecified parameters take the compiled-in fallback, overridden by the
@@ -96,48 +91,13 @@ public sealed class ShellTools
         var effectiveTimeoutMs = timeoutMs ?? (int)Math.Clamp((long)config.DefaultTimeoutSeconds * 1_000, MinTimeoutMs, MaxTimeoutMs);
         var effectiveMaxBytes = maxOutputBytes ?? Math.Clamp(config.MaxOutputBytes, MinMaxOutputBytes, MaxMaxOutputBytes);
 
-        if (!config.Enabled)
+        var validation = _shellGuard.Validate(command, workingDirectory);
+        if (!validation.Ok)
         {
-            return Error("shell_execute is disabled. The user can enable it on the dashboard Shell page (shell-config.json).", "shell_disabled");
+            return ShellGuard.ErrorEnvelope(validation.Error, validation.Code);
         }
 
-        if (config.RootGuardrail)
-        {
-            var reason = RootProtectionGuardrail.BlockedReason(command);
-            if (reason is not null)
-            {
-                _logger?.LogWarning("shell_execute refused a guardrail match: {Reason} {Command}", reason, command);
-                return Error("Command blocked by root-protection guardrail: destructive command targeting system root or disk volume.", "guardrail_violation");
-            }
-        }
-
-        var blockedBy = FindBlockedPattern(config, command);
-        if (blockedBy is not null)
-        {
-            _logger?.LogWarning("shell_execute refused a user-blocked pattern {Pattern}: {Command}", blockedBy, command);
-            return Error($"Command blocked by user policy: matches pattern '{blockedBy}'.", "command_blocked");
-        }
-
-        // The session root is where the shell belongs: the launched workspace,
-        // not the filesystem/memory-scope sandbox. It is required, so there is
-        // no fallback into the sandbox root.
-        var workspaceRoot = Path.GetFullPath(_sessionRoot.Root);
-        if (!TryResolveDirectory(workspaceRoot, workingDirectory, out var directory, out var resolveError))
-        {
-            return Error(resolveError, "invalid_argument");
-        }
-
-        if (!Directory.Exists(directory))
-        {
-            return Error($"workingDirectory does not exist: {directory}", "not_found");
-        }
-
-        if (config.RestrictToAllowedDirectories && !IsAllowedDirectory(config, workspaceRoot, directory))
-        {
-            _logger?.LogWarning("shell_execute refused a sandbox escape: {Directory}", directory);
-            return Error($"workingDirectory is outside the workspace root ({workspaceRoot}) and not in an allowed directory: {directory}", "sandbox_violation");
-        }
-
+        var directory = validation.Directory;
         var progress = new ProgressReporter(server, context?.Params?.ProgressToken, _logger);
         return await RunAsync(command, directory, effectiveTimeoutMs, effectiveMaxBytes, cancellationToken, progress);
     }
@@ -199,7 +159,7 @@ public sealed class ShellTools
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "shell_execute failed to run {Command} in {Directory}", command, directory);
-            return Error($"Could not run the command: {ex.Message}", "internal_error");
+            return ShellGuard.ErrorEnvelope($"Could not run the command: {ex.Message}", "internal_error");
         }
         finally
         {
@@ -305,129 +265,4 @@ public sealed class ShellTools
         buffer.Append("\n");
     }
 
-    /// <summary>
-    /// The first active pattern that the command line contains, or null. An
-    /// empty pattern is inert: it would match every command.
-    /// </summary>
-    private static string? FindBlockedPattern(ShellConfig config, string command)
-    {
-        foreach (var rule in config.BlockedCommands)
-        {
-            if (!rule.Enabled)
-            {
-                continue;
-            }
-
-            var pattern = rule.Pattern?.Trim();
-            if (string.IsNullOrEmpty(pattern))
-            {
-                continue;
-            }
-
-            // A fragment, not a word: 'rm -rf' must match inside a longer line.
-            if (command.Contains(pattern, StringComparison.OrdinalIgnoreCase))
-            {
-                return pattern;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Resolves the caller's directory. Relative paths resolve against the
-    /// workspace root; absolute paths are kept. <see cref="Path.GetFullPath(string)"/>
-    /// collapses <c>.</c>, <c>..</c> and separators, which is what makes the
-    /// boundary check below impossible to walk past.
-    /// </summary>
-    private bool TryResolveDirectory(string workspaceRoot, string workingDirectory, out string directory, out string error)
-    {
-        var requested = string.IsNullOrWhiteSpace(workingDirectory) ? DefaultWorkingDirectory : workingDirectory;
-        try
-        {
-            directory = Path.GetFullPath(Path.IsPathRooted(requested)
-                ? requested
-                : Path.Combine(workspaceRoot, requested));
-            error = "";
-            return true;
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            _logger?.LogWarning(ex, "shell_execute received an invalid workingDirectory: {Directory}", requested);
-            directory = "";
-            error = $"workingDirectory is not a valid path: {requested}";
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Whether the directory is the workspace root or below it, or is in an
-    /// active allowed directory. Both sides are compared normalized and
-    /// case-insensitively, as the store compares them when the dashboard toggles
-    /// a rule.
-    /// </summary>
-    private bool IsAllowedDirectory(ShellConfig config, string workspaceRoot, string directory)
-    {
-        if (IsUnder(directory, workspaceRoot))
-        {
-            return true;
-        }
-
-        foreach (var rule in config.AllowedDirectories)
-        {
-            if (!rule.Enabled)
-            {
-                continue;
-            }
-
-            var path = rule.Path?.Trim();
-            if (string.IsNullOrEmpty(path))
-            {
-                continue;
-            }
-
-            string allowed;
-            try
-            {
-                allowed = Path.GetFullPath(path);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                _logger?.LogWarning(ex, "Shell allowed-directory rule is not a valid path and was skipped: {Path}", path);
-                continue;
-            }
-
-            if (IsUnder(directory, allowed))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Path containment on normalized paths. The trailing separator matters:
-    /// without it, <c>/work/allowed-evil</c> would pass as a child of
-    /// <c>/work/allowed</c>.
-    /// </summary>
-    private static bool IsUnder(string directory, string root)
-    {
-        var rootWithSeparator = Normalize(root);
-        return Normalize(directory).StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>A normalized path that always ends in exactly one separator.</summary>
-    private static string Normalize(string path)
-    {
-        var full = Path.GetFullPath(path)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        // A drive root ("C:\") trims down to "C:", which would then match
-        // "C:\anything" without the separator — and also "C:foo". Put it back.
-        return full + Path.DirectorySeparatorChar;
-    }
-
-    private static string Error(string message, string code)
-        => JsonSerializer.Serialize(new { ok = false, error = message, code }, JsonOptions);
 }
