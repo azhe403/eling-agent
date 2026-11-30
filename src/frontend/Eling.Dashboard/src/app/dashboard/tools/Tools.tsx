@@ -83,7 +83,7 @@ function ToastItem({
   )
 }
 
-const GROUP_ORDER = ["memory", "codebase", "filesystem", "diagnostics", "database"] as const
+const GROUP_ORDER = ["memory", "codebase", "filesystem", "diagnostics", "database", "apiker"] as const
 
 const GROUP_TITLES: Record<string, string> = {
   memory: "Memory Tools",
@@ -91,6 +91,7 @@ const GROUP_TITLES: Record<string, string> = {
   filesystem: "Filesystem Tools",
   diagnostics: "Diagnostics Tools",
   database: "Database Tools",
+  apiker: "Apiker Tools",
 }
 
 export function Tools() {

@@ -16,6 +16,7 @@ import {
   FileText,
   Settings,
   SquareTerminal,
+  Send,
   GitCommitHorizontal,
   FileStack,
 } from "lucide-react"
@@ -100,6 +101,11 @@ const navMain = [
     title: "Shell",
     url: "/dashboard/shell",
     icon: <SquareTerminal className="size-4" />,
+  },
+  {
+    title: "Apiker",
+    url: "/dashboard/apiker",
+    icon: <Send className="size-4" />,
   },
   {
     title: "Settings",
