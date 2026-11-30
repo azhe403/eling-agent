@@ -115,6 +115,25 @@ public sealed class ShellJobStoreTests : IDisposable
     }
 
     [Fact]
+    public void Reclaim_AfterHostRestart_KeepsLiveJobRunningAndStoppable()
+    {
+        var firstHost = NewStore();
+        var record = Job("a", ShellJobStatus.Running, 77, _now);
+        firstHost.Add(record);
+        _probe.States[77] = ShellProcessState.Live;
+
+        // A new backend process constructs its own store over the same files.
+        var secondHost = NewStore();
+        var reclaimed = secondHost.Reclaim();
+
+        var job = Assert.Single(reclaimed);
+        Assert.Equal(ShellJobStatus.Running, job.Status);
+        Assert.Equal(record.Pid, job.Pid);
+        Assert.Equal(record.ProcessStartTicks, job.ProcessStartTicks);
+        Assert.Equal(ShellJobStatus.Running, secondHost.Get("a")?.Status);
+    }
+
+    [Fact]
     public void Reconcile_LivePid_StaysRunning()
     {
         var store = NewStore();

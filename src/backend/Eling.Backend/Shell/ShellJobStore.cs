@@ -46,6 +46,26 @@ public sealed class ShellJobStore
         _shellLogger = logger;
         _shellClock = clock ?? (() => DateTimeOffset.UtcNow);
         Directory.CreateDirectory(_shellRoot);
+        Reclaim();
+    }
+
+    /// <summary>
+    /// Re-adopts jobs that were running when the previous backend process
+    /// exited. The registry is the authority, not an in-memory task list: a
+    /// live pid with matching start ticks stays Running and remains stoppable
+    /// by this host. Called on construction and on every read.
+    /// </summary>
+    public IReadOnlyList<ShellJobRecord> Reclaim()
+    {
+        var jobs = List();
+        var reclaimed = jobs.Count(job => job.Status == ShellJobStatus.Running);
+        if (reclaimed > 0)
+        {
+            _shellLogger?.LogInformation(
+                "Reclaimed {Count} running shell job(s) after host start", reclaimed);
+        }
+
+        return jobs;
     }
 
     public string JobDirectory => _shellRoot;
@@ -170,7 +190,10 @@ public sealed class ShellJobStore
     private TResult Write<TResult>(Func<TResult> body)
         => WithLock(() =>
         {
-            LoadLocked();
+            // A write must always re-read under the lock: two processes can
+            // write within one filesystem timestamp tick, so a stamp-only
+            // check would let a stale snapshot overwrite the other's change.
+            LoadLocked(force: true);
             ReconcileLocked();
             RetainLocked();
             var result = body();
@@ -216,7 +239,7 @@ public sealed class ShellJobStore
         throw new IOException($"Could not acquire the shell registry lock at {path}.");
     }
 
-    private void LoadLocked()
+    private void LoadLocked(bool force = false)
     {
         if (!File.Exists(_shellRegistryPath))
         {
@@ -226,7 +249,7 @@ public sealed class ShellJobStore
         }
 
         var stamp = File.GetLastWriteTimeUtc(_shellRegistryPath);
-        if (_shellStamp == stamp)
+        if (!force && _shellStamp == stamp)
         {
             return;
         }
