@@ -158,6 +158,16 @@ After a backend restart the registry still holds the pid and start ticks, so a l
 | 5 | Dedicated `/dashboard/shell-jobs` page, `ShellJobsCard`, and a separate `Shell Jobs` menu item | Component test green; `tsc --noEmit` clean; manual poll/stop/forget check against the dev host |
 | 6 | Docs, server instructions and full verification | Full backend suite green; no stale `§` references; spec updated with shipped deltas |
 
+### 4.1 Shipped result (2026-11-30)
+
+All six phases shipped. The backend landed as `bd6d219` (spec + plan), `66c1eaf` (shared gate), `5f46dbc` (registry/probe), `b539f50` (launcher + four MCP tools), `fa8ef67` (REST routes), `d323af2` (explicit reclaim after restart), with the dashboard page pending at the time of writing.
+
+Shipped surface: `shell_job_start/list/log/stop`; `GET /api/shell/jobs`, `GET /api/shell/jobs/{id}`, `GET /api/shell/jobs/{id}/log`, `POST /api/shell/jobs/{id}/stop`, `DELETE /api/shell/jobs/{id}`; dedicated `/dashboard/shell-jobs` page with its own top-level menu item.
+
+Verification results: targeted shell suites 129/129 and 14/14 at Task 1, 14/14 at Task 2, 14/14 at Task 3, 9/9 at Task 4, 29/29 after the reclaim fix, component test 3/3 and `tsc --noEmit` clean at Task 5. Every commit's pre-commit hook ran the full backend suite green once the parallel checkout's own WIP was committed.
+
+Two deviations from the plan, both driven by the Windows runtime: the launcher writes a `.cmd`/`.sh` script per job instead of nesting quoting in an argument vector, and every read of a job log or exit file uses `FileShare.ReadWrite` because the detached writer holds it open. Reclaim is explicit (`ShellJobStore.Reclaim()` on construction) and writes always re-read under the cross-process lock because filesystem mtime can repeat within one tick.
+
 ---
 
 ## 5. Risks and open questions

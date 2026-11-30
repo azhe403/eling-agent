@@ -19,6 +19,7 @@ import {
   Send,
   GitCommitHorizontal,
   FileStack,
+  Activity,
 } from "lucide-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -101,6 +102,11 @@ const navMain = [
     title: "Shell",
     url: "/dashboard/shell",
     icon: <SquareTerminal className="size-4" />,
+  },
+  {
+    title: "Shell Jobs",
+    url: "/dashboard/shell-jobs",
+    icon: <Activity className="size-4" />,
   },
   {
     title: "Apiker",
