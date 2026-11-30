@@ -30,6 +30,9 @@ export function Apiker() {
   const [newModule, setNewModule] = useState("")
   const [curlName, setCurlName] = useState("")
   const [curlCommand, setCurlCommand] = useState("")
+  const [openApiName, setOpenApiName] = useState("")
+  const [openApiUrl, setOpenApiUrl] = useState("")
+  const [openApiFile, setOpenApiFile] = useState<File | null>(null)
   const [body, setBody] = useState("")
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<ApikerRunResult | null>(null)
@@ -77,6 +80,28 @@ export function Apiker() {
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import curl")
+    }
+  }
+
+  const importOpenApi = async () => {
+    if (!selected) {
+      setError("Pilih module dulu sebelum import OpenAPI")
+      return
+    }
+    if (!openApiName.trim() || (!openApiUrl.trim() && !openApiFile)) {
+      setError("Isi nama dan salah satu: URL atau file openapi.json")
+      return
+    }
+    try {
+      await apikerApi.importOpenApi(selected, openApiName.trim(), openApiUrl.trim(), openApiFile)
+      setOpenApiName("")
+      setOpenApiUrl("")
+      setOpenApiFile(null)
+      setError(null)
+      await load()
+      setResult(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to import OpenAPI")
     }
   }
 
@@ -149,6 +174,22 @@ export function Apiker() {
                 <Input value={curlCommand} onChange={(e) => setCurlCommand(e.target.value)} placeholder="curl -X GET https://..." />
                 <Button onClick={() => void importCurl()} className="cursor-pointer">Import curl</Button>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Import OpenAPI</CardTitle>
+              <CardDescription>
+                Pilih module di sebelah kiri, lalu isi URL <code>openapi.json</code> atau upload filenya.
+                Hanya OpenAPI 3.x JSON yang diterima.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_auto]">
+              <Input value={openApiName} onChange={(e) => setOpenApiName(e.target.value)} placeholder="Spec name" />
+              <Input value={openApiUrl} onChange={(e) => setOpenApiUrl(e.target.value)} placeholder="https://.../openapi.json" />
+              <Input type="file" accept=".json,application/json" onChange={(e) => setOpenApiFile(e.target.files?.[0] ?? null)} />
+              <Button onClick={() => void importOpenApi()} className="cursor-pointer">Import OpenAPI</Button>
             </CardContent>
           </Card>
 

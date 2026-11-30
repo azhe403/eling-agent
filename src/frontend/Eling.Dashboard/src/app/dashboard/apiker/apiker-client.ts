@@ -50,6 +50,15 @@ export const apikerApi = {
   moduleDetail: (id: string) =>
     apiFetch<{ requests: ApikerRequest[]; environments: ApikerEnvironment[] }>(
       `/api/apiker/modules/${encodeURIComponent(id)}`),
+  importOpenApi: (moduleId: string, name: string, url: string, file: File | null) => {
+    const form = new FormData()
+    form.set("name", name)
+    if (file) form.set("file", file)
+    else form.set("url", url)
+    return apiFetch<{ id: string; operationCount: number }>(
+      `/api/apiker/modules/${encodeURIComponent(moduleId)}/import/openapi`,
+      { method: "POST", body: form })
+  },
   scratchpad: () =>
     apiFetch<ApikerScratchEntry[]>("/api/apiker/scratchpad"),
   importCurl: (name: string, command: string) =>
