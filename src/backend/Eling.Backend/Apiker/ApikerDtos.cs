@@ -1,0 +1,36 @@
+using Eling.Core.Apiker;
+
+namespace Eling.Backend.Apiker;
+
+/// <summary>Body for creating or moving a module.</summary>
+public sealed record ApikerModuleRequest(
+    string Name,
+    string? ParentId = null,
+    string? Description = null);
+
+/// <summary>Body for replacing the environment set of a module.</summary>
+public sealed record ApikerEnvironmentsRequest(
+    IReadOnlyList<ApikerEnvironment> Environments);
+
+/// <summary>Body for a schedule update.</summary>
+public sealed record ApikerScheduleRequest(
+    bool Enabled,
+    int? IntervalMinutes = null);
+
+/// <summary>Body for saving a parsed curl command in the Scratchpad.</summary>
+public sealed record ApikerScratchRequest(
+    string Name,
+    string Command);
+
+/// <summary>Body for executing a stored request.</summary>
+public sealed record ApikerRunRequest(
+    string? RequestId = null,
+    string? ModuleId = null,
+    string? Name = null,
+    string? Env = null,
+    string? Body = null,
+    IReadOnlyDictionary<string, string>? Query = null,
+    IReadOnlyDictionary<string, string>? Variables = null,
+    int? TimeoutMs = null,
+    int? MaxResponseBodyBytes = null,
+    int? MaxRedirects = null);

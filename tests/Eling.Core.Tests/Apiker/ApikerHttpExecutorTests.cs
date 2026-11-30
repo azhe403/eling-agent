@@ -1,0 +1,155 @@
+using System.Net;
+using System.Text;
+using Eling.Core.Apiker;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+namespace Eling.Core.Tests.Apiker;
+
+public class ApikerHttpExecutorTests
+{
+    private static readonly DateTimeOffset Stamp = DateTimeOffset.Parse("2026-11-30T00:00:00Z");
+    private static ApikerConfig Config() => new(30, 262144, 5, false, [], [], Stamp);
+
+    private static ApikerResolvedRequest Request(string url, string method = "GET", string? body = null, params ApikerHeader[] headers) =>
+        new(url, method, headers, body);
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, int, HttpResponseMessage> _respond;
+        public List<HttpRequestMessage> Seen { get; } = [];
+
+        public FakeHandler(Func<HttpRequestMessage, int, HttpResponseMessage> respond) => _respond = respond;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Seen.Add(request);
+            return Task.FromResult(_respond(request, Seen.Count - 1));
+        }
+    }
+
+    private sealed class CaptureLogger : ILogger<ApikerHttpExecutor>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Messages.Add(formatter(state, exception));
+    }
+
+    private static HttpResponseMessage Response(HttpStatusCode status, string body = "ok", string contentType = "text/plain") =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, contentType) };
+
+    [Fact]
+    public async Task Send_Non2xx_IsResult()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.NotFound, "missing"));
+        var executor = new ApikerHttpExecutor(handler);
+
+        var result = await executor.SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.True(result.Ok);
+        Assert.Equal(404, result.StatusCode);
+        Assert.Equal("missing", result.Body);
+    }
+
+    [Fact]
+    public async Task Send_BodyCap_Truncates()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK, new string('x', 2000)));
+        var executor = new ApikerHttpExecutor(handler);
+
+        var result = await executor.SendAsync(Request("https://api.example.com/x"), Config(), null, 1024, null);
+
+        Assert.True(result.BodyTruncated);
+        Assert.Equal(1024, result.Body!.Length);
+    }
+
+    [Fact]
+    public async Task Redirect_303_OnPost_BecomesGet()
+    {
+        var handler = new FakeHandler((_, index) => index == 0
+            ? new HttpResponseMessage(HttpStatusCode.SeeOther) { Headers = { Location = new Uri("https://api.example.com/y") } }
+            : Response(HttpStatusCode.OK, "done"));
+
+        var result = await new ApikerHttpExecutor(handler)
+            .SendAsync(Request("https://api.example.com/x", "POST", "body"), Config(), null, null, null);
+
+        Assert.Equal(200, result.StatusCode);
+        Assert.Equal("GET", handler.Seen[1].Method.Method);
+    }
+
+    [Fact]
+    public async Task Redirect_307_PreservesMethodAndBody()
+    {
+        var handler = new FakeHandler((_, index) => index == 0
+            ? new HttpResponseMessage(HttpStatusCode.TemporaryRedirect) { Headers = { Location = new Uri("https://api.example.com/y") } }
+            : Response(HttpStatusCode.OK, "done"));
+
+        await new ApikerHttpExecutor(handler)
+            .SendAsync(Request("https://api.example.com/x", "POST", "body"), Config(), null, null, null);
+
+        Assert.Equal("POST", handler.Seen[1].Method.Method);
+        Assert.NotNull(handler.Seen[1].Content);
+    }
+
+    [Fact]
+    public async Task Redirect_CrossHost_DropsCredentialHeaders()
+    {
+        var handler = new FakeHandler((_, index) => index == 0
+            ? new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://other.example.com/y") } }
+            : Response(HttpStatusCode.OK, "done"));
+
+        await new ApikerHttpExecutor(handler).SendAsync(
+            Request("https://api.example.com/x", "GET", null,
+                new ApikerHeader("Authorization", "Bearer secret"),
+                new ApikerHeader("X-Keep", "yes")),
+            Config(), null, null, null);
+
+        Assert.False(handler.Seen[1].Headers.Contains("Authorization"));
+        Assert.Equal("yes", handler.Seen[1].Headers.GetValues("X-Keep").First());
+    }
+
+    [Fact]
+    public async Task Send_BinaryBody_ReportedAsMetadata()
+    {
+        var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([0x00, 0xFF, 0xFE])
+        });
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.Null(result.Body);
+        Assert.True(result.IsBinary);
+    }
+
+    [Fact]
+    public async Task Send_Timeout_ReturnsTimedOut()
+    {
+        var handler = new ThrowingHandler();
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.True(result.TimedOut);
+        Assert.Equal(0, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task RunAsync_QueryStringNeverLogged()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK, "ok"));
+        var logger = new CaptureLogger();
+
+        await new ApikerHttpExecutor(handler, logger)
+            .SendAsync(Request("https://api.example.com/x?token=super-secret"), Config(), null, null, null);
+
+        Assert.All(logger.Messages, message => Assert.DoesNotContain("super-secret", message));
+    }
+
+    private sealed class ThrowingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => throw new TaskCanceledException();
+    }
+}

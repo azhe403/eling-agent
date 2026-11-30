@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Eling.Backend.Apiker;
 using Eling.Backend.Codebase;
 using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
@@ -78,6 +79,7 @@ public static class DashboardRoutes
         app.MapJudgeEndpoints();
         app.MapToolsEndpoints();
         app.MapShellEndpoints();
+        app.MapApikerEndpoints();
         app.MapLogsEndpoints();
         app.MapAgentEndpoints();
         app.MapAgentWorkspaceEndpoints();
@@ -85,6 +87,7 @@ public static class DashboardRoutes
         app.MapAgentChatEndpoints();
         app.MapCodebaseRoutes();
         app.MapDatabaseEndpoints();
+        app.MapSqlFileRoutes();
         app.MapDatabaseKeyEndpoints();
         // The ES routes live in their own file to keep it reviewable; the URL
         // shape is the same /api/databases/{id}/es/... either way.
@@ -137,6 +140,14 @@ public static class DashboardRoutes
         {
             var ct = context.RequestAborted;
             return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => item, ct);
+        });
+
+        // SQL files carry their full list as the frame: a subscriber that
+        // reconnects resyncs from its first frame without an extra REST call.
+        app.MapGet("/api/events/sql-files", (HttpContext context, [Microsoft.AspNetCore.Mvc.FromServices] SqlFileBroadcaster broadcaster) =>
+        {
+            var ct = context.RequestAborted;
+            return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct);
         });
     }
 

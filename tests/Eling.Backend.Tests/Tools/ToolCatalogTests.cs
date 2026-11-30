@@ -75,6 +75,7 @@ public sealed class ToolCatalogTests
             ToolCatalog.DatabaseGroup,
             ToolCatalog.SkillsGroup,
             ToolCatalog.DocsGroup,
+            ToolCatalog.ApikerGroup,
         };
 
         foreach (var tool in ToolCatalog.All)

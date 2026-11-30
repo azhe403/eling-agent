@@ -1,0 +1,305 @@
+using Eling.Backend.Apiker;
+using Eling.Core.Apiker;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Eling.Backend.Apiker;
+
+/// <summary>
+/// Dashboard routes for the Apiker workspace. Agents use the MCP tools over the
+/// same service; management routes stay here so the agent cannot restructure a
+/// workspace it only runs requests from.
+/// </summary>
+public static class ApikerEndpoints
+{
+    public static WebApplication MapApikerEndpoints(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/apiker");
+
+        group.MapGet("/tree", (JsonApikerStore store) => Results.Ok(ApikerTree.Build(store.GetSnapshot())));
+
+        group.MapPost("/modules", (ApikerModuleRequest req, JsonApikerStore store) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest("name is required");
+            var snapshot = store.GetSnapshot();
+            var id = "mod-" + Guid.NewGuid().ToString("N")[..12];
+            try
+            {
+                ApikerTree.ValidateParent(snapshot, id, req.ParentId);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+            var now = DateTimeOffset.UtcNow;
+            var module = new ApikerModule(id, req.Name.Trim(), req.ParentId, req.Description,
+                snapshot.Modules.Count, now, now);
+            store.Update(current => current with { Modules = [.. current.Modules, module] });
+            return Results.Ok(module);
+        });
+
+        group.MapGet("/modules/{id}", (string id, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var module = snapshot.Modules.FirstOrDefault(m => m.Id == id);
+            if (module is null) return Results.NotFound("module not found");
+            var requests = snapshot.Requests.Where(r => r.ModuleId == id).ToList();
+            var envs = snapshot.Environments.Where(e => e.ModuleId == id).ToList();
+            var spec = snapshot.SpecSources.FirstOrDefault(s => s.ModuleId == id);
+            return Results.Ok(new { module, requests, environments = envs, specSource = spec });
+        });
+
+        group.MapPut("/modules/{id}", (string id, ApikerModuleRequest req, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var existing = snapshot.Modules.FirstOrDefault(m => m.Id == id);
+            if (existing is null) return Results.NotFound("module not found");
+            try
+            {
+                ApikerTree.ValidateParent(snapshot, id, req.ParentId);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+            var updated = existing with
+            {
+                Name = string.IsNullOrWhiteSpace(req.Name) ? existing.Name : req.Name.Trim(),
+                ParentId = req.ParentId,
+                Description = req.Description,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            store.Update(current => current with
+            {
+                Modules = current.Modules.Select(m => m.Id == id ? updated : m).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
+        group.MapDelete("/modules/{id}", (string id, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var ids = new HashSet<string>([id], StringComparer.Ordinal);
+            foreach (var child in ApikerTree.Descendants(snapshot, id)) ids.Add(child);
+            foreach (var spec in snapshot.SpecSources.Where(s => ids.Contains(s.ModuleId))) store.DeletePayload(spec.Id);
+            store.Update(current => current with
+            {
+                Modules = current.Modules.Where(m => !ids.Contains(m.Id)).ToList(),
+                Requests = current.Requests.Where(r => !ids.Contains(r.ModuleId)).ToList(),
+                Environments = current.Environments.Where(e => !ids.Contains(e.ModuleId)).ToList(),
+                SpecSources = current.SpecSources.Where(s => !ids.Contains(s.ModuleId)).ToList(),
+            });
+            return Results.Ok(new { deleted = ids.Count });
+        });
+
+        group.MapPost("/modules/{id}/import/openapi", async (string id, HttpRequest request, JsonApikerStore store) =>
+        {
+            if (!store.GetSnapshot().Modules.Any(m => m.Id == id)) return Results.NotFound("module not found");
+            var form = await request.ReadFormAsync();
+            var name = form["name"].ToString();
+            if (string.IsNullOrWhiteSpace(name)) return Results.BadRequest("name is required");
+            var url = form["url"].ToString();
+            var file = form.Files.GetFile("file");
+            if (string.IsNullOrWhiteSpace(url) && file is null)
+                return Results.BadRequest("exactly one of url or file is required");
+            if (!string.IsNullOrWhiteSpace(url) && file is not null)
+                return Results.BadRequest("exactly one of url or file is required");
+
+            string json;
+            if (file is not null)
+            {
+                using var reader = new StreamReader(file.OpenReadStream());
+                json = await reader.ReadToEndAsync();
+            }
+            else
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                    return Results.BadRequest("url must be absolute http or https");
+                using var client = new HttpClient();
+                var bytes = await client.GetByteArrayAsync(uri);
+                if (bytes.Length > 4 * 1024 * 1024) return Results.BadRequest("spec_too_large");
+                json = System.Text.Encoding.UTF8.GetString(bytes);
+            }
+
+            try
+            {
+                var imported = ApikerOpenApiImporter.Import(json);
+                var now = DateTimeOffset.UtcNow;
+                var spec = new ApikerSpecSource(
+                    "spec-" + Guid.NewGuid().ToString("N")[..12], id,
+                    file is null ? "url" : "file", file is null ? url : null, file?.FileName,
+                    "payload", imported.Title, imported.Version, imported.Requests.Count,
+                    false, null, null, null, null, null, now, now);
+                await store.WritePayloadAsync(spec.Id, json);
+                var applied = ApikerImportService.ApplyFromFile(spec, json, store);
+
+                if (file is not null || !store.GetSnapshot().Environments.Any(e => e.ModuleId == id))
+                {
+                    var envs = Seed(json, id, now);
+                    if (envs.Count > 0)
+                        store.Update(current => current with
+                        {
+                            Environments = [.. current.Environments, .. envs],
+                        });
+                }
+                return Results.Ok(applied);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+        });
+
+        group.MapGet("/modules/{id}/environments", (string id, JsonApikerStore store) =>
+            Results.Ok(store.GetSnapshot().Environments.Where(e => e.ModuleId == id).ToList()));
+
+        group.MapPut("/modules/{id}/environments", (string id, ApikerEnvironmentsRequest req, JsonApikerStore store) =>
+        {
+            var envs = (req.Environments ?? []).Select(e => e with { ModuleId = id }).ToList();
+            if (envs.Count(e => e.IsDefault) > 1) return Results.BadRequest("only one environment can be default");
+            if (envs.Count > 0 && envs.All(e => !e.IsDefault))
+                envs[0] = envs[0] with { IsDefault = true };
+            foreach (var env in envs)
+                if (!Uri.TryCreate(env.BaseUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                    return Results.BadRequest($"invalid baseUrl for environment '{env.Name}'");
+            store.Update(current => current with
+            {
+                Environments = current.Environments.Where(e => e.ModuleId != id).Concat(envs).ToList(),
+            });
+            return Results.Ok(envs);
+        });
+
+        group.MapGet("/spec-sources/{id}", (string id, JsonApikerStore store) =>
+        {
+            var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            return spec is null ? Results.NotFound("spec source not found") : Results.Ok(spec);
+        });
+
+        group.MapPut("/spec-sources/{id}/schedule", (string id, ApikerScheduleRequest req, JsonApikerStore store) =>
+        {
+            var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            if (spec is null) return Results.NotFound("spec source not found");
+            if (spec.Kind != "url") return Results.BadRequest("only URL-sourced specs can be scheduled");
+            var interval = req.IntervalMinutes ?? spec.IntervalMinutes;
+            if (interval is not null && interval < 60) return Results.BadRequest("minimum schedule interval is 60 minutes");
+            var updated = spec with
+            {
+                ScheduleEnabled = req.Enabled,
+                IntervalMinutes = interval,
+                NextRunAt = req.Enabled ? DateTimeOffset.UtcNow.AddMinutes(interval ?? 60) : null,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            store.Update(current => current with
+            {
+                SpecSources = current.SpecSources.Select(s => s.Id == id ? updated : s).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
+        group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ApikerConfigStore configStore) =>
+        {
+            var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            if (spec is null) return Results.NotFound("spec source not found");
+            if (spec.Kind != "url" || spec.Url is null) return Results.BadRequest("spec source is not URL-sourced");
+            var applied = await ApikerImportService.RefreshAsync(spec, store, configStore.GetConfig());
+            return applied is null ? Results.Problem(statusCode: 502, title: "Could not refresh the spec") : Results.Ok(applied);
+        });
+
+        group.MapGet("/scratchpad", (JsonApikerStore store) => Results.Ok(store.GetSnapshot().ScratchEntries));
+
+        group.MapPost("/scratchpad/parse", (ApikerScratchRequest req) =>
+        {
+            var result = ApikerCurlParser.Parse(req.Command);
+            return result.Error is not null ? Results.BadRequest(result.Error) : Results.Ok(result);
+        });
+
+        group.MapPost("/scratchpad", (ApikerScratchRequest req, JsonApikerStore store) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest("name is required");
+            var parsed = ApikerCurlParser.Parse(req.Command);
+            if (parsed.Error is not null) return Results.BadRequest(parsed.Error);
+            var now = DateTimeOffset.UtcNow;
+            var entry = new ApikerScratchEntry("scratch-" + Guid.NewGuid().ToString("N")[..12],
+                req.Name.Trim(), [parsed.Step], parsed.UnsupportedFlags, now, now);
+            store.Update(current => current with
+            {
+                ScratchEntries = [.. current.ScratchEntries, entry],
+            });
+            return Results.Ok(entry);
+        });
+
+        group.MapGet("/scratchpad/{id}", (string id, JsonApikerStore store) =>
+        {
+            var entry = store.GetSnapshot().ScratchEntries.FirstOrDefault(e => e.Id == id);
+            return entry is null ? Results.NotFound("scratch entry not found") : Results.Ok(entry);
+        });
+
+        group.MapDelete("/scratchpad/{id}", (string id, JsonApikerStore store) =>
+        {
+            store.Update(current => current with
+            {
+                ScratchEntries = current.ScratchEntries.Where(e => e.Id != id).ToList(),
+            });
+            return Results.Ok(new { deleted = id });
+        });
+
+        group.MapPost("/run", async (ApikerRunRequest req, JsonApikerStore store, ApikerConfigStore configStore, ApikerHttpExecutor executor) =>
+        {
+            var snapshot = store.GetSnapshot();
+            ApikerRequest? request = null;
+            if (req.RequestId is not null) request = snapshot.Requests.FirstOrDefault(r => r.Id == req.RequestId);
+            if (request is null && req.ModuleId is not null && req.Name is not null)
+                request = snapshot.Requests.FirstOrDefault(r => r.ModuleId == req.ModuleId &&
+                    string.Equals(r.Name, req.Name, StringComparison.OrdinalIgnoreCase));
+            if (request is null && req.RequestId is not null)
+            {
+                var scratch = snapshot.ScratchEntries.FirstOrDefault(e => e.Id == req.RequestId);
+                if (scratch is not null)
+                    request = new ApikerRequest(scratch.Id, "", scratch.Name, scratch.Steps, "curl", null, null,
+                        scratch.CreatedAt, scratch.UpdatedAt);
+            }
+            if (request is null) return Results.NotFound("request not found");
+
+            var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
+                req.Query, req.Body, req.Variables);
+            var result = await executor.SendAsync(resolved, configStore.GetConfig(),
+                req.TimeoutMs, req.MaxResponseBodyBytes, req.MaxRedirects);
+            return Results.Ok(result);
+        });
+
+        group.MapGet("/config", (ApikerConfigStore store) => Results.Ok(store.GetConfig()));
+
+        group.MapPut("/config", (ApikerConfig req, ApikerConfigStore store) =>
+        {
+            if (req.DefaultTimeoutSeconds < 1) return Results.BadRequest("defaultTimeoutSeconds must be at least 1");
+            if (req.MaxResponseBodyBytes < 1) return Results.BadRequest("maxResponseBodyBytes must be at least 1");
+            if (req.MaxRedirects is < 0 or > 20) return Results.BadRequest("maxRedirects must be between 0 and 20");
+            return Results.Ok(store.Update(_ => req));
+        });
+
+        return app;
+    }
+
+    private static List<ApikerEnvironment> Seed(string json, string moduleId, DateTimeOffset now)
+    {
+        var envs = new List<ApikerEnvironment>();
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
+        if (root?["servers"] is not System.Text.Json.Nodes.JsonArray servers) return envs;
+        var index = 1;
+        foreach (var node in servers)
+        {
+            if (node is not System.Text.Json.Nodes.JsonObject server) continue;
+            var url = server["url"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("http" or "https")) continue;
+            var name = server["description"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(name)) name = $"env-{index}";
+            envs.Add(new ApikerEnvironment(
+                "env-" + Guid.NewGuid().ToString("N")[..12], moduleId,
+                name, url, [], envs.Count == 0, now, now));
+            index++;
+        }
+        return envs;
+    }
+}

@@ -14,6 +14,7 @@ public static class ToolCatalog
     public const string DatabaseGroup = "database";
     public const string SkillsGroup = "skills";
     public const string DocsGroup = "docs";
+    public const string ApikerGroup = "apiker";
 
     public static readonly IReadOnlyList<ToolDefinition> All = new List<ToolDefinition>
     {
@@ -53,6 +54,10 @@ public static class ToolCatalog
         new("log_list", DiagnosticsGroup, "List available Eling log files (active + rotated archives)."),
         new("log_read", DiagnosticsGroup, "Read recent entries from an Eling log file for diagnosis."),
         new("shell_execute", DiagnosticsGroup, "Run a shell command through the platform shell with a configurable sandbox, timeout and output cap. Disabled by default."),
+        new("shell_job_start", DiagnosticsGroup, "Start a long-running detached shell job and return its job id and pid."),
+        new("shell_job_list", DiagnosticsGroup, "List background shell jobs with status, pid and timestamps."),
+        new("shell_job_log", DiagnosticsGroup, "Read the last lines of a background shell job's log."),
+        new("shell_job_stop", DiagnosticsGroup, "Stop a background shell job by terminating its process tree."),
         new("commit_lease", DiagnosticsGroup, "Take the commit lease for this checkout, folding the preflight conflict check into the claim."),
         new("commit_release", DiagnosticsGroup, "Release this session's commit leases once the commit lands (or is abandoned)."),
         new("commit_list_active", DiagnosticsGroup, "List the live commit leases on this checkout, optionally filtered by branch."),
@@ -85,6 +90,11 @@ public static class ToolCatalog
         new("doc_annotate", DocsGroup, "Annotate a section of a doc; stored in the global SQLite docs index."),
         new("doc_index", DocsGroup, "Incremental rescan of one workspace or all registered workspaces."),
         new("doc_scope_policy", DocsGroup, "Inspect or change the workspace's docs coverage policy."),
+        new("apiker_modules", ApikerGroup, "List Apiker module ids and names as a tree (no contents)."),
+        new("apiker_requests", ApikerGroup, "List request ids and names in a module or the Scratchpad."),
+        new("apiker_specs", ApikerGroup, "List imported spec ids, names and schedule status (no values)."),
+        new("apiker_run", ApikerGroup, "Execute a named Apiker item with optional body, query and variables."),
+        new("apiker_import_curl", ApikerGroup, "Parse a curl command and save it in the Scratchpad."),
     }.AsReadOnly();
 
     public static bool Exists(string toolName)
