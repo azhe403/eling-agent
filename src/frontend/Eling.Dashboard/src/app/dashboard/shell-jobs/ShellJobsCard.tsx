@@ -23,6 +23,7 @@ export function ShellJobsCard() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tail, setTail] = useState<ShellJobLogTail | null>(null)
   const [paused, setPaused] = useState(false)
+  const [pollDone, setPollDone] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -57,6 +58,9 @@ export function ShellJobsCard() {
       setTail(log)
       setError(null)
       if (log.status !== "Running") {
+        // One final tail was just fetched; stop the interval but keep the
+        // selection so Forget stays available.
+        setPollDone(true)
         await refresh()
       }
     } catch (err: unknown) {
@@ -65,14 +69,15 @@ export function ShellJobsCard() {
   }, [selectedId, paused, refresh])
 
   useEffect(() => {
-    if (!selectedId || paused) return
+    if (!selectedId || paused || pollDone) return
     void Promise.resolve().then(tick)
     const timer = window.setInterval(() => void tick(), 1_000)
     return () => window.clearInterval(timer)
-  }, [selectedId, paused, tick])
+  }, [selectedId, paused, pollDone, tick])
 
   const select = (job: ShellJobRecord) => {
     setSelectedId(job.id)
+    setPollDone(job.status !== "Running")
     setTail(null)
     setError(null)
   }

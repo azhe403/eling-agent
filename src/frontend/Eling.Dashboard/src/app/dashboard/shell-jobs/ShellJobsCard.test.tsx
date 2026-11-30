@@ -105,6 +105,28 @@ describe("ShellJobsCard", () => {
     expect(afterWait).toBe(afterPause)
   })
 
+  it("stops polling once the selected job finishes", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100)
+    })
+    const before = apiFetch.mock.calls.filter(([url]) => String(url).startsWith("/api/shell/jobs/a/log")).length
+
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Exited" }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_100)
+    })
+    const afterFinish = apiFetch.mock.calls.filter(([url]) => String(url).startsWith("/api/shell/jobs/a/log")).length
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    const afterWait = apiFetch.mock.calls.filter(([url]) => String(url).startsWith("/api/shell/jobs/a/log")).length
+    expect(before).toBeGreaterThan(0)
+    expect(afterWait).toBe(afterFinish)
+  })
+
   it("stops and forgets a job with the expected HTTP methods", async () => {
     render(<ShellJobsCard />)
     await selectJob()
