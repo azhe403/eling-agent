@@ -1,7 +1,7 @@
 # curl + OpenAPI tools for eling-agent — design
 
 Date: 2026-11-12
-Status: approved (2026-11-12). Phase A (curl + Network page) first; Phase B (OpenAPI) follows.
+Status: superseded by docs/superpowers/specs/2026-11-30-apiker-design.md (2026-11-30). The tool surface, stores, and pages below are not built; Apiker inherits only the HTTP executor rules, host-policy shape, response caps, and the user-owned environment model.
 Size: project (four new MCP tools, a network config store, a spec registry store,
   eight-ish API endpoints, two dashboard additions, core unit tests)
 

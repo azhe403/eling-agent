@@ -48,8 +48,115 @@ public static class ShellEndpoints
             }
         });
 
+        // Long-running jobs: read/tail/stop/forget only. A create route would
+        // expose a second RCE-equivalent surface over HTTP, so starting stays
+        // in the MCP tool.
+        group.MapGet("/jobs", (ShellJobStore store) => TypedResults.Ok(store.List()));
+
+        group.MapGet("/jobs/{id}", (string id, ShellJobStore store) =>
+        {
+            try
+            {
+                var record = store.Get(id);
+                return record is null ? Results.NotFound() : Results.Ok(record);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex);
+            }
+        });
+
+        group.MapGet("/jobs/{id}/log", (string id, int? tail, int? maxBytes, ShellJobStore store) =>
+        {
+            if (tail is < 1 or > 2_000)
+            {
+                return Results.BadRequest("tail must be between 1 and 2000.");
+            }
+
+            if (maxBytes is < 1_024 or > 1_048_576)
+            {
+                return Results.BadRequest("maxBytes must be between 1024 and 1048576.");
+            }
+
+            try
+            {
+                return Results.Ok(store.ReadTail(id, tail ?? 200, maxBytes ?? 65_536));
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex);
+            }
+        });
+
+        group.MapPost("/jobs/{id}/stop", (string id, ShellJobStore store, ShellProcessProbe probe) =>
+        {
+            try
+            {
+                var record = store.Get(id)
+                    ?? throw new KeyNotFoundException($"Unknown job {id}.");
+                if (record.Status != ShellJobStatus.Running)
+                {
+                    return Results.Conflict($"Job {id} is already {record.Status}.");
+                }
+
+                if (probe.Check(record.Pid, record.ProcessStartTicks) != ShellProcessState.Live)
+                {
+                    return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
+                }
+
+                probe.KillTree(record.Pid);
+                var stopped = store.Update(id, current => current with
+                {
+                    Status = ShellJobStatus.Stopped,
+                    FinishedAt = DateTimeOffset.UtcNow,
+                    StopReason = "stopped-by-user"
+                });
+                return Results.Ok(stopped);
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex);
+            }
+        });
+
+        group.MapDelete("/jobs/{id}", (string id, ShellJobStore store) =>
+        {
+            try
+            {
+                store.Forget(id);
+                return Results.NoContent();
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex);
+            }
+        });
+
         return app;
     }
+
+    private static IResult Problem(Exception ex)
+        => Results.Problem(statusCode: 500, title: "Shell job store operation failed.", detail: ex.Message);
 
     private static ShellConfig PackWithStamp(ShellConfig current, ShellConfig req)
     {

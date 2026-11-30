@@ -25,7 +25,7 @@ One line per OS installs the `eling-backend` binary + dashboard UI and adds it t
 - **Codebase index & search** — per-workspace FTS index, `codebase_search` with content/path/file scopes, worktree-aware indexing.
 - **Read-only database access** — `db_list_connections`, `db_detect_connections`, `db_import_connections`, `db_get_schema`, `db_query` (single-statement, read-only) over MySQL/PostgreSQL/SQLite; plus `redis_scan` / `redis_inspect` with a scan cache.
 - **Audit trail** — change and access trails as JSONL (`AuditEvent` schema), SQLite read cache, retention and rollups.
-- **Operational tooling** — structured logs (`log_list` / `log_read`, text and JSONL), a policy-gated `shell_execute` MCP tool, and a per-user tool policy (`tools_policy`).
+- **Operational tooling** — structured logs (`log_list` / `log_read`, text and JSONL), a policy-gated `shell_execute` MCP tool, a per-user tool policy (`tools_policy`), and the `apiker` tool group for running named HTTP requests from a user-managed module tree.
 - **Web dashboard** (Next.js) — memories, workspaces, codebase search, databases/Redis explorer, tools, audit trail, logs; served by the same binary.
 - **Desktop app** (Avalonia, experimental) — standalone memory browsing and agent chat.
 
