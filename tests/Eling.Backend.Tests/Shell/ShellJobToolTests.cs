@@ -52,7 +52,7 @@ public sealed class ShellJobToolTests : IDisposable
     {
         Enable();
 
-        var result = Parse(await _tools.StartAsync("echo hi", "."));
+        var result = Parse(await _tools.StartAsync(LongRunningCommand, "."));
 
         Assert.True(result.GetProperty("ok").GetBoolean());
         Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("jobId").GetString()));
@@ -148,6 +148,26 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Stop_ZeroStartTicks_DoesNotSignal()
+    {
+        Enable();
+        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z")) with
+        {
+            Pid = Environment.ProcessId,
+            ProcessStartTicks = 0,
+            Status = ShellJobStatus.Running
+        };
+        _jobStore.Add(record);
+        _probe.States[record.Pid] = ShellProcessState.Live;
+
+        var stopped = Parse(await _tools.StopAsync("a"));
+
+        Assert.False(stopped.GetProperty("ok").GetBoolean());
+        using var stillAlive = System.Diagnostics.Process.GetProcessById(Environment.ProcessId);
+        Assert.False(stillAlive.HasExited);
+    }
+
+    [Fact]
     public async Task UnknownJobId_ReturnsNotFound()
     {
         Enable();
@@ -223,6 +243,8 @@ public sealed class ShellJobToolTests : IDisposable
         public Dictionary<int, ShellProcessState> States { get; } = [];
 
         public override ShellProcessState Check(int pid, long expectedStartTicks)
-            => States.TryGetValue(pid, out var state) ? state : ShellProcessState.Live;
+            => expectedStartTicks <= 0
+                ? ShellProcessState.Reused
+                : States.TryGetValue(pid, out var state) ? state : ShellProcessState.Live;
     }
 }

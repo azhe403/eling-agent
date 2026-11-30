@@ -115,6 +115,33 @@ public sealed class ShellJobStoreTests : IDisposable
     }
 
     [Fact]
+    public void Read_SeesOtherProcessWriteWithinTheSameTimestampTick()
+    {
+        var firstHost = NewStore();
+        var secondHost = NewStore();
+        var registryPath = Path.Combine(_root, "shell-jobs", "registry.json");
+        var stampAfterLoad = File.GetLastWriteTimeUtc(registryPath);
+
+        firstHost.Add(Job("a", ShellJobStatus.Stopped, 1, _now));
+        // Simulate two writes inside one filesystem timestamp tick.
+        File.SetLastWriteTimeUtc(registryPath, stampAfterLoad);
+
+        Assert.NotNull(secondHost.List().SingleOrDefault(job => job.Id == "a"));
+    }
+
+    [Fact]
+    public void Reconcile_ZeroStartTicks_BecomesLost()
+    {
+        var store = NewStore();
+        store.Add(Job("a", ShellJobStatus.Running, 5, _now) with { ProcessStartTicks = 0 });
+        _probe.States[5] = ShellProcessState.Live;
+
+        var loaded = Assert.Single(store.List());
+
+        Assert.Equal(ShellJobStatus.Lost, loaded.Status);
+    }
+
+    [Fact]
     public void Reclaim_AfterHostRestart_KeepsLiveJobRunningAndStoppable()
     {
         var firstHost = NewStore();
@@ -220,6 +247,8 @@ public sealed class ShellJobStoreTests : IDisposable
         public Dictionary<int, ShellProcessState> States { get; } = [];
 
         public override ShellProcessState Check(int pid, long expectedStartTicks)
-            => States.TryGetValue(pid, out var state) ? state : ShellProcessState.Live;
+            => expectedStartTicks <= 0
+                ? ShellProcessState.Reused
+                : States.TryGetValue(pid, out var state) ? state : ShellProcessState.Live;
     }
 }

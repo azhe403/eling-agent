@@ -108,6 +108,16 @@ public static class ShellEndpoints
                     return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
                 }
 
+                // Re-verify after the first identity check to narrow the
+                // kill-after-recycle window; see spec §3.7 for the residual.
+                var current = store.Get(id);
+                if (current is null
+                    || current.Status != ShellJobStatus.Running
+                    || probe.Check(current.Pid, current.ProcessStartTicks) != ShellProcessState.Live)
+                {
+                    return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
+                }
+
                 probe.KillTree(record.Pid);
                 var stopped = store.Update(id, current => current with
                 {

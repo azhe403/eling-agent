@@ -49,6 +49,18 @@ public sealed class ShellJobLauncherTests : IDisposable
         return reader.ReadToEnd();
     }
 
+    private static string FileShareRead(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return "";
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     private static bool WaitFor(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
@@ -126,7 +138,10 @@ public sealed class ShellJobLauncherTests : IDisposable
     {
         var record = _launcher.Start(ExitWithSeven, _workspace);
 
-        Assert.True(WaitFor(() => File.Exists(record.ExitCodePath), TimeSpan.FromSeconds(10)));
+        Assert.True(WaitFor(
+            () => File.Exists(record.ExitCodePath)
+                && !string.IsNullOrWhiteSpace(FileShareRead(record.ExitCodePath)),
+            TimeSpan.FromSeconds(10)));
         using (var stream = new FileStream(record.ExitCodePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         using (var reader = new StreamReader(stream))
         {

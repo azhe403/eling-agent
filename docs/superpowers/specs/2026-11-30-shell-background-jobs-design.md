@@ -143,6 +143,8 @@ Detachment changes process parenting, not controllability. Every record stores t
 
 A detached job has no stdin, so there is no graceful Ctrl+C or typed input: termination is a signal, not a cooperative shutdown. On Windows the launcher terminates the process and its descendants as a tree; on other platforms the job is a session leader, so a signal to the process group reaches its children. A descendant that deliberately detaches again can escape the tree — that is a known limit, not a guarantee.
 
+Both stop paths re-read the record and re-check process identity immediately before signalling, which narrows the window between verification and termination but does not close it: a pid can still be recycled between those two calls. That residual TOCTOU window is accepted for this phase; a handle-based termination would be needed to remove it.
+
 After a backend restart the registry still holds the pid and start ticks, so a live job remains stoppable. A job that died while the backend was down is reconciled from its exit sidecar to `Exited` with the recorded code, or to `Lost` if no sidecar exists (§3.1); stop returns 409 in both cases rather than guessing at a possibly foreign pid.
 
 ---
@@ -160,7 +162,7 @@ After a backend restart the registry still holds the pid and start ticks, so a l
 
 ### 4.1 Shipped result (2026-11-30)
 
-All six phases shipped. The backend landed as `bd6d219` (spec + plan), `66c1eaf` (shared gate), `5f46dbc` (registry/probe), `b539f50` (launcher + four MCP tools), `fa8ef67` (REST routes), `d323af2` (explicit reclaim after restart), with the dashboard page pending at the time of writing.
+All six phases shipped. The backend landed as `bd6d219` (spec + plan), `66c1eaf` (shared gate), `5f46dbc` (registry/probe), `b539f50` (launcher + four MCP tools), `fa8ef67` (REST routes), `d323af2` (explicit reclaim after restart) and `0af0c32` (dashboard page).
 
 Shipped surface: `shell_job_start/list/log/stop`; `GET /api/shell/jobs`, `GET /api/shell/jobs/{id}`, `GET /api/shell/jobs/{id}/log`, `POST /api/shell/jobs/{id}/stop`, `DELETE /api/shell/jobs/{id}`; dedicated `/dashboard/shell-jobs` page with its own top-level menu item.
 

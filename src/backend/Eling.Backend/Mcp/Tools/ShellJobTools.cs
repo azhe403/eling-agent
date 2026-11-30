@@ -111,6 +111,17 @@ public sealed class ShellJobTools
                 return Task.FromResult(WithOk(resolved));
             }
 
+            // Re-read under the store lock immediately before signalling: the
+            // first identity check may have been seconds ago while the log was
+            // fetched. A narrow TOCTOU window remains and is documented in §3.7.
+            var current = _shellStore.Get(jobId);
+            if (current is null
+                || current.Status != ShellJobStatus.Running
+                || _shellProbe.Check(current.Pid, current.ProcessStartTicks) != ShellProcessState.Live)
+            {
+                return Task.FromResult(ShellGuard.ErrorEnvelope($"Job {jobId} is no longer running under its recorded pid.", "invalid_state"));
+            }
+
             _shellProbe.KillTree(record.Pid);
             var stopped = _shellStore.Update(jobId, current => current with
             {

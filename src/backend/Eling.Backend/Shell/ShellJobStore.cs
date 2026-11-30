@@ -109,35 +109,39 @@ public sealed class ShellJobStore
         });
 
     public ShellJobLogTail ReadTail(string id, int tail, int maxBytes)
-        => Read(() =>
+        => ReadTailRecord(id, tail, maxBytes);
+
+    private ShellJobLogTail ReadTailRecord(string id, int tail, int maxBytes)
+    {
+        // Only the registry snapshot is taken under the cross-process lock.
+        // The log itself can be large and is written continuously; reading it
+        // under the lock would block every other host's start/stop.
+        var record = Read(() => _shellJobs.FirstOrDefault(job => job.Id == id)
+            ?? throw new KeyNotFoundException($"Unknown job {id}."));
+
+        var clampedTail = Math.Clamp(tail, 1, 2_000);
+        var clampedMaxBytes = Math.Clamp(maxBytes, 1_024, 1_048_576);
+        var lines = ReadLinesShared(record.LogPath, clampedMaxBytes);
+        var selected = new List<string>();
+        var bytes = 0;
+        var truncated = lines.Length > clampedTail;
+
+        for (var i = lines.Length - 1; i >= 0 && selected.Count < clampedTail; i--)
         {
-            var record = _shellJobs.FirstOrDefault(job => job.Id == id)
-                ?? throw new KeyNotFoundException($"Unknown job {id}.");
-
-            var clampedTail = Math.Clamp(tail, 1, 2_000);
-            var clampedMaxBytes = Math.Clamp(maxBytes, 1_024, 1_048_576);
-            var lines = ReadLinesShared(record.LogPath);
-
-            var selected = new List<string>();
-            var bytes = 0;
-            var truncated = lines.Length > clampedTail;
-
-            for (var i = lines.Length - 1; i >= 0 && selected.Count < clampedTail; i--)
+            var lineBytes = Encoding.UTF8.GetByteCount(lines[i]) + 1;
+            if (bytes + lineBytes > clampedMaxBytes)
             {
-                var lineBytes = Encoding.UTF8.GetByteCount(lines[i]) + 1;
-                if (bytes + lineBytes > clampedMaxBytes)
-                {
-                    truncated = true;
-                    break;
-                }
-
-                selected.Add(lines[i]);
-                bytes += lineBytes;
+                truncated = true;
+                break;
             }
 
-            selected.Reverse();
-            return new ShellJobLogTail(id, record.Status, [.. selected], truncated);
-        });
+            selected.Add(lines[i]);
+            bytes += lineBytes;
+        }
+
+        selected.Reverse();
+        return new ShellJobLogTail(id, record.Status, [.. selected], truncated);
+    }
 
     /// <summary>
     /// The writing shell holds the log open for the life of the job, so the
@@ -150,7 +154,12 @@ public sealed class ShellJobStore
         return reader.ReadToEnd();
     }
 
-    private static string[] ReadLinesShared(string path)
+    /// <summary>
+    /// Reads only the tail of a log, never the whole file. A partial first line
+    /// (the one the byte window cuts through) is dropped rather than shown
+    /// mangled; the writer may still be appending it.
+    /// </summary>
+    private static string[] ReadLinesShared(string path, int maxBytes)
     {
         if (!File.Exists(path))
         {
@@ -158,8 +167,12 @@ public sealed class ShellJobStore
         }
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var skip = Math.Max(0, stream.Length - maxBytes);
+        stream.Position = skip;
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        var text = reader.ReadToEnd();
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        return skip > 0 && lines.Length > 0 ? lines[1..] : lines;
     }
 
     private int FindIndex(string id)
@@ -176,7 +189,9 @@ public sealed class ShellJobStore
     private TResult Read<TResult>(Func<TResult> body)
         => WithLock(() =>
         {
-            LoadLocked();
+            // Same rule as writes: another process may have written within one
+            // timestamp tick, so never trust the cached snapshot under a read.
+            LoadLocked(force: true);
             var changed = ReconcileLocked();
             changed |= RetainLocked();
             if (changed)
@@ -282,6 +297,13 @@ public sealed class ShellJobStore
                 continue;
             }
 
+            // The launcher records the row before starting the process; a
+            // missing pid means "pending", not "dead".
+            if (record.Pid <= 0)
+            {
+                continue;
+            }
+
             if (_shellProbe.Check(record.Pid, record.ProcessStartTicks) == ShellProcessState.Live)
             {
                 continue;
@@ -289,11 +311,22 @@ public sealed class ShellJobStore
 
             int? exitCode = null;
             var status = ShellJobStatus.Lost;
-            if (File.Exists(record.ExitCodePath)
-                && int.TryParse(ReadTextShared(record.ExitCodePath).Trim(), out var parsed))
+            if (File.Exists(record.ExitCodePath))
             {
-                exitCode = parsed;
-                status = ShellJobStatus.Exited;
+                var text = ReadTextShared(record.ExitCodePath).Trim();
+                if (!int.TryParse(text, out var parsed))
+                {
+                    // The shell creates the file then writes the number; a
+                    // reconciliation in that window must not latch on Lost.
+                    Thread.Sleep(20);
+                    text = ReadTextShared(record.ExitCodePath).Trim();
+                }
+
+                if (int.TryParse(text, out parsed))
+                {
+                    exitCode = parsed;
+                    status = ShellJobStatus.Exited;
+                }
             }
 
             _shellJobs[i] = record with { Status = status, ExitCode = exitCode, FinishedAt = now };

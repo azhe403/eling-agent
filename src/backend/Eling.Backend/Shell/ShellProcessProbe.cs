@@ -18,9 +18,11 @@ public class ShellProcessProbe
 
     public virtual ShellProcessState Check(int pid, long expectedStartTicks)
     {
-        if (pid <= 0)
+        if (pid <= 0 || expectedStartTicks <= 0)
         {
-            return ShellProcessState.Gone;
+            // Without a start tick there is no process identity to compare.
+            // Treating it as live would let a recycled pid be signalled.
+            return expectedStartTicks <= 0 ? ShellProcessState.Reused : ShellProcessState.Gone;
         }
 
         try
@@ -55,7 +57,8 @@ public class ShellProcessProbe
     {
         try
         {
-            return Process.GetProcessById(pid).StartTime.ToUniversalTime().Ticks;
+            using var process = Process.GetProcessById(pid);
+            return process.StartTime.ToUniversalTime().Ticks;
         }
         catch (Exception ex)
         {

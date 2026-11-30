@@ -62,10 +62,28 @@ public sealed class ShellJobLauncher
                     process => pidSource.TrySetResult(process.Id));
 
             var pid = pidSource.Task.GetAwaiter().GetResult();
+            var startTicks = 0L;
+            for (var attempt = 0; attempt < 5 && startTicks <= 0; attempt++)
+            {
+                startTicks = ShellProcessProbe.ReadStartTicks(pid);
+                if (startTicks <= 0)
+                {
+                    Thread.Sleep(20);
+                }
+            }
+
+            if (startTicks <= 0)
+            {
+                // No identity means pid-reuse protection cannot work. Fail the
+                // launch instead of storing a job we could never stop safely.
+                throw new InvalidOperationException(
+                    $"Could not read the start ticks of shell job process {pid}.");
+            }
+
             var launched = _shellStore.Update(id, current => current with
             {
                 Pid = pid,
-                ProcessStartTicks = ShellProcessProbe.ReadStartTicks(pid)
+                ProcessStartTicks = startTicks
             });
 
             // Keeping the task alive prevents a finalizer from disposing the
@@ -82,7 +100,7 @@ public sealed class ShellJobLauncher
         }
         catch (Exception ex)
         {
-            _shellLogger?.LogWarning(ex, "Shell job {JobId} could not be launched", id);
+            _shellLogger?.LogWarning(ex, "Shell job {JobId} could not be launched (pid {Pid})", id, record.Pid);
             return _shellStore.Update(id, current => current with
             {
                 Status = ShellJobStatus.Lost,
