@@ -152,7 +152,12 @@ public static class ApikerEndpoints
 
         group.MapPut("/modules/{id}/environments", (string id, ApikerEnvironmentsRequest req, JsonApikerStore store) =>
         {
-            var envs = (req.Environments ?? []).Select(e => e with { ModuleId = id }).ToList();
+            var envs = (req.Environments ?? [])
+                .Select(e => e with { ModuleId = id, Name = (e.Name ?? "").Trim() })
+                .ToList();
+            if (envs.Any(e => e.Name.Length == 0)) return Results.BadRequest("every environment needs a name");
+            if (envs.Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != envs.Count)
+                return Results.BadRequest("environment names must be unique within a module");
             if (envs.Count(e => e.IsDefault) > 1) return Results.BadRequest("only one environment can be default");
             if (envs.Count > 0 && envs.All(e => !e.IsDefault))
                 envs[0] = envs[0] with { IsDefault = true };

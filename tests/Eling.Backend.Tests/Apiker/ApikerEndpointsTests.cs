@@ -111,6 +111,28 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         Assert.True(Assert.Single(after!).IsDefault);
     }
 
+    [Theory]
+    [InlineData("dev", "DEV")]
+    [InlineData("dev", " dev ")]
+    [InlineData("dev", "  ")]
+    public async Task Environments_DuplicateOrBlankName_ReturnsBadRequest(string first, string second)
+    {
+        var module = await CreateModule("NamedEnvs", null);
+        var envs = new[]
+        {
+            Env("e1", module.Id, first, isDefault: true),
+            Env("e2", module.Id, second, isDefault: false),
+        };
+
+        var response = await _client!.PutAsJsonAsync($"/api/apiker/modules/{module.Id}/environments",
+            new ApikerEnvironmentsRequest(envs), WebJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private static ApikerEnvironment Env(string id, string moduleId, string name, bool isDefault) => new(
+        id, moduleId, name, "https://api.example.com/v1", [], isDefault, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
     [Fact]
     public async Task Run_MissingRequest_ReturnsNotFound()
     {
