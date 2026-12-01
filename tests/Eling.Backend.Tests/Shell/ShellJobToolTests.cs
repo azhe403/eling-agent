@@ -177,6 +177,39 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Log_SearchesAndFollowsWithOffsets()
+    {
+        Enable();
+        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        File.WriteAllText(record.LogPath, "error: first\nfine\n");
+        _jobStore.Add(record);
+
+        var found = Parse(await _tools.LogAsync("a", contains: "ERROR"));
+        Assert.Equal(["error: first"], found.GetProperty("lines").EnumerateArray().Select(line => line.GetString()));
+        var offset = found.GetProperty("nextOffset").GetInt64();
+        Assert.Equal(18, offset);
+
+        File.AppendAllText(record.LogPath, "later\n");
+        var next = Parse(await _tools.LogAsync("a", sinceOffset: offset));
+
+        Assert.Equal(["later"], next.GetProperty("lines").EnumerateArray().Select(line => line.GetString()));
+        Assert.False(next.GetProperty("truncated").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(999)]
+    public async Task Log_BadOffset_ReturnsInvalidArgument(long offset)
+    {
+        Enable();
+        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        File.WriteAllText(record.LogPath, "one\n");
+        _jobStore.Add(record);
+
+        Assert.Equal("invalid_argument", Code(await _tools.LogAsync("a", sinceOffset: offset)));
+    }
+
+    [Fact]
     public void Catalog_ContainsTheFourNewTools()
     {
         Assert.True(ToolCatalog.Exists("shell_job_start"));

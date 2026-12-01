@@ -7,4 +7,5 @@ public sealed record ShellJobLogTail(
     string JobId,
     ShellJobStatus Status,
     string[] Lines,
-    bool Truncated);
+    bool Truncated,
+    long NextOffset);

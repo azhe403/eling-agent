@@ -56,7 +56,7 @@ public static class ToolCatalog
         new("shell_execute", DiagnosticsGroup, "Run a shell command through the platform shell with a configurable sandbox, timeout and output cap. Disabled by default."),
         new("shell_job_start", DiagnosticsGroup, "Start a long-running detached shell job and return its job id and pid."),
         new("shell_job_list", DiagnosticsGroup, "List background shell jobs with status, pid and timestamps."),
-        new("shell_job_log", DiagnosticsGroup, "Read the last lines of a background shell job's log."),
+        new("shell_job_log", DiagnosticsGroup, "Read, search or follow a background shell job's log."),
         new("shell_job_stop", DiagnosticsGroup, "Stop a background shell job by terminating its process tree."),
         new("commit_lease", DiagnosticsGroup, "Take the commit lease for this checkout, folding the preflight conflict check into the claim."),
         new("commit_release", DiagnosticsGroup, "Release this session's commit leases once the commit lands (or is abandoned)."),

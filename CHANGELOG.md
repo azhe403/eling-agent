@@ -4,6 +4,9 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 
 ## [Unreleased] - 2026-12-01
 
+### Added
+- **`shell_job_log` search and follow**: `contains` searches the whole job log and `sinceOffset`, with the returned `nextOffset`, reads only new lines. Calls without them return the same lines as before.
+
 ### Changed
 - **Shell Jobs page**: a compact job list beside a full-height log viewer, search for jobs and for the loaded log, an Auto scroll switch that turns off when you scroll up, and a job list that refreshes on its own.
 

@@ -68,22 +68,29 @@ public sealed class ShellJobTools
     public Task<string> ListAsync()
         => Task.FromResult(JsonSerializer.Serialize(new { jobs = _shellStore.List() }, JsonOptions));
 
-    [McpServerTool(Name = "shell_job_log"), Description("Read the last lines of a shell job's log. tail defaults to 200 (clamped to 1-2000); maxBytes defaults to the configured output cap (clamped to 1024-1048576).")]
+    [McpServerTool(Name = "shell_job_log"), Description("Read a shell job's log. With no options it returns the last lines. contains searches the whole log (case-insensitive text, not regex) and returns the last matches. sinceOffset reads forward from a byte position and returns the first lines after it: pass the nextOffset of an earlier result to get only new output, and repeat while truncated is true. The two can be combined. While the job runs, an unfinished last line is held back from searches and offset reads. tail is the maximum number of lines, default 200 (clamped to 1-2000); maxBytes defaults to the configured output cap (clamped to 1024-1048576).")]
     public Task<string> LogAsync(
         [Description("Job id returned by shell_job_start.")] string jobId,
-        [Description("Number of trailing lines to return.")] int? tail = null,
-        [Description("Maximum bytes to return across those lines.")] int? maxBytes = null)
+        [Description("Maximum number of lines to return.")] int? tail = null,
+        [Description("Maximum bytes to return across those lines.")] int? maxBytes = null,
+        [Description("Only return lines containing this text.")] string? contains = null,
+        [Description("Byte offset from an earlier nextOffset; 0 reads from the start.")] long? sinceOffset = null)
     {
         try
         {
             var effectiveMaxBytes = maxBytes ?? _shellConfig.GetConfig().MaxOutputBytes;
             return Task.FromResult(JsonSerializer.Serialize(
-                _shellStore.ReadTail(jobId, tail ?? 200, effectiveMaxBytes), JsonOptions));
+                _shellStore.ReadTail(jobId, tail ?? 200, effectiveMaxBytes, contains, sinceOffset), JsonOptions));
         }
         catch (KeyNotFoundException ex)
         {
             _shellLogger?.LogDebug(ex, "shell_job_log asked for an unknown job {JobId}", jobId);
             return Task.FromResult(ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found"));
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            _shellLogger?.LogDebug(ex, "shell_job_log got a bad offset for job {JobId}", jobId);
+            return Task.FromResult(ShellGuard.ErrorEnvelope(ex.Message, "invalid_argument"));
         }
     }
 

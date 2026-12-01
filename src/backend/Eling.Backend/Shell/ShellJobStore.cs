@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Eling.Core.Scope;
 using Eling.Core.Shell;
@@ -108,10 +107,8 @@ public sealed class ShellJobStore
             return true;
         });
 
-    public ShellJobLogTail ReadTail(string id, int tail, int maxBytes)
-        => ReadTailRecord(id, tail, maxBytes);
-
-    private ShellJobLogTail ReadTailRecord(string id, int tail, int maxBytes)
+    public ShellJobLogTail ReadTail(
+        string id, int tail, int maxBytes, string? contains = null, long? sinceOffset = null)
     {
         // Only the registry snapshot is taken under the cross-process lock.
         // The log itself can be large and is written continuously; reading it
@@ -119,28 +116,15 @@ public sealed class ShellJobStore
         var record = Read(() => _shellJobs.FirstOrDefault(job => job.Id == id)
             ?? throw new KeyNotFoundException($"Unknown job {id}."));
 
-        var clampedTail = Math.Clamp(tail, 1, 2_000);
-        var clampedMaxBytes = Math.Clamp(maxBytes, 1_024, 1_048_576);
-        var lines = ReadLinesShared(record.LogPath, clampedMaxBytes);
-        var selected = new List<string>();
-        var bytes = 0;
-        var truncated = lines.Length > clampedTail;
+        var read = ShellJobLogReader.Read(
+            record.LogPath,
+            Math.Clamp(tail, 1, 2_000),
+            Math.Clamp(maxBytes, 1_024, 1_048_576),
+            contains,
+            sinceOffset,
+            record.Status == ShellJobStatus.Running);
 
-        for (var i = lines.Length - 1; i >= 0 && selected.Count < clampedTail; i--)
-        {
-            var lineBytes = Encoding.UTF8.GetByteCount(lines[i]) + 1;
-            if (bytes + lineBytes > clampedMaxBytes)
-            {
-                truncated = true;
-                break;
-            }
-
-            selected.Add(lines[i]);
-            bytes += lineBytes;
-        }
-
-        selected.Reverse();
-        return new ShellJobLogTail(id, record.Status, [.. selected], truncated);
+        return new ShellJobLogTail(id, record.Status, read.Lines, read.Truncated, read.NextOffset);
     }
 
     /// <summary>
@@ -152,27 +136,6 @@ public sealed class ShellJobStore
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
-    }
-
-    /// <summary>
-    /// Reads only the tail of a log, never the whole file. A partial first line
-    /// (the one the byte window cuts through) is dropped rather than shown
-    /// mangled; the writer may still be appending it.
-    /// </summary>
-    private static string[] ReadLinesShared(string path, int maxBytes)
-    {
-        if (!File.Exists(path))
-        {
-            return [];
-        }
-
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        var skip = Math.Max(0, stream.Length - maxBytes);
-        stream.Position = skip;
-        using var reader = new StreamReader(stream);
-        var text = reader.ReadToEnd();
-        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        return skip > 0 && lines.Length > 0 ? lines[1..] : lines;
     }
 
     private int FindIndex(string id)
