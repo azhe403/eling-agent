@@ -73,6 +73,14 @@ This delivers the environment editor required by §3.8 of the 2026-11-30 spec, w
 - Toggling the sidebar while it starts collapsed (these routes, or a viewport under 1024px) is no longer saved, so other pages return to the saved preference.
 - Checked in the browser with in-app navigation, from both an open and a collapsed preference.
 
+### 3.5 Environment selector (added 2026-12-01)
+
+- A dropdown at the right of the page header picks the environment runs use. It follows the open endpoint's module, or the selected module when nothing is open, and is hidden for Scratchpad entries.
+- It lists the module's own and inherited environments; for a repeated name the nearest module wins, as on the server.
+- The choice is by name, applies to every module that has that name, and is remembered in the browser. A module without it shows and uses its default.
+- Choosing does not change the module default, so agent runs are unaffected. The page sends a name only when the module has it.
+- Checked in the browser against a local echo server: switching changed the previewed URL, the path and headers received, and nothing in the saved default.
+
 ## 4. Known limits
 
 - Operations are matched by operation id, or by `METHOD /path` when the document has none. Renaming that key in the document produces a new request id.

@@ -118,10 +118,10 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, command }),
     }),
-  run: (requestId: string, body: string, query: Record<string, string>) =>
+  run: (requestId: string, body: string, query: Record<string, string>, env: string | null) =>
     apiFetch<ApikerRunResult>("/api/apiker/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requestId, body: body || null, query }),
+      body: JSON.stringify({ requestId, body: body || null, query, env }),
     }),
 }

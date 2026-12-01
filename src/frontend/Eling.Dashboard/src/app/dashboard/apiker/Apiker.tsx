@@ -29,7 +29,8 @@ import {
 } from "./apiker-client"
 import { EditModuleDialog } from "./EditModuleDialog"
 import { EnvironmentCard } from "./EnvironmentCard"
-import { effectiveEnvironment, requestUrl } from "./environments"
+import { availableEnvironments, effectiveEnvironment, findEnvironment, requestUrl } from "./environments"
+import { EnvironmentSelect } from "./EnvironmentSelect"
 import { RequestTree } from "./RequestTree"
 import { SpecBindingCard } from "./SpecBindingCard"
 
@@ -85,6 +86,11 @@ export function Apiker() {
     setCollapsedModules(next)
     savePageParam("apiker", "collapsed-modules", [...next].join("\n"))
   }
+
+  // Environment name picked for runs; empty follows each module's default. Like
+  // the sets above, nothing renders from it until the tree has loaded.
+  const [chosenEnvironment, setChosenEnvironment] = useState(
+    () => loadPageParam("apiker", "environment") ?? "")
 
   const toggleFolder = (key: string) => {
     const next = new Set(openFolders)
@@ -220,14 +226,27 @@ export function Apiker() {
   // A reimport may close the active tab; fall back to the last one still open.
   const activeTab = openTabs.find((t) => t.id === activeTabId) ?? openTabs.at(-1) ?? null
 
+  // The selector follows what Run would hit: the open endpoint's module, or the
+  // selected module while nothing is open. Scratchpad entries have no module.
+  const environmentModuleId = activeTab ? activeTab.moduleId : selected
+  const environmentOptions = environmentModuleId
+    ? availableEnvironments(environmentModuleId, moduleById, environmentsByModule)
+    : []
+  const defaultEnvironment = environmentModuleId
+    ? effectiveEnvironment(environmentModuleId, moduleById, environmentsByModule)
+    : null
+  const chosenMatch = chosenEnvironment ? findEnvironment(environmentOptions, chosenEnvironment) : undefined
+  const runEnvironment = chosenMatch ?? defaultEnvironment
+
+  const chooseEnvironment = (name: string) => {
+    setChosenEnvironment(name)
+    savePageParam("apiker", "environment", name)
+  }
+
   const activeStep = activeTab?.moduleId
     ? requestsByModule[activeTab.moduleId]?.find((r) => r.id === activeTab.id)?.steps[0]
     : undefined
-  const activeUrl = activeStep && activeTab?.moduleId
-    ? requestUrl(
-        activeStep.pathOrUrl,
-        effectiveEnvironment(activeTab.moduleId, moduleById, environmentsByModule)?.environment)
-    : null
+  const activeUrl = activeStep ? requestUrl(activeStep.pathOrUrl, runEnvironment?.environment) : null
 
   const run = async (requestId: string) => {
     const parsed: Record<string, string> = {}
@@ -236,7 +255,9 @@ export function Apiker() {
       if (index > 0) parsed[pair.slice(0, index)] = pair.slice(index + 1)
     }
     try {
-      setResult(await apikerApi.run(requestId, body, parsed))
+      // Only a name this module really has is sent: the server would otherwise
+      // fall back to the default without saying so.
+      setResult(await apikerApi.run(requestId, body, parsed, chosenMatch?.environment.name ?? null))
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to run request")
     }
@@ -244,7 +265,16 @@ export function Apiker() {
 
   return (
     <>
-      <DashboardHeader label="Apiker" />
+      <DashboardHeader label="Apiker">
+        {environmentModuleId && (
+          <EnvironmentSelect
+            options={environmentOptions}
+            fallback={defaultEnvironment}
+            chosen={chosenEnvironment}
+            onChoose={chooseEnvironment}
+          />
+        )}
+      </DashboardHeader>
       <div className="grid gap-4 p-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <Card className="max-h-[70svh] lg:sticky lg:top-4 lg:max-h-[calc(100svh-6rem)] lg:self-start">
           <CardHeader>

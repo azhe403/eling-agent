@@ -54,7 +54,7 @@ export function EnvironmentCard({ moduleId, environments, effective, inheritedFr
         <CardTitle>Base URL</CardTitle>
         <CardDescription className="break-all">
           {effective
-            ? `Runs use ${effective.environment.name}: ${effective.environment.baseUrl}${
+            ? `Default is ${effective.environment.name}: ${effective.environment.baseUrl}${
                 inheritedFrom ? ` (inherited from ${inheritedFrom})` : ""}`
             : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."}
         </CardDescription>
