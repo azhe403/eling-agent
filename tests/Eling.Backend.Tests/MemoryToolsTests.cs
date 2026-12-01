@@ -572,5 +572,18 @@ public class MemoryToolsTests
         Assert.DoesNotContain("managed or external", options.ServerInstructions, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("targeted change", options.ServerInstructions, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("file_edit", options.ServerInstructions, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Ambiguous command requests:", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("first identify the possible actions", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("2-5 concrete, mutually exclusive options", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("recommend one", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("`question`", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Run nothing for that request", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("execute exactly the chosen option", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("do not switch to another action without asking", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Clear requests need no menu", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("never offer a guardrail violation", options.ServerInstructions, StringComparison.Ordinal);
+        Assert.True(
+            options.ServerInstructions.IndexOf("Ambiguous command requests:", StringComparison.Ordinal)
+                < options.ServerInstructions.IndexOf("Eling update:", StringComparison.Ordinal));
     }
 }

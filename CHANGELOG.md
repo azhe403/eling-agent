@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-12-01
 
 ### Added
+- **Options for ambiguous command requests**: the server instructions tell connected agents to offer 2-5 options and wait for a choice when a request could mean several different shell actions. Clear requests run as before.
 - **`shell_job_log` search and follow**: `contains` searches the whole job log and `sinceOffset`, with the returned `nextOffset`, reads only new lines. Calls without them return the same lines as before.
 
 ### Changed
