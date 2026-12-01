@@ -141,6 +141,25 @@ export function Apiker() {
 
   const requests = selected ? (requestsByModule[selected] ?? []) : []
 
+  const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
+  const [activeTabId, setActiveTabId] = useState<string | null>(null)
+
+  const openTab = (id: string, name: string, moduleId: string | null) => {
+    setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, name, moduleId }]))
+    setActiveTabId(id)
+    if (moduleId !== null) setSelected(moduleId)
+  }
+
+  const closeTab = (id: string) => {
+    setOpenTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id)
+      setActiveTabId((current) => (current === id ? (next[next.length - 1]?.id ?? null) : current))
+      return next
+    })
+  }
+
+  const activeTab = openTabs.find((t) => t.id === activeTabId) ?? null
+
   const run = async (requestId: string) => {
     const parsed: Record<string, string> = {}
     for (const pair of query.split("&").filter(Boolean)) {
@@ -182,7 +201,7 @@ export function Apiker() {
                     className="cursor-pointer truncate rounded px-2 py-0.5 text-left text-xs text-muted-foreground hover:bg-accent"
                     style={{ paddingLeft: 8 + depth * 16 + 12 }}
                     title={req.name}
-                    onClick={() => { setSelected(node.id); void run(req.id) }}
+                    onClick={() => openTab(req.id, req.name, node.id)}
                   >
                     {req.name}
                   </button>
@@ -202,6 +221,50 @@ export function Apiker() {
         <div className="flex flex-col gap-4">
           {error && !openApiDialogOpen && !moduleDialogOpen && !curlDialogOpen && (
             <p className="text-sm text-destructive">{error}</p>
+          )}
+
+          {openTabs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Open endpoints">
+              {openTabs.map((tab) => (
+                <div
+                  key={tab.id}
+                  className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${activeTabId === tab.id ? "bg-accent" : ""}`}
+                >
+                  <button
+                    role="tab"
+                    aria-selected={activeTabId === tab.id}
+                    className="cursor-pointer truncate max-w-56"
+                    title={tab.name}
+                    onClick={() => setActiveTabId(tab.id)}
+                  >
+                    {tab.name}
+                  </button>
+                  <button
+                    aria-label={`Close ${tab.name}`}
+                    className="cursor-pointer text-muted-foreground hover:text-foreground"
+                    onClick={() => closeTab(tab.id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="truncate">{activeTab.name}</CardTitle>
+                <CardDescription>
+                  {activeTab.moduleId
+                    ? `Module: ${flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId}`
+                    : "Scratchpad"}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>
+              </CardContent>
+            </Card>
           )}
 
           <Card>
