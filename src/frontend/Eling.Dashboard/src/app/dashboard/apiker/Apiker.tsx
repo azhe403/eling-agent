@@ -6,6 +6,14 @@ import { Send } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 
 import {
@@ -34,6 +42,7 @@ export function Apiker() {
   const [openApiName, setOpenApiName] = useState("")
   const [openApiUrl, setOpenApiUrl] = useState("")
   const [openApiFile, setOpenApiFile] = useState<File | null>(null)
+  const [openApiDialogOpen, setOpenApiDialogOpen] = useState(false)
   const [body, setBody] = useState("")
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<ApikerRunResult | null>(null)
@@ -100,6 +109,7 @@ export function Apiker() {
       setOpenApiUrl("")
       setOpenApiFile(null)
       setError(null)
+      setOpenApiDialogOpen(false)
       await load()
       setResult(null)
     } catch (e) {
@@ -161,12 +171,22 @@ export function Apiker() {
         </Card>
 
         <div className="flex flex-col gap-4">
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && !openApiDialogOpen && <p className="text-sm text-destructive">{error}</p>}
 
           <Card>
-            <CardHeader>
-              <CardTitle>Requests</CardTitle>
-              <CardDescription>Names only. Open a module to see what it can run.</CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <CardTitle>Requests</CardTitle>
+                <CardDescription>Names only. Open a module to see what it can run.</CardDescription>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="cursor-pointer shrink-0"
+                onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
+              >
+                Import OpenAPI
+              </Button>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               {requests.map((request) => (
@@ -186,22 +206,6 @@ export function Apiker() {
                 <Input value={curlCommand} onChange={(e) => setCurlCommand(e.target.value)} placeholder="curl -X GET https://..." />
                 <Button onClick={() => void importCurl()} className="cursor-pointer">Import curl</Button>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Import OpenAPI</CardTitle>
-              <CardDescription>
-                Pilih module di sebelah kiri, lalu isi URL <code>openapi.json</code> atau upload filenya.
-                Hanya OpenAPI 3.x JSON yang diterima.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)_auto]">
-              <Input value={openApiName} onChange={(e) => setOpenApiName(e.target.value)} placeholder="Spec name" />
-              <Input value={openApiUrl} onChange={(e) => setOpenApiUrl(e.target.value)} placeholder="https://.../openapi.json" />
-              <Input type="file" accept=".json,application/json" onChange={(e) => setOpenApiFile(e.target.files?.[0] ?? null)} />
-              <Button onClick={() => void importOpenApi()} className="cursor-pointer">Import OpenAPI</Button>
             </CardContent>
           </Card>
 
@@ -238,6 +242,46 @@ export function Apiker() {
           )}
         </div>
       </div>
+
+      <Dialog open={openApiDialogOpen} onOpenChange={setOpenApiDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import OpenAPI</DialogTitle>
+            <DialogDescription>
+              Modul: {flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? "belum dipilih"}.
+              Isi URL <code>openapi.json</code> atau upload file. Hanya OpenAPI 3.x JSON yang diterima.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <label htmlFor="apiker-spec-name" className="text-xs text-muted-foreground">Spec name</label>
+            <Input
+              id="apiker-spec-name"
+              value={openApiName}
+              onChange={(e) => setOpenApiName(e.target.value)}
+              placeholder="payment-api"
+            />
+            <label htmlFor="apiker-spec-url" className="text-xs text-muted-foreground">URL openapi.json</label>
+            <Input
+              id="apiker-spec-url"
+              value={openApiUrl}
+              onChange={(e) => setOpenApiUrl(e.target.value)}
+              placeholder="https://.../openapi.json"
+            />
+            <label htmlFor="apiker-spec-file" className="text-xs text-muted-foreground">File .json</label>
+            <Input
+              id="apiker-spec-file"
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => setOpenApiFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpenApiDialogOpen(false)} className="cursor-pointer">Cancel</Button>
+            <Button onClick={() => void importOpenApi()} className="cursor-pointer">Import OpenAPI</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
