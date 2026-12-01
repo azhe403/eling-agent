@@ -19,6 +19,8 @@ export type ApikerRequest = {
   moduleId: string
   name: string
   source: string
+  /** "/"-separated folder path taken from the spec, if any. */
+  folder: string | null
 }
 
 export type ApikerEnvironment = {
@@ -64,8 +66,15 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, parentId }),
     }),
+  updateModule: (id: string, name: string, parentId: string | null, description: string | null) =>
+    apiFetch<ApikerModule>(`/api/apiker/modules/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, parentId, description }),
+    }),
   moduleDetail: (id: string) =>
     apiFetch<{
+      module: ApikerModule
       requests: ApikerRequest[]
       environments: ApikerEnvironment[]
       specSource: ApikerSpecSource | null

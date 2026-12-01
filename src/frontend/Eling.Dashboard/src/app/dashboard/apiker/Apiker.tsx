@@ -15,16 +15,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import {
   apikerApi,
   type ApikerEnvironment,
+  type ApikerModule,
   type ApikerNode,
   type ApikerRequest,
   type ApikerRunResult,
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
+import { EditModuleDialog } from "./EditModuleDialog"
+import { RequestTree } from "./RequestTree"
 import { SpecBindingCard } from "./SpecBindingCard"
 
 function flatten(nodes: ApikerNode[], depth = 0): Array<{ node: ApikerNode; depth: number }> {
@@ -38,6 +42,8 @@ export function Apiker() {
   const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
   const [environmentsByModule, setEnvironmentsByModule] = useState<Record<string, ApikerEnvironment[]>>({})
   const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource | null>>({})
+  const [moduleById, setModuleById] = useState<Record<string, ApikerModule | undefined>>({})
+  const [editingModuleId, setEditingModuleId] = useState<string | null>(null)
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [curlName, setCurlName] = useState("")
@@ -54,6 +60,17 @@ export function Apiker() {
   const [error, setError] = useState<string | null>(null)
   const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
+  // Nothing renders from this until the tree has loaded, so reading storage in
+  // the initializer cannot cause a hydration mismatch.
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
+    () => new Set(loadPageParam("apiker", "folders")?.split("\n") ?? []))
+
+  const toggleFolder = (key: string) => {
+    const next = new Set(openFolders)
+    if (!next.delete(key)) next.add(key)
+    setOpenFolders(next)
+    savePageParam("apiker", "folders", [...next].join("\n"))
+  }
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +88,7 @@ export function Apiker() {
       setRequestsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.requests ?? []])))
       setEnvironmentsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.environments ?? []])))
       setSpecByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.specSource ?? null])))
+      setModuleById(Object.fromEntries(details.map(([id, d]) => [id, d?.module])))
 
       // A reimport can remove or rename operations, so open tabs follow the new
       // list. Skipped when a module failed to load, to avoid closing its tabs.
@@ -209,24 +227,14 @@ export function Apiker() {
             >
               New module
             </Button>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="cursor-pointer"
-                onClick={() => { setError(null); setCurlDialogOpen(true) }}
-              >
-                Import curl
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="cursor-pointer"
-                onClick={openImportDialog}
-              >
-                Import OpenAPI
-              </Button>
-            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full cursor-pointer"
+              onClick={() => { setError(null); setCurlDialogOpen(true) }}
+            >
+              Import curl
+            </Button>
           </CardContent>
           <CardContent className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
             <Button variant="outline" onClick={() => setSelected(null)} className="shrink-0 cursor-pointer">
@@ -251,17 +259,14 @@ export function Apiker() {
                 >
                   {node.name}
                 </button>
-                {(requestsByModule[node.id] ?? []).map((req) => (
-                  <button
-                    key={req.id}
-                    className="cursor-pointer truncate rounded px-2 py-0.5 text-left text-xs text-muted-foreground hover:bg-accent"
-                    style={{ paddingLeft: 8 + depth * 16 + 12 }}
-                    title={req.name}
-                    onClick={() => openTab(req.id, req.name, node.id)}
-                  >
-                    {req.name}
-                  </button>
-                ))}
+                <RequestTree
+                  moduleId={node.id}
+                  requests={requestsByModule[node.id] ?? []}
+                  indent={8 + depth * 16 + 12}
+                  openFolders={openFolders}
+                  onToggle={toggleFolder}
+                  onOpen={(req) => openTab(req.id, req.name, node.id)}
+                />
               </div>
             ))}
           </CardContent>
@@ -279,6 +284,16 @@ export function Apiker() {
               spec={selectedSpec}
               onChanged={load}
               onImport={openImportDialog}
+              onEdit={moduleById[selected] ? () => setEditingModuleId(selected) : undefined}
+            />
+          )}
+
+          {editingModuleId !== null && moduleById[editingModuleId] && (
+            <EditModuleDialog
+              module={moduleById[editingModuleId]}
+              tree={tree}
+              onClose={() => setEditingModuleId(null)}
+              onSaved={load}
             />
           )}
 

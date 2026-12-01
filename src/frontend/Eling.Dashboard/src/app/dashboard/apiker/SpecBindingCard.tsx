@@ -4,7 +4,7 @@ import { useState } from "react"
 import { RefreshCw } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
@@ -22,9 +22,11 @@ type Props = {
   onChanged: () => Promise<void>
   /** Opens the import dialog, used to bind or to pick a new file. */
   onImport: () => void
+  /** Absent until the module's details have loaded. */
+  onEdit?: () => void
 }
 
-export function SpecBindingCard({ moduleName, spec, onChanged, onImport }: Props) {
+export function SpecBindingCard({ moduleName, spec, onChanged, onImport, onEdit }: Props) {
   const [busy, setBusy] = useState<"reimport" | "schedule" | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [scheduled, setScheduled] = useState(spec?.scheduleEnabled ?? false)
@@ -43,6 +45,12 @@ export function SpecBindingCard({ moduleName, spec, onChanged, onImport }: Props
     }
   }
 
+  const editAction = onEdit && (
+    <CardAction>
+      <Button size="sm" variant="outline" className="cursor-pointer" onClick={onEdit}>Edit module</Button>
+    </CardAction>
+  )
+
   if (!spec) {
     return (
       <Card>
@@ -51,6 +59,7 @@ export function SpecBindingCard({ moduleName, spec, onChanged, onImport }: Props
           <CardDescription>
             Not bound to an OpenAPI document. Import one to be able to reimport it later.
           </CardDescription>
+          {editAction}
         </CardHeader>
         <CardContent>
           <Button size="sm" className="cursor-pointer" onClick={onImport}>Import OpenAPI</Button>
@@ -70,6 +79,7 @@ export function SpecBindingCard({ moduleName, spec, onChanged, onImport }: Props
         <CardDescription className="break-all">
           Bound to {spec.kind === "url" ? spec.url : `file ${spec.originalFileName ?? "openapi.json"}`}
         </CardDescription>
+        {editAction}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
