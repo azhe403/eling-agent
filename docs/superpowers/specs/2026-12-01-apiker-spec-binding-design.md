@@ -60,7 +60,9 @@ The user requires an import to keep the document's folder structure.
 
 This delivers the environment editor required by §3.8 of the 2026-11-30 spec, which had not been built.
 
-- A **Base URL** card on the selected module says which environment runs use, and from which ancestor when inherited. It lists the module's own environments with add, edit, set default and delete (with confirmation). Inherited ones are edited on their owner.
+- A **Base URL** button in the page header, left of the environment dropdown, opens a dialog for the module selected in the sidebar (named in the title). It replaces the earlier inline card. On narrow screens the button is icon-only. It is hidden when no module is selected.
+- The dialog says which environment runs use, and from which ancestor when inherited. It lists the module's own environments with add, edit, set default and delete (with confirmation), each in a nested dialog. Inherited ones are edited on their owner.
+- The dropdown follows the open endpoint's module while the button follows the sidebar selection, so they can refer to different modules.
 - An environment has a name, a base URL and optional default headers, entered one `Name: value` per line.
 - The server now refuses blank names and names that repeat within a module, ignoring case.
 - An open endpoint shows its method and effective URL, or says that no base URL is available.

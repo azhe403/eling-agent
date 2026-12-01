@@ -13,7 +13,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 import { apikerApi, type ApikerEnvironment } from "./apiker-client"
 import { EnvironmentDialog } from "./EnvironmentDialog"
@@ -21,15 +28,26 @@ import type { EffectiveEnvironment } from "./environments"
 
 type Props = {
   moduleId: string
+  moduleName: string
   /** The module's own environments; inherited ones are edited on their owner. */
   environments: ApikerEnvironment[]
   effective: EffectiveEnvironment | null
   /** Name of the ancestor that owns the effective environment, when inherited. */
   inheritedFrom: string | null
+  onClose: () => void
   onChanged: () => Promise<void>
 }
 
-export function EnvironmentCard({ moduleId, environments, effective, inheritedFrom, onChanged }: Props) {
+/** Mounted only while open. The add, edit and delete prompts nest inside it. */
+export function BaseUrlDialog({
+  moduleId,
+  moduleName,
+  environments,
+  effective,
+  inheritedFrom,
+  onClose,
+  onChanged,
+}: Props) {
   const [editing, setEditing] = useState<ApikerEnvironment | "new" | null>(null)
   const [deleting, setDeleting] = useState<ApikerEnvironment | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -49,23 +67,19 @@ export function EnvironmentCard({ moduleId, environments, effective, inheritedFr
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Base URL</CardTitle>
-        <CardDescription className="break-all">
-          {effective
-            ? `Default is ${effective.environment.name}: ${effective.environment.baseUrl}${
-                inheritedFrom ? ` (inherited from ${inheritedFrom})` : ""}`
-            : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."}
-        </CardDescription>
-        <CardAction>
-          <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => setEditing("new")}>
-            Add environment
-          </Button>
-        </CardAction>
-      </CardHeader>
-      {(environments.length > 0 || failure) && (
-        <CardContent className="flex flex-col gap-2">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[85svh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle>Base URL · {moduleName}</DialogTitle>
+          <DialogDescription className="break-all">
+            {effective
+              ? `Default is ${effective.environment.name}: ${effective.environment.baseUrl}${
+                  inheritedFrom ? ` (inherited from ${inheritedFrom})` : ""}`
+              : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-col gap-2 overflow-y-auto">
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
           {environments.map((env) => (
             <div key={env.id} className="flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-sm">
@@ -97,42 +111,47 @@ export function EnvironmentCard({ moduleId, environments, effective, inheritedFr
               </Button>
             </div>
           ))}
-        </CardContent>
-      )}
+        </div>
 
-      {editing !== null && (
-        <EnvironmentDialog
-          moduleId={moduleId}
-          environment={editing === "new" ? null : editing}
-          environments={environments}
-          onClose={() => setEditing(null)}
-          onSave={save}
-        />
-      )}
+        <DialogFooter>
+          <Button variant="outline" className="cursor-pointer" onClick={onClose}>Close</Button>
+          <Button className="cursor-pointer" onClick={() => setEditing("new")}>Add environment</Button>
+        </DialogFooter>
 
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete environment {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its base URL and headers are removed. Child modules that inherit it lose them too.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="cursor-pointer"
-              onClick={() => {
-                const target = deleting
-                setDeleting(null)
-                if (target) void attempt(environments.filter((e) => e.id !== target.id))
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </Card>
+        {editing !== null && (
+          <EnvironmentDialog
+            moduleId={moduleId}
+            environment={editing === "new" ? null : editing}
+            environments={environments}
+            onClose={() => setEditing(null)}
+            onSave={save}
+          />
+        )}
+
+        <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete environment {deleting?.name}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Its base URL and headers are removed. Child modules that inherit it lose them too.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className="cursor-pointer"
+                onClick={() => {
+                  const target = deleting
+                  setDeleting(null)
+                  if (target) void attempt(environments.filter((e) => e.id !== target.id))
+                }}
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
   )
 }

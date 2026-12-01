@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, Send, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Link2, Send, X } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
@@ -29,8 +29,8 @@ import {
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
+import { BaseUrlDialog } from "./BaseUrlDialog"
 import { EditModuleDialog } from "./EditModuleDialog"
-import { EnvironmentCard } from "./EnvironmentCard"
 import { availableEnvironments, effectiveEnvironment, findEnvironment, requestUrl } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ParentSelect } from "./ParentSelect"
@@ -58,6 +58,7 @@ export function Apiker() {
   const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource | null>>({})
   const [moduleById, setModuleById] = useState<Record<string, ApikerModule | undefined>>({})
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null)
+  const [baseUrlDialogOpen, setBaseUrlDialogOpen] = useState(false)
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [curlName, setCurlName] = useState("")
@@ -269,6 +270,17 @@ export function Apiker() {
   return (
     <>
       <DashboardHeader label="Apiker">
+        {selected !== null && moduleById[selected] && (
+          <Button
+            variant="outline"
+            className="cursor-pointer max-sm:size-8 max-sm:px-0"
+            title="Base URL"
+            onClick={() => setBaseUrlDialogOpen(true)}
+          >
+            <Link2 aria-hidden="true" />
+            <span className="max-sm:sr-only">Base URL</span>
+          </Button>
+        )}
         {environmentModuleId && (
           <EnvironmentSelect
             options={environmentOptions}
@@ -382,15 +394,17 @@ export function Apiker() {
             />
           )}
 
-          {selected !== null && moduleById[selected] && (
-            <EnvironmentCard
+          {baseUrlDialogOpen && selected !== null && moduleById[selected] && (
+            <BaseUrlDialog
               key={selected}
               moduleId={selected}
+              moduleName={moduleById[selected].name}
               environments={environmentsByModule[selected] ?? []}
               effective={selectedEnvironment}
               inheritedFrom={selectedEnvironment && selectedEnvironment.ownerId !== selected
                 ? (moduleById[selectedEnvironment.ownerId]?.name ?? selectedEnvironment.ownerId)
                 : null}
+              onClose={() => setBaseUrlDialogOpen(false)}
               onChanged={load}
             />
           )}
@@ -446,7 +460,7 @@ export function Apiker() {
                       activeUrl
                         ? <p className="break-all font-mono text-xs">{activeStep.method} {activeUrl}</p>
                         : <p className="text-sm text-destructive">
-                            No base URL for this request. Add one in the module&apos;s Base URL card.
+                            No base URL for this request. Select its module, then use the Base URL button at the top.
                           </p>
                     )}
                     <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>

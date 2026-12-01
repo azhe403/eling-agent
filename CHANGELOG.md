@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
+- **Apiker Base URL dialog**: base URL management moved from an inline card to a dialog, opened by a header button next to the environment selector.
 - **Apiker environment selector**: a header dropdown chooses which environment runs use, without changing module defaults.
 - **Sidebar auto-collapse on Apiker**: like Databases, the Apiker page always starts with the app sidebar collapsed. Toggling it on either page is now temporary, so other pages keep the saved preference.
 - **Apiker base URL management**: add, edit, delete and set the default environment (base URL and headers) per module, with inheritance shown and the effective URL previewed on each open endpoint. Environment names must be unique within a module.
