@@ -43,6 +43,8 @@ export function Apiker() {
   const [openApiUrl, setOpenApiUrl] = useState("")
   const [openApiFile, setOpenApiFile] = useState<File | null>(null)
   const [openApiDialogOpen, setOpenApiDialogOpen] = useState(false)
+  const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
+  const [curlDialogOpen, setCurlDialogOpen] = useState(false)
   const [body, setBody] = useState("")
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<ApikerRunResult | null>(null)
@@ -71,11 +73,16 @@ export function Apiker() {
   }, [selected])
 
   const createModule = async () => {
-    if (!newModule.trim()) return
+    if (!newModule.trim()) {
+      setError("Isi nama module")
+      return
+    }
     try {
       await apikerApi.createModule(newModule.trim(), newModuleParent)
       setNewModule("")
       setNewModuleParent(null)
+      setError(null)
+      setModuleDialogOpen(false)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create module")
@@ -83,11 +90,16 @@ export function Apiker() {
   }
 
   const importCurl = async () => {
-    if (!curlName.trim() || !curlCommand.trim()) return
+    if (!curlName.trim() || !curlCommand.trim()) {
+      setError("Isi nama dan perintah curl")
+      return
+    }
     try {
       await apikerApi.importCurl(curlName.trim(), curlCommand.trim())
       setCurlName("")
       setCurlCommand("")
+      setError(null)
+      setCurlDialogOpen(false)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import curl")
@@ -153,25 +165,20 @@ export function Apiker() {
                 {node.name}
               </button>
             ))}
-            <div className="mt-2 flex gap-2">
-              <Input value={newModule} onChange={(e) => setNewModule(e.target.value)} placeholder="New module name" />
-              <select
-                className="h-9 w-24 cursor-pointer rounded border bg-background p-2 text-sm"
-                value={newModuleParent ?? ""}
-                onChange={(e) => setNewModuleParent(e.target.value === "" ? null : e.target.value)}
-              >
-                <option value="">Root</option>
-                {tree.map((n) => (
-                  <option key={n.id} value={n.id}>{n.name}</option>
-                ))}
-              </select>
-              <Button onClick={() => void createModule()} className="cursor-pointer">Add</Button>
-            </div>
+            <Button
+              variant="outline"
+              className="mt-2 w-full cursor-pointer"
+              onClick={() => { setError(null); setModuleDialogOpen(true) }}
+            >
+              New module
+            </Button>
           </CardContent>
         </Card>
 
         <div className="flex flex-col gap-4">
-          {error && !openApiDialogOpen && <p className="text-sm text-destructive">{error}</p>}
+          {error && !openApiDialogOpen && !moduleDialogOpen && !curlDialogOpen && (
+            <p className="text-sm text-destructive">{error}</p>
+          )}
 
           <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -179,14 +186,32 @@ export function Apiker() {
                 <CardTitle>Requests</CardTitle>
                 <CardDescription>Names only. Open a module to see what it can run.</CardDescription>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="cursor-pointer shrink-0"
-                onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
-              >
-                Import OpenAPI
-              </Button>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer"
+                  onClick={() => { setError(null); setModuleDialogOpen(true) }}
+                >
+                  New module
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer"
+                  onClick={() => { setError(null); setCurlDialogOpen(true) }}
+                >
+                  Import curl
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer"
+                  onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
+                >
+                  Import OpenAPI
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               {requests.map((request) => (
@@ -201,11 +226,7 @@ export function Apiker() {
                   <Button size="sm" onClick={() => void run(entry.id)} className="cursor-pointer">Run</Button>
                 </div>
               ))}
-              <div className="mt-2 grid gap-2 sm:grid-cols-[160px_minmax(0,1fr)_auto]">
-                <Input value={curlName} onChange={(e) => setCurlName(e.target.value)} placeholder="Scratch name" />
-                <Input value={curlCommand} onChange={(e) => setCurlCommand(e.target.value)} placeholder="curl -X GET https://..." />
-                <Button onClick={() => void importCurl()} className="cursor-pointer">Import curl</Button>
-              </div>
+
             </CardContent>
           </Card>
 
@@ -242,6 +263,75 @@ export function Apiker() {
           )}
         </div>
       </div>
+
+      <Dialog open={moduleDialogOpen} onOpenChange={setModuleDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New module</DialogTitle>
+            <DialogDescription>
+              Module baru jadi root kecuali kamu memilih parent secara eksplisit.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <label htmlFor="apiker-new-module-name" className="text-xs text-muted-foreground">Name</label>
+            <Input
+              id="apiker-new-module-name"
+              value={newModule}
+              onChange={(e) => setNewModule(e.target.value)}
+              placeholder="Order"
+            />
+            <label htmlFor="apiker-new-module-parent" className="text-xs text-muted-foreground">Parent</label>
+            <select
+              id="apiker-new-module-parent"
+              className="h-9 cursor-pointer rounded border bg-background p-2 text-sm"
+              value={newModuleParent ?? ""}
+              onChange={(e) => setNewModuleParent(e.target.value === "" ? null : e.target.value)}
+            >
+              <option value="">Root</option>
+              {flatten(tree).map(({ node, depth }) => (
+                <option key={node.id} value={node.id}>{"\u00a0\u00a0".repeat(depth)}{node.name}</option>
+              ))}
+            </select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setModuleDialogOpen(false)} className="cursor-pointer">Cancel</Button>
+            <Button onClick={() => void createModule()} className="cursor-pointer">Add</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={curlDialogOpen} onOpenChange={setCurlDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import curl</DialogTitle>
+            <DialogDescription>
+              Perintah curl disimpan sebagai entry Scratchpad, bukan ke module.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <label htmlFor="apiker-curl-name" className="text-xs text-muted-foreground">Scratch name</label>
+            <Input
+              id="apiker-curl-name"
+              value={curlName}
+              onChange={(e) => setCurlName(e.target.value)}
+              placeholder="lint"
+            />
+            <label htmlFor="apiker-curl-command" className="text-xs text-muted-foreground">curl command</label>
+            <Input
+              id="apiker-curl-command"
+              value={curlCommand}
+              onChange={(e) => setCurlCommand(e.target.value)}
+              placeholder="curl -X GET https://..."
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCurlDialogOpen(false)} className="cursor-pointer">Cancel</Button>
+            <Button onClick={() => void importCurl()} className="cursor-pointer">Import curl</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={openApiDialogOpen} onOpenChange={setOpenApiDialogOpen}>
         <DialogContent>
