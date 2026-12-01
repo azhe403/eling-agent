@@ -170,6 +170,18 @@ Verification results: targeted shell suites 129/129 and 14/14 at Task 1, 14/14 a
 
 Two deviations from the plan, both driven by the Windows runtime: the launcher writes a `.cmd`/`.sh` script per job instead of nesting quoting in an argument vector, and every read of a job log or exit file uses `FileShare.ReadWrite` because the detached writer holds it open. Reclaim is explicit (`ShellJobStore.Reclaim()` on construction) and writes always re-read under the cross-process lock because filesystem mtime can repeat within one tick.
 
+### 4.2 Dashboard layout revision (2026-12-01)
+
+This supersedes the job table described in §1.1 and §3.6.
+
+- The table is now a compact list in a 340px column: the command on the first line; status, PID and start time on the second. The log viewer takes the remaining width. Elapsed time and log size are not shown.
+- The page fills the viewport (`h-dvh`). The job list and the log viewer scroll independently, and the document itself does not scroll.
+- An `Auto scroll` switch in the log header controls following new output. Scrolling more than 24px above the bottom turns it off, reaching the bottom turns it on, and switching it on while scrolled up jumps to the newest line. Selecting a job turns it on. It is independent of `Pause`, which stops polling.
+- A search box above the job list filters jobs by command, PID or status. A search box in the log header shows only matching lines, with a match count. Both are case-insensitive substring filters on the client; log search covers only the loaded tail (200 lines by default), not the whole log file.
+- The job list refreshes every 2 seconds while the page is open, independent of `Pause` and of the selection, so jobs added, changed or removed by other processes appear without a reload. The next request is scheduled after the previous one settles. If the selected job disappears, the selection and its log are cleared. A failed list poll keeps the last list, shows its error, and clears it on the next success. Polling was chosen over an SSE topic because the store reconciles process state only when the registry is read: a process that dies without writing its exit file changes nothing on disk for a watcher to see.
+
+Verification: `tsc --noEmit` and `eslint` on `shell-jobs` clean, component tests 10/10 (the live-list behavior is covered by tests against a mocked API; no job was started, stopped or removed in the browser to exercise it). In the browser at 1945x1112 the page had no document scroll and a selected job's log opened at its newest line. The browser tool could not scroll inside the log viewer, so the scroll-driven switching is covered only by a component test with stubbed scroll dimensions.
+
 ---
 
 ## 5. Risks and open questions

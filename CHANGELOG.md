@@ -2,6 +2,11 @@
 
 All notable changes to Eling are documented here. Follows [Keep a Changelog](https://keepachangelog.com/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Unreleased] - 2026-12-01
+
+### Changed
+- **Shell Jobs page**: a compact job list beside a full-height log viewer, search for jobs and for the loaded log, an Auto scroll switch that turns off when you scroll up, and a job list that refreshes on its own.
+
 ## [Unreleased] - 2026-11-27
 
 ### Added

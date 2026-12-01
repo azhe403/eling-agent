@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ShellJobsCard } from "./ShellJobsCard"
@@ -84,7 +84,7 @@ describe("ShellJobsCard", () => {
     render(<ShellJobsCard />)
     await selectJob()
 
-    expect(screen.getByText("4242")).toBeDefined()
+    expect(screen.getByText("PID 4242")).toBeDefined()
     expect(screen.getByText("Running")).toBeDefined()
 
     await act(async () => {
@@ -142,6 +142,125 @@ describe("ShellJobsCard", () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a", expect.objectContaining({ method: "DELETE" }))
+  })
+
+  it("filters the job list by command, PID or status", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+    const search = screen.getByRole("searchbox", { name: "Search jobs" })
+
+    for (const query of ["NPM RUN", "4242", "running"]) {
+      fireEvent.change(search, { target: { value: query } })
+      expect(screen.getByText("npm run dev")).toBeDefined()
+    }
+
+    fireEvent.change(search, { target: { value: "cargo" } })
+    expect(screen.queryByText("npm run dev")).toBeNull()
+    expect(screen.getByText("No jobs match.")).toBeDefined()
+  })
+
+  it("shows only the log lines that match the search, with a count", async () => {
+    const { container } = render(<ShellJobsCard />)
+    await selectJob()
+    const search = screen.getByRole("searchbox", { name: "Search log" })
+    const log = () => container.querySelector("pre")?.textContent
+
+    fireEvent.change(search, { target: { value: "LINE 2" } })
+    expect(log()).toBe("line 2")
+    expect(screen.getByText("1 of 2 lines")).toBeDefined()
+
+    fireEvent.change(search, { target: { value: "" } })
+    expect(log()).toBe("line 1\nline 2")
+    expect(screen.queryByText("1 of 2 lines")).toBeNull()
+  })
+
+  it("turns auto scroll off when scrolled up, on at the bottom, and jumps down when switched on", async () => {
+    const { container } = render(<ShellJobsCard />)
+    await selectJob()
+    const log = container.querySelector("pre")!
+    // jsdom has no layout: give the viewer a 100px window over 500px of log.
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 500 })
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 100 })
+    const toggle = screen.getByRole("switch", { name: "Auto scroll" })
+    const checked = () => toggle.getAttribute("aria-checked")
+    expect(checked()).toBe("true")
+
+    log.scrollTop = 50
+    fireEvent.scroll(log)
+    expect(checked()).toBe("false")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(log.scrollTop).toBe(50)
+
+    log.scrollTop = 400
+    fireEvent.scroll(log)
+    expect(checked()).toBe("true")
+
+    log.scrollTop = 50
+    fireEvent.scroll(log)
+    await act(async () => {
+      toggle.click()
+    })
+    expect(checked()).toBe("true")
+    expect(log.scrollTop).toBe(500)
+  })
+
+  async function nextListPoll() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100)
+    })
+  }
+
+  it("picks up added, changed and removed jobs without a reload", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+
+    currentJobs = [...currentJobs, { ...jobs[0], id: "b", command: "cargo watch", pid: 5151 }]
+    await nextListPoll()
+    expect(screen.getByText("cargo watch")).toBeDefined()
+
+    currentJobs = currentJobs.map((job) => (job.id === "b" ? { ...job, status: "Lost" } : job))
+    await nextListPoll()
+    expect(screen.getByText("Lost")).toBeDefined()
+
+    currentJobs = currentJobs.filter((job) => job.id !== "b")
+    await nextListPoll()
+    expect(screen.queryByText("cargo watch")).toBeNull()
+  })
+
+  it("drops the selection and its log when the selected job is removed elsewhere", async () => {
+    const { container } = render(<ShellJobsCard />)
+    await selectJob()
+
+    currentJobs = []
+    await nextListPoll()
+
+    expect(screen.getByText("Select a job to see its log")).toBeDefined()
+    expect(container.querySelector("pre")?.textContent).toBe("")
+    const tailCalls = () => apiFetch.mock.calls.filter(([url]) => String(url).includes("/log")).length
+    const before = tailCalls()
+    await nextListPoll()
+    expect(tailCalls()).toBe(before)
+  })
+
+  it("keeps refreshing the list while log polling is paused, and recovers after a failed poll", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+    await act(async () => {
+      screen.getByRole("switch", { name: "Pause" }).click()
+    })
+
+    const working = apiFetch.getMockImplementation()!
+    apiFetch.mockImplementation(() => Promise.reject(new Error("Backend is down.")))
+    await nextListPoll()
+    expect(screen.getByRole("alert").textContent).toContain("Backend is down.")
+
+    apiFetch.mockImplementation(working)
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Exited" }))
+    await nextListPoll()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByText("Exited")).toBeDefined()
   })
 
   it("renders an inline error for an unknown job instead of a toast", async () => {
