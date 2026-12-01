@@ -6,6 +6,8 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 
@@ -106,16 +108,11 @@ export function SpecBindingCard({ moduleName, spec, onChanged, onImport, onEdit 
 
         {spec.kind === "url" && (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                className="size-4 cursor-pointer"
-                checked={scheduled}
-                onChange={(e) => setScheduled(e.target.checked)}
-              />
+            <Label className="cursor-pointer font-normal">
+              <Switch className="cursor-pointer" checked={scheduled} onCheckedChange={setScheduled} />
               Auto reimport
-            </label>
-            <label className="flex items-center gap-2">
+            </Label>
+            <Label className="font-normal">
               every
               <Input
                 type="number"
@@ -127,7 +124,7 @@ export function SpecBindingCard({ moduleName, spec, onChanged, onImport, onEdit 
                 onChange={(e) => setIntervalValue(e.target.value)}
               />
               minutes
-            </label>
+            </Label>
             <Button
               size="sm"
               variant="outline"

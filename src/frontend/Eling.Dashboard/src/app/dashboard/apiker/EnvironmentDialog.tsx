@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -12,6 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 
 import type { ApikerEnvironment, ApikerHeader } from "./apiker-client"
 
@@ -90,36 +93,35 @@ export function EnvironmentDialog({ moduleId, environment, environments, onClose
         </DialogHeader>
         <form id="apiker-environment" className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void submit() }}>
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
-          <label htmlFor="apiker-env-name" className="text-xs text-muted-foreground">Name</label>
+          <Label htmlFor="apiker-env-name" className="text-xs font-normal text-muted-foreground">Name</Label>
           <Input id="apiker-env-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="dev" />
-          <label htmlFor="apiker-env-url" className="text-xs text-muted-foreground">Base URL</label>
+          <Label htmlFor="apiker-env-url" className="text-xs font-normal text-muted-foreground">Base URL</Label>
           <Input
             id="apiker-env-url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="https://api.example.com/v1"
           />
-          <label htmlFor="apiker-env-headers" className="text-xs text-muted-foreground">
+          <Label htmlFor="apiker-env-headers" className="text-xs font-normal text-muted-foreground">
             Default headers (optional, one &quot;Name: value&quot; per line, stored as plain text)
-          </label>
-          <textarea
+          </Label>
+          <Textarea
             id="apiker-env-headers"
             rows={3}
-            className="rounded-md border bg-background p-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="font-mono md:text-xs"
             value={headerText}
             onChange={(e) => setHeaderText(e.target.value)}
           />
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 cursor-pointer"
+          <Label className="cursor-pointer font-normal">
+            <Checkbox
+              className="cursor-pointer"
               checked={isDefault}
               // The server keeps one default per module, so it is moved, not cleared.
               disabled={environments.length === 0 || environment?.isDefault === true}
-              onChange={(e) => setIsDefault(e.target.checked)}
+              onCheckedChange={setIsDefault}
             />
             Default for this module
-          </label>
+          </Label>
         </form>
         <DialogFooter>
           <Button variant="outline" className="cursor-pointer" onClick={onClose}>Cancel</Button>

@@ -2,6 +2,9 @@
 
 import { ChevronDown, ChevronRight, Folder } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+
 import type { ApikerRequest } from "./apiker-client"
 
 type FolderNode = {
@@ -52,33 +55,34 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
         const open = openFolders.has(key)
         const Chevron = open ? ChevronDown : ChevronRight
         return (
-          <div key={key} className="flex flex-col gap-1">
-            <button
-              className="flex shrink-0 cursor-pointer items-center gap-1 rounded py-1 pr-2 text-left text-xs hover:bg-accent"
+          <Collapsible key={key} open={open} onOpenChange={() => onToggle(key)} className="flex flex-col gap-1">
+            <CollapsibleTrigger
+              render={<Button variant="ghost" size="sm" />}
+              className="w-full shrink-0 cursor-pointer justify-start gap-1 pr-2 font-normal"
               style={{ paddingLeft: left }}
-              aria-expanded={open}
               title={folder.name}
-              onClick={() => onToggle(key)}
             >
               <Chevron className="size-3 shrink-0" aria-hidden="true" />
               <Folder className="size-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{folder.name}</span>
               <span className="ml-auto pl-2 tabular-nums text-muted-foreground">{folder.total}</span>
-            </button>
-            {open && render(folder, left + INDENT)}
-          </div>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-1">{render(folder, left + INDENT)}</CollapsibleContent>
+          </Collapsible>
         )
       })}
       {node.requests.map((request) => (
-        <button
+        <Button
           key={request.id}
-          className="shrink-0 cursor-pointer truncate rounded py-0.5 pr-2 text-left text-xs text-muted-foreground hover:bg-accent"
+          variant="ghost"
+          size="xs"
+          className="w-full shrink-0 cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
           style={{ paddingLeft: left + (node.path ? 4 : 0) }}
           title={request.name}
           onClick={() => onOpen(request)}
         >
-          {request.name}
-        </button>
+          <span className="truncate">{request.name}</span>
+        </Button>
       ))}
     </>
   )

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, Send } from "lucide-react"
+import { ChevronDown, ChevronRight, Send, X } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
@@ -15,6 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import {
@@ -31,6 +33,7 @@ import { EditModuleDialog } from "./EditModuleDialog"
 import { EnvironmentCard } from "./EnvironmentCard"
 import { availableEnvironments, effectiveEnvironment, findEnvironment, requestUrl } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
+import { ParentSelect } from "./ParentSelect"
 import { RequestTree } from "./RequestTree"
 import { SpecBindingCard } from "./SpecBindingCard"
 
@@ -303,14 +306,16 @@ export function Apiker() {
               Scratchpad ({scratchpad.length})
             </Button>
             {scratchpad.map((entry) => (
-              <button
+              <Button
                 key={entry.id}
-                className="shrink-0 cursor-pointer truncate rounded px-2 py-0.5 pl-5 text-left text-xs text-muted-foreground hover:bg-accent"
+                variant="ghost"
+                size="xs"
+                className="w-full shrink-0 cursor-pointer justify-start pl-5 font-normal text-muted-foreground"
                 title={entry.name}
                 onClick={() => openTab(entry.id, entry.name, null)}
               >
-                {entry.name}
-              </button>
+                <span className="truncate">{entry.name}</span>
+              </Button>
             ))}
             {flatten(tree, collapsedModules).map(({ node, depth }) => {
               const requests = requestsByModule[node.id] ?? []
@@ -321,24 +326,29 @@ export function Apiker() {
                 <div key={node.id} className="flex flex-col gap-1">
                   <div className="flex shrink-0 items-center" style={{ paddingLeft: depth * 16 }}>
                     {collapsible ? (
-                      <button
-                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-accent"
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0 cursor-pointer"
                         aria-expanded={!collapsed}
                         aria-label={`${collapsed ? "Expand" : "Collapse"} ${node.name}`}
                         onClick={() => toggleModule(node.id)}
                       >
                         <Chevron className="size-3.5" aria-hidden="true" />
-                      </button>
+                      </Button>
                     ) : (
                       <span className="size-7 shrink-0" aria-hidden="true" />
                     )}
-                    <button
-                      className={`min-w-0 flex-1 cursor-pointer truncate rounded px-1 py-1 text-left text-sm hover:bg-accent ${selected === node.id ? "bg-accent" : ""}`}
+                    <Button
+                      variant={selected === node.id ? "secondary" : "ghost"}
+                      size="sm"
+                      className="min-w-0 flex-1 cursor-pointer justify-start px-1 font-normal"
+                      aria-current={selected === node.id ? "true" : undefined}
                       title={node.name}
                       onClick={() => setSelected(node.id)}
                     >
-                      {node.name}
-                    </button>
+                      <span className="truncate">{node.name}</span>
+                    </Button>
                   </div>
                   {!collapsed && (
                     <RequestTree
@@ -398,55 +408,52 @@ export function Apiker() {
             <p className="text-sm text-muted-foreground">No endpoint open. Pick one from the list.</p>
           )}
 
-          {openTabs.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Open endpoints">
-              {openTabs.map((tab) => (
-                <div
-                  key={tab.id}
-                  className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${activeTab?.id === tab.id ? "bg-accent" : ""}`}
-                >
-                  <button
-                    role="tab"
-                    aria-selected={activeTab?.id === tab.id}
-                    className="cursor-pointer truncate max-w-56"
-                    title={tab.name}
-                    onClick={() => setActiveTabId(tab.id)}
-                  >
-                    {tab.name}
-                  </button>
-                  <button
-                    aria-label={`Close ${tab.name}`}
-                    className="cursor-pointer text-muted-foreground hover:text-foreground"
-                    onClick={() => closeTab(tab.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
           {activeTab && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="truncate">{activeTab.name}</CardTitle>
-                <CardDescription>
-                  {activeTab.moduleId
-                    ? `Module: ${flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId}`
-                    : "Scratchpad"}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col items-start gap-2">
-                {activeStep && (
-                  activeUrl
-                    ? <p className="break-all font-mono text-xs">{activeStep.method} {activeUrl}</p>
-                    : <p className="text-sm text-destructive">
-                        No base URL for this request. Add one in the module&apos;s Base URL card.
-                      </p>
-                )}
-                <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>
-              </CardContent>
-            </Card>
+            <Tabs value={activeTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
+              <TabsList
+                aria-label="Open endpoints"
+                className="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto"
+              >
+                {openTabs.map((tab) => (
+                  <div key={tab.id} className="flex items-center">
+                    <TabsTrigger value={tab.id} className="h-6 cursor-pointer text-xs" title={tab.name}>
+                      <span className="max-w-56 truncate">{tab.name}</span>
+                    </TabsTrigger>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="cursor-pointer"
+                      aria-label={`Close ${tab.name}`}
+                      onClick={() => closeTab(tab.id)}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  </div>
+                ))}
+              </TabsList>
+              <TabsContent value={activeTab.id} className="mt-2">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="truncate">{activeTab.name}</CardTitle>
+                    <CardDescription>
+                      {activeTab.moduleId
+                        ? `Module: ${flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId}`
+                        : "Scratchpad"}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col items-start gap-2">
+                    {activeStep && (
+                      activeUrl
+                        ? <p className="break-all font-mono text-xs">{activeStep.method} {activeUrl}</p>
+                        : <p className="text-sm text-destructive">
+                            No base URL for this request. Add one in the module&apos;s Base URL card.
+                          </p>
+                    )}
+                    <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
           )}
 
           <Card>
@@ -482,25 +489,20 @@ export function Apiker() {
           </DialogHeader>
           <div className="grid gap-2">
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <label htmlFor="apiker-new-module-name" className="text-xs text-muted-foreground">Name</label>
+            <Label htmlFor="apiker-new-module-name" className="text-xs font-normal text-muted-foreground">Name</Label>
             <Input
               id="apiker-new-module-name"
               value={newModule}
               onChange={(e) => setNewModule(e.target.value)}
               placeholder="Order"
             />
-            <label htmlFor="apiker-new-module-parent" className="text-xs text-muted-foreground">Parent</label>
-            <select
+            <Label htmlFor="apiker-new-module-parent" className="text-xs font-normal text-muted-foreground">Parent</Label>
+            <ParentSelect
               id="apiker-new-module-parent"
-              className="h-9 cursor-pointer rounded border bg-background p-2 text-sm"
-              value={newModuleParent ?? ""}
-              onChange={(e) => setNewModuleParent(e.target.value === "" ? null : e.target.value)}
-            >
-              <option value="">Root</option>
-              {flatten(tree).map(({ node, depth }) => (
-                <option key={node.id} value={node.id}>{"\u00a0\u00a0".repeat(depth)}{node.name}</option>
-              ))}
-            </select>
+              options={flatten(tree).map(({ node, depth }) => ({ id: node.id, name: node.name, depth }))}
+              value={newModuleParent}
+              onChange={setNewModuleParent}
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setModuleDialogOpen(false)} className="cursor-pointer">Cancel</Button>
@@ -519,14 +521,14 @@ export function Apiker() {
           </DialogHeader>
           <div className="grid gap-2">
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <label htmlFor="apiker-curl-name" className="text-xs text-muted-foreground">Scratch name</label>
+            <Label htmlFor="apiker-curl-name" className="text-xs font-normal text-muted-foreground">Scratch name</Label>
             <Input
               id="apiker-curl-name"
               value={curlName}
               onChange={(e) => setCurlName(e.target.value)}
               placeholder="lint"
             />
-            <label htmlFor="apiker-curl-command" className="text-xs text-muted-foreground">curl command</label>
+            <Label htmlFor="apiker-curl-command" className="text-xs font-normal text-muted-foreground">curl command</Label>
             <Input
               id="apiker-curl-command"
               value={curlCommand}
@@ -553,21 +555,21 @@ export function Apiker() {
           </DialogHeader>
           <div className="grid gap-2">
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <label htmlFor="apiker-spec-name" className="text-xs text-muted-foreground">Spec name</label>
+            <Label htmlFor="apiker-spec-name" className="text-xs font-normal text-muted-foreground">Spec name</Label>
             <Input
               id="apiker-spec-name"
               value={openApiName}
               onChange={(e) => setOpenApiName(e.target.value)}
               placeholder="payment-api"
             />
-            <label htmlFor="apiker-spec-url" className="text-xs text-muted-foreground">URL openapi.json</label>
+            <Label htmlFor="apiker-spec-url" className="text-xs font-normal text-muted-foreground">URL openapi.json</Label>
             <Input
               id="apiker-spec-url"
               value={openApiUrl}
               onChange={(e) => setOpenApiUrl(e.target.value)}
               placeholder="https://.../openapi.json"
             />
-            <label htmlFor="apiker-spec-file" className="text-xs text-muted-foreground">File .json</label>
+            <Label htmlFor="apiker-spec-file" className="text-xs font-normal text-muted-foreground">File .json</Label>
             <Input
               id="apiker-spec-file"
               type="file"

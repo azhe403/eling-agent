@@ -12,13 +12,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 import { apikerApi, type ApikerModule, type ApikerNode } from "./apiker-client"
-
-type Option = { id: string; name: string; depth: number }
+import { ParentSelect, type ParentOption } from "./ParentSelect"
 
 // A module cannot move under itself or its own subtree, so that branch is left out.
-function parentOptions(nodes: ApikerNode[], excludedId: string, depth = 0): Option[] {
+function parentOptions(nodes: ApikerNode[], excludedId: string, depth = 0): ParentOption[] {
   return nodes.flatMap((node) =>
     node.id === excludedId
       ? []
@@ -35,7 +35,7 @@ type Props = {
 /** Mounted only while open, so the fields always start from the current module. */
 export function EditModuleDialog({ module, tree, onClose, onSaved }: Props) {
   const [name, setName] = useState(module.name)
-  const [parentId, setParentId] = useState(module.parentId ?? "")
+  const [parentId, setParentId] = useState(module.parentId)
   const [description, setDescription] = useState(module.description ?? "")
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -48,7 +48,7 @@ export function EditModuleDialog({ module, tree, onClose, onSaved }: Props) {
     setSaving(true)
     setFailure(null)
     try {
-      await apikerApi.updateModule(module.id, name.trim(), parentId || null, description.trim() || null)
+      await apikerApi.updateModule(module.id, name.trim(), parentId, description.trim() || null)
       await onSaved()
       onClose()
     } catch (e) {
@@ -72,25 +72,18 @@ export function EditModuleDialog({ module, tree, onClose, onSaved }: Props) {
           onSubmit={(e) => { e.preventDefault(); void save() }}
         >
           {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
-          <label htmlFor="apiker-edit-module-name" className="text-xs text-muted-foreground">Name</label>
+          <Label htmlFor="apiker-edit-module-name" className="text-xs font-normal text-muted-foreground">Name</Label>
           <Input id="apiker-edit-module-name" value={name} onChange={(e) => setName(e.target.value)} />
-          <label htmlFor="apiker-edit-module-parent" className="text-xs text-muted-foreground">Parent</label>
-          <select
+          <Label htmlFor="apiker-edit-module-parent" className="text-xs font-normal text-muted-foreground">Parent</Label>
+          <ParentSelect
             id="apiker-edit-module-parent"
-            className="h-9 cursor-pointer rounded border bg-background p-2 text-sm"
+            options={parentOptions(tree, module.id)}
             value={parentId}
-            onChange={(e) => setParentId(e.target.value)}
-          >
-            <option value="">Root</option>
-            {parentOptions(tree, module.id).map((option) => (
-              <option key={option.id} value={option.id}>
-                {"  ".repeat(option.depth)}{option.name}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="apiker-edit-module-description" className="text-xs text-muted-foreground">
+            onChange={setParentId}
+          />
+          <Label htmlFor="apiker-edit-module-description" className="text-xs font-normal text-muted-foreground">
             Description (optional)
-          </label>
+          </Label>
           <Input
             id="apiker-edit-module-description"
             value={description}
