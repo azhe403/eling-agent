@@ -1,0 +1,50 @@
+# Apiker Module Spec Binding Design Specification
+
+- **Date:** 2026-12-01
+- **Status:** Approved (2026-12-01), implemented
+- **Target Projects:** `Eling.Backend`, `tests/Eling.Backend.Tests`, `src/frontend/Eling.Dashboard`
+- **Extends:** `docs/superpowers/specs/2026-11-30-apiker-design.md`. This spec replaces its rule that a re-import only replaces requests owned by one spec source.
+
+---
+
+## 1. Intent
+
+A module is bound to one OpenAPI document so it can be reimported at any time. Before this change the URL was stored but never shown, every import added another binding (a module ended up with twice as many requests as its document had operations), every refresh issued new request ids, and a failed refresh did not say why.
+
+**Non-goals:** folder grouping by tag, authentication for fetching a spec, and a stored history of past imports.
+
+## 2. Approaches
+
+1. **One binding per module, merge on reimport (chosen).** Importing again replaces the binding; requests are matched by operation id so ids survive.
+2. **Several bindings per module.** Allows combining documents, but needs a way to tell them apart and keeps the duplicate-import trap.
+3. **Reimport as a plain second import.** No new rules, but ids change every time and open tabs and agent references break.
+
+The user chose approach 1 and asked for scheduled reimport controls in the dashboard as part of it.
+
+## 3. Behavior
+
+| On reimport | Result |
+|---|---|
+| Operation still present | Updated in place; request id and creation time kept |
+| Operation added or removed | Request added or removed; open tabs follow |
+| Duplicates left by earlier imports | Collapsed to one set; the first copy keeps its id |
+| Manual requests, environments, Scratchpad | Untouched |
+| Fetch or parse failure | Data unchanged; the reason is stored on the binding and shown |
+| Module rebound while a fetch is running | The stale document is discarded |
+| Schedule edited while a fetch is running | The edit is kept |
+
+- Importing from another URL keeps the schedule. Binding to a file turns it off, and reimporting a file means choosing the file again.
+- Host rules apply to scheduled runs only. A reimport the user asks for behaves like the first import.
+- The minimum schedule interval is 60 minutes.
+- Environments are seeded from `servers` only when the module has none, for both URL and file imports.
+
+## 4. Known limits
+
+- Operations are matched by operation id, or by `METHOD /path` when the document has none. Renaming that key in the document produces a new request id.
+- Scheduled fetches check the host rules against the bound URL; redirects followed by the HTTP client are not checked again.
+
+## 5. Verification
+
+- Targeted backend tests for the binding, merge, failure, concurrency and scheduler rules, plus the repository convention tests.
+- Browser run against a locally served document: bind, reimport after removing and adding an operation, a failing fetch, and saving a schedule, at 1640px and 390px widths.
+- A scheduled run firing on its real timer was not observed; the scheduler is covered by a test that calls its due-run entry point.

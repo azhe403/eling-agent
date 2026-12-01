@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
+- **Apiker module spec binding**: each module is bound to one OpenAPI source with a Reimport action and optional scheduled reimport in the dashboard. Reimport keeps request ids, collapses duplicates left by earlier imports, leaves data intact on failure and shows the reason. Design: `docs/superpowers/specs/2026-12-01-apiker-spec-binding-design.md`.
 - **Apiker core model and module tree rules**: typed records for modules, requests, environments, spec sources, scratchpad entries, config and run results, plus parent validation that refuses cycles and depth above ten. Design: `docs/superpowers/specs/2026-11-30-apiker-design.md`.
 - **Apiker persistence and config stores**: user-scope index with atomic writes, stamp-based cross-process refresh, corrupt-file fallback and blank-rule sanitize, plus HTTP/host defaults of 30 s, 256 KB and five redirects.
 - **Apiker import, execution and agent tools**: curl and OpenAPI 3.x JSON importers, module tree, environment inheritance, capped HTTP executor with per-hop host rules and cross-host credential stripping, five `apiker_*` MCP tools that expose ids and names only, and a dashboard page for modules, requests, curl import and a run console. Design: `docs/superpowers/specs/2026-11-30-apiker-design.md`.
