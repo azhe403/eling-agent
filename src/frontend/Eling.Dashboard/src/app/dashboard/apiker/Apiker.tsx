@@ -33,7 +33,7 @@ export function Apiker() {
   const [tree, setTree] = useState<ApikerNode[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [scratchpad, setScratchpad] = useState<ApikerScratchEntry[]>([])
-  const [requests, setRequests] = useState<ApikerRequest[]>([])
+  const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
   const [environments, setEnvironments] = useState<ApikerEnvironment[]>([])
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
@@ -55,6 +55,16 @@ export function Apiker() {
       const [nodes, entries] = await Promise.all([apikerApi.tree(), apikerApi.scratchpad()])
       setTree(nodes)
       setScratchpad(entries)
+      const ids = flatten(nodes).map(({ node }) => node.id)
+      const details = await Promise.all(ids.map(async (id) => {
+        try {
+          const detail = await apikerApi.moduleDetail(id)
+          return [id, detail.requests] as const
+        } catch {
+          return [id, []] as const
+        }
+      }))
+      setRequestsByModule(Object.fromEntries(details))
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load Apiker")
     }
@@ -68,7 +78,7 @@ export function Apiker() {
   useEffect(() => {
     if (selected === null) return
     void apikerApi.moduleDetail(selected)
-      .then((detail) => { setRequests(detail.requests); setEnvironments(detail.environments) })
+      .then((detail) => setEnvironments(detail.environments))
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load module"))
   }, [selected])
 
@@ -129,6 +139,8 @@ export function Apiker() {
     }
   }
 
+  const requests = selected ? (requestsByModule[selected] ?? []) : []
+
   const run = async (requestId: string) => {
     const parsed: Record<string, string> = {}
     for (const pair of query.split("&").filter(Boolean)) {
@@ -151,19 +163,31 @@ export function Apiker() {
             <CardTitle className="flex items-center gap-2"><Send className="size-4" /> Modules</CardTitle>
             <CardDescription>Pick a module to see its requests and environments.</CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
+          <CardContent className="flex max-h-[calc(100vh-8rem)] flex-col gap-2 overflow-y-auto">
             <Button variant="outline" onClick={() => setSelected(null)} className="cursor-pointer">
               Scratchpad ({scratchpad.length})
             </Button>
             {flatten(tree).map(({ node, depth }) => (
-              <button
-                key={node.id}
-                className={`cursor-pointer rounded px-2 py-1 text-left text-sm hover:bg-accent ${selected === node.id ? "bg-accent" : ""}`}
-                style={{ paddingLeft: 8 + depth * 16 }}
-                onClick={() => setSelected(node.id)}
-              >
-                {node.name}
-              </button>
+              <div key={node.id} className="flex flex-col gap-1">
+                <button
+                  className={`cursor-pointer rounded px-2 py-1 text-left text-sm hover:bg-accent ${selected === node.id ? "bg-accent" : ""}`}
+                  style={{ paddingLeft: 8 + depth * 16 }}
+                  onClick={() => setSelected(node.id)}
+                >
+                  {node.name}
+                </button>
+                {(requestsByModule[node.id] ?? []).map((req) => (
+                  <button
+                    key={req.id}
+                    className="cursor-pointer truncate rounded px-2 py-0.5 text-left text-xs text-muted-foreground hover:bg-accent"
+                    style={{ paddingLeft: 8 + depth * 16 + 12 }}
+                    title={req.name}
+                    onClick={() => { setSelected(node.id); void run(req.id) }}
+                  >
+                    {req.name}
+                  </button>
+                ))}
+              </div>
             ))}
             <Button
               variant="outline"
@@ -251,7 +275,7 @@ export function Apiker() {
             </Card>
           )}
 
-          {environments.length > 0 && (
+          {selected !== null && environments.length > 0 && (
             <Card>
               <CardHeader><CardTitle>Environments</CardTitle></CardHeader>
               <CardContent className="text-sm">
