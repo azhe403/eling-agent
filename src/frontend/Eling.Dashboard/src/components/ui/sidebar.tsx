@@ -131,14 +131,14 @@ function SidebarProvider({
         _setOpen(openState)
       }
 
-      // Keep the persisted preference in sync so it carries over when leaving
-      // the collapsed context (and across reloads).
-      if (!setOpenProp) _setOpen(openState)
-
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
       try {
-        localStorage.setItem("eling_sidebar_state", String(openState))
+        // While the sidebar starts collapsed, a toggle is temporary: saving it
+        // would change how every other page looks once the user leaves.
+        if (!startsCollapsed) {
+          // This sets the cookie to keep the sidebar state.
+          document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+          localStorage.setItem("eling_sidebar_state", String(openState))
+        }
         if (openState) {
           document.documentElement.removeAttribute("data-sidebar-collapsed")
         } else {

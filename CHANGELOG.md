@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
+- **Sidebar auto-collapse on Apiker**: like Databases, the Apiker page always starts with the app sidebar collapsed. Toggling it on either page is now temporary, so other pages keep the saved preference.
 - **Apiker base URL management**: add, edit, delete and set the default environment (base URL and headers) per module, with inheritance shown and the effective URL previewed on each open endpoint. Environment names must be unique within a module.
 - **Apiker collapsible modules**: collapse a module in the sidebar to hide its endpoints, folders and child modules; the state is remembered.
 - **Apiker module editing**: rename a module, change its parent or description from the dashboard. OpenAPI import is now only offered from a selected module, and the Apiker JSON files are written indented.

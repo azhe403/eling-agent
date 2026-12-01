@@ -67,6 +67,12 @@ This delivers the environment editor required by §3.8 of the 2026-11-30 spec, w
 - Known gap: a `Content-Type` default header is still not applied by the request executor.
 - Checked in the browser against a local echo server: an environment on a parent module was inherited by a child, and a run reached the joined path with the header.
 
+### 3.4 Page layout (added 2026-12-01)
+
+- The Apiker page, like Databases, always starts with the app sidebar collapsed. It can be expanded while on the page.
+- Toggling the sidebar while it starts collapsed (these routes, or a viewport under 1024px) is no longer saved, so other pages return to the saved preference.
+- Checked in the browser with in-app navigation, from both an open and a collapsed preference.
+
 ## 4. Known limits
 
 - Operations are matched by operation id, or by `METHOD /path` when the document has none. Renaming that key in the document produces a new request id.

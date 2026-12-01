@@ -11,9 +11,10 @@ import { COMPACT_BREAKPOINT } from "@/lib/constants"
 export const SIDEBAR_STORAGE_KEY = "eling_sidebar_state"
 
 // Routes whose sidebar always starts collapsed, whatever the viewport width and
-// whatever the user last chose. The databases page renders wide tables, and
-// the room those tables need is worth more than the nav labels.
-export const COLLAPSED_ROUTES = ["/dashboard/databases"]
+// whatever the user last chose. These pages are workspaces with wide content
+// (database tables, the Apiker tree and responses), and that room is worth more
+// than the nav labels.
+export const COLLAPSED_ROUTES = ["/dashboard/databases", "/dashboard/apiker"]
 
 // True when the pathname belongs to a route that starts with the sidebar
 // collapsed. The inline pre-paint script runs the same check, so the layout the
