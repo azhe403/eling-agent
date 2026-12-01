@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text.Json;
 using Eling.Backend.Apiker;
 using Eling.Backend.Bootstrap;
 using Eling.Core.Apiker;
@@ -48,6 +49,39 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         Assert.Equal("Root", Assert.Single(tree!).Name);
         Assert.Equal("Child", Assert.Single(Assert.Single(tree!).Children).Name);
         Assert.Equal(root.Id, child.ParentId);
+    }
+
+    [Fact]
+    public async Task ImportOpenApi_File_CreatesSpecAndRequest()
+    {
+        var module = await CreateModule("SpecModule", null);
+        const string json = """
+            {
+              "openapi": "3.0.3",
+              "info": { "title": "Verify API", "version": "1.0.0" },
+              "servers": [{ "url": "https://api.example.com/v1" }],
+              "paths": {
+                "/ping": { "get": { "operationId": "verifyPing", "responses": { "200": { "description": "ok" } } } }
+              }
+            }
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("verify-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "openapi.json");
+
+        var response = await _client!.PostAsync($"/api/apiker/modules/{module.Id}/import/openapi", form);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var spec = await response.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson);
+        Assert.NotNull(spec);
+        Assert.Equal(1, spec!.OperationCount);
+        var detail = await _client.GetFromJsonAsync<JsonElement>(
+            $"/api/apiker/modules/{module.Id}", WebJson);
+        var requests = detail.GetProperty("requests");
+        Assert.Equal(1, requests.GetArrayLength());
+        Assert.Equal("verifyPing", requests[0].GetProperty("name").GetString());
     }
 
     [Fact]

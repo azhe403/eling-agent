@@ -43,8 +43,7 @@ public static class ApikerImportService
         store.Update(current =>
         {
             var now = DateTimeOffset.UtcNow;
-            var existing = current.SpecSources.FirstOrDefault(s => s.Id == spec.Id) ?? spec;
-            var updated = existing with
+            var updated = spec with
             {
                 Title = imported.Title,
                 Version = imported.Version,
@@ -78,7 +77,11 @@ public static class ApikerImportService
 
             return current with
             {
-                SpecSources = current.SpecSources.Select(s => s.Id == spec.Id ? updated : s).ToList(),
+                // A first import hands us a spec that is not in the snapshot yet;
+                // a refresh hands us one that is. Keep both paths identical.
+                SpecSources = current.SpecSources.Any(s => s.Id == spec.Id)
+                    ? current.SpecSources.Select(s => s.Id == spec.Id ? updated : s).ToList()
+                    : [.. current.SpecSources, updated],
                 Requests = current.Requests.Where(r => r.SpecSourceId != spec.Id).Concat(generated).ToList(),
             };
         });
