@@ -1,0 +1,88 @@
+"use client"
+
+import { useEffect, useRef } from "react"
+import { X } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "@/lib/utils"
+
+import { MethodLabel } from "./MethodLabel"
+
+type Props = {
+  tabs: Array<{ id: string; name: string }>
+  activeId: string
+  onClose: (id: string) => void
+}
+
+/** One scrolling row of open endpoints. Must be rendered inside Tabs. */
+export function EndpointTabList({ tabs, activeId, onClose }: Props) {
+  const list = useRef<HTMLDivElement>(null)
+
+  // The scrollbar is hidden, so a plain mouse wheel moves the strip sideways.
+  // Attached by hand because React's wheel handler cannot stop the page scroll.
+  useEffect(() => {
+    const strip = list.current
+    if (!strip) return
+    const onWheel = (event: WheelEvent) => {
+      if (strip.scrollWidth <= strip.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      event.preventDefault()
+      strip.scrollLeft += event.deltaY
+    }
+    strip.addEventListener("wheel", onWheel, { passive: false })
+    return () => strip.removeEventListener("wheel", onWheel)
+  }, [])
+
+  // Opening from the sidebar may activate a tab that is scrolled out of sight.
+  // Only the strip is scrolled, never the page.
+  useEffect(() => {
+    const strip = list.current
+    const item = strip?.querySelector<HTMLElement>("[data-current=true]")
+    if (!strip || !item) return
+    const box = strip.getBoundingClientRect()
+    const target = item.getBoundingClientRect()
+    if (target.left < box.left) strip.scrollLeft -= box.left - target.left
+    else if (target.right > box.right) strip.scrollLeft += target.right - box.right
+  }, [activeId, tabs.length])
+
+  return (
+    <TabsList
+      ref={list}
+      variant="line"
+      aria-label="Open endpoints"
+      className="w-full justify-start gap-0 overflow-x-auto overflow-y-hidden border-b p-0 [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-10"
+    >
+      {tabs.map((tab) => {
+        const active = tab.id === activeId
+        return (
+          <div
+            key={tab.id}
+            data-current={active}
+            className={cn(
+              "flex h-full shrink-0 items-center gap-0.5 border-b-2 pr-1",
+              active ? "border-foreground bg-muted/50" : "border-transparent hover:bg-muted/30",
+            )}
+          >
+            <TabsTrigger
+              value={tab.id}
+              className="h-full max-w-72 flex-none cursor-pointer rounded-none px-2.5 text-xs font-normal after:hidden"
+              title={tab.name}
+              aria-label={tab.name}
+            >
+              <MethodLabel name={tab.name} />
+            </TabsTrigger>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="cursor-pointer text-muted-foreground"
+              aria-label={`Close ${tab.name}`}
+              onClick={() => onClose(tab.id)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+        )
+      })}
+    </TabsList>
+  )
+}

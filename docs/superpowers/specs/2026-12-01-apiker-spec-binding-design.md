@@ -60,8 +60,10 @@ The user requires an import to keep the document's folder structure.
 
 This delivers the environment editor required by §3.8 of the 2026-11-30 spec, which had not been built.
 
-- A **Base URL** button in the page header, left of the environment dropdown, opens a dialog for the module selected in the sidebar (named in the title). It replaces the earlier inline card. On narrow screens the button is icon-only. It is hidden when no module is selected.
-- The dialog says which environment runs use, and from which ancestor when inherited. It lists the module's own environments with add, edit, set default and delete (with confirmation), each in a nested dialog. Inherited ones are edited on their owner.
+- An **Environments** button (hamburger icon, no text) in the page header, left of the environment dropdown, opens an **Environments** dialog for the module selected in the sidebar (named in the title). It replaces the earlier inline card. It is hidden when no module is selected.
+- The dialog has two panes (stacked on narrow screens): the module's own environments plus **New environment** on the left, and the form for the chosen one on the right. The default is preselected. Setting the default is the form's checkbox followed by Save; Delete is in the form and asks for confirmation.
+- Switching entry or closing the dialog with unsaved edits asks before discarding them.
+- A module without its own environments gets an empty form and a note naming the inherited environment and its owner. Inherited ones are edited on their owner.
 - The dropdown follows the open endpoint's module while the button follows the sidebar selection, so they can refer to different modules.
 - An environment has a name, a base URL and optional default headers, entered one `Name: value` per line.
 - The server now refuses blank names and names that repeat within a module, ignoring case.
@@ -82,6 +84,28 @@ This delivers the environment editor required by §3.8 of the 2026-11-30 spec, w
 - The choice is by name, applies to every module that has that name, and is remembered in the browser. A module without it shows and uses its default.
 - Choosing does not change the module default, so agent runs are unaffected. The page sends a name only when the module has it.
 - Checked in the browser against a local echo server: switching changed the previewed URL, the path and headers received, and nothing in the saved default.
+
+### 3.6 Endpoint tabs (added 2026-12-01)
+
+- Open endpoints form one row above the request card. The method is coloured and the path is shortened before its last segment, with the full name as tooltip and accessible label.
+- The row scrolls sideways without a visible scrollbar; the mouse wheel moves it, and activating a tab scrolls it into view.
+- The first shadcn version rendered the row beside the card: the generated `tabs.tsx` used `data-horizontal:` variants while Base UI sets `data-orientation`. `tabs.tsx` now selects on `data-orientation`. It had passed DOM-only checks, so layout changes need a visual check.
+
+### 3.7 Module dialog (added 2026-12-01)
+
+- The inline module card is replaced by a dialog behind a **Module** button in the header (icon-only on narrow screens), for the module selected in the sidebar. Where earlier sections mention the module or binding card, this dialog is meant; OpenAPI import is still offered only from a selected module.
+- While the last import has failed, the button carries a red dot with a matching tooltip and screen-reader text, so the failure stays visible with the dialog closed.
+- It holds the source, operation count, last run and error, Reimport, Change source, the schedule, and Edit module. Save schedule is disabled until the schedule changes.
+- Change source, Import OpenAPI and Edit module close this dialog before opening their own.
+
+### 3.8 Request and response panels (added 2026-12-01)
+
+- An open endpoint is one panel: caption, method with the URL exactly as it will be sent, **Send**, then path parameters, query parameters and, for POST, PUT, PATCH, DELETE or a stored body, a multi-line body. It replaces the shared **Run inputs** card.
+- Inputs, the response and the sending state belong to a tab. They are not saved, and closing the tab drops them. A late response lands on its own tab.
+- Send is disabled while a path parameter is blank, while there is no base URL, and while that tab is sending.
+- The response panel shows status and reason, duration, the body (JSON indented and wrapped) and the headers; a failure shows its reason.
+- Server: `variables` also fill `{name}` path parameters, URL-encoded. A query value left as `{{name}}` is dropped. `Content-Type` and other content headers are sent on the body; without one, a body that parses as a JSON object or array is sent as `application/json`, otherwise `text/plain`. Credential headers are removed on a cross-host redirect in any letter case.
+- Found by running the feature against a local echo server; before this, path parameters and `{{name}}` text reached the server literally and a configured `Content-Type` was silently lost.
 
 ## 4. Known limits
 

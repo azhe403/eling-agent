@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Plus } from "lucide-react"
 
 import {
   AlertDialog,
@@ -17,14 +18,16 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 
 import { apikerApi, type ApikerEnvironment } from "./apiker-client"
-import { EnvironmentDialog } from "./EnvironmentDialog"
+import { EnvironmentForm, type EnvironmentDraft } from "./EnvironmentForm"
 import type { EffectiveEnvironment } from "./environments"
+
+// Environment ids are generated with an "env-" prefix, so this cannot collide.
+const NEW = "new"
 
 type Props = {
   moduleId: string
@@ -38,7 +41,7 @@ type Props = {
   onChanged: () => Promise<void>
 }
 
-/** Mounted only while open. The add, edit and delete prompts nest inside it. */
+/** Mounted only while open. The list on the left picks what the form on the right edits. */
 export function BaseUrlDialog({
   moduleId,
   moduleName,
@@ -48,85 +51,119 @@ export function BaseUrlDialog({
   onClose,
   onChanged,
 }: Props) {
-  const [editing, setEditing] = useState<ApikerEnvironment | "new" | null>(null)
+  const [selectedId, setSelectedId] = useState(
+    () => (environments.find((e) => e.isDefault) ?? environments[0])?.id ?? NEW)
+  const [dirty, setDirty] = useState(false)
+  /** What to do once the user agrees to drop unsaved edits. */
+  const [pending, setPending] = useState<(() => void) | null>(null)
   const [deleting, setDeleting] = useState<ApikerEnvironment | null>(null)
+  const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
-  const save = async (next: ApikerEnvironment[]) => {
-    await apikerApi.saveEnvironments(moduleId, next)
-    await onChanged()
+  const selected = environments.find((e) => e.id === selectedId) ?? null
+
+  const unlessDirty = (action: () => void) => {
+    if (dirty) setPending(() => action)
+    else action()
   }
 
-  const attempt = async (next: ApikerEnvironment[]) => {
+  const show = (id: string) => {
+    setSelectedId(id)
+    setDirty(false)
+    setFailure(null)
+  }
+
+  /** Saves the whole list, then shows the given entry. Edits stay on screen if it fails. */
+  const persist = async (next: ApikerEnvironment[], showId: string) => {
+    setBusy(true)
     setFailure(null)
     try {
-      await save(next)
+      await apikerApi.saveEnvironments(moduleId, next)
+      await onChanged()
+      show(showId)
     } catch (e) {
       setFailure(e instanceof Error ? e.message : "Failed to save environments")
+    } finally {
+      setBusy(false)
     }
   }
 
+  const save = (draft: EnvironmentDraft) => {
+    const now = new Date().toISOString()
+    const edited: ApikerEnvironment = {
+      ...draft,
+      id: selected?.id ?? `env-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
+      moduleId,
+      createdAt: selected?.createdAt ?? now,
+      updatedAt: now,
+    }
+    const others = draft.isDefault ? environments.map((e) => ({ ...e, isDefault: false })) : environments
+    const next = selected ? others.map((e) => (e.id === edited.id ? edited : e)) : [...others, edited]
+    void persist(next, edited.id)
+  }
+
+  const remove = (target: ApikerEnvironment) => {
+    const next = environments.filter((e) => e.id !== target.id)
+    void persist(next, (next.find((e) => e.isDefault) ?? next[0])?.id ?? NEW)
+  }
+
+  const note = environments.length > 0
+    ? "The base URL is put in front of each relative request path."
+    : effective
+      ? `This module uses ${effective.environment.name} from ${inheritedFrom ?? "a parent module"}: ${
+          effective.environment.baseUrl}. Add an environment to override it.`
+      : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."
+
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[85svh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+    <Dialog open onOpenChange={(open) => { if (!open) unlessDirty(onClose) }}>
+      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader className="pr-8">
-          <DialogTitle>Base URL · {moduleName}</DialogTitle>
-          <DialogDescription className="break-all">
-            {effective
-              ? `Default is ${effective.environment.name}: ${effective.environment.baseUrl}${
-                  inheritedFrom ? ` (inherited from ${inheritedFrom})` : ""}`
-              : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."}
-          </DialogDescription>
+          <DialogTitle>Environments · {moduleName}</DialogTitle>
+          <DialogDescription className="text-pretty wrap-anywhere">{note}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-2 overflow-y-auto">
-          {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
-          {environments.map((env) => (
-            <div key={env.id} className="flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-sm">
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="font-medium">
-                  {env.name}
-                  {env.isDefault && <span className="ml-2 text-xs text-muted-foreground">default</span>}
-                </p>
-                <p className="break-all text-xs text-muted-foreground">
-                  {env.baseUrl}
-                  {env.headers.length > 0 && ` · ${env.headers.length} header(s)`}
-                </p>
-              </div>
-              {!env.isDefault && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="cursor-pointer"
-                  onClick={() => void attempt(environments.map((e) => ({ ...e, isDefault: e.id === env.id })))}
-                >
-                  Set default
-                </Button>
-              )}
-              <Button size="sm" variant="outline" className="cursor-pointer" aria-label={`Edit ${env.name}`} onClick={() => setEditing(env)}>
-                Edit
+        <div className="flex flex-col gap-4 sm:flex-row">
+          <nav
+            aria-label="Environments"
+            className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto max-sm:border-b max-sm:pb-3 sm:max-h-80 sm:w-44 sm:border-r sm:pr-3"
+          >
+            {environments.map((env) => (
+              <Button
+                key={env.id}
+                variant={selected?.id === env.id ? "secondary" : "ghost"}
+                className="w-full shrink-0 cursor-pointer justify-start gap-2 font-normal"
+                aria-current={selected?.id === env.id ? "true" : undefined}
+                title={env.name}
+                disabled={busy}
+                onClick={() => { if (selected?.id !== env.id) unlessDirty(() => show(env.id)) }}
+              >
+                <span className="truncate">{env.name}</span>
+                {env.isDefault && <span className="ml-auto text-xs text-muted-foreground">default</span>}
               </Button>
-              <Button size="sm" variant="outline" className="cursor-pointer" aria-label={`Delete ${env.name}`} onClick={() => setDeleting(env)}>
-                Delete
-              </Button>
-            </div>
-          ))}
-        </div>
+            ))}
+            <Button
+              variant={selected === null ? "secondary" : "ghost"}
+              className="w-full shrink-0 cursor-pointer justify-start gap-2 font-normal text-muted-foreground"
+              aria-current={selected === null ? "true" : undefined}
+              disabled={busy}
+              onClick={() => { if (selected !== null) unlessDirty(() => show(NEW)) }}
+            >
+              <Plus aria-hidden="true" />
+              New environment
+            </Button>
+          </nav>
 
-        <DialogFooter>
-          <Button variant="outline" className="cursor-pointer" onClick={onClose}>Close</Button>
-          <Button className="cursor-pointer" onClick={() => setEditing("new")}>Add environment</Button>
-        </DialogFooter>
-
-        {editing !== null && (
-          <EnvironmentDialog
-            moduleId={moduleId}
-            environment={editing === "new" ? null : editing}
-            environments={environments}
-            onClose={() => setEditing(null)}
+          <EnvironmentForm
+            key={selected ? `${selected.id}:${selected.updatedAt}:${selected.isDefault}` : NEW}
+            environment={selected}
+            isFirst={environments.length === 0}
+            busy={busy}
+            failure={failure}
+            onDirtyChange={setDirty}
             onSave={save}
+            onDelete={selected ? () => setDeleting(selected) : undefined}
           />
-        )}
+        </div>
 
         <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
           <AlertDialogContent>
@@ -143,10 +180,32 @@ export function BaseUrlDialog({
                 onClick={() => {
                   const target = deleting
                   setDeleting(null)
-                  if (target) void attempt(environments.filter((e) => e.id !== target.id))
+                  if (target) remove(target)
                 }}
               >
                 Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+              <AlertDialogDescription>Your edits to this environment have not been saved.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="cursor-pointer">Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                className="cursor-pointer"
+                onClick={() => {
+                  const action = pending
+                  setPending(null)
+                  action?.()
+                }}
+              >
+                Discard
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

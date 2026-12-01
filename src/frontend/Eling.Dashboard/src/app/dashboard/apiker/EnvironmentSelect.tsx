@@ -27,7 +27,7 @@ export function EnvironmentSelect({ options, fallback, chosen, onChoose }: Props
       onValueChange={(value) => onChoose(!value || value === FOLLOW_DEFAULT ? "" : value)}
       disabled={options.length === 0}
     >
-      <SelectTrigger className="max-w-56 min-w-40 cursor-pointer" aria-label="Environment for runs">
+      <SelectTrigger className="max-w-56 min-w-40 cursor-pointer max-sm:max-w-40" aria-label="Environment for runs">
         <SelectValue>{() => label}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end" alignItemWithTrigger={false} className="w-72">

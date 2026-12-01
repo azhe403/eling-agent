@@ -14,12 +14,14 @@ export type ApikerNode = {
   children: ApikerNode[]
 }
 
+export type ApikerStep = { method: string; pathOrUrl: string; body: string | null }
+
 export type ApikerRequest = {
   id: string
   moduleId: string
   name: string
   source: string
-  steps: { method: string; pathOrUrl: string }[]
+  steps: ApikerStep[]
   /** "/"-separated folder path taken from the spec, if any. */
   folder: string | null
 }
@@ -54,12 +56,17 @@ export type ApikerSpecSource = {
   lastError: string | null
 }
 
-export type ApikerScratchEntry = { id: string; name: string }
+export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[] }
 
 export type ApikerRunResult = {
   ok: boolean
   statusCode: number
+  reasonPhrase: string
+  headers: Record<string, string>
   body: string | null
+  isBinary: boolean
+  bodyTruncated: boolean
+  timedOut: boolean
   durationMs: number
   error: string | null
 }
@@ -118,10 +125,14 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, command }),
     }),
-  run: (requestId: string, body: string, query: Record<string, string>, env: string | null) =>
+  run: (
+    requestId: string,
+    values: { body: string | null; query: Record<string, string>; variables: Record<string, string> },
+    env: string | null,
+  ) =>
     apiFetch<ApikerRunResult>("/api/apiker/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requestId, body: body || null, query, env }),
+      body: JSON.stringify({ requestId, ...values, env }),
     }),
 }

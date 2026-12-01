@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { ChevronDown, ChevronRight, Link2, Send, X } from "lucide-react"
+import { ChevronDown, ChevronRight, Menu, Send, Settings2 } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import {
@@ -31,11 +31,19 @@ import {
 } from "./apiker-client"
 import { BaseUrlDialog } from "./BaseUrlDialog"
 import { EditModuleDialog } from "./EditModuleDialog"
-import { availableEnvironments, effectiveEnvironment, findEnvironment, requestUrl } from "./environments"
+import { EndpointTabList } from "./EndpointTabList"
+import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
+import { ModuleDialog } from "./ModuleDialog"
 import { ParentSelect } from "./ParentSelect"
+import { buildRun, emptyInputs, type RequestInputs } from "./request-inputs"
+import { RequestPanel, showsBody } from "./RequestPanel"
 import { RequestTree } from "./RequestTree"
-import { SpecBindingCard } from "./SpecBindingCard"
+import { ResponsePanel } from "./ResponsePanel"
+
+function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
+}
 
 // A collapsed module keeps its row and drops its subtree.
 function flatten(
@@ -59,6 +67,8 @@ export function Apiker() {
   const [moduleById, setModuleById] = useState<Record<string, ApikerModule | undefined>>({})
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null)
   const [baseUrlDialogOpen, setBaseUrlDialogOpen] = useState(false)
+  // Settings of the selected module; "moduleDialogOpen" below is the New module form.
+  const [moduleDialogShown, setModuleDialogShown] = useState(false)
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [curlName, setCurlName] = useState("")
@@ -69,9 +79,11 @@ export function Apiker() {
   const [openApiDialogOpen, setOpenApiDialogOpen] = useState(false)
   const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
   const [curlDialogOpen, setCurlDialogOpen] = useState(false)
-  const [body, setBody] = useState("")
-  const [query, setQuery] = useState("")
-  const [result, setResult] = useState<ApikerRunResult | null>(null)
+  // Inputs, results and in-flight runs all belong to one tab, so nothing typed
+  // or received for one endpoint can show up on, or be sent with, another.
+  const [inputsByTab, setInputsByTab] = useState<Record<string, RequestInputs>>({})
+  const [resultByTab, setResultByTab] = useState<Record<string, ApikerRunResult>>({})
+  const [sendingTabs, setSendingTabs] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
   const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
@@ -158,7 +170,7 @@ export function Apiker() {
 
   const createModule = async () => {
     if (!newModule.trim()) {
-      setError("Isi nama module")
+      setError("Enter a module name")
       return
     }
     try {
@@ -175,7 +187,7 @@ export function Apiker() {
 
   const importCurl = async () => {
     if (!curlName.trim() || !curlCommand.trim()) {
-      setError("Isi nama dan perintah curl")
+      setError("Enter a name and a curl command")
       return
     }
     try {
@@ -192,11 +204,11 @@ export function Apiker() {
 
   const importOpenApi = async () => {
     if (!selected) {
-      setError("Pilih module dulu sebelum import OpenAPI")
+      setError("Select a module before importing OpenAPI")
       return
     }
     if (!openApiName.trim() || (!openApiUrl.trim() && !openApiFile)) {
-      setError("Isi nama dan salah satu: URL atau file openapi.json")
+      setError("Enter a name, and either a URL or an openapi.json file")
       return
     }
     try {
@@ -207,7 +219,6 @@ export function Apiker() {
       setError(null)
       setOpenApiDialogOpen(false)
       await load()
-      setResult(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import OpenAPI")
     }
@@ -220,6 +231,8 @@ export function Apiker() {
   }
 
   const closeTab = (id: string) => {
+    setInputsByTab((prev) => without(prev, id))
+    setResultByTab((prev) => without(prev, id))
     setOpenTabs((prev) => {
       const next = prev.filter((t) => t.id !== id)
       setActiveTabId((current) => (current === id ? (next[next.length - 1]?.id ?? null) : current))
@@ -249,36 +262,67 @@ export function Apiker() {
 
   const activeStep = activeTab?.moduleId
     ? requestsByModule[activeTab.moduleId]?.find((r) => r.id === activeTab.id)?.steps[0]
-    : undefined
-  const activeUrl = activeStep ? requestUrl(activeStep.pathOrUrl, runEnvironment?.environment) : null
+    : scratchpad.find((e) => e.id === activeTab?.id)?.steps[0]
+  const activeInputs = activeTab && activeStep
+    ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
+    : null
 
-  const run = async (requestId: string) => {
-    const parsed: Record<string, string> = {}
-    for (const pair of query.split("&").filter(Boolean)) {
-      const index = pair.indexOf("=")
-      if (index > 0) parsed[pair.slice(0, index)] = pair.slice(index + 1)
-    }
+  const send = async () => {
+    if (!activeTab || !activeStep || !activeInputs) return
+    const id = activeTab.id
+    const values = buildRun(activeStep.pathOrUrl, activeInputs, showsBody(activeStep), activeStep.body)
+    setSendingTabs((prev) => new Set(prev).add(id))
+    setResultByTab((prev) => without(prev, id))
+    let outcome: ApikerRunResult
     try {
       // Only a name this module really has is sent: the server would otherwise
       // fall back to the default without saying so.
-      setResult(await apikerApi.run(requestId, body, parsed, chosenMatch?.environment.name ?? null))
+      outcome = await apikerApi.run(id, values, chosenMatch?.environment.name ?? null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to run request")
+      outcome = {
+        ok: false, statusCode: 0, reasonPhrase: "", headers: {}, body: null, isBinary: false,
+        bodyTruncated: false, timedOut: false, durationMs: 0,
+        error: e instanceof Error ? e.message : "Failed to run request",
+      }
     }
+    setResultByTab((prev) => ({ ...prev, [id]: outcome }))
+    setSendingTabs((prev) => {
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
   }
 
   return (
     <>
       <DashboardHeader label="Apiker">
+        {selected !== null && selectedName !== undefined && (
+          <Button
+            variant="outline"
+            className="relative cursor-pointer max-sm:size-8 max-sm:px-0"
+            title={selectedSpec?.lastError ? "Module settings: last import failed" : "Module settings"}
+            onClick={() => setModuleDialogShown(true)}
+          >
+            <Settings2 aria-hidden="true" />
+            <span className="max-sm:sr-only">Module</span>
+            {selectedSpec?.lastError && (
+              <>
+                <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-destructive" aria-hidden="true" />
+                <span className="sr-only">(last import failed)</span>
+              </>
+            )}
+          </Button>
+        )}
         {selected !== null && moduleById[selected] && (
           <Button
             variant="outline"
-            className="cursor-pointer max-sm:size-8 max-sm:px-0"
-            title="Base URL"
+            size="icon"
+            className="cursor-pointer"
+            title="Environments"
+            aria-label="Environments"
             onClick={() => setBaseUrlDialogOpen(true)}
           >
-            <Link2 aria-hidden="true" />
-            <span className="max-sm:sr-only">Base URL</span>
+            <Menu aria-hidden="true" />
           </Button>
         )}
         {environmentModuleId && (
@@ -383,14 +427,17 @@ export function Apiker() {
             <p className="text-sm text-destructive">{error}</p>
           )}
 
-          {selected !== null && selectedName !== undefined && (
-            <SpecBindingCard
+          {moduleDialogShown && selected !== null && selectedName !== undefined && (
+            <ModuleDialog
               key={`${selected}:${selectedSpec?.id ?? ""}:${selectedSpec?.kind ?? ""}`}
               moduleName={selectedName}
               spec={selectedSpec}
               onChanged={load}
-              onImport={openImportDialog}
-              onEdit={moduleById[selected] ? () => setEditingModuleId(selected) : undefined}
+              onImport={() => { setModuleDialogShown(false); openImportDialog() }}
+              onEdit={moduleById[selected]
+                ? () => { setModuleDialogShown(false); setEditingModuleId(selected) }
+                : undefined}
+              onClose={() => setModuleDialogShown(false)}
             />
           )}
 
@@ -424,71 +471,28 @@ export function Apiker() {
 
           {activeTab && (
             <Tabs value={activeTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
-              <TabsList
-                aria-label="Open endpoints"
-                className="max-w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto"
-              >
-                {openTabs.map((tab) => (
-                  <div key={tab.id} className="flex items-center">
-                    <TabsTrigger value={tab.id} className="h-6 cursor-pointer text-xs" title={tab.name}>
-                      <span className="max-w-56 truncate">{tab.name}</span>
-                    </TabsTrigger>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="cursor-pointer"
-                      aria-label={`Close ${tab.name}`}
-                      onClick={() => closeTab(tab.id)}
-                    >
-                      <X aria-hidden="true" />
-                    </Button>
-                  </div>
-                ))}
-              </TabsList>
-              <TabsContent value={activeTab.id} className="mt-2">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="truncate">{activeTab.name}</CardTitle>
-                    <CardDescription>
-                      {activeTab.moduleId
-                        ? `Module: ${flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId}`
-                        : "Scratchpad"}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col items-start gap-2">
-                    {activeStep && (
-                      activeUrl
-                        ? <p className="break-all font-mono text-xs">{activeStep.method} {activeUrl}</p>
-                        : <p className="text-sm text-destructive">
-                            No base URL for this request. Select its module, then use the Base URL button at the top.
-                          </p>
-                    )}
-                    <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>
-                  </CardContent>
-                </Card>
+              <EndpointTabList tabs={openTabs} activeId={activeTab.id} onClose={closeTab} />
+              <TabsContent value={activeTab.id} className="mt-2 flex flex-col gap-4">
+                {activeStep && activeInputs ? (
+                  <RequestPanel
+                    caption={`${activeTab.moduleId
+                      ? (flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId)
+                      : "Scratchpad"} · ${activeTab.name}`}
+                    step={activeStep}
+                    environment={activeTab.moduleId ? runEnvironment?.environment : undefined}
+                    inputs={activeInputs}
+                    sending={sendingTabs.has(activeTab.id)}
+                    onChange={(next) => setInputsByTab((prev) => ({ ...prev, [activeTab.id]: next }))}
+                    onSend={() => void send()}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">Loading this endpoint.</p>
+                )}
+                {resultByTab[activeTab.id] && (
+                  <ResponsePanel key={activeTab.id} result={resultByTab[activeTab.id]} />
+                )}
               </TabsContent>
             </Tabs>
-          )}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Run inputs</CardTitle>
-              <CardDescription>Body and query are per-call only; agents use the same inputs.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-2 sm:grid-cols-2">
-              <Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Body (optional)" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="a=1&b=2" />
-            </CardContent>
-          </Card>
-
-          {result && (
-            <Card>
-              <CardHeader><CardTitle>Result</CardTitle></CardHeader>
-              <CardContent className="text-sm">
-                <p>Status: {result.statusCode} · {result.durationMs} ms</p>
-                <pre className="mt-2 max-h-96 overflow-auto rounded bg-muted p-2 text-xs">{result.body ?? result.error}</pre>
-              </CardContent>
-            </Card>
           )}
         </div>
       </div>
@@ -498,7 +502,7 @@ export function Apiker() {
           <DialogHeader>
             <DialogTitle>New module</DialogTitle>
             <DialogDescription>
-              Module baru jadi root kecuali kamu memilih parent secara eksplisit.
+              A new module is a root unless you choose a parent.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -530,7 +534,7 @@ export function Apiker() {
           <DialogHeader>
             <DialogTitle>Import curl</DialogTitle>
             <DialogDescription>
-              Perintah curl disimpan sebagai entry Scratchpad, bukan ke module.
+              The command is saved as a Scratchpad entry, not in a module.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -562,9 +566,9 @@ export function Apiker() {
           <DialogHeader>
             <DialogTitle>Import OpenAPI</DialogTitle>
             <DialogDescription>
-              Modul: {flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? "belum dipilih"}.
-              Isi URL <code>openapi.json</code> atau upload file. Hanya OpenAPI 3.x JSON yang diterima.
-              {selectedSpec && " Import ini mengganti sumber module yang sekarang."}
+              Module: {flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? "none selected"}.
+              Enter an <code>openapi.json</code> URL or upload a file. Only OpenAPI 3.x JSON is accepted.
+              {selectedSpec && " This replaces the module's current source."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -576,14 +580,14 @@ export function Apiker() {
               onChange={(e) => setOpenApiName(e.target.value)}
               placeholder="payment-api"
             />
-            <Label htmlFor="apiker-spec-url" className="text-xs font-normal text-muted-foreground">URL openapi.json</Label>
+            <Label htmlFor="apiker-spec-url" className="text-xs font-normal text-muted-foreground">openapi.json URL</Label>
             <Input
               id="apiker-spec-url"
               value={openApiUrl}
               onChange={(e) => setOpenApiUrl(e.target.value)}
               placeholder="https://.../openapi.json"
             />
-            <Label htmlFor="apiker-spec-file" className="text-xs font-normal text-muted-foreground">File .json</Label>
+            <Label htmlFor="apiker-spec-file" className="text-xs font-normal text-muted-foreground">.json file</Label>
             <Input
               id="apiker-spec-file"
               type="file"

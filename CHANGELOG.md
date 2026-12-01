@@ -5,7 +5,10 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
-- **Apiker Base URL dialog**: base URL management moved from an inline card to a dialog, opened by a header button next to the environment selector.
+- **Apiker request and response panels**: each open endpoint now has fields for path parameters, query parameters and a multi-line body, a live URL preview and a **Send** button, plus a formatted response with status, body and headers. Inputs and responses stay with their tab. Remaining Indonesian dialog text is now English.
+- **Apiker module dialog**: the selected module's OpenAPI source, reimport, schedule and Edit module moved from an inline card to a dialog opened by a **Module** header button, which shows a red dot while the last import has failed.
+- **Apiker endpoint tabs**: open endpoints now sit in one scrollable row above the request card, with coloured methods and middle-truncated paths. Fixes the earlier strip, which rendered beside the card and squeezed it.
+- **Apiker Base URL dialog**: base URL management moved from an inline card to a two-pane environments dialog (list and form, with a prompt before discarding unsaved edits), opened by a hamburger-icon header button next to the environment selector.
 - **Apiker environment selector**: a header dropdown chooses which environment runs use, without changing module defaults.
 - **Sidebar auto-collapse on Apiker**: like Databases, the Apiker page always starts with the app sidebar collapsed. Toggling it on either page is now temporary, so other pages keep the saved preference.
 - **Apiker base URL management**: add, edit, delete and set the default environment (base URL and headers) per module, with inheritance shown and the effective URL previewed on each open endpoint. Environment names must be unique within a module.
