@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
+- **Apiker collapsible modules**: collapse a module in the sidebar to hide its endpoints, folders and child modules; the state is remembered.
 - **Apiker module editing**: rename a module, change its parent or description from the dashboard. OpenAPI import is now only offered from a selected module, and the Apiker JSON files are written indented.
 - **Apiker folder structure**: OpenAPI import keeps operation tags as folders (nested on `/`, in declared tag order) and the dashboard sidebar shows them as collapsible folders. Reimport a bound module to apply it to existing requests.
 - **Apiker module spec binding**: each module is bound to one OpenAPI source with a Reimport action and optional scheduled reimport in the dashboard. Reimport keeps request ids, collapses duplicates left by earlier imports, leaves data intact on failure and shows the reason. Design: `docs/superpowers/specs/2026-12-01-apiker-spec-binding-design.md`.

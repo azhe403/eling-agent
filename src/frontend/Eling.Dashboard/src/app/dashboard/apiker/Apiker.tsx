@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Send } from "lucide-react"
+import { ChevronDown, ChevronRight, Send } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
@@ -31,8 +31,16 @@ import { EditModuleDialog } from "./EditModuleDialog"
 import { RequestTree } from "./RequestTree"
 import { SpecBindingCard } from "./SpecBindingCard"
 
-function flatten(nodes: ApikerNode[], depth = 0): Array<{ node: ApikerNode; depth: number }> {
-  return nodes.flatMap((node) => [{ node, depth }, ...flatten(node.children, depth + 1)])
+// A collapsed module keeps its row and drops its subtree.
+function flatten(
+  nodes: ApikerNode[],
+  collapsed?: ReadonlySet<string>,
+  depth = 0,
+): Array<{ node: ApikerNode; depth: number }> {
+  return nodes.flatMap((node) => [
+    { node, depth },
+    ...(collapsed?.has(node.id) ? [] : flatten(node.children, collapsed, depth + 1)),
+  ])
 }
 
 export function Apiker() {
@@ -64,6 +72,17 @@ export function Apiker() {
   // the initializer cannot cause a hydration mismatch.
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
     () => new Set(loadPageParam("apiker", "folders")?.split("\n") ?? []))
+
+  // Modules start expanded, so the closed ones are what gets remembered.
+  const [collapsedModules, setCollapsedModules] = useState<ReadonlySet<string>>(
+    () => new Set(loadPageParam("apiker", "collapsed-modules")?.split("\n") ?? []))
+
+  const toggleModule = (id: string) => {
+    const next = new Set(collapsedModules)
+    if (!next.delete(id)) next.add(id)
+    setCollapsedModules(next)
+    savePageParam("apiker", "collapsed-modules", [...next].join("\n"))
+  }
 
   const toggleFolder = (key: string) => {
     const next = new Set(openFolders)
@@ -250,25 +269,47 @@ export function Apiker() {
                 {entry.name}
               </button>
             ))}
-            {flatten(tree).map(({ node, depth }) => (
-              <div key={node.id} className="flex flex-col gap-1">
-                <button
-                  className={`cursor-pointer rounded px-2 py-1 text-left text-sm hover:bg-accent ${selected === node.id ? "bg-accent" : ""}`}
-                  style={{ paddingLeft: 8 + depth * 16 }}
-                  onClick={() => setSelected(node.id)}
-                >
-                  {node.name}
-                </button>
-                <RequestTree
-                  moduleId={node.id}
-                  requests={requestsByModule[node.id] ?? []}
-                  indent={8 + depth * 16 + 12}
-                  openFolders={openFolders}
-                  onToggle={toggleFolder}
-                  onOpen={(req) => openTab(req.id, req.name, node.id)}
-                />
-              </div>
-            ))}
+            {flatten(tree, collapsedModules).map(({ node, depth }) => {
+              const requests = requestsByModule[node.id] ?? []
+              const collapsible = node.children.length > 0 || requests.length > 0
+              const collapsed = collapsedModules.has(node.id)
+              const Chevron = collapsed ? ChevronRight : ChevronDown
+              return (
+                <div key={node.id} className="flex flex-col gap-1">
+                  <div className="flex shrink-0 items-center" style={{ paddingLeft: depth * 16 }}>
+                    {collapsible ? (
+                      <button
+                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-accent"
+                        aria-expanded={!collapsed}
+                        aria-label={`${collapsed ? "Expand" : "Collapse"} ${node.name}`}
+                        onClick={() => toggleModule(node.id)}
+                      >
+                        <Chevron className="size-3.5" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="size-7 shrink-0" aria-hidden="true" />
+                    )}
+                    <button
+                      className={`min-w-0 flex-1 cursor-pointer truncate rounded px-1 py-1 text-left text-sm hover:bg-accent ${selected === node.id ? "bg-accent" : ""}`}
+                      title={node.name}
+                      onClick={() => setSelected(node.id)}
+                    >
+                      {node.name}
+                    </button>
+                  </div>
+                  {!collapsed && (
+                    <RequestTree
+                      moduleId={node.id}
+                      requests={requests}
+                      indent={depth * 16 + 28}
+                      openFolders={openFolders}
+                      onToggle={toggleFolder}
+                      onOpen={(req) => openTab(req.id, req.name, node.id)}
+                    />
+                  )}
+                </div>
+              )
+            })}
           </CardContent>
         </Card>
 

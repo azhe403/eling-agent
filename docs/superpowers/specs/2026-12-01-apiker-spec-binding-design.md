@@ -54,6 +54,7 @@ The user requires an import to keep the document's folder structure.
 - OpenAPI import is offered only from the selected module's binding card, because a module has to exist first. There is no global import action. Curl import stays in the sidebar since it goes to the Scratchpad.
 - The binding card has **Edit module**: name, parent (or root) and description. The module's own subtree is not offered as a parent, and the server still refuses cycles and depth above ten. Child modules move with it; inherited environments follow the new parent.
 - `apiker.json` and the Apiker `config.json` are written indented.
+- A module with requests or child modules can be collapsed from the chevron beside it, hiding both. Modules start expanded and the collapsed set is remembered in the browser. Clicking the name only selects the module. Checked in the browser, including after a reload.
 
 ## 4. Known limits
 
