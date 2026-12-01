@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 namespace Eling.Core.Apiker;
 
 /// <summary>Source-generated JSON metadata for the persisted Apiker types.</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(ApikerSnapshot))]
 [JsonSerializable(typeof(ApikerConfig))]
 [JsonSerializable(typeof(ApikerModule))]
