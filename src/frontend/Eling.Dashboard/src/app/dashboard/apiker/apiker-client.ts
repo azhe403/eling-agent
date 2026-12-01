@@ -29,6 +29,23 @@ export type ApikerEnvironment = {
   isDefault: boolean
 }
 
+export type ApikerSpecSource = {
+  id: string
+  moduleId: string
+  kind: "url" | "file"
+  url: string | null
+  originalFileName: string | null
+  title: string | null
+  version: string | null
+  operationCount: number
+  scheduleEnabled: boolean
+  intervalMinutes: number | null
+  nextRunAt: string | null
+  lastRunAt: string | null
+  lastStatus: string | null
+  lastError: string | null
+}
+
 export type ApikerScratchEntry = { id: string; name: string }
 
 export type ApikerRunResult = {
@@ -48,8 +65,20 @@ export const apikerApi = {
       body: JSON.stringify({ name, parentId }),
     }),
   moduleDetail: (id: string) =>
-    apiFetch<{ requests: ApikerRequest[]; environments: ApikerEnvironment[] }>(
-      `/api/apiker/modules/${encodeURIComponent(id)}`),
+    apiFetch<{
+      requests: ApikerRequest[]
+      environments: ApikerEnvironment[]
+      specSource: ApikerSpecSource | null
+    }>(`/api/apiker/modules/${encodeURIComponent(id)}`),
+  reimport: (specId: string) =>
+    apiFetch<ApikerSpecSource>(
+      `/api/apiker/spec-sources/${encodeURIComponent(specId)}/refresh`, { method: "POST" }),
+  setSchedule: (specId: string, enabled: boolean, intervalMinutes: number) =>
+    apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/schedule`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, intervalMinutes }),
+    }),
   importOpenApi: (moduleId: string, name: string, url: string, file: File | null) => {
     const form = new FormData()
     form.set("name", name)

@@ -23,7 +23,9 @@ import {
   type ApikerRequest,
   type ApikerRunResult,
   type ApikerScratchEntry,
+  type ApikerSpecSource,
 } from "./apiker-client"
+import { SpecBindingCard } from "./SpecBindingCard"
 
 function flatten(nodes: ApikerNode[], depth = 0): Array<{ node: ApikerNode; depth: number }> {
   return nodes.flatMap((node) => [{ node, depth }, ...flatten(node.children, depth + 1)])
@@ -34,7 +36,8 @@ export function Apiker() {
   const [selected, setSelected] = useState<string | null>(null)
   const [scratchpad, setScratchpad] = useState<ApikerScratchEntry[]>([])
   const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
-  const [environments, setEnvironments] = useState<ApikerEnvironment[]>([])
+  const [environmentsByModule, setEnvironmentsByModule] = useState<Record<string, ApikerEnvironment[]>>({})
+  const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource | null>>({})
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [curlName, setCurlName] = useState("")
@@ -49,6 +52,8 @@ export function Apiker() {
   const [query, setQuery] = useState("")
   const [result, setResult] = useState<ApikerRunResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
+  const [activeTabId, setActiveTabId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -58,13 +63,26 @@ export function Apiker() {
       const ids = flatten(nodes).map(({ node }) => node.id)
       const details = await Promise.all(ids.map(async (id) => {
         try {
-          const detail = await apikerApi.moduleDetail(id)
-          return [id, detail.requests] as const
+          return [id, await apikerApi.moduleDetail(id)] as const
         } catch {
-          return [id, []] as const
+          return [id, null] as const
         }
       }))
-      setRequestsByModule(Object.fromEntries(details))
+      setRequestsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.requests ?? []])))
+      setEnvironmentsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.environments ?? []])))
+      setSpecByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.specSource ?? null])))
+
+      // A reimport can remove or rename operations, so open tabs follow the new
+      // list. Skipped when a module failed to load, to avoid closing its tabs.
+      if (details.every(([, d]) => d !== null)) {
+        const names = new Map<string, string>([
+          ...details.flatMap(([, d]) => (d?.requests ?? []).map((r) => [r.id, r.name] as const)),
+          ...entries.map((e) => [e.id, e.name] as const),
+        ])
+        setOpenTabs((prev) => prev
+          .filter((t) => names.has(t.id))
+          .map((t) => ({ ...t, name: names.get(t.id) ?? t.name })))
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load Apiker")
     }
@@ -75,12 +93,17 @@ export function Apiker() {
     return () => clearTimeout(id)
   }, [load])
 
-  useEffect(() => {
-    if (selected === null) return
-    void apikerApi.moduleDetail(selected)
-      .then((detail) => setEnvironments(detail.environments))
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load module"))
-  }, [selected])
+  const environments = selected ? (environmentsByModule[selected] ?? []) : []
+  const selectedName = flatten(tree).find(({ node }) => node.id === selected)?.node.name
+  const selectedSpec = selected ? (specByModule[selected] ?? null) : null
+
+  const openImportDialog = () => {
+    setError(null)
+    setOpenApiName(selectedSpec?.title ?? "")
+    setOpenApiUrl(selectedSpec?.url ?? "")
+    setOpenApiFile(null)
+    setOpenApiDialogOpen(true)
+  }
 
   const createModule = async () => {
     if (!newModule.trim()) {
@@ -139,9 +162,6 @@ export function Apiker() {
     }
   }
 
-  const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
-  const [activeTabId, setActiveTabId] = useState<string | null>(null)
-
   const openTab = (id: string, name: string, moduleId: string | null) => {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, name, moduleId }]))
     setActiveTabId(id)
@@ -156,7 +176,8 @@ export function Apiker() {
     })
   }
 
-  const activeTab = openTabs.find((t) => t.id === activeTabId) ?? null
+  // A reimport may close the active tab; fall back to the last one still open.
+  const activeTab = openTabs.find((t) => t.id === activeTabId) ?? openTabs.at(-1) ?? null
 
   const run = async (requestId: string) => {
     const parsed: Record<string, string> = {}
@@ -201,7 +222,7 @@ export function Apiker() {
                 variant="outline"
                 size="sm"
                 className="cursor-pointer"
-                onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
+                onClick={openImportDialog}
               >
                 Import OpenAPI
               </Button>
@@ -251,6 +272,16 @@ export function Apiker() {
             <p className="text-sm text-destructive">{error}</p>
           )}
 
+          {selected !== null && selectedName !== undefined && (
+            <SpecBindingCard
+              key={`${selected}:${selectedSpec?.id ?? ""}:${selectedSpec?.kind ?? ""}`}
+              moduleName={selectedName}
+              spec={selectedSpec}
+              onChanged={load}
+              onImport={openImportDialog}
+            />
+          )}
+
           {!activeTab && (
             <p className="text-sm text-muted-foreground">No endpoint open. Pick one from the list.</p>
           )}
@@ -260,11 +291,11 @@ export function Apiker() {
               {openTabs.map((tab) => (
                 <div
                   key={tab.id}
-                  className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${activeTabId === tab.id ? "bg-accent" : ""}`}
+                  className={`flex items-center gap-1 rounded border px-2 py-1 text-xs ${activeTab?.id === tab.id ? "bg-accent" : ""}`}
                 >
                   <button
                     role="tab"
-                    aria-selected={activeTabId === tab.id}
+                    aria-selected={activeTab?.id === tab.id}
                     className="cursor-pointer truncate max-w-56"
                     title={tab.name}
                     onClick={() => setActiveTabId(tab.id)}
@@ -409,6 +440,7 @@ export function Apiker() {
             <DialogDescription>
               Modul: {flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? "belum dipilih"}.
               Isi URL <code>openapi.json</code> atau upload file. Hanya OpenAPI 3.x JSON yang diterima.
+              {selectedSpec && " Import ini mengganti sumber module yang sekarang."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
