@@ -77,20 +77,15 @@ public sealed class ApikerImportScheduler : BackgroundService
             var latest = _jsonApikerStore.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == spec.Id);
             if (latest is null || !latest.ScheduleEnabled || latest.NextRunAt > DateTimeOffset.UtcNow) return;
 
-            var config = _apikerConfigStore.GetConfig();
-            var applied = await ApikerImportService.RefreshAsync(latest, _jsonApikerStore, config);
-            var now = DateTimeOffset.UtcNow;
-            var next = now.AddMinutes(Math.Max(60, latest.IntervalMinutes ?? 60));
+            var policy = ApikerHostPolicy.FromConfig(_apikerConfigStore.GetConfig());
+            await ApikerImportService.RefreshAsync(latest, _jsonApikerStore, policy, _logger, ct: ct);
+
+            // Run status is recorded by the service; only the next slot is ours.
             _jsonApikerStore.Update(current => current with
             {
-                SpecSources = current.SpecSources.Select(s => s.Id == spec.Id ? s with
-                {
-                    LastRunAt = now,
-                    LastStatus = applied is null ? "error" : "ok",
-                    LastError = applied is null ? "refresh failed (host rule, cap, or fetch error)" : null,
-                    NextRunAt = next,
-                    UpdatedAt = now,
-                } : s).ToList(),
+                SpecSources = current.SpecSources.Select(s => s.Id == spec.Id && s.ScheduleEnabled
+                    ? s with { NextRunAt = DateTimeOffset.UtcNow.AddMinutes(Math.Max(60, s.IntervalMinutes ?? 60)) }
+                    : s).ToList(),
             });
         }
         finally

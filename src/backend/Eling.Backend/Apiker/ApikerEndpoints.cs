@@ -92,7 +92,7 @@ public static class ApikerEndpoints
             return Results.Ok(new { deleted = ids.Count });
         });
 
-        group.MapPost("/modules/{id}/import/openapi", async (string id, HttpRequest request, JsonApikerStore store) =>
+        group.MapPost("/modules/{id}/import/openapi", async (string id, HttpRequest request, JsonApikerStore store, ILoggerFactory loggers) =>
         {
             if (!store.GetSnapshot().Modules.Any(m => m.Id == id)) return Results.NotFound("module not found");
             var form = await request.ReadFormAsync();
@@ -105,35 +105,31 @@ public static class ApikerEndpoints
             if (!string.IsNullOrWhiteSpace(url) && file is not null)
                 return Results.BadRequest("exactly one of url or file is required");
 
-            string json;
-            if (file is not null)
-            {
-                using var reader = new StreamReader(file.OpenReadStream());
-                json = await reader.ReadToEndAsync();
-            }
-            else
-            {
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-                    return Results.BadRequest("url must be absolute http or https");
-                using var client = new HttpClient();
-                var bytes = await client.GetByteArrayAsync(uri);
-                if (bytes.Length > 4 * 1024 * 1024) return Results.BadRequest("spec_too_large");
-                json = System.Text.Encoding.UTF8.GetString(bytes);
-            }
-
             try
             {
-                var imported = ApikerOpenApiImporter.Import(json);
+                string json;
+                if (file is not null)
+                {
+                    using var reader = new StreamReader(file.OpenReadStream());
+                    json = await reader.ReadToEndAsync();
+                }
+                else
+                {
+                    json = await ApikerImportService.FetchAsync(url);
+                }
+
                 var now = DateTimeOffset.UtcNow;
                 var spec = new ApikerSpecSource(
                     "spec-" + Guid.NewGuid().ToString("N")[..12], id,
                     file is null ? "url" : "file", file is null ? url : null, file?.FileName,
-                    "payload", imported.Title, imported.Version, imported.Requests.Count,
+                    "payload", null, null, 0,
                     false, null, null, null, null, null, now, now);
-                await store.WritePayloadAsync(spec.Id, json);
-                var applied = ApikerImportService.ApplyFromFile(spec, json, store);
+                var replaced = store.GetSnapshot().SpecSources.Where(s => s.ModuleId == id).Select(s => s.Id).ToList();
+                var applied = ApikerImportService.Bind(spec, json, store);
+                foreach (var stale in replaced.Where(s => s != applied.Id)) store.DeletePayload(stale);
+                await store.WritePayloadAsync(applied.Id, json);
 
-                if (file is not null || !store.GetSnapshot().Environments.Any(e => e.ModuleId == id))
+                if (!store.GetSnapshot().Environments.Any(e => e.ModuleId == id))
                 {
                     var envs = Seed(json, id, now);
                     if (envs.Count > 0)
@@ -144,8 +140,9 @@ public static class ApikerEndpoints
                 }
                 return Results.Ok(applied);
             }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
             {
+                loggers.CreateLogger("Eling.Backend.Apiker").LogWarning(ex, "Apiker import failed for module {ModuleId}", id);
                 return Results.BadRequest(ex.Message);
             }
         });
@@ -196,13 +193,14 @@ public static class ApikerEndpoints
             return Results.Ok(updated);
         });
 
-        group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ApikerConfigStore configStore) =>
+        group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
         {
             var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
             if (spec is null) return Results.NotFound("spec source not found");
             if (spec.Kind != "url" || spec.Url is null) return Results.BadRequest("spec source is not URL-sourced");
-            var applied = await ApikerImportService.RefreshAsync(spec, store, configStore.GetConfig());
-            return applied is null ? Results.Problem(statusCode: 502, title: "Could not refresh the spec") : Results.Ok(applied);
+            var result = await ApikerImportService.RefreshAsync(
+                spec, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), ct: ct);
+            return result.Spec is null ? Results.BadRequest(result.Error) : Results.Ok(result.Spec);
         });
 
         group.MapGet("/scratchpad", (JsonApikerStore store) => Results.Ok(store.GetSnapshot().ScratchEntries));
