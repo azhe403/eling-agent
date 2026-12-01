@@ -95,6 +95,40 @@ public class ApikerOpenApiImporterTests
         Assert.Contains("spec_too_large", ex.Message);
     }
 
+    [Theory]
+    [InlineData("""["Orders","Extra"]""", "Orders")]
+    [InlineData("""["Billing/Invoice"]""", "Billing/Invoice")]
+    [InlineData("""[" /Billing// Invoice / "]""", "Billing/Invoice")]
+    [InlineData("""["  "]""", null)]
+    [InlineData("[]", null)]
+    public void Folder_ComesFromFirstTag(string tags, string? expected)
+    {
+        var spec = $$"""{ "openapi":"3.0.0", "paths": { "/a": { "get": { "tags": {{tags}} } } } }""";
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        Assert.Equal(expected, Assert.Single(result.Requests).Folder);
+    }
+
+    [Fact]
+    public void Requests_FollowDeclaredTagOrder_ThenDocumentOrder()
+    {
+        const string spec = """
+        { "openapi":"3.0.0", "tags": [ { "name":"Second" }, { "name":"First" } ], "paths": {
+          "/untagged": { "get": {} },
+          "/f1": { "get": { "tags":["First"] } },
+          "/s1": { "get": { "tags":["Second"] } },
+          "/f2": { "get": { "tags":["First"] } }
+        } }
+        """;
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        Assert.Equal(
+            ["/s1", "/f1", "/f2", "/untagged"],
+            result.Requests.Select(r => r.Step.PathOrUrl));
+    }
+
     [Fact]
     public void DuplicateOperationId_SuffixedWithMinusTwo()
     {

@@ -213,6 +213,23 @@ public sealed class ApikerImportServiceTests : IDisposable
         Assert.Equal("ok", Assert.Single(Store.GetSnapshot().SpecSources).LastStatus);
     }
 
+    [Fact]
+    public void Bind_Again_UpdatesFolderAndKeepsRequestId()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), Tagged("Old"), Store);
+        var originalId = Assert.Single(Store.GetSnapshot().Requests).Id;
+
+        ApikerImportService.Bind(Spec("spec-a"), Tagged("New/Nested"), Store);
+
+        var request = Assert.Single(Store.GetSnapshot().Requests);
+        Assert.Equal(originalId, request.Id);
+        Assert.Equal("New/Nested", request.Folder);
+    }
+
+    private static string Tagged(string tag) => $$"""
+        { "openapi": "3.0.3", "paths": { "/ping": { "get": { "operationId": "ping", "tags": ["{{tag}}"] } } } }
+        """;
+
     private static ApikerRequest Generated(string id, string name, string specId) => new(
         id, "m1", name, [new ApikerHttpStep("http", "GET", "/ping", [], null)],
         "openapi", specId, "ping", Stamp, Stamp);

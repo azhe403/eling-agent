@@ -36,7 +36,8 @@ public sealed record ApikerRequest(
     string? SpecSourceId,
     string? OperationId,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? Folder = null);
 
 /// <summary>A user-owned environment. Its base URL and headers override the spec.</summary>
 public sealed record ApikerEnvironment(

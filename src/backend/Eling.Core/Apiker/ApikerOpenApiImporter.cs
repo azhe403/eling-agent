@@ -57,12 +57,12 @@ public static class ApikerOpenApiImporter
                             PathWithQuery(pathEntry.Key, operation),
                             [],
                             ExampleBody(operation));
-                        requests.Add(new ApikerImportedRequest(name, operationId, step));
+                        requests.Add(new ApikerImportedRequest(name, operationId, step, Folder(operation)));
                     }
                 }
             }
 
-            return new ApikerImportResult(title, apiVersion, requests);
+            return new ApikerImportResult(title, apiVersion, InTagOrder(root, requests));
         }
         catch (InvalidOperationException)
         {
@@ -84,6 +84,36 @@ public static class ApikerOpenApiImporter
         var suffix = 2;
         while (!names.Add(name)) name = $"{candidate}-{suffix++}";
         return name;
+    }
+
+    // The first tag is the operation's folder; "/" in a tag nests folders.
+    private static string? Folder(JsonObject operation)
+    {
+        if (operation["tags"] is not JsonArray { Count: > 0 } tags) return null;
+        return FolderPath(tags[0]?.GetValue<string>());
+    }
+
+    private static string? FolderPath(string? tag)
+    {
+        var parts = (tag ?? "").Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 0 ? null : string.Join('/', parts);
+    }
+
+    // Folders follow the document's declared tag order; everything else keeps
+    // the order it appears in. OrderBy is stable.
+    private static List<ApikerImportedRequest> InTagOrder(JsonObject root, List<ApikerImportedRequest> requests)
+    {
+        var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (root["tags"] is JsonArray declared)
+        {
+            foreach (var node in declared)
+            {
+                var folder = FolderPath((node as JsonObject)?["name"]?.GetValue<string>());
+                if (folder is not null) rank.TryAdd(folder, rank.Count);
+            }
+        }
+
+        return [.. requests.OrderBy(r => r.Folder is not null && rank.TryGetValue(r.Folder, out var at) ? at : int.MaxValue)];
     }
 
     private static string PathWithQuery(string path, JsonObject operation)

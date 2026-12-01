@@ -168,7 +168,8 @@ public static class ApikerImportService
                 specId,
                 draft.OperationId,
                 match?.CreatedAt ?? now,
-                now));
+                now,
+                draft.Folder));
         }
 
         return current with

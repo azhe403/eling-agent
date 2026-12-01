@@ -4,4 +4,5 @@ namespace Eling.Core.Apiker;
 public sealed record ApikerImportedRequest(
     string Name,
     string OperationId,
-    ApikerHttpStep Step);
+    ApikerHttpStep Step,
+    string? Folder = null);
