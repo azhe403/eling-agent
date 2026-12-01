@@ -56,6 +56,17 @@ The user requires an import to keep the document's folder structure.
 - `apiker.json` and the Apiker `config.json` are written indented.
 - A module with requests or child modules can be collapsed from the chevron beside it, hiding both. Modules start expanded and the collapsed set is remembered in the browser. Clicking the name only selects the module. Checked in the browser, including after a reload.
 
+### 3.3 Base URL management (added 2026-12-01)
+
+This delivers the environment editor required by §3.8 of the 2026-11-30 spec, which had not been built.
+
+- A **Base URL** card on the selected module says which environment runs use, and from which ancestor when inherited. It lists the module's own environments with add, edit, set default and delete (with confirmation). Inherited ones are edited on their owner.
+- An environment has a name, a base URL and optional default headers, entered one `Name: value` per line.
+- The server now refuses blank names and names that repeat within a module, ignoring case.
+- An open endpoint shows its method and effective URL, or says that no base URL is available.
+- Known gap: a `Content-Type` default header is still not applied by the request executor.
+- Checked in the browser against a local echo server: an environment on a parent module was inherited by a child, and a run reached the joined path with the header.
+
 ## 4. Known limits
 
 - Operations are matched by operation id, or by `METHOD /path` when the document has none. Renaming that key in the document produces a new request id.

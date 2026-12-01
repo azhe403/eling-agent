@@ -5,6 +5,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 ## [Unreleased] - 2026-11-27
 
 ### Added
+- **Apiker base URL management**: add, edit, delete and set the default environment (base URL and headers) per module, with inheritance shown and the effective URL previewed on each open endpoint. Environment names must be unique within a module.
 - **Apiker collapsible modules**: collapse a module in the sidebar to hide its endpoints, folders and child modules; the state is remembered.
 - **Apiker module editing**: rename a module, change its parent or description from the dashboard. OpenAPI import is now only offered from a selected module, and the Apiker JSON files are written indented.
 - **Apiker folder structure**: OpenAPI import keeps operation tags as folders (nested on `/`, in declared tag order) and the dashboard sidebar shows them as collapsible folders. Reimport a bound module to apply it to existing requests.

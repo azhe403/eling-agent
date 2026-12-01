@@ -19,6 +19,7 @@ export type ApikerRequest = {
   moduleId: string
   name: string
   source: string
+  steps: { method: string; pathOrUrl: string }[]
   /** "/"-separated folder path taken from the spec, if any. */
   folder: string | null
 }
@@ -28,8 +29,13 @@ export type ApikerEnvironment = {
   moduleId: string
   name: string
   baseUrl: string
+  headers: ApikerHeader[]
   isDefault: boolean
+  createdAt: string
+  updatedAt: string
 }
+
+export type ApikerHeader = { name: string; value: string }
 
 export type ApikerSpecSource = {
   id: string
@@ -79,6 +85,13 @@ export const apikerApi = {
       environments: ApikerEnvironment[]
       specSource: ApikerSpecSource | null
     }>(`/api/apiker/modules/${encodeURIComponent(id)}`),
+  /** Replaces the module's whole environment set. */
+  saveEnvironments: (moduleId: string, environments: ApikerEnvironment[]) =>
+    apiFetch<ApikerEnvironment[]>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/environments`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ environments }),
+    }),
   reimport: (specId: string) =>
     apiFetch<ApikerSpecSource>(
       `/api/apiker/spec-sources/${encodeURIComponent(specId)}/refresh`, { method: "POST" }),

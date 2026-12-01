@@ -28,6 +28,8 @@ import {
   type ApikerSpecSource,
 } from "./apiker-client"
 import { EditModuleDialog } from "./EditModuleDialog"
+import { EnvironmentCard } from "./EnvironmentCard"
+import { effectiveEnvironment, requestUrl } from "./environments"
 import { RequestTree } from "./RequestTree"
 import { SpecBindingCard } from "./SpecBindingCard"
 
@@ -130,7 +132,9 @@ export function Apiker() {
     return () => clearTimeout(id)
   }, [load])
 
-  const environments = selected ? (environmentsByModule[selected] ?? []) : []
+  const selectedEnvironment = selected
+    ? effectiveEnvironment(selected, moduleById, environmentsByModule)
+    : null
   const selectedName = flatten(tree).find(({ node }) => node.id === selected)?.node.name
   const selectedSpec = selected ? (specByModule[selected] ?? null) : null
 
@@ -215,6 +219,15 @@ export function Apiker() {
 
   // A reimport may close the active tab; fall back to the last one still open.
   const activeTab = openTabs.find((t) => t.id === activeTabId) ?? openTabs.at(-1) ?? null
+
+  const activeStep = activeTab?.moduleId
+    ? requestsByModule[activeTab.moduleId]?.find((r) => r.id === activeTab.id)?.steps[0]
+    : undefined
+  const activeUrl = activeStep && activeTab?.moduleId
+    ? requestUrl(
+        activeStep.pathOrUrl,
+        effectiveEnvironment(activeTab.moduleId, moduleById, environmentsByModule)?.environment)
+    : null
 
   const run = async (requestId: string) => {
     const parsed: Record<string, string> = {}
@@ -329,6 +342,19 @@ export function Apiker() {
             />
           )}
 
+          {selected !== null && moduleById[selected] && (
+            <EnvironmentCard
+              key={selected}
+              moduleId={selected}
+              environments={environmentsByModule[selected] ?? []}
+              effective={selectedEnvironment}
+              inheritedFrom={selectedEnvironment && selectedEnvironment.ownerId !== selected
+                ? (moduleById[selectedEnvironment.ownerId]?.name ?? selectedEnvironment.ownerId)
+                : null}
+              onChanged={load}
+            />
+          )}
+
           {editingModuleId !== null && moduleById[editingModuleId] && (
             <EditModuleDialog
               module={moduleById[editingModuleId]}
@@ -380,7 +406,14 @@ export function Apiker() {
                     : "Scratchpad"}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="flex flex-col items-start gap-2">
+                {activeStep && (
+                  activeUrl
+                    ? <p className="break-all font-mono text-xs">{activeStep.method} {activeUrl}</p>
+                    : <p className="text-sm text-destructive">
+                        No base URL for this request. Add one in the module&apos;s Base URL card.
+                      </p>
+                )}
                 <Button size="sm" className="cursor-pointer" onClick={() => void run(activeTab.id)}>Run</Button>
               </CardContent>
             </Card>
@@ -403,17 +436,6 @@ export function Apiker() {
               <CardContent className="text-sm">
                 <p>Status: {result.statusCode} · {result.durationMs} ms</p>
                 <pre className="mt-2 max-h-96 overflow-auto rounded bg-muted p-2 text-xs">{result.body ?? result.error}</pre>
-              </CardContent>
-            </Card>
-          )}
-
-          {selected !== null && environments.length > 0 && (
-            <Card>
-              <CardHeader><CardTitle>Environments</CardTitle></CardHeader>
-              <CardContent className="text-sm">
-                {environments.map((env) => (
-                  <p key={env.id}>{env.name} — {env.baseUrl}{env.isDefault ? " (default)" : ""}</p>
-                ))}
               </CardContent>
             </Card>
           )}
