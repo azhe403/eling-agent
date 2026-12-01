@@ -139,8 +139,6 @@ export function Apiker() {
     }
   }
 
-  const requests = selected ? (requestsByModule[selected] ?? []) : []
-
   const [openTabs, setOpenTabs] = useState<Array<{ id: string; name: string; moduleId: string | null }>>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
 
@@ -177,15 +175,52 @@ export function Apiker() {
     <>
       <DashboardHeader label="Apiker" />
       <div className="grid gap-4 p-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <Card>
+        <Card className="max-h-[70svh] lg:sticky lg:top-4 lg:max-h-[calc(100svh-6rem)] lg:self-start">
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><Send className="size-4" /> Modules</CardTitle>
-            <CardDescription>Pick a module to see its requests and environments.</CardDescription>
+            <CardDescription>Pick an endpoint to open it as a tab.</CardDescription>
           </CardHeader>
-          <CardContent className="flex max-h-[calc(100vh-8rem)] flex-col gap-2 overflow-y-auto">
-            <Button variant="outline" onClick={() => setSelected(null)} className="cursor-pointer">
+          <CardContent className="flex flex-col gap-2">
+            <Button
+              variant="outline"
+              className="w-full cursor-pointer"
+              onClick={() => { setError(null); setModuleDialogOpen(true) }}
+            >
+              New module
+            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="cursor-pointer"
+                onClick={() => { setError(null); setCurlDialogOpen(true) }}
+              >
+                Import curl
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="cursor-pointer"
+                onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
+              >
+                Import OpenAPI
+              </Button>
+            </div>
+          </CardContent>
+          <CardContent className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+            <Button variant="outline" onClick={() => setSelected(null)} className="shrink-0 cursor-pointer">
               Scratchpad ({scratchpad.length})
             </Button>
+            {scratchpad.map((entry) => (
+              <button
+                key={entry.id}
+                className="shrink-0 cursor-pointer truncate rounded px-2 py-0.5 pl-5 text-left text-xs text-muted-foreground hover:bg-accent"
+                title={entry.name}
+                onClick={() => openTab(entry.id, entry.name, null)}
+              >
+                {entry.name}
+              </button>
+            ))}
             {flatten(tree).map(({ node, depth }) => (
               <div key={node.id} className="flex flex-col gap-1">
                 <button
@@ -208,19 +243,16 @@ export function Apiker() {
                 ))}
               </div>
             ))}
-            <Button
-              variant="outline"
-              className="mt-2 w-full cursor-pointer"
-              onClick={() => { setError(null); setModuleDialogOpen(true) }}
-            >
-              New module
-            </Button>
           </CardContent>
         </Card>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {error && !openApiDialogOpen && !moduleDialogOpen && !curlDialogOpen && (
             <p className="text-sm text-destructive">{error}</p>
+          )}
+
+          {!activeTab && (
+            <p className="text-sm text-muted-foreground">No endpoint open. Pick one from the list.</p>
           )}
 
           {openTabs.length > 0 && (
@@ -266,56 +298,6 @@ export function Apiker() {
               </CardContent>
             </Card>
           )}
-
-          <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-2">
-              <div className="flex flex-col gap-1">
-                <CardTitle>Requests</CardTitle>
-                <CardDescription>Names only. Open a module to see what it can run.</CardDescription>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="cursor-pointer"
-                  onClick={() => { setError(null); setModuleDialogOpen(true) }}
-                >
-                  New module
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="cursor-pointer"
-                  onClick={() => { setError(null); setCurlDialogOpen(true) }}
-                >
-                  Import curl
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="cursor-pointer"
-                  onClick={() => { setError(null); setOpenApiDialogOpen(true) }}
-                >
-                  Import OpenAPI
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {requests.map((request) => (
-                <div key={request.id} className="flex items-center justify-between gap-2 rounded border px-3 py-2 text-sm">
-                  <span>{request.name}</span>
-                  <Button size="sm" onClick={() => void run(request.id)} className="cursor-pointer">Run</Button>
-                </div>
-              ))}
-              {scratchpad.length > 0 && selected === null && scratchpad.map((entry) => (
-                <div key={entry.id} className="flex items-center justify-between gap-2 rounded border px-3 py-2 text-sm">
-                  <span>{entry.name}</span>
-                  <Button size="sm" onClick={() => void run(entry.id)} className="cursor-pointer">Run</Button>
-                </div>
-              ))}
-
-            </CardContent>
-          </Card>
 
           <Card>
             <CardHeader>
