@@ -5,6 +5,9 @@ export type ApikerModule = {
   name: string
   parentId: string | null
   description: string | null
+  updatedAt: string
+  /** Sent with every request of this module and of the modules inside it. */
+  headers?: ApikerHeader[] | null
 }
 
 export type ApikerNode = {
@@ -56,6 +59,21 @@ export type ApikerSpecSource = {
   lastError: string | null
 }
 
+/** An agent request waiting for a person's decision. */
+export type ApikerApproval = {
+  id: string
+  moduleId: string
+  method: string
+  url: string
+  body: string | null
+  requestName: string
+  reason: string
+  createdAt: string
+}
+
+/** A module whose agent requests, other than deletes, pass without asking until then. */
+export type ApikerAutoAllow = { moduleId: string; expiresAt: string }
+
 export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[] }
 
 export type ApikerRunResult = {
@@ -72,19 +90,31 @@ export type ApikerRunResult = {
 }
 
 export const apikerApi = {
-  tree: () => apiFetch<ApikerNode[]>("/api/apiker/tree"),
+  /** Server-side, read-only ordering; stored module data is never changed. */
+  tree: (sort: string, order: string) =>
+    apiFetch<ApikerNode[]>(`/api/apiker/tree?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}`),
   createModule: (name: string, parentId: string | null) =>
     apiFetch<ApikerModule>("/api/apiker/modules", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, parentId }),
     }),
-  updateModule: (id: string, name: string, parentId: string | null, description: string | null) =>
+  /** Headers left out stay as they are; an empty list clears them. */
+  updateModule: (
+    id: string,
+    name: string,
+    parentId: string | null,
+    description: string | null,
+    headers?: ApikerHeader[],
+  ) =>
     apiFetch<ApikerModule>(`/api/apiker/modules/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, parentId, description }),
+      body: JSON.stringify({ name, parentId, description, headers }),
     }),
+  /** Removes the module, its descendants and all they own. */
+  deleteModule: (id: string) =>
+    apiFetch<{ deleted: number }>(`/api/apiker/modules/${encodeURIComponent(id)}`, { method: "DELETE" }),
   moduleDetail: (id: string) =>
     apiFetch<{
       module: ApikerModule
@@ -125,6 +155,16 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, command }),
     }),
+  approvals: () => apiFetch<ApikerApproval[]>("/api/apiker/approvals"),
+  autoAllow: () => apiFetch<ApikerAutoAllow[]>("/api/apiker/auto-allow"),
+  revokeAutoAllow: (moduleId: string) =>
+    apiFetch<unknown>(`/api/apiker/auto-allow/${encodeURIComponent(moduleId)}`, { method: "DELETE" }),
+  /** allowMinutes also lets the same module's later non-delete requests through for that long. */
+  decide: (id: string, approve: boolean, allowMinutes?: number) =>
+    apiFetch<unknown>(
+      `/api/apiker/approvals/${encodeURIComponent(id)}/${approve ? "approve" : "deny"}${allowMinutes ? `?allowMinutes=${allowMinutes}` : ""}`,
+      { method: "POST" },
+    ),
   run: (
     requestId: string,
     values: { body: string | null; query: Record<string, string>; variables: Record<string, string> },
