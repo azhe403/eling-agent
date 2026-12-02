@@ -16,6 +16,9 @@ public sealed class ApikerHttpExecutor
 {
     private static readonly HttpClient Shared = new(new SocketsHttpHandler { AllowAutoRedirect = false });
 
+    private static readonly HashSet<string> CredentialHeaders =
+        new(StringComparer.OrdinalIgnoreCase) { "Authorization", "Cookie", "Proxy-Authorization" };
+
     private readonly HttpClient _client;
     private readonly ILogger<ApikerHttpExecutor>? _logger;
 
@@ -44,7 +47,10 @@ public sealed class ApikerHttpExecutor
         ArgumentNullException.ThrowIfNull(config);
 
         var timeout = Math.Clamp(timeoutMs ?? config.DefaultTimeoutSeconds * 1000, 1000, 600000);
-        var cap = Math.Clamp(maxResponseBodyBytes ?? config.MaxResponseBodyBytes, 1024, 10485760);
+        // Response body cap: a positive value raises or lowers the byte cap (minimum 1 KB,
+        // no hard upper bound); <= 0 means no limit. Null per request falls back to config.
+        var requestedCap = maxResponseBodyBytes ?? config.MaxResponseBodyBytes;
+        var cap = requestedCap <= 0 ? int.MaxValue : Math.Max(1024, requestedCap);
         var redirectLimit = Math.Clamp(maxRedirects ?? config.MaxRedirects, 0, 20);
         var policy = ApikerHostPolicy.FromConfig(config);
         var stopwatch = Stopwatch.StartNew();
@@ -73,9 +79,16 @@ public sealed class ApikerHttpExecutor
                 using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutSource.CancelAfter(timeout);
                 using var message = new HttpRequestMessage(new HttpMethod(method), uri);
+                if (body is not null) message.Content = BuildContent(body);
                 foreach (var header in headers)
-                    message.Headers.TryAddWithoutValidation(header.Name, header.Value);
-                if (body is not null) message.Content = new StringContent(body, Encoding.UTF8);
+                {
+                    // .NET refuses content headers such as Content-Type on the request
+                    // itself, so those go on the body and replace its default.
+                    if (message.Headers.TryAddWithoutValidation(header.Name, header.Value) || message.Content is null)
+                        continue;
+                    message.Content.Headers.Remove(header.Name);
+                    message.Content.Headers.TryAddWithoutValidation(header.Name, header.Value);
+                }
 
                 using var response = await _client.SendAsync(message, timeoutSource.Token);
 
@@ -91,7 +104,7 @@ public sealed class ApikerHttpExecutor
                     var next = new Uri(uri, response.Headers.Location);
                     if (!string.Equals(uri.Host, next.Host, StringComparison.OrdinalIgnoreCase))
                     {
-                        headers.RemoveAll(h => h.Name is "Authorization" or "Cookie" or "Proxy-Authorization");
+                        headers.RemoveAll(h => CredentialHeaders.Contains(h.Name));
                     }
                     if (response.StatusCode is HttpStatusCode.SeeOther ||
                         (response.StatusCode is HttpStatusCode.Moved or HttpStatusCode.Found &&
@@ -124,6 +137,24 @@ public sealed class ApikerHttpExecutor
         }
     }
 
+    private static StringContent BuildContent(string body) =>
+        new(body, Encoding.UTF8, LooksLikeJson(body) ? "application/json" : "text/plain");
+
+    private static bool LooksLikeJson(string body)
+    {
+        var trimmed = body.AsSpan().TrimStart();
+        if (trimmed.IsEmpty || trimmed[0] is not ('{' or '[')) return false;
+        try
+        {
+            using var _ = JsonDocument.Parse(body);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsRedirect(HttpStatusCode status) => status is
         HttpStatusCode.Moved or HttpStatusCode.Found or HttpStatusCode.SeeOther or
         HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
@@ -139,12 +170,7 @@ public sealed class ApikerHttpExecutor
             var strict = new UTF8Encoding(false, true);
             var text = strict.GetString(slice);
             if (text.Contains('\0')) return new ApikerBodyRead(null, true, truncated);
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-            if (contentType.Contains("json", StringComparison.OrdinalIgnoreCase) &&
-                JsonNode.Parse(text) is JsonNode node)
-            {
-                text = node.ToJsonString();
-            }
+            // Keep the body verbatim; pretty-printing is a client-side display choice.
             return new ApikerBodyRead(text, false, truncated);
         }
         catch (DecoderFallbackException)
