@@ -9,17 +9,8 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 
 import type { ApikerEnvironment, ApikerHeader } from "./apiker-client"
+import { formatHeaders, parseHeaders } from "./header-text"
 
-/** One "Name: value" per line; the value may itself contain colons. */
-function parseHeaders(text: string): ApikerHeader[] | string {
-  const headers: ApikerHeader[] = []
-  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
-    const at = line.indexOf(":")
-    if (at <= 0) return `Header line needs the form "Name: value": ${line}`
-    headers.push({ name: line.slice(0, at).trim(), value: line.slice(at + 1).trim() })
-  }
-  return headers
-}
 
 export type EnvironmentDraft = {
   name: string
@@ -29,6 +20,8 @@ export type EnvironmentDraft = {
 }
 
 type Props = {
+  /** Keeps field ids unique while several module tabs are mounted. */
+  idPrefix: string
   /** Null while creating a new one. */
   environment: ApikerEnvironment | null
   /** True for the module's first environment, which has to be the default. */
@@ -41,11 +34,11 @@ type Props = {
 }
 
 /** Remounted per environment and per save, so fields start from the stored values. */
-export function EnvironmentForm({ environment, isFirst, busy, failure, onDirtyChange, onSave, onDelete }: Props) {
+export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure, onDirtyChange, onSave, onDelete }: Props) {
   const [initial] = useState(() => ({
     name: environment?.name ?? "",
     baseUrl: environment?.baseUrl ?? "",
-    headerText: environment?.headers.map((h) => `${h.name}: ${h.value}`).join("\n") ?? "",
+    headerText: formatHeaders(environment?.headers),
     isDefault: environment?.isDefault ?? isFirst,
   }))
   const [values, setValues] = useState(initial)
@@ -76,20 +69,20 @@ export function EnvironmentForm({ environment, isFirst, busy, failure, onDirtyCh
   return (
     <form className="flex min-w-0 flex-1 flex-col gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
-      <Label htmlFor="apiker-env-name" className="text-xs font-normal text-muted-foreground">Name</Label>
-      <Input id="apiker-env-name" value={values.name} onChange={(e) => change({ name: e.target.value })} placeholder="dev" />
-      <Label htmlFor="apiker-env-url" className="text-xs font-normal text-muted-foreground">Base URL</Label>
+      <Label htmlFor={`${idPrefix}-name`} className="text-xs font-normal text-muted-foreground">Name</Label>
+      <Input id={`${idPrefix}-name`} value={values.name} onChange={(e) => change({ name: e.target.value })} placeholder="dev" />
+      <Label htmlFor={`${idPrefix}-url`} className="text-xs font-normal text-muted-foreground">Base URL</Label>
       <Input
-        id="apiker-env-url"
+        id={`${idPrefix}-url`}
         value={values.baseUrl}
         onChange={(e) => change({ baseUrl: e.target.value })}
         placeholder="https://api.example.com/v1"
       />
-      <Label htmlFor="apiker-env-headers" className="text-xs font-normal text-muted-foreground">
+      <Label htmlFor={`${idPrefix}-headers`} className="text-xs font-normal text-muted-foreground">
         Default headers (optional, one &quot;Name: value&quot; per line, stored as plain text)
       </Label>
       <Textarea
-        id="apiker-env-headers"
+        id={`${idPrefix}-headers`}
         rows={4}
         className="font-mono md:text-xs"
         value={values.headerText}

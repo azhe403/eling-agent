@@ -3,9 +3,24 @@ export type RequestInputs = {
   path: Record<string, string>
   /** Keyed by placeholder name. */
   query: Record<string, string>
+  /**
+   * Placeholder names switched off for this call. A name is absent when the
+   * parameter is sent, so a freshly parsed request sends every one of them;
+   * switching one off keeps its typed value but leaves it out of the URL and
+   * the run payload, which is how a parameter is tried without and then put
+   * back without retyping it.
+   */
+  queryOff: Record<string, boolean>
   /** Free-form "a=1&b=2" added to the request. */
   extra: string
   body: string
+}
+
+/** Whether a parsed query parameter is currently sent. */
+export function isQueryOn(inputs: RequestInputs, key: string): boolean {
+  // Optional-chained: a tab opened before this field existed keeps its old
+  // inputs object, and a missing map means "nothing switched off".
+  return inputs.queryOff?.[key] !== true
 }
 
 export type QueryParam = {
@@ -43,7 +58,57 @@ export function parseTemplate(template: string): { pathParams: string[]; queryPa
 }
 
 export function emptyInputs(storedBody: string | null): RequestInputs {
-  return { path: {}, query: {}, extra: "", body: storedBody ?? "" }
+  return { path: {}, query: {}, queryOff: {}, extra: "", body: storedBody ?? "" }
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (value === null || typeof value !== "object") return {}
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => typeof v === "string")
+      .map(([k, v]) => [k, v as string]))
+}
+
+function booleanRecord(value: unknown): Record<string, boolean> {
+  if (value === null || typeof value !== "object") return {}
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v === true)
+      .map(([k]) => [k, true]))
+}
+
+/**
+ * Reads the inputs remembered for this page, dropping anything that is not a
+ * well-formed entry. A stored entry that predates a field gets its empty
+ * default, so a shape change never makes the panel throw.
+ */
+export function parseStoredInputs(raw: string | null): Record<string, RequestInputs> {
+  let stored: unknown
+  try {
+    stored = JSON.parse(raw ?? "{}")
+  } catch {
+    return {}
+  }
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return {}
+
+  return Object.fromEntries(
+    Object.entries(stored as Record<string, unknown>).flatMap(([tabId, entry]) => {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return []
+      const value = entry as Record<string, unknown>
+      return [[tabId, {
+        path: stringRecord(value.path),
+        query: stringRecord(value.query),
+        queryOff: booleanRecord(value.queryOff),
+        extra: typeof value.extra === "string" ? value.extra : "",
+        body: typeof value.body === "string" ? value.body : "",
+      } satisfies RequestInputs]]
+    }))
+}
+
+/** The stored form of every tab's inputs; null when there is nothing to keep. */
+export function serializeInputs(inputsByTab: Record<string, RequestInputs>): string | null {
+  const entries = Object.entries(inputsByTab)
+  return entries.length === 0 ? null : JSON.stringify(Object.fromEntries(entries))
 }
 
 function parseExtra(extra: string): Array<[string, string]> {
@@ -59,6 +124,7 @@ export function previewUrl(template: string, inputs: RequestInputs): string {
     const [label, value] = splitPair(pair)
     const key = PLACEHOLDER.exec(value)?.[1]
     if (!key) return [pair]
+    if (!isQueryOn(inputs, key)) return []
     return inputs.query[key] ? [`${label}=${encodeURIComponent(inputs.query[key])}`] : []
   })
   for (const [name, value] of parseExtra(inputs.extra)) {
@@ -76,7 +142,8 @@ export function buildRun(template: string, inputs: RequestInputs, showBody: bool
   const { pathParams, queryParams } = parseTemplate(template)
   const variables = Object.fromEntries(pathParams.map((name) => [name, inputs.path[name] ?? ""]))
   const query = Object.fromEntries([
-    ...queryParams.flatMap(({ key }) => (inputs.query[key] ? [[key, inputs.query[key]]] : [])),
+    ...queryParams.flatMap(({ key }) =>
+      isQueryOn(inputs, key) && inputs.query[key] ? [[key, inputs.query[key]]] : []),
     ...parseExtra(inputs.extra),
   ]) as Record<string, string>
   // Null means "use the stored body"; an emptied stored body must stay empty.

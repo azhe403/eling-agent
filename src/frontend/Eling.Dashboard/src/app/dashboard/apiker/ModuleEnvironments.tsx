@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Plus } from "lucide-react"
 
 import {
@@ -14,13 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+
 
 import { apikerApi, type ApikerEnvironment } from "./apiker-client"
 import { EnvironmentForm, type EnvironmentDraft } from "./EnvironmentForm"
@@ -31,25 +25,23 @@ const NEW = "new"
 
 type Props = {
   moduleId: string
-  moduleName: string
   /** The module's own environments; inherited ones are edited on their owner. */
   environments: ApikerEnvironment[]
   effective: EffectiveEnvironment | null
   /** Name of the ancestor that owns the effective environment, when inherited. */
   inheritedFrom: string | null
-  onClose: () => void
   onChanged: () => Promise<void>
+  onDirtyChange: (dirty: boolean) => void
 }
 
-/** Mounted only while open. The list on the left picks what the form on the right edits. */
-export function BaseUrlDialog({
+/** The list on the left picks what the form on the right edits. */
+export function ModuleEnvironments({
   moduleId,
-  moduleName,
   environments,
   effective,
   inheritedFrom,
-  onClose,
   onChanged,
+  onDirtyChange,
 }: Props) {
   const [selectedId, setSelectedId] = useState(
     () => (environments.find((e) => e.isDefault) ?? environments[0])?.id ?? NEW)
@@ -61,6 +53,8 @@ export function BaseUrlDialog({
   const [failure, setFailure] = useState<string | null>(null)
 
   const selected = environments.find((e) => e.id === selectedId) ?? null
+
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
 
   const unlessDirty = (action: () => void) => {
     if (dirty) setPending(() => action)
@@ -115,18 +109,14 @@ export function BaseUrlDialog({
       : "No base URL yet. Requests with a relative path cannot run until you add an environment here or on a parent module."
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) unlessDirty(onClose) }}>
-      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader className="pr-8">
-          <DialogTitle>Environments · {moduleName}</DialogTitle>
-          <DialogDescription className="text-pretty wrap-anywhere">{note}</DialogDescription>
-        </DialogHeader>
+    <div className="@container flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground wrap-anywhere">{note}</p>
 
-        <div className="flex flex-col gap-4 sm:flex-row">
-          <nav
-            aria-label="Environments"
-            className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto max-sm:border-b max-sm:pb-3 sm:max-h-80 sm:w-44 sm:border-r sm:pr-3"
-          >
+      <div className="flex flex-col gap-4 @lg:flex-row">
+        <nav
+          aria-label="Environments"
+          className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto border-b pb-3 @lg:max-h-96 @lg:w-40 @lg:border-r @lg:border-b-0 @lg:pr-3 @lg:pb-0"
+        >
             {environments.map((env) => (
               <Button
                 key={env.id}
@@ -155,6 +145,7 @@ export function BaseUrlDialog({
 
           <EnvironmentForm
             key={selected ? `${selected.id}:${selected.updatedAt}:${selected.isDefault}` : NEW}
+            idPrefix={`apiker-env-${moduleId}`}
             environment={selected}
             isFirst={environments.length === 0}
             busy={busy}
@@ -210,7 +201,6 @@ export function BaseUrlDialog({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </DialogContent>
-    </Dialog>
+    </div>
   )
 }

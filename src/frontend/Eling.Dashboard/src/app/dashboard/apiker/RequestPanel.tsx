@@ -4,14 +4,16 @@ import { LoaderCircle, Play } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+
 
 import type { ApikerEnvironment, ApikerStep } from "./apiker-client"
+import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
 import { MethodName } from "./MethodLabel"
-import { missingPathParams, parseTemplate, previewUrl, type RequestInputs } from "./request-inputs"
+import { isQueryOn, missingPathParams, parseTemplate, previewUrl, type RequestInputs } from "./request-inputs"
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -32,6 +34,45 @@ function Field({ id, label, value, onChange, required }: {
         {label}{required && <span className="text-destructive" aria-hidden="true">*</span>}
       </Label>
       <Input id={id} value={value} required={required} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
+
+/**
+ * A parsed query parameter with a switch of its own: the value stays typed and
+ * only its place in the request is toggled, so a parameter can be tried
+ * without and then put back without retyping it.
+ */
+function QueryField({ id, label, value, on, onChange, onToggle }: {
+  id: string
+  label: string
+  value: string
+  on: boolean
+  onChange: (value: string) => void
+  onToggle: (on: boolean) => void
+}) {
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={id} className="font-mono text-xs font-normal text-muted-foreground">
+          {label}
+        </Label>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
+          <Checkbox
+            checked={on}
+            onCheckedChange={(checked) => onToggle(Boolean(checked))}
+            aria-label={`Send ${label}`}
+          />
+          Send
+        </label>
+      </div>
+      <Input
+        id={id}
+        value={value}
+        disabled={!on}
+        onChange={(e) => onChange(e.target.value)}
+        className={on ? undefined : "opacity-60"}
+      />
     </div>
   )
 }
@@ -78,7 +119,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             </div>
             {url === null ? (
               <p className="text-sm text-destructive">
-                No base URL for this request. Select its module, then use the Environments button at the top.
+                No base URL for this request. Open the module&apos;s settings in the sidebar, then Environments.
               </p>
             ) : missing.length > 0 && (
               <p className="text-xs text-muted-foreground">Fill {missing.join(", ")} to send.</p>
@@ -104,12 +145,19 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-medium">Query parameters</legend>
             {queryParams.map(({ label, key }) => (
-              <Field
+              <QueryField
                 key={key}
                 id={`apiker-query-${key}`}
                 label={label}
                 value={inputs.query[key] ?? ""}
+                on={isQueryOn(inputs, key)}
                 onChange={(value) => onChange({ ...inputs, query: { ...inputs.query, [key]: value } })}
+                onToggle={(on) => onChange({
+                  ...inputs,
+                  queryOff: on
+                    ? Object.fromEntries(Object.entries(inputs.queryOff).filter(([name]) => name !== key))
+                    : { ...inputs.queryOff, [key]: true },
+                })}
               />
             ))}
             <Input
@@ -123,19 +171,19 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
 
           {showsBody(step) && (
             <div className="grid gap-2">
-              <Label htmlFor="apiker-body">Body</Label>
-              <Textarea
-                id="apiker-body"
-                rows={8}
-                spellCheck={false}
-                className="max-h-96 font-mono md:text-xs"
+              <Label>Body</Label>
+              <CodeEditor
+                label="Request body"
+                height={240}
                 value={inputs.body}
-                onChange={(e) => onChange({ ...inputs, body: e.target.value })}
+                onChange={(body) => onChange({ ...inputs, body })}
+                onSubmit={() => { if (!sending && url !== null && missing.length === 0) onSend() }}
               />
+              <p className="text-xs text-muted-foreground">Ctrl+Enter sends.</p>
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">These values stay on this tab and are not saved.</p>
+          <p className="text-xs text-muted-foreground">These values are saved on the server with this tab.</p>
         </form>
       </CardContent>
     </Card>

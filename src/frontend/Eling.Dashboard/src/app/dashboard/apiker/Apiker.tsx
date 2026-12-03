@@ -1,9 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { ChevronDown, ChevronRight, FolderPlus, Menu, Send, Settings2, ShieldQuestion, Terminal } from "lucide-react"
+import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, Settings2, ShieldQuestion, Terminal } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
+import { useMediaQuery } from "@/hooks/use-media-query"
+import { XL_BREAKPOINT } from "@/lib/constants"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -54,7 +56,7 @@ import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
-import { buildRun, emptyInputs, type RequestInputs } from "./request-inputs"
+import { buildRun, emptyInputs, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
 import { RequestPanel, showsBody } from "./RequestPanel"
 import { parseStoredTabs, serializeTabs, type OpenTab } from "./tabs-state"
 import { RequestTree, TREE_ROW } from "./RequestTree"
@@ -106,7 +108,23 @@ export function Apiker() {
   const [curlDialogOpen, setCurlDialogOpen] = useState(false)
   // Inputs, results and in-flight runs all belong to one tab, so nothing typed
   // or received for one endpoint can show up on, or be sent with, another.
+  // What was typed is kept on the server per tab, so a reload or another
+  // browser sees it. Saving waits until the stored copy has been read, or an
+  // empty first render would overwrite it.
   const [inputsByTab, setInputsByTab] = useState<Record<string, RequestInputs>>({})
+  const [inputsHydrated, setInputsHydrated] = useState(false)
+  const isWide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
+  const [modulesOpen, setModulesOpen] = useState(false)
+
+  // Escape closes the overlay; no-op when it is closed.
+  useEffect(() => {
+    if (!modulesOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModulesOpen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [modulesOpen])
   const [resultByTab, setResultByTab] = useState<Record<string, ApikerRunResult>>({})
   const [sendingTabs, setSendingTabs] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
@@ -120,6 +138,32 @@ export function Apiker() {
 
   useEffect(() => savePageParam("apiker", "tabs", serializeTabs(openTabs)), [openTabs])
   useEffect(() => savePageParam("apiker", "selected", selected), [selected])
+  useEffect(() => {
+    let cancelled = false
+    apikerApi.inputs()
+      .then(({ inputs }) => {
+        if (cancelled) return
+        // Anything typed while the request was in flight wins over the stored copy.
+        setInputsByTab((typed) => ({ ...parseStoredInputs(inputs), ...typed }))
+      })
+      .catch(() => {
+        // Nothing stored yet, or the server is unreachable: start empty.
+      })
+      .finally(() => {
+        if (!cancelled) setInputsHydrated(true)
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!inputsHydrated) return
+    const id = setTimeout(() => {
+      apikerApi.saveInputs(serializeInputs(inputsByTab) ?? "{}").catch(() => {
+        // The next change saves again; losing one save only loses a keystroke burst.
+      })
+    }, 600)
+    return () => clearTimeout(id)
+  }, [inputsByTab, inputsHydrated])
   // Nothing renders from this until the tree has loaded, so reading storage in
   // the initializer cannot cause a hydration mismatch.
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
@@ -298,6 +342,8 @@ export function Apiker() {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, name, moduleId }]))
     setActiveTabId(id)
     if (moduleId !== null) setSelected(moduleId)
+    // On a narrow screen the list is an overlay; picking an endpoint is its job.
+    setModulesOpen(false)
   }
 
   const markModuleDirty = useCallback((moduleId: string, dirty: boolean) => {
@@ -422,18 +468,44 @@ export function Apiker() {
         )}
       </DashboardHeader>
       <div
-        className="grid gap-4 p-4 lg:grid-cols-[min(var(--apiker-sidebar),50vw)_minmax(0,1fr)]"
+        className="grid gap-4 p-4 xl:grid-cols-[min(var(--apiker-sidebar),50vw)_minmax(0,1fr)]"
         // The saved width waits for the tree, so the first render matches the server's.
         style={{ "--apiker-sidebar": `${sidebarWidth}px` } as CSSProperties}
       >
-        <div className="relative flex min-w-0 flex-col lg:sticky lg:top-4 lg:self-start">
-          <SidebarResizer
-            width={sidebarWidth}
-            onResize={setSidebarWidth}
-            onCommit={(width) => savePageParam("apiker", "sidebar-width",
-              width === SIDEBAR_WIDTH.initial ? null : String(width))}
-          />
-          <Card className="max-h-[70svh] lg:max-h-[calc(100svh-6rem)]">
+        {/* Wide screens keep the list beside the request; narrow ones open it as
+            an overlay from the Modules button, the way the Databases page does. */}
+        {(isWide || modulesOpen) && (
+        <div
+          className={isWide ? "relative flex min-w-0 flex-col xl:sticky xl:top-4 xl:self-start" : "fixed inset-0 z-50"}
+          role={isWide ? undefined : "dialog"}
+          aria-modal={isWide ? undefined : true}
+          aria-label={isWide ? undefined : "Modules"}
+        >
+          {!isWide && (
+            <button
+              type="button"
+              className="absolute inset-0 cursor-pointer bg-black/50"
+              onClick={() => setModulesOpen(false)}
+              aria-label="Close modules"
+            />
+          )}
+          <div
+            className={isWide
+              ? "relative flex min-w-0 flex-1 flex-col"
+              : "relative z-10 h-full w-96 max-w-[90vw] overflow-hidden border-r bg-background p-3 shadow-xl"}
+          >
+          {isWide && (
+            <SidebarResizer
+              width={sidebarWidth}
+              onResize={setSidebarWidth}
+              onCommit={(width) => savePageParam("apiker", "sidebar-width",
+                width === SIDEBAR_WIDTH.initial ? null : String(width))}
+            />
+          )}
+          {/* A fixed height, not max-height: with every module collapsed the
+              list is short, and a card that shrank with it made the panel jump
+              and left the rest of the column empty. The body scrolls instead. */}
+          <Card className={isWide ? "h-[calc(100svh-6rem)]" : "h-full"}>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Send className="size-4" /> Modules</CardTitle>
               <CardDescription className="col-span-full">Pick an endpoint to open it as a tab.</CardDescription>
@@ -544,9 +616,26 @@ export function Apiker() {
               })}
             </CardContent>
           </Card>
+          </div>
         </div>
+        )}
 
         <div className="flex min-w-0 flex-col gap-4">
+          {!isWide && (
+            <div className="flex shrink-0 items-center">
+              <Button
+                variant="outline"
+                size="sm"
+                className="cursor-pointer gap-1.5"
+                aria-expanded={modulesOpen}
+                onClick={() => setModulesOpen((open) => !open)}
+                title={modulesOpen ? "Hide modules" : "Show modules"}
+              >
+                <List className="size-4" aria-hidden="true" />
+                Modules
+              </Button>
+            </div>
+          )}
           {error && !moduleDialogOpen && !curlDialogOpen && (
             <p className="text-sm text-destructive">{error}</p>
           )}

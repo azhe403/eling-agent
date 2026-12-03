@@ -7,6 +7,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 
 import type { ApikerRequest } from "./apiker-client"
 
+/** Keeps an open row unfilled, so only the selected module looks selected. */
+export const TREE_ROW = "aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50"
+
 type FolderNode = {
   name: string
   path: string
@@ -58,7 +61,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
           <Collapsible key={key} open={open} onOpenChange={() => onToggle(key)} className="flex flex-col gap-1">
             <CollapsibleTrigger
               render={<Button variant="ghost" size="sm" />}
-              className="w-full shrink-0 cursor-pointer justify-start gap-1 pr-2 font-normal"
+              className={`w-full shrink-0 cursor-pointer justify-start gap-1 pr-2 font-normal ${TREE_ROW}`}
               style={{ paddingLeft: left }}
               title={folder.name}
             >

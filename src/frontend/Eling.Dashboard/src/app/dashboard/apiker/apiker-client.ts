@@ -112,6 +112,14 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, parentId, description, headers }),
     }),
+  /** The remembered per-tab inputs, as the JSON text the page serialized. */
+  inputs: () => apiFetch<{ inputs: string }>("/api/apiker/inputs"),
+  saveInputs: (inputs: string) =>
+    apiFetch<{ inputs: string }>("/api/apiker/inputs", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inputs }),
+    }),
   /** Removes the module, its descendants and all they own. */
   deleteModule: (id: string) =>
     apiFetch<{ deleted: number }>(`/api/apiker/modules/${encodeURIComponent(id)}`, { method: "DELETE" }),

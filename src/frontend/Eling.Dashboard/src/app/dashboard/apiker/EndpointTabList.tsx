@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { X } from "lucide-react"
+import { Settings2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 
 import { MethodLabel } from "./MethodLabel"
+import { isModuleTab } from "./module-tabs"
 
 type Props = {
   tabs: Array<{ id: string; name: string }>
@@ -15,7 +16,7 @@ type Props = {
   onClose: (id: string) => void
 }
 
-/** One scrolling row of open endpoints. Must be rendered inside Tabs. */
+/** One scrolling row of open endpoints and module settings. Must be rendered inside Tabs. */
 export function EndpointTabList({ tabs, activeId, onClose }: Props) {
   const list = useRef<HTMLDivElement>(null)
 
@@ -67,9 +68,14 @@ export function EndpointTabList({ tabs, activeId, onClose }: Props) {
               value={tab.id}
               className="h-full max-w-72 flex-none cursor-pointer rounded-none px-2.5 text-xs font-normal after:hidden"
               title={tab.name}
-              aria-label={tab.name}
+              aria-label={isModuleTab(tab.id) ? `${tab.name} settings` : tab.name}
             >
-              <MethodLabel name={tab.name} />
+              {isModuleTab(tab.id) ? (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Settings2 className="size-3.5" aria-hidden="true" />
+                  <span className="truncate">{tab.name}</span>
+                </span>
+              ) : <MethodLabel name={tab.name} />}
             </TabsTrigger>
             <Button
               variant="ghost"
