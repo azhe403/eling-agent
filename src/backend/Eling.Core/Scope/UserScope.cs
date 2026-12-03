@@ -110,6 +110,13 @@ public sealed class UserScope
         }
     }
 
+    /// <summary>
+    /// Where the Apiker workspace lives: data-root/apiker. Its index, spec
+    /// payloads, approvals and remembered inputs are state the app writes, not
+    /// settings to edit by hand, so they sit beside the other stores.
+    /// </summary>
+    public string ApikerDirectory => Path.Combine(DataRoot, "apiker");
+
     private static void CopyDirectory(string source, string target)
     {
         Directory.CreateDirectory(target);

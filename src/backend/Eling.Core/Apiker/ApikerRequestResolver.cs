@@ -1,22 +1,38 @@
+using System.Text.RegularExpressions;
+
 namespace Eling.Core.Apiker;
 
 /// <summary>
 /// Applies the effective environment, per-call inputs, and variable
 /// substitution to a stored request. Nothing here is persisted.
 /// </summary>
-public static class ApikerRequestResolver
+public static partial class ApikerRequestResolver
 {
+    // A single-braced "{name}" is an OpenAPI path parameter; "{{name}}" is a variable.
+    [GeneratedRegex(@"(?<!\{)\{([^{}/?#]+)\}(?!\})")]
+    private static partial Regex PathParameter();
+
+    [GeneratedRegex(@"^\{\{[^{}]+\}\}$")]
+    private static partial Regex UnfilledValue();
+
+    /// <summary>The module and its ancestors, nearest first. A cycle ends the walk.</summary>
+    private static List<ApikerModule> ModuleChain(ApikerSnapshot snapshot, string moduleId)
+    {
+        var chain = new List<ApikerModule>();
+        var byId = snapshot.Modules.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var currentId = moduleId;
+        while (currentId is not null && byId.TryGetValue(currentId, out var module) && !chain.Contains(module))
+        {
+            chain.Add(module);
+            currentId = module.ParentId;
+        }
+        return chain;
+    }
+
     /// <summary>Explicit name, then the module default, then the nearest ancestor default.</summary>
     public static ApikerEnvironment? EffectiveEnvironment(ApikerSnapshot snapshot, string moduleId, string? envName)
     {
-        var chain = new List<string>();
-        var byId = snapshot.Modules.ToDictionary(m => m.Id, StringComparer.Ordinal);
-        var currentId = moduleId;
-        while (currentId is not null && byId.TryGetValue(currentId, out var module))
-        {
-            chain.Add(currentId);
-            currentId = module.ParentId;
-        }
+        var chain = ModuleChain(snapshot, moduleId).Select(m => m.Id).ToList();
 
         if (envName is not null)
         {
@@ -51,14 +67,19 @@ public static class ApikerRequestResolver
         var step = request.Steps.Count > 0 ? request.Steps[0] : new ApikerHttpStep("http", "GET", "", [], null);
         var env = EffectiveEnvironment(snapshot, request.ModuleId, envName);
 
-        var url = step.PathOrUrl;
+        var url = FillPath(step.PathOrUrl, variables);
         if (!IsAbsolute(url) && env is not null)
             url = env.BaseUrl.TrimEnd('/') + "/" + url.TrimStart('/');
         url = ApplyQuery(url, query);
 
+        // Weakest first: the outermost module, down to the module itself, then the
+        // environment, then the step. A later header replaces an earlier one of the same name.
         var headers = new List<ApikerHeader>();
+        foreach (var module in ModuleChain(snapshot, request.ModuleId).AsEnumerable().Reverse())
+            headers.AddRange(module.Headers ?? []);
         if (env is not null) headers.AddRange(env.Headers);
         headers.AddRange(step.Headers);
+        headers = LastOfEachName(headers);
 
         var effectiveBody = body ?? step.Body;
         if (variables is { Count: > 0 })
@@ -68,12 +89,48 @@ public static class ApikerRequestResolver
             headers = headers.Select(h => h with { Value = Substitute(h.Value, variables) }).ToList();
         }
 
-        return new ApikerResolvedRequest(url, step.Method, headers, effectiveBody);
+        return new ApikerResolvedRequest(DropUnfilledQuery(url), step.Method, headers, effectiveBody);
+    }
+
+    private static List<ApikerHeader> LastOfEachName(List<ApikerHeader> headers)
+    {
+        var result = new List<ApikerHeader>();
+        foreach (var header in headers)
+        {
+            result.RemoveAll(h => string.Equals(h.Name, header.Name, StringComparison.OrdinalIgnoreCase));
+            result.Add(header);
+        }
+        return result;
     }
 
     private static bool IsAbsolute(string value) =>
         value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
         value.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    // Runs on the stored path only, so braces in a base URL or a query value are left alone.
+    private static string FillPath(string pathOrUrl, IReadOnlyDictionary<string, string>? variables)
+    {
+        if (variables is not { Count: > 0 }) return pathOrUrl;
+        var at = pathOrUrl.IndexOf('?');
+        var path = at < 0 ? pathOrUrl : pathOrUrl[..at];
+        var filled = PathParameter().Replace(path, match =>
+            variables.TryGetValue(match.Groups[1].Value, out var value) && value.Length > 0
+                ? Uri.EscapeDataString(value)
+                : match.Value);
+        return at < 0 ? filled : filled + pathOrUrl[at..];
+    }
+
+    // An imported spec lists every query parameter as "name={{name}}". One that
+    // received no value is optional input the caller left out, not text to send.
+    private static string DropUnfilledQuery(string url)
+    {
+        var at = url.IndexOf('?');
+        if (at < 0) return url;
+        var kept = url[(at + 1)..].Split('&')
+            .Where(pair => !UnfilledValue().IsMatch(pair[(pair.IndexOf('=') + 1)..]))
+            .ToList();
+        return kept.Count == 0 ? url[..at] : url[..(at + 1)] + string.Join('&', kept);
+    }
 
     private static string ApplyQuery(string url, IReadOnlyDictionary<string, string>? query)
     {

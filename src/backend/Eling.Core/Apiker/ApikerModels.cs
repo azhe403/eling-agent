@@ -8,7 +8,8 @@ public sealed record ApikerModule(
     string? Description,
     int SortOrder,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<ApikerHeader>? Headers = null);
 
 /// <summary>One header on an HTTP step or environment.</summary>
 public sealed record ApikerHeader(
