@@ -155,7 +155,7 @@ The policy lives at `~/.config/eling/config/project-policy.json` and is managed 
 
 ## 6. Overflow Summary (`recallSummary`)
 
-`recallLimit` used to end the story: the search asked for at most N hits, so relevant items ranked N+1 and beyond never left the FTS layer — present in the store, invisible to the agent. The recall service now fetches one overflow window beyond the limit (`recallLimit + 10`); the top N still arrive in full as `recallMemories`, and the rest are summarized instead of skipped.
+`recallLimit` used to end the story: the search asked for at most N hits, so relevant items ranked N+1 and beyond never left the FTS layer — present in the store, invisible to the agent. The recall service now fetches every matching hit beyond the limit; the top N still arrive in full as `recallMemories`, and the rest are summarized instead of skipped.
 
 ```
                      Topic hits beyond recallLimit
@@ -172,10 +172,10 @@ The policy lives at `~/.config/eling/config/project-policy.json` and is managed 
 source: "judge"      source: "heuristic" + note
 ```
 
-* `itemCount` / `summarizedCount`: total overflow hits vs. how many the digest covers (bounded by the window).
+* `itemCount` / `summarizedCount`: total overflow hits vs. how many the digest covers; recall summary is not truncated by a summary-item window.
 * `source`: `judge` (semantic summarizer, the same provider-backed judge as `memory_save` uses, with the same Polly/circuit-breaker policy) or `heuristic` (deterministic digest — one compact `[Type] content` fragment per item, grouped into paragraphs).
 * `note`: present only when the digest degraded — judge not configured, timed out, returned nothing usable, or failed. Mirrors the save pipeline's `judge-failed: ...; fell back` posture so a dead provider is diagnosable rather than silent.
 * `paragraphs`: multi-paragraph by design — long records are split across paragraphs instead of being crammed into one block.
 * `summarizeOverflow: false` skips the whole summary for minimum latency.
 
-The judge's summary prompt (`RecallSummaryPrompt`) asks for 2–5 theme-grouped paragraphs with no ids, and parsing caps at five paragraphs of ~600 characters; the deterministic digest (`RecallSummaryFallback`) caps at ten items, five paragraphs, ~180 characters per fragment. Both are pure functions, unit-tested without a provider. See `docs/semantic-judge-architecture.md` §6 for the shared-judge rationale.
+The judge's summary prompt (`RecallSummaryPrompt`) asks for theme-grouped paragraphs with no ids and no paragraph-count cap; parsing keeps all non-empty paragraphs without truncating content; the deterministic digest (`RecallSummaryFallback`) has no item, paragraph, or fragment-length cap. Both are pure functions, unit-tested without a provider. See `docs/semantic-judge-architecture.md` §6 for the shared-judge rationale.

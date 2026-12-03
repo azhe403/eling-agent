@@ -5,22 +5,37 @@ namespace Eling.Core.Tests;
 public sealed class CanonicalProjectRootTests
 {
     [Fact]
-    public void Resolve_WorktreesSharingOneToplevel_MapToSameCanonical()
+    public void Resolve_LinkedWorktree_UsesGitCommonDirParentAsCanonical()
     {
-        const string topLevel = "/repo/main";
-        Task<string?> Probe(string _) => Task.FromResult<string?>(topLevel);
+        string[]? capturedArgs = null;
+        Task<string?> Probe(string _, string[] args)
+        {
+            capturedArgs = args;
+            return Task.FromResult<string?>("/repo/main/.git");
+        }
 
-        var a = CanonicalProjectRoot.Resolve("/repo/main-wt1", Probe);
-        var b = CanonicalProjectRoot.Resolve("/repo/main/sub/dir", Probe);
+        var result = CanonicalProjectRoot.Resolve("/repo/main/worktrees/feature", Probe);
 
-        Assert.Equal(Path.GetFullPath(topLevel), a);
+        Assert.Equal(Path.GetFullPath("/repo/main"), result);
+        Assert.NotNull(capturedArgs);
+        Assert.Contains("--git-common-dir", capturedArgs!);
+    }
+
+    [Fact]
+    public void Resolve_MainAndWorktree_WithSameCommonDir_ShareOneLocalShard()
+    {
+        Task<string?> Probe(string _, string[] __) => Task.FromResult<string?>("/repo/main/.git");
+
+        var a = ElingPaths.ResolveProjectLocalDir(CanonicalProjectRoot.Resolve("/repo/main", Probe), "/xdg/data");
+        var b = ElingPaths.ResolveProjectLocalDir(CanonicalProjectRoot.Resolve("/repo/main/worktrees/feature", Probe), "/xdg/data");
+
         Assert.Equal(a, b);
     }
 
     [Fact]
     public void Resolve_ProbeNull_FallsBackToStart()
     {
-        var result = CanonicalProjectRoot.Resolve("/work/plain", _ => Task.FromResult<string?>(null));
+        var result = CanonicalProjectRoot.Resolve("/work/plain", (_, _) => Task.FromResult<string?>(null));
 
         Assert.Equal(Path.GetFullPath("/work/plain"), result);
     }
@@ -28,7 +43,7 @@ public sealed class CanonicalProjectRootTests
     [Fact]
     public void Resolve_ProbeThrows_FallsBackToStart()
     {
-        Task<string?> Probe(string _) => throw new InvalidOperationException("no git");
+        Task<string?> Probe(string _, string[] __) => throw new InvalidOperationException("no git");
 
         var result = CanonicalProjectRoot.Resolve("/work/plain", Probe);
 
@@ -36,22 +51,8 @@ public sealed class CanonicalProjectRootTests
     }
 
     [Fact]
-    public void Resolve_SameRepoWorktrees_ShareOneLocalShard()
-    {
-        const string topLevel = "/repo/main";
-        Task<string?> Probe(string _) => Task.FromResult<string?>(topLevel);
-
-        var a = ElingPaths.ResolveProjectLocalDir(CanonicalProjectRoot.Resolve("/wt1", Probe), "/xdg/data");
-        var b = ElingPaths.ResolveProjectLocalDir(CanonicalProjectRoot.Resolve("/wt2", Probe), "/xdg/data");
-
-        Assert.Equal(a, b);
-    }
-
-    [Fact]
     public void Resolve_RealGitRepo_MapsToToplevel()
     {
-        // Repo-root discovery: the test working directory is inside this git
-        // repo, so the real probe must land on its toplevel.
         var canonical = CanonicalProjectRoot.Resolve(AppContext.BaseDirectory);
 
         Assert.True(Directory.Exists(Path.Combine(canonical, ".git")));

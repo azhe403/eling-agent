@@ -93,6 +93,56 @@ public sealed class RecallToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Recall_loads_project_digest_into_dedicated_section()
+    {
+        string? requestedPath = null;
+        var tool = new RecallTool(
+            new StubRecallService(ResultWithSkills()),
+            cwd: _root,
+            projectDigestReader: (path, _) =>
+            {
+                requestedPath = path;
+                return Task.FromResult<string?>("# Project Digest\n\n## Snapshot\nRules here.");
+            });
+
+        var response = await tool.RecallAsync(new RecallContextInput { Topics = ["anything"] });
+
+        Assert.NotNull(response.ProjectDigest);
+        Assert.Contains("Rules here.", response.ProjectDigest!.Content, StringComparison.Ordinal);
+        Assert.EndsWith("memory-digest.md", requestedPath, StringComparison.Ordinal);
+        var json = JsonSerializer.Serialize(response);
+        Assert.Contains("\"projectDigest\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Recall_without_digest_file_omits_project_digest_section()
+    {
+        var tool = new RecallTool(
+            new StubRecallService(ResultWithSkills()),
+            cwd: _root,
+            projectDigestReader: (_, _) => Task.FromResult<string?>(null));
+
+        var response = await tool.RecallAsync(new RecallContextInput { Topics = ["anything"] });
+
+        Assert.Null(response.ProjectDigest);
+        Assert.DoesNotContain("\"projectDigest\"", JsonSerializer.Serialize(response), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Recall_digest_reader_failure_does_not_break_recall()
+    {
+        var tool = new RecallTool(
+            new StubRecallService(ResultWithSkills()),
+            cwd: _root,
+            projectDigestReader: (_, _) => throw new IOException("unreadable"));
+
+        var response = await tool.RecallAsync(new RecallContextInput { Topics = ["anything"] });
+
+        Assert.Null(response.ProjectDigest);
+        Assert.NotNull(response.Stats);
+    }
+
+    [Fact]
     public async Task Recall_with_recallLimit_minus_one_skips_recallSummary()
     {
         var dummyHit = new RecallHit(
@@ -108,6 +158,49 @@ public sealed class RecallToolTests : IDisposable
             recallLimit: -1);
 
         Assert.Null(response.RecallSummary);
+    }
+
+    [Fact]
+    public async Task Recall_top_level_topics_and_filePath_reach_the_service_without_context()
+    {
+        var capture = new CapturingRecallService(ResultWithSkills());
+        var tool = new RecallTool(capture, cwd: _root);
+
+        await tool.RecallAsync(topics: ["commit", "hygiene"], filePath: "src/App.cs");
+
+        Assert.NotNull(capture.LastContext);
+        Assert.Equal(["commit", "hygiene"], capture.LastContext!.Topics);
+        Assert.Equal("src/App.cs", capture.LastContext.FilePath);
+    }
+
+    [Fact]
+    public async Task Recall_top_level_filePath_fills_a_context_that_has_none()
+    {
+        var capture = new CapturingRecallService(ResultWithSkills());
+        var tool = new RecallTool(capture, cwd: _root);
+
+        await tool.RecallAsync(
+            new RecallContextInput { Topics = ["legacy"] },
+            filePath: "src/App.cs");
+
+        Assert.Equal(["legacy"], capture.LastContext!.Topics);
+        Assert.Equal("src/App.cs", capture.LastContext.FilePath);
+    }
+
+    private sealed class CapturingRecallService(RecallResult result) : IRecallService
+    {
+        public RecallContext? LastContext { get; private set; }
+
+        public Task<RecallResult> RecallAsync(
+            RecallContext? context,
+            int recallLimit = -1,
+            int recentLimit = 10,
+            string? scope = null,
+            CancellationToken cancellationToken = default)
+        {
+            LastContext = context;
+            return Task.FromResult(result);
+        }
     }
 
     public void Dispose()

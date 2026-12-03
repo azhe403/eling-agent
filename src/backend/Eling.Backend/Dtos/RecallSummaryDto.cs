@@ -12,7 +12,7 @@ public sealed class RecallSummaryDto
     [JsonPropertyName("itemCount")]
     public int ItemCount { get; set; }
 
-    /// <summary>How many of those items this digest covers (bounded by the overflow window).</summary>
+    /// <summary>How many of those items this digest covers.</summary>
     [JsonPropertyName("summarizedCount")]
     public int SummarizedCount { get; set; }
 

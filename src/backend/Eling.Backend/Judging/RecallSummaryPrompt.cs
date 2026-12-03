@@ -10,7 +10,7 @@ namespace Eling.Backend.Judging;
 /// provider.
 /// </summary>
 /// <remarks>
-/// The summarized set is bounded (the overflow window of a recall), and the
+/// The summarized set is every relevant hit beyond the recall limit, and the
 /// items are memory records that already exceeded the recall limit. The
 /// answer is deliberately paragraphs, not JSON: it is prose an agent reads,
 /// and asking for structure only invites parsing failures. Long records are
@@ -18,16 +18,12 @@ namespace Eling.Backend.Judging;
 /// </remarks>
 public static class RecallSummaryPrompt
 {
-    private const int MaxContentCharacters = 4000;
-    private const int MaxParagraphs = 5;
-    private const int MaxParagraphCharacters = 600;
-
     /// <summary>System prompt describing the summary contract and answer format.</summary>
     public const string SystemInstructions = """
         You are summarizing records from a knowledge store for an agent that could not read them
         all: these records exceeded the agent's recall limit. Read every record carefully.
 
-        Write 2 to 5 short paragraphs in plain language. Group records that share a theme into the
+        Write short paragraphs in plain language. Group records that share a theme into the
         same paragraph. State rules, decisions, and lessons directly as guidance the agent must
         follow; state facts as facts. Never invent content that is not in the records. Do not
         repeat the same record twice, and do not quote record labels or ids.
@@ -52,7 +48,7 @@ public static class RecallSummaryPrompt
             var item = list[i];
             builder.AppendLine();
             builder.AppendLine($"M{i + 1}:");
-            builder.AppendLine(Truncate(item.Content));
+            builder.AppendLine(item.Content);
             builder.AppendLine($"Type: {item.Type}");
         }
 
@@ -75,20 +71,8 @@ public static class RecallSummaryPrompt
             .Split(["\n\n", "\r\n\r\n"], StringSplitOptions.RemoveEmptyEntries)
             .Select(p => p.Trim())
             .Where(p => p.Length > 0)
-            .Select(TruncateParagraph)
-            .Take(MaxParagraphs)
             .ToList();
 
         return paragraphs;
     }
-
-    private static string TruncateParagraph(string paragraph)
-        => paragraph.Length > MaxParagraphCharacters
-            ? string.Concat(paragraph.AsSpan(0, MaxParagraphCharacters), "...")
-            : paragraph;
-
-    private static string Truncate(string content)
-        => content.Length > MaxContentCharacters
-            ? string.Concat(content.AsSpan(0, MaxContentCharacters), "...")
-            : content;
 }

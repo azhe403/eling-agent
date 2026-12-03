@@ -34,6 +34,14 @@ public sealed class RecallResponse
     /// by path only - bodies are never inlined. Empty when no topic
     /// matched the catalog or the skill catalog is not configured.
     /// </summary>
+    /// <summary>
+    /// Readable per-project memory digest from the canonical project-local
+    /// shard. Serialized only when the digest file exists and was readable.
+    /// </summary>
+    [JsonPropertyName("projectDigest")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectDigestDto? ProjectDigest { get; set; }
+
     [JsonPropertyName("skills")]
     public IReadOnlyCollection<SkillReferenceDto> Skills { get; set; } = [];
 

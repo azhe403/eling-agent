@@ -243,6 +243,45 @@ public sealed class RecallServiceChainTests
     }
 
     [Fact]
+    public async Task Recall_TopicHits_ExcludeArchivedAndSupersededMemories()
+    {
+        var (scoped, child, _, _) = Build();
+        await child.SaveAsync(new Memory.Memory(MemoryType.Fact, "topic active"));
+        await child.SaveAsync(new Memory.Memory(MemoryType.Fact, "topic archived", status: MemoryStatus.Archived));
+        await child.SaveAsync(new Memory.Memory(MemoryType.Fact, "topic superseded", status: MemoryStatus.Superseded));
+
+        var service = new RecallService(scoped, new EmptyIntentionStorage());
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null));
+
+        var hit = Assert.Single(result.RecallMemories);
+        Assert.Equal(MemoryStatus.Active, hit.Memory.Status);
+        Assert.Null(result.OverflowMemories);
+    }
+
+    [Fact]
+    public async Task Recall_Overflow_ExcludesNonActiveMemories()
+    {
+        var (scoped, child, _, _) = Build();
+        for (var i = 0; i < 3; i++)
+        {
+            await child.SaveAsync(new Memory.Memory(MemoryType.Fact, $"topic active {i}"));
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            await child.SaveAsync(new Memory.Memory(MemoryType.Fact, $"topic archived {i}", status: MemoryStatus.Archived));
+        }
+
+        var service = new RecallService(scoped, new EmptyIntentionStorage());
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 2);
+
+        Assert.Equal(2, result.RecallMemories.Count);
+        Assert.All(result.RecallMemories, h => Assert.Equal(MemoryStatus.Active, h.Memory.Status));
+        Assert.NotNull(result.OverflowMemories);
+        Assert.Single(result.OverflowMemories!);
+        Assert.All(result.OverflowMemories!, h => Assert.Equal(MemoryStatus.Active, h.Memory.Status));
+    }
+
+    [Fact]
     public async Task Recall_Overflow_BeyondLimit_ReportedNotDropped()
     {
         var (scoped, child, _, _) = Build();
@@ -261,7 +300,7 @@ public sealed class RecallServiceChainTests
     }
 
     [Fact]
-    public async Task Recall_Overflow_BoundedByWindow()
+    public async Task Recall_Overflow_ReturnsAllRemaining()
     {
         var (scoped, child, _, _) = Build();
         for (var i = 0; i < 25; i++)
@@ -273,7 +312,7 @@ public sealed class RecallServiceChainTests
         var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 10);
 
         Assert.Equal(10, result.RecallMemories.Count);
-        Assert.Equal(10, result.OverflowMemories!.Count);
+        Assert.Equal(15, result.OverflowMemories!.Count);
     }
 
     [Fact]

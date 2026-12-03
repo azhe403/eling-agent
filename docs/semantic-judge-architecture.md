@@ -181,7 +181,7 @@ Two contracts, deliberately different shapes:
 | | Save judging | Recall summary |
 |---|---|---|
 | Input | incoming record + candidates | overflow memory records (M1..Mn) |
-| Output | strict JSON verdict | 2–5 prose paragraphs |
+| Output | strict JSON verdict | prose paragraphs, no paragraph-count cap |
 | Failure | heuristic decision, `judge-failed: ...` in `reason` | deterministic digest, `note` in `recallSummary` |
 | Budget | `SmartSaveOptions.JudgeTimeout` | same budget, per recall call |
 

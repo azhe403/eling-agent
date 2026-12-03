@@ -51,6 +51,17 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             allFindings.AddRange(scopeFindings);
         }
 
+        // An explicitly requested archive id that no scanned scope owns is a
+        // caller mistake worth reporting, not a silent no-op.
+        if (request.Operations.Contains(MaintenanceOperation.Archive) && request.ArchiveMemoryIds.Count > 0)
+        {
+            var found = allFindings
+                .Where(f => f.Operation == MaintenanceOperation.Archive)
+                .SelectMany(f => f.MemoryIds)
+                .ToHashSet(StringComparer.Ordinal);
+            stats.Skipped += request.ArchiveMemoryIds.Count(id => !found.Contains(id));
+        }
+
         if (!request.DryRun)
         {
             await ApplyApprovedAsync(allFindings, request, stats, cancellationToken);
@@ -111,6 +122,53 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             stats.OrphanFiles += reconcileFindings.Count(f => f.ProposedAction == MaintenanceProposedAction.Index);
             stats.DanglingEntries += reconcileFindings.Count(f => f.ProposedAction == MaintenanceProposedAction.RemoveFromIndex);
             findings.AddRange(reconcileFindings);
+        }
+
+        if (request.Operations.Contains(MaintenanceOperation.Archive))
+        {
+            var archiveFindings = DetectArchiveCandidates(scope, memories, request.ArchiveMemoryIds);
+            stats.ArchiveCandidates += archiveFindings.Count;
+            findings.AddRange(archiveFindings);
+        }
+
+        return findings;
+    }
+
+    /// <summary>
+    /// Turns an explicitly requested id into a finding only when the id exists
+    /// in this scope's list. An id that lives in another scope produces no
+    /// finding here; the caller's aggregate pass counts it as skipped once
+    /// every scope has been scanned.
+    /// </summary>
+    private static List<MaintenanceFinding> DetectArchiveCandidates(
+        MaintenanceScope scope,
+        IReadOnlyCollection<Memory> memories,
+        IReadOnlySet<string> requestedIds)
+    {
+        var findings = new List<MaintenanceFinding>();
+        if (requestedIds.Count == 0)
+        {
+            return findings;
+        }
+
+        foreach (var memory in memories)
+        {
+            if (!requestedIds.Contains(memory.Id.Value))
+            {
+                continue;
+            }
+
+            findings.Add(new MaintenanceFinding
+            {
+                Key = $"archive:{scope.ToString().ToLowerInvariant()}:{memory.Id.Value}",
+                Operation = MaintenanceOperation.Archive,
+                Scope = scope,
+                MemoryIds = [memory.Id.Value],
+                ProposedAction = MaintenanceProposedAction.Archive,
+                Reason = memory.Status == MemoryStatus.Active
+                    ? "explicitly requested archive"
+                    : $"explicitly requested archive (current status {memory.Status})"
+            });
         }
 
         return findings;
@@ -306,7 +364,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile;
+                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile or MaintenanceOperation.Archive;
                 var approved = autoApply || request.ApproveFindingIds.Contains(finding.Key);
                 if (!approved)
                 {
@@ -322,6 +380,9 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                         break;
                     case MaintenanceProposedAction.Delete:
                         await ApplyDeleteAsync(finding, stats, cancellationToken);
+                        break;
+                    case MaintenanceProposedAction.Archive:
+                        await ApplyArchiveAsync(finding, stats, cancellationToken);
                         break;
                     case MaintenanceProposedAction.Index:
                     case MaintenanceProposedAction.RemoveFromIndex:
@@ -399,6 +460,39 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         }
 
         finding.Result = "merged";
+    }
+
+    private async Task ApplyArchiveAsync(MaintenanceFinding finding, MaintenanceStats stats, CancellationToken cancellationToken)
+    {
+        var service = ResolveService(finding.Scope);
+        if (service is null)
+        {
+            finding.Result = $"skipped: scope {finding.Scope} not available";
+            stats.Skipped++;
+            return;
+        }
+
+        foreach (var idValue in finding.MemoryIds)
+        {
+            var memory = await service.GetByIdAsync(MemoryId.Parse(idValue));
+            if (memory is null)
+            {
+                finding.Result = $"skipped: missing {idValue}";
+                stats.Skipped++;
+                return;
+            }
+
+            await service.UpdateAsync(
+                memory.Id,
+                content: null,
+                type: null,
+                tags: null,
+                source: null,
+                status: MemoryStatus.Archived);
+            stats.Archived++;
+        }
+
+        finding.Result = "archived";
     }
 
     private async Task ApplyDeleteAsync(MaintenanceFinding finding, MaintenanceStats stats, CancellationToken cancellationToken)

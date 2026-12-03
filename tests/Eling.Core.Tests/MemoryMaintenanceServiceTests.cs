@@ -68,6 +68,74 @@ public class MemoryMaintenanceServiceTests
     }
 
     [Fact]
+    public async Task RunAsync_ApplyArchive_MarksRequestedMemoryArchived()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var target = new Memory.Memory(MemoryType.Fact, "one-off incident note from 2026-11-20", new[] { "incident" });
+        var keep = new Memory.Memory(MemoryType.Fact, "standing rule that must stay", new[] { "rule" });
+        await storage.SaveAsync(target);
+        await storage.SaveAsync(keep);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Archive },
+            ArchiveMemoryIds = new HashSet<string> { target.Id.Value }
+        });
+
+        Assert.Equal(1, report.Stats.Archived);
+        var archived = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.Archive);
+        Assert.True(archived.Applied);
+        Assert.Equal(MaintenanceProposedAction.Archive, archived.ProposedAction);
+
+        var all = await service.ListAllAsync();
+        Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
+        Assert.Equal(MemoryStatus.Active, all.Single(m => m.Id == keep.Id).Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ArchiveDryRun_ListsCandidateWithoutMutating()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var target = new Memory.Memory(MemoryType.Fact, "stale incident note", new[] { "incident" });
+        await storage.SaveAsync(target);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Archive },
+            ArchiveMemoryIds = new HashSet<string> { target.Id.Value }
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.Archive);
+        Assert.False(finding.Applied);
+        Assert.Equal(0, report.Stats.Archived);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(target.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ArchiveUnknownId_CountsSkippedAndTouchesNothing()
+    {
+        var (maintenance, _, storage, _, _) = NewScopedMaintenance();
+        var keep = new Memory.Memory(MemoryType.Fact, "untouched memory", new[] { "rule" });
+        await storage.SaveAsync(keep);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Archive },
+            ArchiveMemoryIds = new HashSet<string> { "01m00000000000000000000000" }
+        });
+
+        Assert.Equal(0, report.Stats.Archived);
+        Assert.Equal(1, report.Stats.Skipped);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
     public async Task RunAsync_DetectCleanup_EmptyAndStale()
     {
         var (maintenance, _, storage, _, _) = NewScopedMaintenance();

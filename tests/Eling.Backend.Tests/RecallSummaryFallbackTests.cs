@@ -26,27 +26,27 @@ public sealed class RecallSummaryFallbackTests
     }
 
     [Fact]
-    public void Build_MoreThanTenItems_CapsAtTenFragments()
+    public void Build_MoreThanTenItems_ReturnsAllFragments()
     {
         var items = Enumerable.Range(0, 15).Select(i => new Memory(MemoryType.Fact, $"fact {i}")).ToList();
 
         var paragraphs = RecallSummaryFallback.Build(items);
 
-        // Ten fragments grouped three per paragraph become four paragraphs; items
-        // past the tenth never appear.
-        Assert.Equal(4, paragraphs.Count);
-        Assert.All(paragraphs, p => Assert.DoesNotContain("fact 10", p));
+        Assert.Equal(5, paragraphs.Count);
+        Assert.Contains(paragraphs, p => p.Contains("fact 10", StringComparison.Ordinal));
+        Assert.Contains(paragraphs, p => p.Contains("fact 14", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void Build_LongContent_IsClipped()
+    public void Build_LongContent_IsNotClipped()
     {
-        var items = new List<Memory> { new(MemoryType.Fact, new string('y', 500)) };
+        var content = new string('y', 500);
+        var items = new List<Memory> { new(MemoryType.Fact, content) };
 
         var paragraphs = RecallSummaryFallback.Build(items);
 
         var single = Assert.Single(paragraphs);
-        Assert.EndsWith("...", single);
+        Assert.EndsWith(content, single, StringComparison.Ordinal);
     }
 
     [Fact]

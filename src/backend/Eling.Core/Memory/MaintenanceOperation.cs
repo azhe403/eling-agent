@@ -5,5 +5,6 @@ public enum MaintenanceOperation
     Dedup,
     Merge,
     Cleanup,
-    Reconcile
+    Reconcile,
+    Archive
 }

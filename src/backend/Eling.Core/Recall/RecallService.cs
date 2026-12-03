@@ -91,7 +91,7 @@ public sealed class RecallService : IRecallService
         // on SearchAsync's ranking (SQLite FTS5 BM25) to order results, so
         // no client-side re-ranking is needed.
         var recall = recallLimit > 0 ? new List<RecallHit>(recallLimit) : new List<RecallHit>();
-        var overflow = new List<RecallHit>(OverflowWindow);
+        var overflow = new List<RecallHit>();
         var topics = context?.Topics ?? [];
         if (topics.Count > 0 && (recallLimit > 0 || recallLimit == -1))
         {
@@ -119,7 +119,7 @@ public sealed class RecallService : IRecallService
                             "recall fell back to OR queries: tokens={TokenCount}, scope={Scope}",
                             topics.Count, scope);
                     }
-                    if (scoped is not null)
+                    if (scoped is not null && scoped.Memory.Status == MemoryStatus.Active)
                     {
                         recall.Add(new RecallHit(
                             scoped.Memory,
@@ -134,17 +134,15 @@ public sealed class RecallService : IRecallService
                 }
 
                 // Overflow can only exist once the cap is filled, so the wider
-                // second fetch runs at most once and only then. Requesting the
-                // window from the start would weaken the interleave guarantee
-                // the primary list depends on (a level with hits is guaranteed
-                // a slot within the first N).
+                // second fetch runs at most once and only then. Fetch every
+                // matching hit so recallSummary is not truncated; the primary
+                // list keeps its interleave guarantee.
                 if (recallLimit > 0 && recall.Count >= recallLimit)
                 {
                     var known = recall.Select(h => h.Memory.Id).ToHashSet();
-                    var wideHits = await _scoped.SearchAsync(query, scope, recallLimit + OverflowWindow);
+                    var wideHits = await _scoped.SearchAsync(query, scope, null);
                     foreach (var hit in wideHits)
                     {
-                        if (overflow.Count >= OverflowWindow) break;
                         if (!known.Add(hit.Id)) continue;
                         var reference = hit.Scope switch
                         {
@@ -154,7 +152,7 @@ public sealed class RecallService : IRecallService
                             _ => MemoryReference.ForProject(hit.Id, hit.ProjectRoot ?? _scoped.ProjectRoot ?? "."),
                         };
                         var scoped = await _scoped.GetByIdAsync(reference);
-                        if (scoped is not null)
+                        if (scoped is not null && scoped.Memory.Status == MemoryStatus.Active)
                         {
                             overflow.Add(new RecallHit(
                                 scoped.Memory,
@@ -252,13 +250,6 @@ public sealed class RecallService : IRecallService
 
     /// <summary>Cap on the referenced-skills block in recall. Kept separate from the standing baseline: skills are cheap (path-only references) but the catalog is broad, so the cap trades candidate coverage against noise.</summary>
     private const int SkillRecallLimit = 10;
-
-    /// <summary>
-    /// How many relevant hits beyond <c>recallLimit</c> to fetch for the
-    /// overflow summary. Keeps the summary input bounded while still
-    /// capturing the items the limit would have dropped.
-    /// </summary>
-    private const int OverflowWindow = 10;
 
     /// <summary>Memory kinds that define how work must be done, independent of any topic.</summary>
     private static readonly MemoryType[] StandingTypes =

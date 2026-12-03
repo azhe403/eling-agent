@@ -5,7 +5,7 @@ namespace Eling.Backend.Tests;
 
 /// <summary>
 /// Locks the recall-summary prompt contract: labelled input, paragraph output,
-/// bounded count — the pure behavior a provider can be tested against.
+/// no paragraph-count cap — the pure behavior a provider can be tested against.
 /// </summary>
 public sealed class RecallSummaryPromptTests
 {
@@ -37,25 +37,25 @@ public sealed class RecallSummaryPromptTests
     }
 
     [Fact]
-    public void Parse_CapsAtFiveParagraphs()
+    public void Parse_ReturnsAllParagraphs()
     {
         var raw = string.Join("\n\n", Enumerable.Range(1, 8).Select(i => $"paragraph {i}"));
 
         var paragraphs = RecallSummaryPrompt.Parse(raw);
 
-        Assert.Equal(5, paragraphs.Count);
+        Assert.Equal(8, paragraphs.Count);
+        Assert.Equal("paragraph 8", paragraphs[^1]);
     }
 
     [Fact]
-    public void Parse_LongParagraph_IsClipped()
+    public void Parse_LongParagraph_IsNotClipped()
     {
         var raw = new string('x', 1000);
 
         var paragraphs = RecallSummaryPrompt.Parse(raw);
 
         var single = Assert.Single(paragraphs);
-        Assert.EndsWith("...", single);
-        Assert.True(single.Length < 700);
+        Assert.Equal(raw, single);
     }
 
     [Theory]

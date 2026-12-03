@@ -5,5 +5,6 @@ public enum MaintenanceProposedAction
     Merge,
     Delete,
     Index,
-    RemoveFromIndex
+    RemoveFromIndex,
+    Archive
 }

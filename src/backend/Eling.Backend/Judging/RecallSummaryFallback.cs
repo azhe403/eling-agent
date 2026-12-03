@@ -9,20 +9,12 @@ namespace Eling.Backend.Judging;
 /// posture: the feature keeps working, and the degraded source is visible.
 /// </summary>
 /// <remarks>
-/// Each item becomes one compact <c>[Type] content</c> fragment clipped at
-/// <see cref="ItemClipCharacters"/>, and fragments are grouped into short
-/// paragraphs rather than crammed into a single block — a long record
-/// simply consumes more of its paragraph. No ids, no invented prose.
+/// Each item becomes one compact <c>[Type] content</c> fragment, and fragments
+/// are grouped into short paragraphs rather than crammed into a single block.
+/// No ids, no invented prose, no item or length cap.
 /// </remarks>
 public static class RecallSummaryFallback
 {
-    /// <summary>Maximum items represented in one digest.</summary>
-    public const int MaxItems = 10;
-
-    /// <summary>Maximum paragraphs in one digest.</summary>
-    public const int MaxParagraphs = 5;
-
-    private const int ItemClipCharacters = 180;
     private const int ItemsPerParagraph = 3;
 
     /// <summary>
@@ -39,8 +31,7 @@ public static class RecallSummaryFallback
         }
 
         var fragments = items
-            .Take(MaxItems)
-            .Select(m => $"[{m.Type}] {Clip(m.Content)}")
+            .Select(m => $"[{m.Type}] {m.Content.Trim()}")
             .ToList();
 
         var paragraphs = new List<string>();
@@ -49,23 +40,6 @@ public static class RecallSummaryFallback
             paragraphs.Add(string.Join(" ", fragments.Skip(i).Take(ItemsPerParagraph)));
         }
 
-        return paragraphs.Take(MaxParagraphs).ToList();
-    }
-
-    private static string Clip(string content)
-    {
-        var text = content.Trim();
-        if (text.Length <= ItemClipCharacters)
-        {
-            return text;
-        }
-
-        var cut = text.LastIndexOf(' ', ItemClipCharacters);
-        if (cut < ItemClipCharacters / 2)
-        {
-            cut = ItemClipCharacters;
-        }
-
-        return string.Concat(text.AsSpan(0, cut), "...");
+        return paragraphs;
     }
 }

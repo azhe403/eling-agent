@@ -8,6 +8,7 @@ using Eling.Core;
 using Eling.Core.Codebase;
 using Eling.Core.Memory;
 using Eling.Core.Recall;
+using Eling.Core.Scope;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
@@ -34,11 +35,9 @@ public sealed class RecallTool
     private readonly SmartSaveOptions? _smartSave;
     private readonly CodebaseIndexService? _codebaseIndex;
     private readonly CodebaseWatcherService? _watcher;
+    private readonly Func<string, CancellationToken, Task<string?>> _projectDigestReader;
 
-    /// <summary>Bound on how many overflow items one summary may cover.</summary>
-    private const int MaxSummarizedItems = 10;
-
-    public RecallTool(
+public RecallTool(
         IRecallService recall,
         ILogger<RecallTool>? logger = null,
         string? cwd = null,
@@ -48,7 +47,8 @@ public sealed class RecallTool
         ISemanticSummarizer? summarizer = null,
         SmartSaveOptions? smartSave = null,
         CodebaseIndexService? codebaseIndex = null,
-        CodebaseWatcherService? watcher = null)
+        CodebaseWatcherService? watcher = null,
+        Func<string, CancellationToken, Task<string?>>? projectDigestReader = null)
     {
         _recall = recall;
         _logger = logger;
@@ -60,16 +60,24 @@ public sealed class RecallTool
         _smartSave = smartSave;
         _codebaseIndex = codebaseIndex;
         _watcher = watcher;
+        _projectDigestReader = projectDigestReader ?? DefaultProjectDigestReader;
     }
 
-    [McpServerTool(Name = "recall"), Description("Call this BEFORE answering or acting, not after. On the first user turn of any session, on every step progression/subtask transition, and whenever the topic shifts, call this first — with a BROAD topic set: topics derived from the current step or message AND topics covering other relevant areas (standing rules and preferences, standing decisions, lessons and known gotchas, workflow and repo conventions, recently touched work); never anchor solely on the opening message's subject. Pass topics as `context: { topics: [...] }` — a top-level `topics` array is also accepted and, when non-empty, replaces `context.topics`. It costs ~500ms and prevents wrong assumptions about project conventions and past decisions. After a session-start call, check `stats.recallCount`: if it is 0, the call was mis-shaped or matched nothing — re-issue with `context: { topics: [...] }` and broader terms before proceeding (bounded retries). Also triggers on 'eling <topic>'. When topic recall returns more than `recallLimit` items, the response also carries `recallSummary` — digest paragraphs of the overflowing items (the ones the limit would drop); pass `summarizeOverflow: false` to skip it, and read `source` to tell a judge-written digest ('judge') from a deterministic one ('heuristic'). Every response also carries `standingMemories` — a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (project-first, capped); read it on session start even when your topic call was narrow, because it is the server-enforced consistency spine. Returns topic-relevant full memories (search-based recall), the most recently updated active memories (so writes from other agents are visible), the standing baseline, the overflow digest, outstanding intentions with their trigger-match state, the project-scope posture (posture, policy, adoptable) so the agent can offer onboarding only when adoptable, codebase status (file/chunk counts, freshness, watcher state), and lightweight stats.")]
+    private static async Task<string?> DefaultProjectDigestReader(string path, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) return null;
+        return await File.ReadAllTextAsync(path, cancellationToken);
+    }
+
+    [McpServerTool(Name = "recall"), Description("Call this BEFORE answering or acting, not after. On the first user turn of any session, on every step progression/subtask transition, and whenever the topic shifts, call this first — with a BROAD topic set: topics derived from the current step or message AND topics covering other relevant areas (standing rules and preferences, standing decisions, lessons and known gotchas, workflow and repo conventions, recently touched work); never anchor solely on the opening message's subject. Pass the topics as the top-level `topics` array (the legacy `context: { topics: [...] }` wrapper is still accepted; a non-empty top-level `topics` replaces it). It costs ~500ms and prevents wrong assumptions about project conventions and past decisions. After a session-start call, check `stats.recallCount`: if it is 0, the call was mis-shaped or matched nothing — re-issue with a top-level `topics` array and broader terms before proceeding (bounded retries). Also triggers on 'eling <topic>'. When topic recall returns more than `recallLimit` items, the response also carries `recallSummary` — digest paragraphs of the overflowing items (the ones the limit would drop); pass `summarizeOverflow: false` to skip it, and read `source` to tell a judge-written digest ('judge') from a deterministic one ('heuristic'). Every response also carries `standingMemories` — a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (project-first, capped); read it on session start even when your topic call was narrow, because it is the server-enforced consistency spine. Returns topic-relevant full memories (search-based recall), the most recently updated active memories (so writes from other agents are visible), the standing baseline, the overflow digest, outstanding intentions with their trigger-match state, the project-scope posture (posture, policy, adoptable) so the agent can offer onboarding only when adoptable, codebase status (file/chunk counts, freshness, watcher state), and lightweight stats. When a readable per-project digest exists in the canonical project-local shard, the response carries it as `projectDigest` (path + full Markdown content) — read it at session start as the human-readable state of the project.")]
     public async Task<RecallResponse> RecallAsync(
-        [Description("Current task context (filePath, topics, project). Optional.")] RecallContextInput? context = null,
-        [Description("Max recalled memories (default -1, -1 = unlimited).")] int recallLimit = -1,
+        [Description("Legacy wrapper kept for older clients: { topics, filePath, project }. Prefer the top-level `topics` and `filePath`; `project` is ignored.")] RecallContextInput? context = null,
+        [Description("Max recalled memories (default -1, -1 = unlimited and no recallSummary). Suggested: 20 — the top 20 arrive in full and every further relevant hit is summarized in recallSummary.")] int recallLimit = -1,
         [Description("Max recent memories (default 10).")] int recentLimit = 10,
         [Description("project | global | merged (default merged).")] string scope = "merged",
-        [Description("Alias for context.topics: a top-level topic array. When non-empty, these topics replace context.topics.")] string[]? topics = null,
+        [Description("Topics to search for: the primary way to pass them. When non-empty, replaces context.topics.")] string[]? topics = null,
         [Description("Summarize the recall items beyond recallLimit into recallSummary (default true). Set false to skip for minimum latency.")] bool summarizeOverflow = true,
+        [Description("File the agent is working on; matched against file-pattern intentions. Optional.")] string? filePath = null,
         CancellationToken cancellationToken = default)
     {
         try
@@ -77,6 +85,11 @@ public sealed class RecallTool
             var ctx = context is null
                 ? null
                 : new RecallContext(context.Topics ?? [], context.FilePath, context.Project);
+
+            if (!string.IsNullOrWhiteSpace(filePath))
+            {
+                ctx = new RecallContext(ctx?.Topics ?? [], filePath, ctx?.ProjectRoot);
+            }
 
             // Convenience alias: agents intuitively pass a top-level topics
             // array; older builds silently ignored that shape. When present
@@ -86,7 +99,7 @@ public sealed class RecallTool
                 var alias = topics.Where(t => !string.IsNullOrWhiteSpace(t)).ToArray();
                 if (alias.Length > 0)
                 {
-                    ctx = new RecallContext(alias, context?.FilePath, context?.Project);
+                    ctx = new RecallContext(alias, ctx?.FilePath, ctx?.ProjectRoot);
                     _logger?.LogInformation(
                         "recall normalized a top-level topics alias ({TopicCount} topic(s)) into context",
                         alias.Length);
@@ -122,6 +135,7 @@ public sealed class RecallTool
                 ? null
                 : await BuildRecallSummaryAsync(result.OverflowMemories, summarizeOverflow, cancellationToken);
 
+            await AttachProjectDigestAsync(response, cancellationToken);
             await AttachCodebaseStatusAsync(response, cancellationToken);
             await AttachUpdateNoticeAsync(response, cancellationToken);
             return response;
@@ -151,7 +165,7 @@ public sealed class RecallTool
             return null;
         }
 
-        var items = overflow.Take(MaxSummarizedItems).Select(h => h.Memory).ToList();
+        var items = overflow.Select(h => h.Memory).ToList();
         var summary = new RecallSummaryDto
         {
             ItemCount = overflow.Count,
@@ -193,6 +207,30 @@ public sealed class RecallTool
         }
 
         return summary;
+    }
+
+    /// <summary>
+    /// Attaches the readable per-project digest from the canonical project-local
+    /// shard. Digest failures are advisory: a missing or unreadable file simply
+    /// omits the section rather than breaking recall.
+    /// </summary>
+    private async Task AttachProjectDigestAsync(RecallResponse response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var start = _cwd ?? Directory.GetCurrentDirectory();
+            var canonicalRoot = CanonicalProjectRoot.Resolve(start);
+            var path = Path.Combine(ElingPaths.ResolveProjectLocalDir(canonicalRoot), "memory-digest.md");
+            var content = await _projectDigestReader(path, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(content))
+            {
+                response.ProjectDigest = new ProjectDigestDto(path, content!);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Failed to attach the project digest to recall");
+        }
     }
 
     /// <summary>

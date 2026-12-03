@@ -35,10 +35,10 @@ public sealed class RecallToolOverflowSummaryTests : IDisposable
 
         Assert.NotNull(response.RecallSummary);
         Assert.Equal(12, response.RecallSummary!.ItemCount);
-        Assert.Equal(10, response.RecallSummary.SummarizedCount);
+        Assert.Equal(12, response.RecallSummary.SummarizedCount);
         Assert.Equal("judge", response.RecallSummary.Source);
         Assert.Equal(2, response.RecallSummary.Paragraphs.Count);
-        Assert.Equal(10, summarizer.LastItemCount);
+        Assert.Equal(12, summarizer.LastItemCount);
         Assert.Null(response.RecallSummary.Note);
     }
 

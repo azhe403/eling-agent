@@ -6,45 +6,57 @@ namespace Eling.Core.Scope;
 
 /// <summary>
 /// Canonical project identity for central (machine-local) stores.
-/// Git repos resolve to the main worktree toplevel so every worktree and
-/// subfolder shares one shard. Non-git folders fall back to their own path.
-/// The git probe runs through CliWrap (repo rule: no raw Process), strictly
-/// bounded, once per call; DI registration calls this once at startup.
+/// Git repos resolve to the main worktree toplevel via the common .git
+/// directory, so every worktree and subfolder shares one shard. Non-git
+/// folders fall back to their own path. The git probe runs through CliWrap
+/// (repo rule: no raw Process), strictly bounded, once per call; DI
+/// registration calls this once at startup.
 /// </summary>
 public static class CanonicalProjectRoot
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
-    public static string Resolve(string? startDirectory = null, Func<string, Task<string?>>? gitToplevelProbe = null, ILogger? logger = null)
+    public static string Resolve(
+        string? startDirectory = null,
+        Func<string, string[], Task<string?>>? gitProbe = null,
+        ILogger? logger = null)
     {
         var start = string.IsNullOrWhiteSpace(startDirectory)
             ? Directory.GetCurrentDirectory()
             : Path.GetFullPath(startDirectory);
-        var probe = gitToplevelProbe ?? DefaultGitToplevelProbeAsync;
+        var probe = gitProbe ?? DefaultGitCommonDirProbeAsync;
         try
         {
             // Hop to the pool: registration may run on a thread with a
             // synchronization context (desktop host), where a direct
             // GetAwaiter().GetResult() could deadlock.
-            var top = Task.Run(() => probe(start)).GetAwaiter().GetResult();
-            if (!string.IsNullOrWhiteSpace(top)) return Path.GetFullPath(top!);
+            var commonDir = Task.Run(() => probe(start, GitCommonDirArgs)).GetAwaiter().GetResult();
+            if (!string.IsNullOrWhiteSpace(commonDir))
+            {
+                var absolute = Path.GetFullPath(Path.IsPathRooted(commonDir!) ? commonDir! : Path.Combine(start, commonDir!));
+                return string.Equals(Path.GetFileName(absolute.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), ".git", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetDirectoryName(absolute) ?? absolute
+                    : absolute;
+            }
         }
         catch (Exception ex)
         {
             // Fall through to path fallback below.
-            logger?.LogDebug(ex, "git toplevel probe failed; using directory as project root");
+            logger?.LogDebug(ex, "git common-dir probe failed; using directory as project root");
         }
-        return Path.GetFullPath(start);
+        return start;
     }
 
-    private static async Task<string?> DefaultGitToplevelProbeAsync(string start)
+    private static readonly string[] GitCommonDirArgs = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+
+    private static async Task<string?> DefaultGitCommonDirProbeAsync(string start, string[] args)
     {
         var executable = ResolveGitExecutable();
         try
         {
             using var timeout = new CancellationTokenSource(ProbeTimeout);
             var result = await Cli.Wrap(executable)
-                .WithArguments(["rev-parse", "--show-toplevel"])
+                .WithArguments(args)
                 .WithWorkingDirectory(start)
                 .ExecuteBufferedAsync(timeout.Token);
             if (result.ExitCode != 0) return null;
