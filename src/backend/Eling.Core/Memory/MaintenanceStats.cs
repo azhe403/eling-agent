@@ -13,6 +13,7 @@ public sealed class MaintenanceStats
     public int Superseded { get; set; }
     public int Deleted { get; set; }
     public int Archived { get; set; }
+    public int ExportedToSkill { get; set; }
     public int Indexed { get; set; }
     public int RemovedFromIndex { get; set; }
     public int Skipped { get; set; }

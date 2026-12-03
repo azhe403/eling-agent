@@ -136,6 +136,71 @@ public class MemoryMaintenanceServiceTests
     }
 
     [Fact]
+    public async Task RunAsync_ExportSkill_ArchivesMemoryAndCreatesSkill()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var target = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing", "workflow" });
+        await storage.SaveAsync(target);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { target.Id.Value }
+        });
+
+        Assert.Equal(1, report.Stats.ExportedToSkill);
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.True(finding.Applied);
+        Assert.Equal(MaintenanceProposedAction.Archive, finding.ProposedAction);
+
+        var all = await service.ListAllAsync();
+        Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkillDryRun_ListsWithoutMutating()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var target = new Memory.Memory(MemoryType.Lesson, "stale rule", new[] { "rule" });
+        await storage.SaveAsync(target);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { target.Id.Value }
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.False(finding.Applied);
+        Assert.Equal(0, report.Stats.ExportedToSkill);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(target.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkillUnknownId_CountsSkipped()
+    {
+        var (maintenance, _, storage, _, _) = NewScopedMaintenance();
+        var keep = new Memory.Memory(MemoryType.Fact, "untouched", new[] { "rule" });
+        await storage.SaveAsync(keep);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { "01m00000000000000000000000" }
+        });
+
+        Assert.Equal(0, report.Stats.ExportedToSkill);
+        Assert.Equal(1, report.Stats.Skipped);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
     public async Task RunAsync_DetectCleanup_EmptyAndStale()
     {
         var (maintenance, _, storage, _, _) = NewScopedMaintenance();

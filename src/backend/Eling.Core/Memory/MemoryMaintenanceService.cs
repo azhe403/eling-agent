@@ -62,6 +62,17 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             stats.Skipped += request.ArchiveMemoryIds.Count(id => !found.Contains(id));
         }
 
+        // An explicitly requested export-skill id that no scanned scope owns
+        // is a caller mistake worth reporting.
+        if (request.Operations.Contains(MaintenanceOperation.ExportSkill) && request.ExportSkillMemoryIds.Count > 0)
+        {
+            var found = allFindings
+                .Where(f => f.Operation == MaintenanceOperation.ExportSkill)
+                .SelectMany(f => f.MemoryIds)
+                .ToHashSet(StringComparer.Ordinal);
+            stats.Skipped += request.ExportSkillMemoryIds.Count(id => !found.Contains(id));
+        }
+
         if (!request.DryRun)
         {
             await ApplyApprovedAsync(allFindings, request, stats, cancellationToken);
@@ -131,6 +142,13 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             findings.AddRange(archiveFindings);
         }
 
+        if (request.Operations.Contains(MaintenanceOperation.ExportSkill))
+        {
+            var exportFindings = DetectExportSkillCandidates(scope, memories, request.ExportSkillMemoryIds);
+            stats.ExportedToSkill += exportFindings.Count(f => f.Applied);
+            findings.AddRange(exportFindings);
+        }
+
         return findings;
     }
 
@@ -168,6 +186,45 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 Reason = memory.Status == MemoryStatus.Active
                     ? "explicitly requested archive"
                     : $"explicitly requested archive (current status {memory.Status})"
+            });
+        }
+
+        return findings;
+    }
+
+    /// <summary>
+    /// Turns an explicitly requested export-skill id into a finding only when
+    /// the id exists in this scope's list. The memory content becomes the
+    /// skill body; the memory is archived afterward so it leaves recall.
+    /// </summary>
+    private static List<MaintenanceFinding> DetectExportSkillCandidates(
+        MaintenanceScope scope,
+        IReadOnlyCollection<Memory> memories,
+        IReadOnlySet<string> requestedIds)
+    {
+        var findings = new List<MaintenanceFinding>();
+        if (requestedIds.Count == 0)
+        {
+            return findings;
+        }
+
+        foreach (var memory in memories)
+        {
+            if (!requestedIds.Contains(memory.Id.Value))
+            {
+                continue;
+            }
+
+            findings.Add(new MaintenanceFinding
+            {
+                Key = $"export-skill:{scope.ToString().ToLowerInvariant()}:{memory.Id.Value}",
+                Operation = MaintenanceOperation.ExportSkill,
+                Scope = scope,
+                MemoryIds = [memory.Id.Value],
+                ProposedAction = MaintenanceProposedAction.Archive,
+                Reason = memory.Status == MemoryStatus.Active
+                    ? "export to skill and archive"
+                    : $"export to skill and archive (current status {memory.Status})"
             });
         }
 
@@ -364,7 +421,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile or MaintenanceOperation.Archive;
+                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile or MaintenanceOperation.Archive or MaintenanceOperation.ExportSkill;
                 var approved = autoApply || request.ApproveFindingIds.Contains(finding.Key);
                 if (!approved)
                 {
@@ -383,6 +440,10 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                         break;
                     case MaintenanceProposedAction.Archive:
                         await ApplyArchiveAsync(finding, stats, cancellationToken);
+                        if (finding.Operation == MaintenanceOperation.ExportSkill)
+                        {
+                            stats.ExportedToSkill++;
+                        }
                         break;
                     case MaintenanceProposedAction.Index:
                     case MaintenanceProposedAction.RemoveFromIndex:
