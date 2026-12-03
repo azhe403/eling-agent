@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -25,6 +27,10 @@ string? cachedInitialize = null;
 bool isRestarting = false;
 bool isBuilding = false;
 
+// Every backend generation (and the pnpm/next tree it spawns for 4427) joins this
+// job. KILL_ON_JOB_CLOSE makes the OS reap the whole tree when the relay dies for
+// any reason, so no orphaned backend/node keeps 4417/4427 bound.
+var job = KillOnCloseJob.Create();
 var relayLock = new SemaphoreSlim(1, 1);
 var pendingQueue = new ConcurrentQueue<string>();
 var outbox = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
@@ -247,6 +253,7 @@ async Task StartChildAsync(string slot, string slotDir, bool isReplay)
         var psi = CreateChildPsi(slotDir, repoRoot);
         currentChild = Process.Start(psi) ?? throw new InvalidOperationException("Failed to spawn backend process.");
         activeChildIn = new StreamWriter(currentChild.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
+        job?.Assign(currentChild);
 
         Log($"[DevRelay] Spawned backend on slot {slot.ToUpper()} (PID {currentChild.Id})");
         AttachChildPipes(currentChild, isReplay);
@@ -279,10 +286,15 @@ async Task RestartChildAsync(string nextSlot, string nextDir)
             catch { }
         }
 
+        // The old tree owns 4417/4427; spawning into a still-bound port is what
+        // made the frontend fail to come back after a restart.
+        await WaitPortFreeAsync(4427, TimeSpan.FromSeconds(15));
+
         currentSlot = nextSlot;
         var psi = CreateChildPsi(nextDir, repoRoot);
         currentChild = Process.Start(psi) ?? throw new InvalidOperationException("Failed to spawn backend process.");
         activeChildIn = new StreamWriter(currentChild.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
+        job?.Assign(currentChild);
 
         Log($"[DevRelay] Restarted backend on slot {nextSlot.ToUpper()} (PID {currentChild.Id})");
 
@@ -446,6 +458,28 @@ void CopyDirectory(string sourceDir, string targetDir)
     }
 }
 
+async Task WaitPortFreeAsync(int port, TimeSpan timeout)
+{
+    var deadline = DateTime.UtcNow + timeout;
+    while (DateTime.UtcNow < deadline)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+            await client.ConnectAsync("127.0.0.1", port, cts.Token);
+        }
+        catch
+        {
+            return; // refused or timed out: nothing is serving the port
+        }
+
+        await Task.Delay(500);
+    }
+
+    Log($"[DevRelay] WARNING: port {port} still bound after {timeout.TotalSeconds:0}s; spawning anyway.");
+}
+
 string ResolveRepoRoot()
 {
     var dir = Directory.GetCurrentDirectory();
@@ -460,4 +494,95 @@ string ResolveRepoRoot()
         dir = parent.FullName;
     }
     return Directory.GetCurrentDirectory();
+}
+
+/// <summary>
+/// Windows Job Object with KILL_ON_JOB_CLOSE. Processes assigned to it (and their
+/// descendants) are terminated by the OS when the relay exits, even if the relay
+/// is killed without running its ProcessExit handler.
+/// </summary>
+sealed class KillOnCloseJob
+{
+    private const int ExtendedLimitInformationClass = 9;
+    private const uint KillOnJobCloseFlag = 0x2000;
+
+    private readonly IntPtr _handle;
+
+    private KillOnCloseJob(IntPtr handle) => _handle = handle;
+
+    public static KillOnCloseJob? Create()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+
+        var handle = CreateJobObjectW(IntPtr.Zero, null);
+        if (handle == IntPtr.Zero) return null;
+
+        var info = new ExtendedLimitInformation();
+        info.Basic.LimitFlags = KillOnJobCloseFlag;
+
+        var size = Marshal.SizeOf<ExtendedLimitInformation>();
+        var ptr = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            if (!SetInformationJobObject(handle, ExtendedLimitInformationClass, ptr, (uint)size)) return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
+
+        return new KillOnCloseJob(handle);
+    }
+
+    public void Assign(Process process)
+    {
+        try { AssignProcessToJobObject(_handle, process.Handle); }
+        catch (Exception ex) { Console.Error.WriteLine($"[DevRelay] Job assign failed: {ex.Message}"); }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateJobObjectW(IntPtr attributes, string? name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicLimitInformation
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ExtendedLimitInformation
+    {
+        public BasicLimitInformation Basic;
+        public IoCounters Io;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
 }
