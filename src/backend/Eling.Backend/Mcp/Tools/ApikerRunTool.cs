@@ -11,15 +11,17 @@ public sealed class ApikerRunTool
     private readonly JsonApikerStore _jsonApikerStore;
     private readonly ApikerConfigStore _apikerConfigStore;
     private readonly ApikerHttpExecutor _apikerExecutor;
+    private readonly ApikerApprovalGate _apikerGate;
 
     public ApikerRunTool(JsonApikerStore apikerStore, ApikerConfigStore apikerConfigStore, ApikerHttpExecutor executor)
     {
         _jsonApikerStore = apikerStore;
         _apikerConfigStore = apikerConfigStore;
         _apikerExecutor = executor;
+        _apikerGate = new ApikerApprovalGate(ApikerApprovalStore.For(apikerStore.StorageDirectory), ApikerAutoAllowStore.For(apikerStore.StorageDirectory));
     }
 
-    [McpServerTool(Name = "apiker_run"), Description("Execute a named Apiker item and return the HTTP outcome. Supply only business inputs: optional body, query parameters and variables. The stored request, its environment and its header values are applied internally and never returned.")]
+    [McpServerTool(Name = "apiker_run"), Description("Execute a named Apiker item and return the HTTP outcome. Supply only business inputs: optional body, query parameters and variables. The stored request, its environment and its header values are applied internally and never returned. Methods other than GET, HEAD and OPTIONS need a reason and a person's approval in the dashboard.")]
     public async Task<ApikerRunResult> RunAsync(
         [Description("Request id. Takes precedence over moduleId + name.")] string? requestId = null,
         [Description("Module id, used with name.")] string? moduleId = null,
@@ -27,7 +29,8 @@ public sealed class ApikerRunTool
         [Description("Environment name, otherwise the module or ancestor default.")] string? env = null,
         [Description("Replace the stored body for this call only.")] string? body = null,
         [Description("Query parameters for this call.")] Dictionary<string, string>? query = null,
-        [Description("Values for {{name}} placeholders in the stored request.")] Dictionary<string, string>? variables = null,
+        [Description("Values for {name} path parameters and {{name}} placeholders in the stored request.")] Dictionary<string, string>? variables = null,
+        [Description("Required for every method except GET, HEAD and OPTIONS: why this call is needed. A person approves it in the dashboard, and the call waits up to about 50 seconds for the answer.")] string? reason = null,
         CancellationToken ct = default)
     {
         var snapshot = _jsonApikerStore.GetSnapshot();
@@ -48,6 +51,14 @@ public sealed class ApikerRunTool
                 0, false, "request not found", "not_found");
 
         var resolved = ApikerRequestResolver.Resolve(snapshot, request, env, query, body, variables);
+        if (ApikerApprovalGate.NeedsApproval(resolved.Method))
+        {
+            var outcome = await _apikerGate.RequestAsync(request.ModuleId, resolved.Method, resolved.Url, resolved.Body, request.Name, reason, ct);
+            if (!outcome.Approved)
+                return new ApikerRunResult(false, 0, "", new Dictionary<string, string>(), null, false, false,
+                    0, false, outcome.Message, outcome.Code);
+        }
         return await _apikerExecutor.SendAsync(resolved, _apikerConfigStore.GetConfig(), null, null, null, ct);
     }
 }
+

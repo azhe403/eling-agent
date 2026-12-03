@@ -2,6 +2,8 @@ using Eling.Backend.Apiker;
 using Eling.Core.Apiker;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Eling.Backend.Apiker;
 
@@ -16,7 +18,71 @@ public static class ApikerEndpoints
     {
         var group = app.MapGroup("/api/apiker");
 
-        group.MapGet("/tree", (JsonApikerStore store) => Results.Ok(ApikerTree.Build(store.GetSnapshot())));
+        group.MapGet("/tree", (JsonApikerStore store, string? sort, string? order) =>
+            Results.Ok(ApikerTree.Build(store.GetSnapshot(), sort, order)));
+
+        // A bare "something changed" signal; the page re-reads the tree itself. It is
+        // derived from the index file, so edits made by another host show up too.
+        group.MapGet("/events", async (HttpContext context, JsonApikerStore store) =>
+        {
+            var ct = context.RequestAborted;
+            context.Response.Headers.ContentType = "text/event-stream";
+            // Same headers as the other dashboard streams: without no-transform and
+            // the buffering hint, the frontend proxy holds frames back.
+            context.Response.Headers.CacheControl = "no-cache, no-transform";
+            context.Response.Headers["X-Accel-Buffering"] = "no";
+            await context.Response.WriteAsync("data: connected\n\n", ct);
+            await context.Response.Body.FlushAsync(ct);
+
+            var approvals = ApikerApprovalStore.For(store.StorageDirectory);
+            var last = store.ChangeToken();
+            var lastApprovals = approvals.ChangeToken();
+            var idle = 0;
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, ct);
+                    var now = store.ChangeToken();
+                    var nowApprovals = approvals.ChangeToken();
+                    if (now != last)
+                    {
+                        last = now;
+                        idle = 0;
+                        await context.Response.WriteAsync("data: changed\n\n", ct);
+                    }
+                    if (nowApprovals != lastApprovals)
+                    {
+                        lastApprovals = nowApprovals;
+                        idle = 0;
+                        await context.Response.WriteAsync("data: approvals\n\n", ct);
+                    }
+                    else if (++idle % 15 == 0)
+                    {
+                        await context.Response.WriteAsync(": keepalive\n\n", ct);
+                    }
+                    await context.Response.Body.FlushAsync(ct);
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                app.Services.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("Eling.Backend.Apiker")
+                    .LogDebug(ex, "Apiker event stream client disconnected");
+            }
+        });
+
+        group.MapGet("/approvals", (JsonApikerStore store) =>
+            Results.Ok(ApikerApprovalStore.For(store.StorageDirectory).Pending()));
+
+        group.MapPost("/approvals/{id}/approve", (string id, int? allowMinutes, JsonApikerStore store) => Decide(store, id, approve: true, allowMinutes));
+        group.MapGet("/auto-allow", (JsonApikerStore store) => Results.Ok(ApikerAutoAllowStore.For(store.StorageDirectory).Active()));
+        group.MapDelete("/auto-allow/{moduleId}", (string moduleId, JsonApikerStore store) =>
+        {
+            ApikerAutoAllowStore.For(store.StorageDirectory).Revoke(moduleId);
+            return Results.Ok();
+        });
+        group.MapPost("/approvals/{id}/deny", (string id, JsonApikerStore store) => Decide(store, id, approve: false, null));
 
         group.MapPost("/modules", (ApikerModuleRequest req, JsonApikerStore store) =>
         {
@@ -62,11 +128,19 @@ public static class ApikerEndpoints
             {
                 return Results.BadRequest(ex.Message);
             }
+            var headers = existing.Headers;
+            if (req.Headers is not null)
+            {
+                var invalid = req.Headers.Select(h => InvalidHeader(h)).FirstOrDefault(message => message is not null);
+                if (invalid is not null) return Results.BadRequest(invalid);
+                headers = [.. req.Headers.Select(h => new ApikerHeader((h.Name ?? "").Trim(), (h.Value ?? "").Trim()))];
+            }
             var updated = existing with
             {
                 Name = string.IsNullOrWhiteSpace(req.Name) ? existing.Name : req.Name.Trim(),
                 ParentId = req.ParentId,
                 Description = req.Description,
+                Headers = headers,
                 UpdatedAt = DateTimeOffset.UtcNow,
             };
             store.Update(current => current with
@@ -275,13 +349,46 @@ public static class ApikerEndpoints
         group.MapPut("/config", (ApikerConfig req, ApikerConfigStore store) =>
         {
             if (req.DefaultTimeoutSeconds < 1) return Results.BadRequest("defaultTimeoutSeconds must be at least 1");
-            if (req.MaxResponseBodyBytes < 1) return Results.BadRequest("maxResponseBodyBytes must be at least 1");
+            if (req.MaxResponseBodyBytes < 0) return Results.BadRequest("maxResponseBodyBytes must be 0 (no limit) or at least 1");
             if (req.MaxRedirects is < 0 or > 20) return Results.BadRequest("maxRedirects must be between 0 and 20");
             return Results.Ok(store.Update(_ => req));
         });
 
         return app;
     }
+
+    private static IResult Decide(JsonApikerStore store, string id, bool approve, int? allowMinutes)
+    {
+        var approvals = ApikerApprovalStore.For(store.StorageDirectory);
+        if (allowMinutes is { } minutes && (minutes < 1 || minutes > ApikerAutoAllowStore.MaxWindow.TotalMinutes))
+            return Results.BadRequest("allowMinutes must be between 1 and 1440");
+        if (approvals.Decide(id, approve))
+        {
+            var decided = approvals.Find(id)!;
+            // A delete is never covered by a window, whatever was asked for.
+            if (approve && allowMinutes is { } window && !decided.Method.Equals("DELETE", StringComparison.OrdinalIgnoreCase))
+                ApikerAutoAllowStore.For(store.StorageDirectory).Grant(decided.ModuleId, TimeSpan.FromMinutes(window));
+            return Results.Ok(decided);
+        }
+        // Distinguish a request that never existed from one that was answered or timed out.
+        return approvals.Find(id) is null
+            ? Results.NotFound("approval request not found")
+            : Results.Conflict("this request was already answered or is no longer being waited for");
+    }
+
+    // A header name is an HTTP token; a value must not carry a line break, which
+    // would let a stored header smuggle in another one.
+    private static string? InvalidHeader(ApikerHeader header)
+    {
+        var name = (header.Name ?? "").Trim();
+        if (name.Length == 0 || !name.All(IsTokenCharacter)) return $"invalid header name '{name}'";
+        return (header.Value ?? "").Any(c => c is '\r' or '\n')
+            ? $"header '{name}' has a line break in its value"
+            : null;
+    }
+
+    private static bool IsTokenCharacter(char c) =>
+        char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);
 
     private static List<ApikerEnvironment> Seed(string json, string moduleId, DateTimeOffset now)
     {

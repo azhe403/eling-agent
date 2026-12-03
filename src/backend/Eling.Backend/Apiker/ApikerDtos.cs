@@ -6,7 +6,9 @@ namespace Eling.Backend.Apiker;
 public sealed record ApikerModuleRequest(
     string Name,
     string? ParentId = null,
-    string? Description = null);
+    string? Description = null,
+    // Null leaves the module's headers as they are; an empty list clears them.
+    IReadOnlyList<ApikerHeader>? Headers = null);
 
 /// <summary>Body for replacing the environment set of a module.</summary>
 public sealed record ApikerEnvironmentsRequest(

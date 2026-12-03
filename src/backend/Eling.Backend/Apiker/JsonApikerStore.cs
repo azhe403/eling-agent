@@ -35,12 +35,28 @@ public sealed class JsonApikerStore
         _fileStamp = ReadStamp();
     }
 
+    /// <summary>The directory holding the index, the payloads and the approval queue.</summary>
+    public string StorageDirectory => _directory;
+
     public ApikerSnapshot GetSnapshot()
     {
         lock (_gate)
         {
             RefreshIfStale();
             return _apikerSnapshot;
+        }
+    }
+
+    /// <summary>
+    /// Changes whenever the index file does, whichever process wrote it. Lets a
+    /// push channel notice another host's edits without reading the whole file.
+    /// </summary>
+    public string ChangeToken()
+    {
+        lock (_gate)
+        {
+            var stamp = ReadStamp();
+            return stamp is null ? "" : $"{stamp.LastWriteTimeUtc.Ticks}:{stamp.Length}";
         }
     }
 
