@@ -5,7 +5,7 @@ using Eling.Core.Scope;
 namespace Eling.Backend.Apiker;
 
 /// <summary>
-/// User-scope HTTP/host settings at &lt;user-scope&gt;/config/apiker/config.json.
+/// User-scope HTTP/host settings at &lt;data-root&gt;/apiker/config.json.
 /// Mirrors the other config stores: private gate, atomic replace, stamp-based
 /// refresh, corrupt file degrades to the last good snapshot.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class ApikerConfigStore
         ArgumentNullException.ThrowIfNull(userScope);
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
-        _filePath = Path.Combine(userScope.ConfigDirectory, "apiker", FileName);
+        _filePath = Path.Combine(userScope.ApikerDirectory, FileName);
         Load();
         EnsureTemplate();
         _fileStamp = ReadStamp();

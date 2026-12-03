@@ -5,7 +5,7 @@ using Eling.Core.Scope;
 namespace Eling.Backend.Apiker;
 
 /// <summary>
-/// Persists the whole Apiker workspace under &lt;user-scope&gt;/config/apiker/.
+/// Persists the whole Apiker workspace under &lt;data-root&gt;/apiker/.
 /// Writes are temp-file + move/replace; reads refresh on a file stamp so the
 /// dashboard and each MCP host see one another's changes. A corrupt index
 /// degrades to the last good snapshot and is left untouched for inspection.
@@ -28,7 +28,7 @@ public sealed class JsonApikerStore
         ArgumentNullException.ThrowIfNull(userScope);
         ArgumentNullException.ThrowIfNull(logger);
         _logger = logger;
-        _directory = Path.Combine(userScope.ConfigDirectory, "apiker");
+        _directory = userScope.ApikerDirectory;
         _filePath = Path.Combine(_directory, IndexFileName);
         Load();
         EnsureTemplate();

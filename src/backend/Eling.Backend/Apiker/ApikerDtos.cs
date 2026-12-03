@@ -36,3 +36,10 @@ public sealed record ApikerRunRequest(
     int? TimeoutMs = null,
     int? MaxResponseBodyBytes = null,
     int? MaxRedirects = null);
+
+/// <summary>
+/// The remembered per-tab inputs, as the JSON object the dashboard serialized.
+/// The server keeps it opaque; only its being a JSON object is checked.
+/// </summary>
+public sealed record ApikerInputsRequest(
+    string Inputs);

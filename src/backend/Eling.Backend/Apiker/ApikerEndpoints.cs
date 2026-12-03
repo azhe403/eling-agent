@@ -282,6 +282,15 @@ public static class ApikerEndpoints
             return result.Spec is null ? Results.BadRequest(result.Error) : Results.Ok(result.Spec);
         });
 
+        group.MapGet("/inputs", (JsonApikerStore store) =>
+            Results.Ok(new ApikerInputsRequest(ApikerInputsStore.Read(store.StorageDirectory))));
+
+        group.MapPut("/inputs", (ApikerInputsRequest req, JsonApikerStore store) =>
+        {
+            var error = ApikerInputsStore.Write(store.StorageDirectory, req.Inputs ?? string.Empty);
+            return error is null ? Results.Ok(new ApikerInputsRequest(req.Inputs ?? string.Empty)) : Results.BadRequest(error);
+        });
+
         group.MapGet("/scratchpad", (JsonApikerStore store) => Results.Ok(store.GetSnapshot().ScratchEntries));
 
         group.MapPost("/scratchpad/parse", (ApikerScratchRequest req) =>
