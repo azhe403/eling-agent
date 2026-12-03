@@ -34,7 +34,7 @@ The reason for a separate subsystem rather than extending the approved 2026-11-1
 
 **Storage and background work**
 
-- `JsonApikerStore` — user-scope `config/apiker/apiker.json` index plus one payload file per spec source; temp-file + replace writes, stamp-based cross-process refresh, corrupt file → last good snapshot
+- `JsonApikerStore` — data-root `apiker/apiker.json` index plus one payload file per spec source; temp-file + replace writes, stamp-based cross-process refresh, corrupt file → last good snapshot
 - `ApikerConfigStore` — same persistence shape as the other config stores
 - `ApikerImportScheduler` — `BackgroundService` in `Eling.Backend`; checks due URL sources every 60 seconds, single-flight per source, records run status and errors; a re-import replaces only requests owned by that spec source
 
@@ -131,7 +131,7 @@ Environment resolution order: an explicit `env` run parameter; the owning module
 
 ### 3.3 Storage
 
-`config/apiker/apiker.json` holds modules, requests, environments, scratch entries, and spec-source metadata. `config/apiker/payloads/<spec-source-id>.json` holds the raw imported document. Writes are temp-file + move/replace; reads refresh on a `LastWriteTimeUtc` + length stamp so the dashboard and each MCP host see each other's edits; a corrupt index falls back to the last good in-memory snapshot. Scratchpad entries live in the same index under a fixed root key, not as modules.
+`apiker/apiker.json` under the data root (`~/.local/share/eling`; no migration from the former `config/apiker/`, the feature was not yet released) holds modules, requests, environments, scratch entries, and spec-source metadata. `apiker/payloads/<spec-source-id>.json` holds the raw imported document. Writes are temp-file + move/replace; reads refresh on a `LastWriteTimeUtc` + length stamp so the dashboard and each MCP host see each other's edits; a corrupt index falls back to the last good in-memory snapshot. Scratchpad entries live in the same index under a fixed root key, not as modules.
 
 Environment default headers may contain tokens and are stored in plaintext by design, matching the 2026-11-12 environment decision. They are visible in the dashboard's own configuration page and are never returned by `apiker_modules`, `apiker_requests`, `apiker_specs`, or `apiker_run`.
 
