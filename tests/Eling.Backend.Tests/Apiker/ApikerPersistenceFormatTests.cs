@@ -22,7 +22,7 @@ public sealed class ApikerPersistenceFormatTests : IDisposable
             Modules = [new ApikerModule("m1", "Readable", null, null, 0, stamp, stamp)],
         });
 
-        AssertIndented(Path.Combine(userScope.ConfigDirectory, "apiker", "apiker.json"));
+        AssertIndented(Path.Combine(userScope.ApikerDirectory, "apiker.json"));
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed class ApikerPersistenceFormatTests : IDisposable
 
         store.Update(current => current with { MaxRedirects = 3 });
 
-        AssertIndented(Path.Combine(userScope.ConfigDirectory, "apiker", "config.json"));
+        AssertIndented(Path.Combine(userScope.ApikerDirectory, "config.json"));
     }
 
     private static void AssertIndented(string path)

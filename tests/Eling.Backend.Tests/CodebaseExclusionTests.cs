@@ -10,6 +10,8 @@ namespace Eling.Backend.Tests;
 /// participate in codebase indexing: no DB, no watcher, no dropdown or
 /// federation entry. Opt-out is explicit via <c>ELING_CODEBASE_EXCLUDE</c>.
 /// </summary>
+// Flips a process-global env var; keep it sequential with the other env tests.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class CodebaseExclusionTests : IDisposable
 {
     private const string ExcludeEnv = "ELING_CODEBASE_EXCLUDE";

@@ -2,6 +2,8 @@ using Eling.Backend.Bootstrap;
 
 namespace Eling.Backend.Tests;
 
+// Flips a process-global env var; keep it sequential with the other env tests.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class BootstrapValueTests
 {
     [Theory]

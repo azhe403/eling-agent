@@ -11,6 +11,8 @@ namespace Eling.Backend.Tests.Updates;
 /// served otherwise, and failures degrading to the last known status instead of
 /// ever throwing at the caller.
 /// </summary>
+// Flips a process-global env var; keep it sequential with the other env tests.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class UpdateCheckerTests : IDisposable
 {
     private const string ReleasesJson = """

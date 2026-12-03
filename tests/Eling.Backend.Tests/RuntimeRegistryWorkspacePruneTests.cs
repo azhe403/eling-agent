@@ -279,24 +279,30 @@ public sealed class RuntimeRegistryWorkspacePruneTests : IDisposable
         workspaces);
 
     /// <summary>
-    /// Prunes until the catalogue holds the expected row count. The registry's
+    /// Prunes until the catalogue settles on the expected rows. The registry's
     /// own startup sync fires the same prune in the background (fire-and-forget);
     /// while it is mid-flight the explicit call declines to overlap with it and
-    /// returns without pruning, so a single call can return without doing the
-    /// work — and a detaching test would see a stale catalogue.
+    /// returns without pruning. A row count alone is not enough to call it done:
+    /// a prune drops rows one at a time, so the count can pass through the
+    /// expected value while the surviving rows are not yet the final ones (the
+    /// scratch row still present, the project row not yet re-recorded). So the
+    /// snapshot has to hold the expected count on two consecutive passes before
+    /// it is trusted.
     /// </summary>
     private static async Task<IReadOnlyList<RegisteredWorkspace>> PruneUntilRowCountAsync(
         RuntimeRegistry registry,
         JsonWorkspaceRegistry workspaces,
         int expectedCount)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         IReadOnlyList<RegisteredWorkspace> rows = [];
+        var stablePasses = 0;
         while (true)
         {
             await registry.PruneMissingWorkspacesAsync();
             rows = await workspaces.ListAsync();
-            if (rows.Count == expectedCount || DateTime.UtcNow >= deadline)
+            stablePasses = rows.Count == expectedCount ? stablePasses + 1 : 0;
+            if (stablePasses >= 2 || DateTime.UtcNow >= deadline)
                 return rows;
             await Task.Delay(50);
         }

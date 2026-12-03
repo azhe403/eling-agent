@@ -21,7 +21,7 @@ public sealed class JsonApikerStoreTests : IDisposable
 
     private ApikerModule Module(string id, string name) => new(id, name, null, null, 0, Stamp, Stamp);
 
-    private string IndexPath => Path.Combine(_root, "config", "apiker", "apiker.json");
+    private string IndexPath => Path.Combine(_root, "apiker", "apiker.json");
 
     [Fact]
     public void EmptyState_ReturnsEmptySnapshot()
@@ -92,7 +92,7 @@ public sealed class JsonApikerStoreTests : IDisposable
         Assert.Equal("{\"openapi\":\"3.0.0\"}", await store.ReadPayloadAsync("s1"));
 
         store.DeletePayload("s1");
-        Assert.False(File.Exists(Path.Combine(_root, "config", "apiker", "payloads", "s1.json")));
+        Assert.False(File.Exists(Path.Combine(_root, "apiker", "payloads", "s1.json")));
     }
 
     [Fact]

@@ -96,4 +96,109 @@ public class ApikerResolverTests
         Assert.Equal("Bearer secret", Assert.Single(result.Headers).Value);
         Assert.Equal("hi secret", result.Body);
     }
+
+    [Fact]
+    public void Resolve_PathParameter_IsFilledAndEncodedFromVariables()
+    {
+        var snapshot = Snapshot([Module("m1")], [Env("e1", "m1", "dev", "https://api.example.com", true)]);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, Request("/items/{item_id}/tags/{tag}"), null, null, null,
+            new Dictionary<string, string> { ["item_id"] = "a/b c", ["tag"] = "x" });
+
+        Assert.Equal("https://api.example.com/items/a%2Fb%20c/tags/x", result.Url);
+    }
+
+    [Fact]
+    public void Resolve_PathParameterWithoutValue_StaysInPlace()
+    {
+        var snapshot = Snapshot([Module("m1")], [Env("e1", "m1", "dev", "https://api.example.com", true)]);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, Request("/items/{item_id}"), null, null, null, null);
+
+        Assert.Equal("https://api.example.com/items/{item_id}", result.Url);
+    }
+
+    [Fact]
+    public void Resolve_UnfilledQueryPlaceholders_AreDropped()
+    {
+        var snapshot = Snapshot([Module("m1")], [Env("e1", "m1", "dev", "https://api.example.com", true)]);
+        var request = Request("/items?q={{q}}&fixed=1&page={{page}}");
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null,
+            new Dictionary<string, string> { ["page"] = "2" }, null, null);
+
+        Assert.Equal("https://api.example.com/items?fixed=1&page=2", result.Url);
+    }
+
+    [Fact]
+    public void Resolve_AllQueryPlaceholdersUnfilled_RemovesQuestionMark()
+    {
+        var snapshot = Snapshot([Module("m1")], [Env("e1", "m1", "dev", "https://api.example.com", true)]);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, Request("/items?verbose={{verbose}}"), null, null, null, null);
+
+        Assert.Equal("https://api.example.com/items", result.Url);
+    }
+
+    private static ApikerModule HeaderModule(string id, string? parentId, params ApikerHeader[] headers) =>
+        new(id, id, parentId, null, 0, Stamp, Stamp, headers);
+
+    private static ApikerRequest RequestIn(string moduleId, params ApikerHeader[] stepHeaders) =>
+        new("r1", moduleId, "item", [new ApikerHttpStep("http", "GET", "/x", stepHeaders, null)], "manual", null, null, Stamp, Stamp);
+
+    private static string? HeaderValue(ApikerResolvedRequest result, string name) =>
+        result.Headers.LastOrDefault(h => string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
+
+    [Fact]
+    public void Resolve_ModuleHeaders_AreInheritedFromEveryAncestor()
+    {
+        var snapshot = Snapshot(
+            [HeaderModule("root", null, new ApikerHeader("X-Root", "r"), new ApikerHeader("X-Shared", "from-root")),
+             HeaderModule("mid", "root", new ApikerHeader("X-Shared", "from-mid")),
+             HeaderModule("leaf", "mid", new ApikerHeader("X-Leaf", "l"))],
+            []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("leaf"), null, null, null, null);
+
+        Assert.Equal("r", HeaderValue(result, "X-Root"));
+        Assert.Equal("l", HeaderValue(result, "X-Leaf"));
+        Assert.Equal("from-mid", HeaderValue(result, "X-Shared"));
+        Assert.Single(result.Headers, h => h.Name == "X-Shared");
+    }
+
+    [Fact]
+    public void Resolve_HeaderPrecedence_StepOverEnvironmentOverModule()
+    {
+        var env = new ApikerEnvironment("e1", "m1", "dev", "https://api.example.com",
+            [new ApikerHeader("x-a", "env"), new ApikerHeader("X-B", "env")], true, Stamp, Stamp);
+        var snapshot = Snapshot(
+            [HeaderModule("m1", null, new ApikerHeader("X-A", "module"), new ApikerHeader("X-B", "module"), new ApikerHeader("X-C", "module"))],
+            [env]);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("m1", new ApikerHeader("X-B", "step")), null, null, null, null);
+
+        Assert.Equal("env", HeaderValue(result, "X-A"));
+        Assert.Equal("step", HeaderValue(result, "X-B"));
+        Assert.Equal("module", HeaderValue(result, "X-C"));
+        Assert.Equal(3, result.Headers.Count);
+    }
+
+    [Fact]
+    public void Resolve_ModuleHeaderValues_TakeVariables()
+    {
+        var snapshot = Snapshot([HeaderModule("m1", null, new ApikerHeader("Authorization", "Bearer {{token}}"))], []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("m1"), null, null, null,
+            new Dictionary<string, string> { ["token"] = "abc" });
+
+        Assert.Equal("Bearer abc", HeaderValue(result, "Authorization"));
+    }
+
+    [Fact]
+    public void Resolve_ModuleWithoutHeaders_IsUnchanged()
+    {
+        var snapshot = Snapshot([Module("m1")], []);
+
+        Assert.Empty(ApikerRequestResolver.Resolve(snapshot, RequestIn("m1"), null, null, null, null).Headers);
+    }
 }

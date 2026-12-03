@@ -9,6 +9,8 @@ namespace Eling.Backend.Tests;
 /// create a `.eling` directory under the working directory. Only an explicit
 /// user-approved `memory_init_project` may create one.
 /// </summary>
+// Flips the process-global user-scope env var that path resolution reads live.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class ProjectContextNoAutoCreateTests : IDisposable
 {
     private const string UserScopeEnv = "ELING_USER_SCOPE";

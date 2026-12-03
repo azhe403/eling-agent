@@ -13,6 +13,8 @@ namespace Eling.Backend.Tests;
 /// filter opens the scope for the whole call, and it dissolves afterwards, so
 /// nothing leaks into a later call on the same session.
 /// </summary>
+// Flips a process-global env var; keep it sequential with the other env tests.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class AuditActorFilterTests
 {
     private static RequestContext<CallToolRequestParams> CreateRequestContext(string toolName)

@@ -17,7 +17,7 @@ public sealed class ApikerConfigStoreTests : IDisposable
         return new ApikerConfigStore(new UserScope(_root), NullLogger<ApikerConfigStore>.Instance);
     }
 
-    private string ConfigPath => Path.Combine(_root, "config", "apiker", "config.json");
+    private string ConfigPath => Path.Combine(_root, "apiker", "config.json");
 
     [Fact]
     public void Defaults_AreThirtyAnd256KbAndFive()

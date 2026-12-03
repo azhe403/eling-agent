@@ -152,4 +152,48 @@ public class ApikerHttpExecutorTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => throw new TaskCanceledException();
     }
+
+    [Fact]
+    public async Task Send_ContentTypeHeader_ReachesTheBody()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK));
+
+        await new ApikerHttpExecutor(handler).SendAsync(
+            Request("https://api.example.com/x", "POST", "a=1",
+                new ApikerHeader("content-type", "application/x-www-form-urlencoded")),
+            Config(), null, null, null);
+
+        Assert.Equal("application/x-www-form-urlencoded", handler.Seen[0].Content!.Headers.ContentType!.ToString());
+    }
+
+    [Theory]
+    [InlineData("{\"a\":1}", "application/json")]
+    [InlineData("[1,2]", "application/json")]
+    [InlineData("a=1", "text/plain")]
+    [InlineData("{not json", "text/plain")]
+    public async Task Send_BodyWithoutContentType_DefaultsByShape(string body, string expected)
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK));
+
+        await new ApikerHttpExecutor(handler)
+            .SendAsync(Request("https://api.example.com/x", "POST", body), Config(), null, null, null);
+
+        Assert.Equal(expected, handler.Seen[0].Content!.Headers.ContentType!.MediaType);
+    }
+
+    [Fact]
+    public async Task Redirect_CrossHost_StripsCredentialsInAnyCasing()
+    {
+        var handler = new FakeHandler((_, index) => index == 0
+            ? new HttpResponseMessage(HttpStatusCode.TemporaryRedirect) { Headers = { Location = new Uri("https://other.example.com/y") } }
+            : Response(HttpStatusCode.OK));
+
+        await new ApikerHttpExecutor(handler).SendAsync(
+            Request("https://api.example.com/x", "GET", null,
+                new ApikerHeader("authorization", "Bearer s"), new ApikerHeader("COOKIE", "c=1")),
+            Config(), null, null, null);
+
+        Assert.False(handler.Seen[1].Headers.Contains("Authorization"));
+        Assert.False(handler.Seen[1].Headers.Contains("Cookie"));
+    }
 }

@@ -4,6 +4,8 @@ using Eling.Backend.Bootstrap;
 
 namespace Eling.Backend.Tests;
 
+// Flips process-global port/takeover env vars the dashboard reads live.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class DashboardPortTests
 {
     [Fact]

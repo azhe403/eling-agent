@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Builder;
 
 namespace Eling.Backend.Tests.Apiker;
 
+// CreateSelfContained sets the process-global ELING_* data/skills dirs, so this
+// class must join the serial collection that owns those variables.
+[Collection(ElingDataDirCollection.Name)]
 public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
 {
     private static readonly System.Text.Json.JsonSerializerOptions WebJson = new(System.Text.Json.JsonSerializerDefaults.Web);
@@ -37,6 +40,23 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         var tree = await _client!.GetFromJsonAsync<List<ApikerModuleNode>>("/api/apiker/tree", WebJson);
 
         Assert.Empty(tree!);
+    }
+
+    [Fact]
+    public async Task Inputs_RoundTripOnTheServer_AndRejectANonObject()
+    {
+        var empty = await _client!.GetFromJsonAsync<ApikerInputsRequest>("/api/apiker/inputs", WebJson);
+        Assert.Equal("{}", empty!.Inputs);
+
+        var blob = "{\"req-1\":{\"path\":{\"a\":\"1\"}}}";
+        var saved = await _client.PutAsJsonAsync("/api/apiker/inputs", new ApikerInputsRequest(blob), WebJson);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        var read = await _client.GetFromJsonAsync<ApikerInputsRequest>("/api/apiker/inputs", WebJson);
+        Assert.Equal(blob, read!.Inputs);
+
+        var rejected = await _client.PutAsJsonAsync("/api/apiker/inputs", new ApikerInputsRequest("[1]"), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
     }
 
     [Fact]
@@ -157,4 +177,171 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     public void Dispose() { }
-}
+
+    private async Task<JsonElement> UpdateModule(string id, object body)
+    {
+        var response = await _client!.PutAsJsonAsync($"/api/apiker/modules/{id}", body, WebJson);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(WebJson);
+    }
+
+    private async Task<string[]> ModuleHeaderNames(string id)
+    {
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{id}", WebJson);
+        var headers = detail.GetProperty("module").GetProperty("headers");
+        return headers.ValueKind == JsonValueKind.Array
+            ? [.. headers.EnumerateArray().Select(h => h.GetProperty("name").GetString()!)]
+            : [];
+    }
+
+    [Fact]
+    public async Task UpdateModule_Headers_AreSavedTrimmedAndReturned()
+    {
+        var module = await CreateModule("Headers", null);
+
+        await UpdateModule(module.Id, new
+        {
+            name = "Headers",
+            headers = new[] { new { name = " X-User-Info ", value = " abc " } },
+        });
+
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var header = detail.GetProperty("module").GetProperty("headers")[0];
+        Assert.Equal("X-User-Info", header.GetProperty("name").GetString());
+        Assert.Equal("abc", header.GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateModule_WithoutHeaders_KeepsTheExistingOnes()
+    {
+        var module = await CreateModule("Keep", null);
+        await UpdateModule(module.Id, new { name = "Keep", headers = new[] { new { name = "X-A", value = "1" } } });
+
+        await UpdateModule(module.Id, new { name = "Renamed" });
+
+        Assert.Equal(["X-A"], await ModuleHeaderNames(module.Id));
+    }
+
+    [Fact]
+    public async Task UpdateModule_EmptyHeaders_ClearsThem()
+    {
+        var module = await CreateModule("Clear", null);
+        await UpdateModule(module.Id, new { name = "Clear", headers = new[] { new { name = "X-A", value = "1" } } });
+
+        await UpdateModule(module.Id, new { name = "Clear", headers = Array.Empty<object>() });
+
+        Assert.Empty(await ModuleHeaderNames(module.Id));
+    }
+
+    [Theory]
+    [InlineData("", "v")]
+    [InlineData("Bad Name", "v")]
+    [InlineData("X-A:", "v")]
+    [InlineData("X-A", "line1\r\nX-Injected: 1")]
+    public async Task UpdateModule_InvalidHeader_IsRejected(string name, string value)
+    {
+        var module = await CreateModule("Invalid", null);
+
+        var response = await _client!.PutAsJsonAsync($"/api/apiker/modules/{module.Id}",
+            new { name = "Invalid", headers = new[] { new { name, value } } }, WebJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await ModuleHeaderNames(module.Id));
+    }
+
+    [Fact]
+    public async Task Events_SendsConnected_ThenChangedAfterAModuleIsCreated()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var response = await _client!.GetAsync("/api/apiker/events", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cts.Token));
+
+        Assert.Equal("data: connected", await reader.ReadLineAsync(cts.Token));
+        await CreateModule("Live", null);
+
+        string? line;
+        do { line = await reader.ReadLineAsync(cts.Token); } while (line is not null && line != "data: changed");
+        Assert.Equal("data: changed", line);
+    }
+
+    private ApikerApprovalStore Approvals() =>
+        ApikerApprovalStore.For(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<JsonApikerStore>(_app!.Services).StorageDirectory);
+
+    [Fact]
+    public async Task Approvals_ListPending_ThenApprove_ThenSecondAnswerConflicts()
+    {
+        var request = Approvals().Create("mod-1", "DELETE", "http://x/a/1", null, "DELETE /a/{id}", "clean up", DateTimeOffset.UtcNow);
+
+        var listed = await _client!.GetFromJsonAsync<List<ApikerApproval>>("/api/apiker/approvals", WebJson);
+        Assert.Contains(listed!, a => a.Id == request.Id && a.Method == "DELETE" && a.Reason == "clean up");
+
+        var approve = await _client.PostAsync($"/api/apiker/approvals/{request.Id}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        Assert.Equal(ApikerApprovalStatus.Approved, Approvals().Find(request.Id)!.Status);
+
+        var again = await _client.PostAsync($"/api/apiker/approvals/{request.Id}/deny", null);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task Approvals_DenyUnknown_IsNotFound()
+    {
+        var response = await _client!.PostAsync("/api/apiker/approvals/apr-missing/deny", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Approvals_DeniedRequest_LeavesThePendingList()
+    {
+        var request = Approvals().Create("mod-1", "POST", "http://x/a", "{}", "POST /a", "why", DateTimeOffset.UtcNow);
+
+        await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/deny", null);
+
+        var listed = await _client.GetFromJsonAsync<List<ApikerApproval>>("/api/apiker/approvals", WebJson);
+        Assert.DoesNotContain(listed!, a => a.Id == request.Id);
+    }
+
+    private ApikerAutoAllowStore AutoAllow() =>
+        ApikerAutoAllowStore.For(Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<JsonApikerStore>(_app!.Services).StorageDirectory);
+
+    [Fact]
+    public async Task Approvals_ApproveWithMinutes_OpensAWindowForThatModule()
+    {
+        var request = Approvals().Create("mod-win", "POST", "http://x/a", "{}", "POST /a", "why", DateTimeOffset.UtcNow);
+
+        var response = await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/approve?allowMinutes=15", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(AutoAllow().IsActive("mod-win"));
+        var listed = await _client.GetFromJsonAsync<List<ApikerAutoAllow>>("/api/apiker/auto-allow", WebJson);
+        Assert.Contains(listed!, a => a.ModuleId == "mod-win");
+
+        var revoke = await _client.DeleteAsync("/api/apiker/auto-allow/mod-win");
+        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        Assert.False(AutoAllow().IsActive("mod-win"));
+    }
+
+    [Fact]
+    public async Task Approvals_ApprovingADeleteNeverOpensAWindow()
+    {
+        var request = Approvals().Create("mod-del", "DELETE", "http://x/a", null, "DELETE /a", "why", DateTimeOffset.UtcNow);
+
+        await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/approve?allowMinutes=15", null);
+
+        Assert.False(AutoAllow().IsActive("mod-del"));
+    }
+
+    [Fact]
+    public async Task Approvals_AWindowLongerThanADayIsRefused()
+    {
+        var request = Approvals().Create("mod-long", "POST", "http://x/a", null, "POST /a", "why", DateTimeOffset.UtcNow);
+
+        var response = await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/approve?allowMinutes=5000", null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(ApikerApprovalStatus.Pending, Approvals().Find(request.Id)!.Status);
+    }}
