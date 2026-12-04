@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
+using Eling.Backend.Bootstrap;
 
 namespace Eling.Backend.Tests;
 
@@ -19,6 +22,9 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
     private readonly List<TestProcess> _processes = [];
     private readonly List<string> _tempDirs = [];
     private readonly List<System.Collections.Concurrent.ConcurrentQueue<string>> _stderrLines = [];
+    // Several tests spawn their backends in parallel; plain List<T>.Add is not
+    // thread-safe and could drop a process from DisposeAsync cleanup.
+    private readonly object _processLock = new();
     // The spawned dashboard answers through the API envelope like every other
     // HTTP consumer (HealthEndpointTests, dashboard apiFetch): unwrap before
     // reading /health's pid or the runtimes array instead of hitting the raw body.
@@ -56,7 +62,7 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
         }
     }
 
-    private TestProcess StartRuntime()
+    private TestProcess StartRuntime(IDictionary<string, string>? extraEnv = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "eling-lifecycle-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(dir);
@@ -64,12 +70,24 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
         // up past the temp dir and may land on an ancestor's store (e.g. a live
         // session rooted at the user profile).
         Directory.CreateDirectory(Path.Combine(dir, ".eling"));
-        _tempDirs.Add(dir);
+        lock (_processLock) _tempDirs.Add(dir);
 
-        var process = TestProcesses.Start(TestProcesses.HostDll, dir, args: [], env: TestProcesses.TestTimingEnv);
-        _processes.Add(process);
+        // Lease timings go to the child process only. The config resolvers read
+        // process-wide env vars, so mutating them in the testhost would race the
+        // other process-test collections.
+        var env = new Dictionary<string, string>(TestProcesses.TestTimingEnv);
+        if (extraEnv is not null)
+        {
+            foreach (var (key, value) in extraEnv) env[key] = value;
+        }
+
+        var process = TestProcesses.Start(TestProcesses.HostDll, dir, args: [], env: env);
         var stderrLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        _stderrLines.Add(stderrLines);
+        lock (_processLock)
+        {
+            _processes.Add(process);
+            _stderrLines.Add(stderrLines);
+        }
         _ = Task.Run(async () =>
         {
             while (await TestProcesses.ReadLineAsync(process.Stderr, CancellationToken.None) is { } line)
@@ -85,6 +103,46 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
         var all = string.Join("\n", _stderrLines.SelectMany(q => q.ToArray()));
         return all.Length > 3000 ? all[..3000] : all;
     }
+
+    private static IDictionary<string, string> LeaseTimingEnv => new Dictionary<string, string>
+    {
+        // Keep the TTL well above startup jitter: ten concurrent processes do a
+        // lot of indexing while the owner's heartbeat is finding its cadence.
+        ["ELING_DASHBOARD_LEASE_TTL_MS"] = "5000",
+        ["ELING_DASHBOARD_HEARTBEAT_MS"] = "1000",
+        ["ELING_DASHBOARD_LEASE_POLL_MS"] = "500"
+    };
+
+    // Spawned backends inherit ELING_AGENT_DATA_DIR = TestUserScope, so this is
+    // the exact lease file they use. The testhost's own env is left untouched.
+    private static DashboardOwnerLeaseStore LeaseStore
+        => new(Path.Combine(TestProcesses.TestUserScope, "dashboard-owner-lease.json"));
+
+    private async Task<string> FullLogsAsync()
+    {
+        // stderr is drained by background readers; give them a moment to catch up.
+        await Task.Delay(100);
+        return string.Join("\n", _stderrLines.SelectMany(q => q.ToArray()));
+    }
+
+    private int OwnerCount()
+        => _stderrLines.Count(q => q.ToArray().Any(line =>
+            line.Contains("OWNER, binding Kestrel", StringComparison.Ordinal)));
+
+    private async Task WaitForLeaseReleasedAsync()
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (DateTime.UtcNow < deadline && await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort) is not null)
+        {
+            await Task.Delay(100);
+        }
+    }
+
+    private static string LeaseFilePath
+        => Path.Combine(TestProcesses.TestUserScope, "dashboard-owner-lease.json");
+
+    private static async Task ClearLeaseAsync()
+        => await File.WriteAllTextAsync(LeaseFilePath, """{"leases":[]}""");
 
     /// <summary>Closes stdin so the MCP runtime exits cleanly and unregisters.</summary>
     private static async Task GracefulStopAsync(TestProcess process)
@@ -109,11 +167,37 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Waits until the recorded lease and /health name the same owner. An owner
+    /// may legitimately hand the lease over before the dashboard is first seen
+    /// healthy, so the first /health pid is not a stable assertion target.
+    /// </summary>
+    private async Task<int?> WaitForSteadyOwnerAsync(HttpClient client, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var lease = await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort);
+            if (lease is not null)
+            {
+                var healthyPid = await TestProcesses.WaitForDashboardPidAsync(client, TimeSpan.FromSeconds(2));
+                if (healthyPid == lease.ProcessId) return healthyPid;
+            }
+
+            await Task.Delay(200);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Waits until no dashboard answers on 4317, so every test starts from a
     /// known state regardless of what the previous test left behind.
     /// </summary>
     private async Task WaitForCleanPortAsync()
     {
+        // The lease file lives in the shared per-run user scope; a previous test
+        // that was killed mid-assertion can leave a record behind. Start clean.
+        await ClearLeaseAsync();
         var consecutiveDown = 0;
         var deadline = DateTime.UtcNow + LifecycleTimeout;
         while (DateTime.UtcNow < deadline && consecutiveDown < 3)
@@ -125,10 +209,10 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
         Assert.True(consecutiveDown >= 3, $"Port {TestProcesses.TestDashboardPort} never settled before the test started.");
     }
 
-    private async Task<List<JsonElement>> WaitForRuntimeCountAsync(int expected)
+    private async Task<List<JsonElement>> WaitForRuntimeCountAsync(int expected, TimeSpan? timeout = null)
     {
         List<JsonElement>? last = null;
-        var deadline = DateTime.UtcNow + LifecycleTimeout;
+        var deadline = DateTime.UtcNow + (timeout ?? LifecycleTimeout);
         while (DateTime.UtcNow < deadline)
         {
             last = await TestProcesses.TryGetRuntimesAsync(_client);
@@ -335,5 +419,290 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
         Assert.Equal(second.Process.Id, entry.GetProperty("processId").GetInt32());
 
         await GracefulStopAsync(second);
+    }
+
+    /// <summary>
+    /// A crashed owner leaves its lease behind. The peer must reclaim it by
+    /// lease TTL (not by probing the port), promote in place, and keep its MCP
+    /// stdio pipe alive the whole time.
+    /// </summary>
+    [Fact]
+    public async Task OwnerDies_PeerPromotes_WithoutPortPolling()
+    {
+        await WaitForCleanPortAsync();
+
+        var first = StartRuntime(LeaseTimingEnv);
+        var ownerPid = await WaitForDashboardAsync();
+        await WaitForRuntimeCountAsync(1);
+
+        var second = StartRuntime(LeaseTimingEnv);
+        await WaitForRuntimeCountAsync(2);
+        Assert.False(second.Process.HasExited, "The peer must be alive before the owner dies.");
+        await Task.Delay(200); // let stderr readers drain before counting owners
+        Assert.Equal(1, OwnerCount()); // exactly one owner before the crash
+
+        // Crash-style death: no graceful lease release, no stdin close.
+        first.Process.Kill(entireProcessTree: true);
+
+        // TTL (5 s) + poll (500 ms) + startup margin.
+        var promotedPid = await TestProcesses.WaitForDashboardPidAsync(_client, TimeSpan.FromSeconds(15));
+        Assert.Equal(second.Process.Id, promotedPid);
+        Assert.False(second.Process.HasExited, "The promoted peer's MCP stdio connection must stay open.");
+
+        var runtimes = await WaitForRuntimeCountAsync(1);
+        Assert.Equal(second.Process.Id, Assert.Single(runtimes).GetProperty("processId").GetInt32());
+
+        await Task.Delay(200); // let stderr readers drain before inspecting logs
+        var logs = await FullLogsAsync();
+        Assert.DoesNotContain("Peer promotion timeout", logs);
+        Assert.DoesNotContain("HTTP host crashed", logs);
+
+        await GracefulStopAsync(second);
+    }
+
+    /// <summary>
+    /// Ten backends racing for one port must settle through the atomic lease:
+    /// one owner, nine waiting peers, and no port-promotion timeout storm.
+    /// </summary>
+    [Fact]
+    public async Task TenConcurrentStarts_ProduceNoPromotionTimeout()
+    {
+        await WaitForCleanPortAsync();
+
+        var starters = Enumerable.Range(0, 10)
+            .Select(_ => Task.Run(() => StartRuntime(LeaseTimingEnv)))
+            .ToArray();
+        await Task.WhenAll(starters);
+
+        // Ten simultaneous startups make /health slow; the shared 2 s test client
+        // would time out on indexing noise rather than on a missing dashboard.
+        using var patientClient = new HttpClient(new EnvelopeTestHandler { InnerHandler = new HttpClientHandler() })
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            BaseAddress = new Uri(TestProcesses.BaseUrl)
+        };
+        // Ten concurrent cold starts each rebuild the audit index and scan the
+        // skill catalog; /health can take close to a minute on a loaded machine.
+        var longerWait = TimeSpan.FromSeconds(90);
+        var firstHealthyPid = await TestProcesses.WaitForDashboardPidAsync(patientClient, longerWait);
+        Assert.True(firstHealthyPid.HasValue, $"Dashboard did not become healthy. Runtime stderr:\n{DumpDiagnostics()}");
+        await WaitForRuntimeCountAsync(10, longerWait);
+        Assert.Contains(_processes, p => p.Process.Id == firstHealthyPid!.Value);
+
+        // Steady state: the lease and /health name the same single owner, and
+        // that owner stays put across several peer poll intervals. Cumulative
+        // "OWNER" log lines are not used: an owner can legitimately hand the
+        // lease over before the dashboard is first observed as healthy.
+        var ownerPid = await WaitForSteadyOwnerAsync(patientClient, longerWait);
+        Assert.True(ownerPid.HasValue,
+            $"Lease and dashboard never agreed on an owner. Runtime stderr:\n{DumpDiagnostics()}");
+        Assert.Contains(_processes, p => p.Process.Id == ownerPid!.Value);
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        var settledLease = await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort);
+        Assert.NotNull(settledLease);
+        Assert.Equal(ownerPid!.Value, settledLease!.ProcessId);
+        var healthyPid = await TestProcesses.WaitForDashboardPidAsync(patientClient, TimeSpan.FromSeconds(15));
+        Assert.True(healthyPid.HasValue, $"Dashboard stopped answering. Runtime stderr:\n{DumpDiagnostics()}");
+        Assert.Equal(ownerPid.Value, healthyPid!.Value);
+
+        var logs = await FullLogsAsync();
+        Assert.DoesNotContain("Peer promotion timeout", logs);
+        Assert.DoesNotContain("HTTP host crashed", logs);
+
+        await Task.WhenAll(_processes.ToList().Select(GracefulStopAsync));
+    }
+
+    [Fact]
+    public async Task GracefulShutdown_ReleasesLease()
+    {
+        await WaitForCleanPortAsync();
+
+        var runtime = StartRuntime(LeaseTimingEnv);
+        await WaitForDashboardAsync();
+
+        var held = await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort);
+        Assert.NotNull(held);
+        Assert.Equal(runtime.Process.Id, held!.ProcessId);
+
+        await GracefulStopAsync(runtime);
+
+        await WaitForLeaseReleasedAsync();
+        Assert.Null(await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort));
+    }
+
+    /// <summary>
+    /// The lease holder still wins ownership when the port is occupied by a
+    /// foreign process. Its Kestrel bind must fail cleanly, release the lease,
+    /// and step back to peer mode without an "HTTP host crashed" ERROR.
+    /// </summary>
+    [Fact]
+    public async Task ForeignListener_LeaseHolderReleases_AndStepsBackToPeer()
+    {
+        await WaitForCleanPortAsync();
+
+        var listener = new TcpListener(IPAddress.Loopback, TestProcesses.TestDashboardPort);
+        listener.Start();
+        try
+        {
+            var runtime = StartRuntime(LeaseTimingEnv);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+
+            Assert.False(runtime.Process.HasExited, "MCP stdio must survive a bind failure.");
+            Assert.False(await TestProcesses.DashboardAliveAsync(_client),
+                "A foreign TCP listener must not serve the dashboard.");
+
+            await WaitForLeaseReleasedAsync();
+            Assert.Null(await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort));
+
+            var logs = await FullLogsAsync();
+            Assert.Contains("OWNER, binding Kestrel", logs);
+            Assert.DoesNotContain("HTTP host crashed", logs);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Revoking the record under a live owner must be detected by its heartbeat:
+    /// owner mode stops instead of serving on without a lease.
+    /// </summary>
+    [Fact]
+    public async Task HeartbeatLoss_StopsOwnerMode()
+    {
+        await WaitForCleanPortAsync();
+
+        var runtime = StartRuntime(LeaseTimingEnv);
+        Assert.Equal(runtime.Process.Id, await WaitForDashboardAsync());
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            // Repeat because the owner's next heartbeat may still write back the
+            // old record if it read it just before this replacement.
+            await File.WriteAllTextAsync(LeaseFilePath, """{"leases":[]}""");
+            await Task.Delay(200);
+            if ((await FullLogsAsync()).Contains("was not renewed; stopping owner mode", StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+
+        Assert.Contains("was not renewed; stopping owner mode", await FullLogsAsync());
+        Assert.False(runtime.Process.HasExited, "MCP stdio must survive the loss of owner mode.");
+        await GracefulStopAsync(runtime);
+    }
+
+    /// <summary>
+    /// A heartbeat lost during startup must not enter app.RunAsync with an
+    /// already-cancelled owner token: that surfaces as "Hosting failed to start".
+    /// </summary>
+    [Fact]
+    public async Task HeartbeatLossDuringStartup_DoesNotFaultKestrelBind()
+    {
+        await WaitForCleanPortAsync();
+
+        var env = new Dictionary<string, string>(LeaseTimingEnv)
+        {
+            ["ELING_DASHBOARD_LEASE_TTL_MS"] = "1000",
+            ["ELING_DASHBOARD_HEARTBEAT_MS"] = "250",
+            ["ELING_TEST_SLOW_AUDIT_MS"] = "6000"
+        };
+        var runtime = StartRuntime(env);
+
+        var startupDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < startupDeadline
+               && !(await FullLogsAsync()).Contains("Audit rebuild delayed", StringComparison.Ordinal))
+        {
+            await Task.Delay(100);
+        }
+        Assert.Contains("Audit rebuild delayed", await FullLogsAsync());
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            // Repeat because the owner's next heartbeat may still write back the
+            // old record if it read it just before this replacement.
+            await File.WriteAllTextAsync(LeaseFilePath, """{"leases":[]}""");
+            await Task.Delay(200);
+            if ((await FullLogsAsync()).Contains("was not renewed; stopping owner mode", StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+
+        Assert.Contains("was not renewed; stopping owner mode", await FullLogsAsync());
+        await Task.Delay(1000);
+        Assert.DoesNotContain("Hosting failed to start", await FullLogsAsync());
+        Assert.False(runtime.Process.HasExited, "MCP stdio must survive a heartbeat loss during startup.");
+        await GracefulStopAsync(runtime);
+    }
+
+    /// <summary>
+    /// The heartbeat must be running before the deliberately slow audit rebuild.
+    /// With a 1 s TTL, a 4 s hard grace and a 6 s rebuild, an owner that waited
+    /// until startup finished before starting its heartbeat would lose the lease
+    /// to the waiting peer before Kestrel ever bound.
+    /// </summary>
+    [Fact]
+    public async Task HeartbeatStartsBeforeSlowAuditRebuild()
+    {
+        await WaitForCleanPortAsync();
+
+        var env = new Dictionary<string, string>(LeaseTimingEnv)
+        {
+            // 1 s TTL, 4 s hard grace; the 6 s rebuild outlasts both, so only a
+            // live heartbeat can keep the lease through startup.
+            ["ELING_DASHBOARD_LEASE_TTL_MS"] = "1000",
+            ["ELING_DASHBOARD_HEARTBEAT_MS"] = "250",
+            ["ELING_TEST_SLOW_AUDIT_MS"] = "6000"
+        };
+        var owner = StartRuntime(env);
+        var ownerDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < ownerDeadline
+               && (await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort))?.ProcessId != owner.Process.Id)
+        {
+            await Task.Delay(100);
+        }
+
+        Assert.Equal(owner.Process.Id,
+            (await LeaseStore.ReadAsync(TestProcesses.TestDashboardPort))?.ProcessId);
+        // A peer is required: it is the one that sweeps an expired lease. With
+        // no heartbeat during the rebuild, the peer would steal ownership here.
+        var peer = StartRuntime(env);
+
+        using var patientClient = new HttpClient(new EnvelopeTestHandler { InnerHandler = new HttpClientHandler() })
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            BaseAddress = new Uri(TestProcesses.BaseUrl)
+        };
+        var ownerPid = await TestProcesses.WaitForDashboardPidAsync(patientClient, TimeSpan.FromSeconds(45));
+        Assert.True(ownerPid.HasValue, $"Dashboard did not become healthy. Runtime stderr:\n{DumpDiagnostics()}");
+        Assert.Equal(owner.Process.Id, ownerPid!.Value);
+        Assert.DoesNotContain("was not renewed; stopping owner mode", await FullLogsAsync());
+        await Task.WhenAll(GracefulStopAsync(owner), GracefulStopAsync(peer));
+    }
+
+    /// <summary>
+    /// Source-level guard for the lease-based ownership design: the HTTP host
+    /// must never fall back to polling the port for availability. PortMonitor.cs
+    /// stays in the tree for now, but no code path in HttpLoop may call it.
+    /// </summary>
+    [Fact]
+    public void HttpLoop_DoesNotReferenceWaitForPortFreeAsync()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 12 && dir is not null; i++, dir = dir.Parent)
+        {
+            if (!File.Exists(Path.Combine(dir.FullName, "Eling.slnx"))) continue;
+
+            var source = File.ReadAllText(Path.Combine(
+                dir.FullName, "src", "backend", "Eling.Backend", "Bootstrap", "HttpLoop.cs"));
+            Assert.DoesNotContain("WaitForPortFreeAsync", source);
+            return;
+        }
+
+        throw new InvalidOperationException("Repo root (Eling.slnx) not found from test output.");
     }
 }

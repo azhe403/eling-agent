@@ -36,6 +36,37 @@ public static class DashboardPort
     }
 
     /// <summary>
+    /// Resolves the dashboard-owner lease TTL from <c>ELING_DASHBOARD_LEASE_TTL_MS</c>,
+    /// falling back to 30000ms. Values below 1000ms are rejected because the lease
+    /// store persists the TTL in whole seconds and a sub-second value would
+    /// truncate to zero.
+    /// </summary>
+    public static TimeSpan ResolveLeaseTtl() =>
+        ResolvePositiveMs("ELING_DASHBOARD_LEASE_TTL_MS", 30000, minimumMs: 1000);
+
+    /// <summary>
+    /// Resolves the dashboard-owner heartbeat interval from
+    /// <c>ELING_DASHBOARD_HEARTBEAT_MS</c>, falling back to 5000ms.
+    /// </summary>
+    public static TimeSpan ResolveLeaseHeartbeat() =>
+        ResolvePositiveMs("ELING_DASHBOARD_HEARTBEAT_MS", 5000);
+
+    /// <summary>
+    /// Resolves the dashboard-owner peer poll interval from
+    /// <c>ELING_DASHBOARD_LEASE_POLL_MS</c>, falling back to 2000ms.
+    /// </summary>
+    public static TimeSpan ResolveLeasePoll() =>
+        ResolvePositiveMs("ELING_DASHBOARD_LEASE_POLL_MS", 2000);
+
+    private static TimeSpan ResolvePositiveMs(string name, int defaultMs, int minimumMs = 1)
+    {
+        var raw = Environment.GetEnvironmentVariable(name);
+        return int.TryParse(raw, out var ms) && ms >= minimumMs
+            ? TimeSpan.FromMilliseconds(ms)
+            : TimeSpan.FromMilliseconds(defaultMs);
+    }
+
+    /// <summary>
     /// True when something is already listening on <paramref name="port"/> on the
     /// loopback interface. Probes via a non-blocking TCP socket connect on IPv4
     /// and IPv6 loopback, falling back to active listeners inspection.

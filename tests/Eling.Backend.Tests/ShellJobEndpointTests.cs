@@ -72,6 +72,25 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task List_IsOrderedByTheServer_AndFallsBackOnUnknownValues()
+    {
+        Seed("old", ShellJobStatus.Stopped, startedAt: DateTimeOffset.UtcNow.AddHours(-2));
+        Seed("new", ShellJobStatus.Stopped, startedAt: DateTimeOffset.UtcNow);
+
+        async Task<string[]> IdsAsync(string query)
+        {
+            var response = await _client!.GetAsync($"/api/shell/jobs{query}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return [.. Parse(await response.Content.ReadAsStringAsync()).EnumerateArray().Select(job => job.GetProperty("id").GetString()!)];
+        }
+
+        // Same command on both rows, so the default (name) falls to the id tie-break.
+        Assert.Equal(["new", "old"], await IdsAsync("?sort=started&order=asc"));
+        Assert.Equal(["old", "new"], await IdsAsync("?sort=started&order=desc"));
+        Assert.Equal(await IdsAsync(""), await IdsAsync("?sort=pid&order=sideways"));
+    }
+
+    [Fact]
     public async Task Get_UnknownId_Is404()
     {
         var response = await _client!.GetAsync("/api/shell/jobs/does-not-exist");
@@ -146,6 +165,120 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         var response = await _client!.GetAsync("/api/shell/jobs/any/log?tail=0");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private async Task<(HttpResponseMessage Response, StreamReader Reader)> OpenStreamAsync(string id, CancellationToken ct)
+    {
+        var response = await _client!.GetAsync(
+            $"/api/shell/jobs/{id}/stream?tail=50", HttpCompletionOption.ResponseHeadersRead, ct);
+        return (response, new StreamReader(await response.Content.ReadAsStreamAsync(ct)));
+    }
+
+    /// <summary>The next <c>data:</c> payload, with the SSE event name when it has one.</summary>
+    private static async Task<(string Event, JsonElement Data)> NextFrameAsync(StreamReader reader, CancellationToken ct)
+    {
+        var name = "message";
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            if (line.StartsWith("event: ", StringComparison.Ordinal))
+            {
+                name = line[7..];
+            }
+            else if (line.StartsWith("data: ", StringComparison.Ordinal) && line.Length > 6 && line[6] == '{')
+            {
+                return (name, Parse(line[6..]));
+            }
+        }
+
+        throw new InvalidOperationException("The stream closed before the next frame.");
+    }
+
+    private static string[] LinesOf(JsonElement frame)
+        => [.. frame.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!)];
+
+    [Fact]
+    public async Task Stream_UnknownJob_Is404()
+    {
+        var response = await _client!.GetAsync("/api/shell/jobs/missing/stream");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Stream_RunningJob_SendsBacklogThenNewLinesThenEnds()
+    {
+        using var child = new LongChild();
+        var record = Seed("live", ShellJobStatus.Running, child.Pid);
+        File.WriteAllText(record.LogPath, "one\ntwo\n");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var (response, reader) = await OpenStreamAsync("live", cts.Token);
+        using var _ = response;
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("no-transform", response.Headers.CacheControl?.ToString());
+
+        var backlog = (await NextFrameAsync(reader, cts.Token)).Data;
+        Assert.True(backlog.GetProperty("reset").GetBoolean());
+        Assert.Equal(["one", "two"], LinesOf(backlog));
+
+        File.AppendAllText(record.LogPath, "three\nfour\n");
+        var more = (await NextFrameAsync(reader, cts.Token)).Data;
+        Assert.False(more.GetProperty("reset").GetBoolean());
+        Assert.Equal(["three", "four"], LinesOf(more));
+
+        _store!.Update("live", job => job with { Status = ShellJobStatus.Exited, FinishedAt = DateTimeOffset.UtcNow, ExitCode = 0 });
+        var end = await NextFrameAsync(reader, cts.Token);
+        Assert.Equal("end", end.Event);
+        Assert.Equal("Exited", end.Data.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Stream_HoldsBackAnUnfinishedLineUntilItIsComplete()
+    {
+        using var child = new LongChild();
+        var record = Seed("partial", ShellJobStatus.Running, child.Pid);
+        File.WriteAllText(record.LogPath, "done\nhalf");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var (response, reader) = await OpenStreamAsync("partial", cts.Token);
+        using var _ = response;
+        Assert.Equal(["done"], LinesOf((await NextFrameAsync(reader, cts.Token)).Data));
+
+        File.AppendAllText(record.LogPath, "-way\n");
+        Assert.Equal(["half-way"], LinesOf((await NextFrameAsync(reader, cts.Token)).Data));
+    }
+
+    [Fact]
+    public async Task Stream_FinishedJob_SendsItsLogAndEndsAtOnce()
+    {
+        var record = Seed("over", ShellJobStatus.Exited);
+        File.WriteAllText(record.LogPath, "a\nb\n");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var (response, reader) = await OpenStreamAsync("over", cts.Token);
+        using var _ = response;
+
+        Assert.Equal(["a", "b"], LinesOf((await NextFrameAsync(reader, cts.Token)).Data));
+        Assert.Equal("end", (await NextFrameAsync(reader, cts.Token)).Event);
+    }
+
+    [Fact]
+    public async Task Stream_JobForgottenMidStream_EndsInsteadOfFailing()
+    {
+        var record = Seed("gone", ShellJobStatus.Stopped);
+        File.WriteAllText(record.LogPath, "x\n");
+        using var child = new LongChild();
+        _store!.Update("gone", job => job with { Status = ShellJobStatus.Running, Pid = child.Pid, ProcessStartTicks = ShellProcessProbe.ReadStartTicks(child.Pid), FinishedAt = null });
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        var (response, reader) = await OpenStreamAsync("gone", cts.Token);
+        using var _ = response;
+        await NextFrameAsync(reader, cts.Token);
+
+        _store.Update("gone", job => job with { Status = ShellJobStatus.Stopped, FinishedAt = DateTimeOffset.UtcNow });
+        _store.Forget("gone");
+
+        Assert.Equal("end", (await NextFrameAsync(reader, cts.Token)).Event);
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public sealed record ShellConfig
     /// <param name="defaultTimeoutSeconds">Timeout applied when a call does not ask for one.</param>
     /// <param name="maxOutputBytes">Per-stream output cap applied when a call does not ask for one.</param>
     /// <param name="updatedAt">
-    /// Last mutation time. <see cref="default"/> means "not stated", which is
+    /// Last mutation time. Null or <see cref="default"/> means "not stated", which is
     /// stamped with the current time.
     /// </param>
     [JsonConstructor]
@@ -37,7 +37,7 @@ public sealed record ShellConfig
         bool rootGuardrail = true,
         int defaultTimeoutSeconds = 120,
         int maxOutputBytes = 65536,
-        DateTimeOffset updatedAt = default)
+        DateTimeOffset? updatedAt = null)
     {
         Enabled = enabled;
         RestrictToAllowedDirectories = restrictToAllowedDirectories;
@@ -46,7 +46,7 @@ public sealed record ShellConfig
         RootGuardrail = rootGuardrail;
         DefaultTimeoutSeconds = defaultTimeoutSeconds;
         MaxOutputBytes = maxOutputBytes;
-        UpdatedAt = updatedAt == default ? DateTimeOffset.UtcNow : updatedAt;
+        UpdatedAt = updatedAt is { } stated && stated != default ? stated : DateTimeOffset.UtcNow;
     }
 
     /// <summary>Master switch. The tool stays disabled until the user opts in.</summary>
@@ -74,5 +74,5 @@ public sealed record ShellConfig
     public int MaxOutputBytes { get; init; }
 
     /// <summary>Last mutation time, generated in backend code.</summary>
-    public DateTimeOffset UpdatedAt { get; init; }
+    public DateTimeOffset? UpdatedAt { get; init; }
 }

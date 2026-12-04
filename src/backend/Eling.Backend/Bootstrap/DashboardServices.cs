@@ -14,6 +14,7 @@ using Eling.Backend.Updates;
 using Eling.Core;
 using Eling.Core.Codebase;
 using Eling.Core.Database;
+using Eling.Core.Database.SqlFiles;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
 using Eling.Core.Projects;
@@ -151,6 +152,10 @@ public static class DashboardServices
         services.AddSingleton<IDatabaseReadCache>(sp => new JsonDatabaseReadCache(
             globalAgentDir,
             sp.GetRequiredService<ILogger<JsonDatabaseReadCache>>()));
+        services.TryAddSingleton<ISqlFileStore>(sp => new SqlFileStore(
+            Path.Combine(globalAgentDir, "sql-files.json"),
+            sp.GetService<ILogger<SqlFileStore>>()));
+
         services.AddSingleton<IDatabaseReadService>(sp => new DatabaseReadService(
             sp.GetRequiredService<IDatabaseReadCache>(),
             sp.GetRequiredService<ILogger<DatabaseReadService>>()));
@@ -199,6 +204,9 @@ public static class DashboardServices
 
         if (isOwnerMode)
         {
+            services.AddSingleton(sp => new SqlFileBroadcaster(
+                sp.GetRequiredService<ISqlFileStore>()));
+
             services.AddSingleton<RuntimeDirWatcher>(sp => new RuntimeDirWatcher(
                 sp.GetRequiredService<RuntimeRegistry>().UserScope.RuntimeDirectory,
                 sp.GetRequiredService<MemoryChangeBroadcaster>(),

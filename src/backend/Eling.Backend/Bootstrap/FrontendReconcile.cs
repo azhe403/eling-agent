@@ -107,6 +107,36 @@ internal static class FrontendReconcile
             || raw.Equals("yes", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
+    /// Whether a dev-server stderr line carries no information on its own.
+    /// </summary>
+    /// <remarks>
+    /// Next.js prints errors as a block: the message, a <c>code: '...'</c>
+    /// detail line, a closing brace and sometimes stack-frame markers. Every
+    /// line of that block was forwarded at WARN, so one HMR failure produced
+    /// several records. Blank lines and bare delimiters are dropped too.
+    /// </remarks>
+    public static bool IsNoisyStderrLine(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return true;
+
+        var trimmed = line.Trim();
+        return trimmed is "{" or "}" or "[" or "]"
+            || trimmed.StartsWith("at ", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether a netstat owner lookup is still useful after the tree this
+    /// backend spawned has been killed.
+    /// </summary>
+    /// <remarks>
+    /// Killing our own tree is the planned path and normally releases 4427
+    /// immediately. Querying port owners after that only finds nothing and
+    /// logs a spurious warning about the happy path. The lookup is for the
+    /// other case: a holder survived the kill and still owns the port.
+    /// </remarks>
+    public static bool IsPortOwnerKillNeeded(bool portStillListening) => portStillListening;
+
+    /// <summary>
     /// Spreads a backoff delay over 0.5x to 1.5x so two loops that happen to be
     /// active at once do not wake on the same second.
     /// </summary>

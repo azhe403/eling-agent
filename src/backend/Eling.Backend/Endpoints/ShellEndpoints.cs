@@ -1,4 +1,5 @@
 using Eling.Backend.Shell;
+using Eling.Core.Database;
 using Eling.Core.Shell;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -51,7 +52,14 @@ public static class ShellEndpoints
         // Long-running jobs: read/tail/stop/forget only. A create route would
         // expose a second RCE-equivalent surface over HTTP, so starting stays
         // in the MCP tool.
-        group.MapGet("/jobs", (ShellJobStore store) => TypedResults.Ok(store.List()));
+        // docs/sorting-standard.md: the server orders the list, and an unknown
+        // sort or order falls back to the default instead of answering 400.
+        group.MapGet("/jobs", (ShellJobStore store, string? sort, string? order) =>
+        {
+            ShellJobSort.TryParseKey(sort, out var key);
+            DatabaseConnectionSort.TryParseOrder(order, out var direction);
+            return TypedResults.Ok(ShellJobSort.Apply(store.List(), key, direction));
+        });
 
         group.MapGet("/jobs/{id}", (string id, ShellJobStore store) =>
         {
@@ -91,6 +99,34 @@ public static class ShellEndpoints
                 return Problem(ex);
             }
         });
+
+        // Live log: server-sent events, so a line appears as soon as the job
+        // writes it. The unknown-job and bad-argument answers come before the
+        // stream starts, so they are ordinary status codes, not a broken stream.
+        group.MapGet("/jobs/{id}/stream", async (HttpContext context, string id, int? tail, ShellJobStore store, ILogger<ShellJobStore> logger) =>
+        {
+            if (tail is < 1 or > 2_000)
+            {
+                await Results.BadRequest("tail must be between 1 and 2000.").ExecuteAsync(context);
+                return;
+            }
+
+            try
+            {
+                if (store.Get(id) is null)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Problem(ex).ExecuteAsync(context);
+                return;
+            }
+
+            await ShellJobLogStream.WriteAsync(context, store, id, tail ?? 200, logger, context.RequestAborted);
+        }).ExcludeFromDescription();
 
         group.MapPost("/jobs/{id}/stop", (string id, ShellJobStore store, ShellProcessProbe probe) =>
         {

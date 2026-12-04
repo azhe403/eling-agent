@@ -91,7 +91,9 @@ public sealed class SqliteDocsIndex : IDocsIndex
         await connection.OpenAsync();
         await using (var pragma = connection.CreateCommand())
         {
-            pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;";
+            // auto_vacuum must be set before switching to WAL; after the WAL
+            // header is written SQLite ignores later changes to this pragma.
+            pragma.CommandText = "PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;";
             await pragma.ExecuteNonQueryAsync();
         }
         await _initGate.WaitAsync();

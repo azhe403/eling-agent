@@ -157,4 +157,48 @@ public sealed class FrontendReconcileTests
         Assert.Equal(FrontendAction.None, below);
         Assert.Equal(FrontendAction.Restart, at);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("{")]
+    [InlineData("}")]
+    [InlineData("[")]
+    [InlineData("]")]
+    [InlineData("at ignore-listed frames {")]
+    [InlineData("    at Handler.method (file:1:2)")]
+    public void IsNoisyStderrLine_DropsBlankAndStructuralLines(string? line)
+    {
+        // Next.js prints multi-line errors whose continuation lines carry no
+        // information on their own. Forwarding each as WARN turned one HMR
+        // failure into several log records.
+        Assert.True(FrontendReconcile.IsNoisyStderrLine(line));
+    }
+
+    [Theory]
+    [InlineData("[Server HMR] Update failed, re-evaluating modules: [Error: conflicting effects for the same key] {")]
+    [InlineData("  code: 'GenericFailure'")]
+    [InlineData("$ next dev -H 0.0.0.0 -p 4427")]
+    [InlineData("Slow filesystem detected. The benchmark took 388ms.")]
+    public void IsNoisyStderrLine_KeepsMeaningfulLines(string line)
+    {
+        Assert.False(FrontendReconcile.IsNoisyStderrLine(line));
+    }
+
+    [Fact]
+    public void IsPortOwnerKillNeeded_WhenOwnKillFreedThePort_ReturnsFalse()
+    {
+        // After killing our own tree, 4427 is usually free. Running netstat
+        // then only produces a spurious "no owner PID" warning on the happy
+        // path - the holder already exited between probe and kill.
+        Assert.False(FrontendReconcile.IsPortOwnerKillNeeded(portStillListening: false));
+    }
+
+    [Fact]
+    public void IsPortOwnerKillNeeded_WhenPortStillBound_ReturnsTrue()
+    {
+        // A surviving holder is the case the netstat lookup exists for.
+        Assert.True(FrontendReconcile.IsPortOwnerKillNeeded(portStillListening: true));
+    }
 }

@@ -25,7 +25,7 @@ public sealed record BlockedCommandRule : ShellRuleBase
     public BlockedCommandRule(
         string pattern = "",
         bool enabled = true,
-        DateTimeOffset createdAt = default,
+        DateTimeOffset? createdAt = null,
         DateTimeOffset? updatedAt = null)
         : base(enabled, createdAt, updatedAt)
     {

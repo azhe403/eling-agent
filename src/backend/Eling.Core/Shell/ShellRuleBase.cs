@@ -14,17 +14,17 @@ public abstract record ShellRuleBase
     /// </summary>
     /// <param name="enabled">Whether the rule takes effect.</param>
     /// <param name="createdAt">
-    /// When the rule was added. <see cref="default"/> means "not stated", which
+    /// When the rule was added. Null or <see cref="default"/> means "not stated", which
     /// is stamped with the current time.
     /// </param>
     /// <param name="updatedAt">When the rule was last changed, if it ever was.</param>
     protected ShellRuleBase(
         bool enabled = true,
-        DateTimeOffset createdAt = default,
+        DateTimeOffset? createdAt = null,
         DateTimeOffset? updatedAt = null)
     {
         Enabled = enabled;
-        CreatedAt = createdAt == default ? DateTimeOffset.UtcNow : createdAt;
+        CreatedAt = createdAt is { } stated && stated != default ? stated : DateTimeOffset.UtcNow;
         UpdatedAt = updatedAt;
     }
 
@@ -32,7 +32,7 @@ public abstract record ShellRuleBase
     public bool Enabled { get; init; }
 
     /// <summary>When the rule was added.</summary>
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
 
     /// <summary>When the rule was last changed, or null when it never changed.</summary>
     public DateTimeOffset? UpdatedAt { get; init; }

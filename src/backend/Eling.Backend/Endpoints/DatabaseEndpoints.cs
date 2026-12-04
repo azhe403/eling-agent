@@ -5,6 +5,7 @@ using Eling.Core.Audit;
 using Eling.Core.Database;
 using Eling.Core.Database.Adapters;
 using Eling.Core.Database.Browse;
+using Eling.Core.Database.SqlCompletion;
 using StackExchange.Redis;
 using Microsoft.AspNetCore.Http;
 using System.Globalization;
@@ -341,6 +342,33 @@ public static class DatabaseEndpoints
             {
                 logger.LogWarning(ex, "Database test failed for {Id}", id);
                 return Results.Ok(new DatabaseTestResponse(false, "connection failed", 0));
+            }
+        });
+
+        group.MapPost("/{id}/completions", async (
+            string id,
+            HttpContext httpContext,
+            SqlCompletionRequest req,
+            IDatabaseConnectionStore store,
+            IDatabaseReadService readService,
+            CancellationToken ct) =>
+        {
+            var row = await store.FindAsync(id, ct);
+            if (row is null) return ConnectionNotFoundResult.Create(id, httpContext);
+            if (row.Provider == DatabaseProvider.Redis)
+                return Results.BadRequest(RedisRequirement.NotSql(row, "use redis_scan"));
+            if (row.Provider == DatabaseProvider.Elasticsearch)
+                return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use es_mapping / es_search"));
+
+            try
+            {
+                var schema = await readService.GetSchemaAsync(row, req.Database, ct, preferCache: true);
+                var items = SqlCompletionService.Suggest(req.Sql, schema, req.LastColumns ?? []);
+                return Results.Ok(items);
+            }
+            catch (DatabaseUnavailableException)
+            {
+                return Results.Problem(statusCode: 503, title: "database unavailable", detail: "completion needs a reachable database or a cached schema");
             }
         });
 

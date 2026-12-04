@@ -235,7 +235,11 @@ internal static class FrontendDevSpawner
         // soon rather than killed.
         if (action == FrontendAction.None && listening && !responding)
         {
-            logger.LogWarning(
+            // An unproven silence is a normal transient state, not a warning:
+            // the frontend flaps between answering and timing out on a slow
+            // compile, so this round repeated dozens of times a day without
+            // ever reaching the kill threshold.
+            logger.LogDebug(
                 "[healthcheck] port {Port} silent ({Silent}/{Threshold}); re-probing before kill",
                 FrontendPort, session.ConsecutiveSilentProbes, FrontendReconcile.SilentProbeThreshold);
 
@@ -250,7 +254,7 @@ internal static class FrontendDevSpawner
         // kill+restart so `pnpm dev` recovery is visible in backend logs.
         if (action == FrontendAction.Restart)
         {
-            logger.LogWarning(
+            logger.LogInformation(
                 "[healthcheck] port {Port} silent ({Silent}/{Threshold}); killing and restarting pnpm dev",
                 FrontendPort, session.ConsecutiveSilentProbes, FrontendReconcile.SilentProbeThreshold);
         }
@@ -322,7 +326,7 @@ internal static class FrontendDevSpawner
     {
         if (action == FrontendAction.Restart)
         {
-            logger.LogWarning(
+            logger.LogInformation(
                 "[healthcheck] port {Port} stayed silent for {Silent} probe(s); killing the hung frontend",
                 FrontendPort, session.ConsecutiveSilentProbes);
         }
@@ -332,7 +336,22 @@ internal static class FrontendDevSpawner
         // wrappers alive and the port still bound - which is how the respawn
         // turned into EADDRINUSE.
         KillOwnSpawn(session, logger);
-        await KillProcessTreeOnPortAsync(FrontendPort, logger);
+
+        // Killing our tree is the planned path and normally releases 4427
+        // right here. Looking for port owners after that only found nothing
+        // and warned on every restart. Only a still-bound port needs the
+        // netstat lookup; the wait below covers the rest.
+        if (FrontendReconcile.IsPortOwnerKillNeeded(
+                await DevModeDetector.IsPortListeningAsync(FrontendPort, cancellationToken: cancellationToken)))
+        {
+            await KillProcessTreeOnPortAsync(FrontendPort, logger);
+        }
+        else
+        {
+            logger.LogDebug(
+                "[healthcheck] port {Port} released after killing our frontend tree; no port-owner kill needed",
+                FrontendPort);
+        }
 
         // Wait for the port before spawning, on both paths. A spawn into a
         // bound port is a guaranteed EADDRINUSE, so "the port looked free a
@@ -433,12 +452,21 @@ internal static class FrontendDevSpawner
         // reports it once the process starts, and it is the only handle that
         // can take the whole tree down - see KillOwnSpawn.
         var rootProcessId = 0;
+        var stderrTail = new FrontendStderrTail();
         session.Running = CliWrap.Cli.Wrap("pnpm")
             .WithArguments("dev:frontend")
             .WithWorkingDirectory(repoRoot)
             .WithEnvironmentVariables(env => env.Set("ELING_BACKEND_PORT", backendPort.ToString()))
             .WithStandardOutputPipe(CliWrap.PipeTarget.ToDelegate(line => logger.LogInformation("[pnpm-dev] {Line}", line)))
-            .WithStandardErrorPipe(CliWrap.PipeTarget.ToDelegate(line => logger.LogWarning("[pnpm-dev:err] {Line}", line)))
+            .WithStandardErrorPipe(CliWrap.PipeTarget.ToDelegate(line =>
+            {
+                // Raw stderr stays available at DEBUG. Structural lines (blank
+                // lines, braces, stack-frame markers) carry no information and
+                // used to become several WARN records per dev-server error.
+                if (FrontendReconcile.IsNoisyStderrLine(line)) return;
+                stderrTail.Record(line);
+                logger.LogDebug("[pnpm-dev:err] {Line}", line);
+            }))
             .ExecuteAsync(
                 _ => { },
                 configureProcess: process => rootProcessId = process.Id)
@@ -448,11 +476,18 @@ internal static class FrontendDevSpawner
 
         // The spawn task is deliberately not awaited - the loop has to stay free
         // to probe - so its failure has to be observed here or the exception is
-        // lost.
+        // lost. One warning with the last meaningful stderr line replaces the
+        // per-line flood that used to bury it.
         _ = session.Running.ContinueWith(
-            task => logger.LogWarning(
-                "pnpm dev:frontend exited ({Status}); the reconcile loop will handle it",
-                task.Exception?.GetBaseException().Message ?? task.Status.ToString()),
+            task =>
+            {
+                var last = stderrTail.Last;
+                var detail = string.IsNullOrEmpty(last) ? "" : $"; last stderr: {last}";
+                logger.LogWarning(
+                    "pnpm dev:frontend exited ({Status}); the reconcile loop will handle it{Detail}",
+                    task.Exception?.GetBaseException().Message ?? task.Status.ToString(),
+                    detail);
+            },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -532,7 +567,7 @@ internal static class FrontendDevSpawner
             var pids = await GetPidsListeningOnPortAsync(port, logger);
             if (pids.Count == 0)
             {
-                logger.LogWarning(
+                logger.LogDebug(
                     "[healthcheck] netstat named no owner PID for port {Port}; the holder may have exited between the probe and the kill",
                     port);
                 return;

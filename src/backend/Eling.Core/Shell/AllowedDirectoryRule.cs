@@ -25,7 +25,7 @@ public sealed record AllowedDirectoryRule : ShellRuleBase
     public AllowedDirectoryRule(
         string path = "",
         bool enabled = true,
-        DateTimeOffset createdAt = default,
+        DateTimeOffset? createdAt = null,
         DateTimeOffset? updatedAt = null)
         : base(enabled, createdAt, updatedAt)
     {

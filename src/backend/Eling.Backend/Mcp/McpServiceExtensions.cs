@@ -1,4 +1,5 @@
 using Eling.Backend;
+using Eling.Backend.Apiker;
 using Eling.Backend.Bootstrap;
 using Eling.Backend.Codebase;
 using Eling.Backend.FileSystem;
@@ -12,6 +13,7 @@ using Eling.Backend.Updates;
 using Eling.Core;
 using Eling.Core.Audit;
 using Eling.Core.Audit.Storage;
+using Eling.Core.Apiker;
 using Eling.Core.Codebase;
 using Eling.Core.FileSystem;
 using Eling.Core.Memory;
@@ -113,6 +115,7 @@ public static class McpServiceExtensions
                 ?? NullLogger<ToolPolicyStore>.Instance));
 
         AddShellConfigStore(services, userScope);
+        AddApikerServices(services, userScope);
         AddShellJobs(services, userScope);
 
         return services;
@@ -248,6 +251,7 @@ public static class McpServiceExtensions
                 ?? NullLogger<ToolPolicyStore>.Instance));
 
         AddShellConfigStore(services, userScope);
+        AddApikerServices(services, userScope);
         AddShellJobs(services, userScope);
 
         // Update-check graph (cache readers only — no background pump here, so MCP
@@ -330,6 +334,19 @@ public static class McpServiceExtensions
             sp.GetService<ILogger<DocsDirWatcher>>()));
     }
 
+    private static void AddApikerServices(IServiceCollection services, UserScope userScope)
+    {
+        services.TryAddSingleton(sp => new JsonApikerStore(
+            userScope,
+            sp.GetService<ILoggerFactory>()?.CreateLogger<JsonApikerStore>()
+                ?? NullLogger<JsonApikerStore>.Instance));
+        services.TryAddSingleton(sp => new ApikerConfigStore(
+            userScope,
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ApikerConfigStore>()
+                ?? NullLogger<ApikerConfigStore>.Instance));
+        services.TryAddSingleton(sp => new ApikerHttpExecutor(
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ApikerHttpExecutor>()));
+    }
 
     private static void AddShellConfigStore(IServiceCollection services, UserScope userScope)
         => services.AddSingleton(sp => new ShellConfigStore(

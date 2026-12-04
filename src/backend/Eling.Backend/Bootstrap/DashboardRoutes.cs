@@ -25,7 +25,11 @@ public static class DashboardRoutes
         // The envelope middleware runs first: every endpoint below it — static
         // files, the SPA fallback, the correlation middleware, routing — is
         // guaranteed a non-empty JSON body on errors and a uniform success shape.
-        app.UseMiddleware<ApiEnvelopeMiddleware>();
+        // The OpenAPI document is the one exception: it must be the raw schema,
+        // not a { code, message, data } wrapper, so /openapi paths skip it.
+        app.UseWhen(
+            context => !context.Request.Path.StartsWithSegments("/openapi"),
+            branch => branch.UseMiddleware<ApiEnvelopeMiddleware>());
 
         // Order matters: defaults/static BEFORE routing, MapFallbackToFile LAST
         // so deep links reach the SPA fallback instead of being captured earlier.
@@ -95,6 +99,8 @@ public static class DashboardRoutes
         app.MapAuditRoutes();
         app.MapDocRoutes();
         app.MapControllers();
+        // Before the SPA fallback so /openapi/v1.json is not answered by index.html.
+        app.MapOpenApi();
         app.MapFallbackToFile("index.html");
     }
 
