@@ -11,6 +11,7 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -47,6 +48,8 @@ export function NavMain({
     title: string
     url: string
     icon?: React.ReactNode
+    /** A count shown at the right of the entry; nothing for zero. */
+    badge?: number
     isActive?: boolean
     items?: {
       title: string
@@ -76,6 +79,11 @@ export function NavMain({
                   {item.icon}
                   <span>{item.title}</span>
                 </SidebarMenuButton>
+                {item.badge ? (
+                  <SidebarMenuBadge className="bg-destructive text-white" aria-label={`${item.badge} waiting`}>
+                    {item.badge}
+                  </SidebarMenuBadge>
+                ) : null}
               </SidebarMenuItem>
             )
           }

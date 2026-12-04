@@ -6,7 +6,7 @@ import { RefreshCw, Plus } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 
-import { DbTab, isRedisTab, isElasticsearchIndexTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
 import { fetchEsIndices } from "./es-client"
 import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
@@ -26,6 +26,7 @@ import { useMediaQuery } from "@/hooks/use-media-query"
 import { XL_BREAKPOINT } from "@/lib/constants"
 
 import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect } from "./types"
+import type { SqlFileRow } from "./sql-workspace/useSqlFiles"
 import { API } from "./utils"
 import { apiFetch } from "@/lib/api"
 
@@ -318,6 +319,7 @@ export function Databases() {
 
   // SQL
   const [sql, setSql] = useState("SELECT 1")
+  const [sqlTableRequest, setSqlTableRequest] = useState<{ table: string; connId: string; database: string | null; nonce: number } | null>(null)
   const [qResult, setQResult] = useState<QueryResult | null>(null)
   const [qLoading, setQLoading] = useState(false)
 
@@ -765,7 +767,10 @@ export function Databases() {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring the saved explorer position is a one-shot hydrate from localStorage and the URL.
       if (st?.expandedConns) setExpandedConns(new Set(st.expandedConns))
       if (Array.isArray(st?.openTabs)) {
-        setOpenTabs(savedTabs)
+        const same = (a: DbTab, b: DbTab): boolean =>
+          isSqlQueryTab(a) && isSqlQueryTab(b) ? a.table === b.table : tabKey(a) === tabKey(b)
+        const unique = savedTabs.filter((t, i, all) => all.findIndex((x) => same(x, t)) === i)
+        setOpenTabs(unique)
       }
       if (connId) {
         setSelectedId(connId)
@@ -812,6 +817,22 @@ export function Databases() {
         setActiveTable(restored)
         activeTableRef.current = restored
         setOpenTabs((prev) => (prev.some((t) => tabKey(t) === tabKey(restored)) ? prev : [...prev, restored]))
+      } else if (connId && table && (
+        savedTabs.some((x) => isSqlQueryTab(x) && x.table === table && x.connId === connId) ||
+        savedTab?.kind === "sql-query" ||
+        /^New SQL \d+$/.test(table)
+      )) {
+        const savedSql = savedTabs.find((x) => isSqlQueryTab(x) && x.table === table && x.connId === connId)
+        const restored: DbTab = {
+          connId,
+          table,
+          kind: "sql-query",
+          sqlFileId: savedSql?.sqlFileId ?? savedTab?.sqlFileId,
+        }
+        setActiveTable(restored)
+        activeTableRef.current = restored
+        setOpenTabs((prev) => (prev.some((t) => tabKey(t) === tabKey(restored)) ? prev : [...prev, restored]))
+        setRightTab("sql")
       } else if (connId && table) {
         autoScrollPendingRef.current = true
         // URL overrides localStorage for the active tab's committed filter set;
@@ -1200,10 +1221,41 @@ export function Databases() {
     setShowPicker(true)
   }, [])
 
+  /** Create a server-side query file and open it as a top-level SQL tab. */
+  const createStandaloneSql = useCallback(async () => {
+    try {
+      const firstConn = conns.find((c) => c.provider === "Sqlite" || c.provider === "MySql" || c.provider === "PostgreSql")
+      const created = await apiFetch<SqlFileRow>("/api/db/sql-files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "",
+          sql: "SELECT 1",
+          connectionId: firstConn?.id ?? null,
+          database: null,
+          expectedVersion: null,
+          source: "new",
+        }),
+      })
+      const tab: DbTab = { connId: firstConn?.id ?? "", table: created.name, kind: "sql-query", sqlFileId: created.id }
+      setOpenTabs((prev) => (
+        prev.some((t) => isSqlQueryTab(t) && t.table === tab.table) ? prev : [...prev, tab]
+      ))
+      setActiveTable(tab)
+      activeTableRef.current = tab
+      setRightTab("sql")
+    } catch (e) {
+      notifyDb("error", "Could not create SQL query", e instanceof Error ? e.message : "request failed")
+    }
+  }, [conns, notifyDb, setOpenTabs, setActiveTable, activeTableRef, setRightTab])
+
   /* ----------------------------------------------------------------- render */
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    // Horizontal wheel/swipe over this page must not chain to the browser
+    // viewport: the wide data grid is scrollable, and overscrolling past its
+    // edge makes the browser show its back/forward navigation affordance.
+    <div className="flex h-screen flex-col overflow-hidden overscroll-x-none">
       <div className="shrink-0">
         <DashboardHeader label="Databases">
           <Button
@@ -1211,6 +1263,15 @@ export function Databases() {
             onClick={() => { if (showCreate) { setShowCreate(false) } else { resetCreate(); setShowCreate(true) } }}
           >
             <Plus className="mr-2 size-4" /> New connection
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { void createStandaloneSql() }}
+            title="Create a standalone SQL query tab"
+          >
+            <Plus className="mr-2 size-4" /> New SQL
           </Button>
 
           <Button
@@ -1251,6 +1312,10 @@ export function Databases() {
           expandedDbs={expandedDbs}
           connSchemas={connSchemas}
           dbSchemas={dbSchemas}
+          ensureSchema={(id) => { void ensureSchema(id) }}
+          ensureDbSchema={(id, database) => { void ensureDbSchema(id, database) }}
+          sqlTableRequest={sqlTableRequest}
+          onCreateStandaloneSql={() => { void createStandaloneSql() }}
           redisDbs={redisDbs}
           esIndices={esIndices}
           esSystemVisible={esSystemVisible}
@@ -1259,7 +1324,16 @@ export function Databases() {
           onOpenEsIndex={openEsIndex}
           activeTable={activeTable}
           openTabs={openTabs}
-          onActivateTab={activateTab}
+          onActivateTab={(idx) => {
+            const tab = openTabs[idx]
+            if (tab && isSqlQueryTab(tab)) {
+              setActiveTable(tab)
+              activeTableRef.current = tab
+              setRightTab("sql")
+              return
+            }
+            activateTab(idx)
+          }}
           onCloseTab={closeTab}
           onTabContextMenu={(e, idx) => {
             e.preventDefault()
@@ -1399,9 +1473,12 @@ export function Databases() {
             }}
             onQueryTable={() => {
               if (!treeCtxMenu.table) return
-              const c = conns.find((x) => x.id === treeCtxMenu.connId)
-              const q = c?.provider === "MySql" ? "`" : '"'
-              setSql(`SELECT * FROM ${q}${treeCtxMenu.table}${q}`)
+              setSqlTableRequest({
+                table: treeCtxMenu.table,
+                connId: treeCtxMenu.connId,
+                database: treeCtxMenu.database ?? null,
+                nonce: Date.now(),
+              })
               setSelectedId(treeCtxMenu.connId)
               setRightTab("sql")
             }}

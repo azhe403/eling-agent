@@ -3,14 +3,14 @@ import { DbTab, DbConn, QueryResult, SchemaInfo, RedisInspect, EsInspect, Elasti
 import { useEffect, useState } from "react"
 import { List, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { isRedisTab, isElasticsearchIndexTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
 import type { RedisPage, RedisPrefixPreview } from "@/app/dashboard/databases/redis-browser"
 import { visibleIndices } from "@/app/dashboard/databases/es-browser"
 import { ConnectionTree } from "./connection-tree/ConnectionTree"
 import { DdlView } from "./ddl-view/DdlView"
 import { SchemaView } from "./schema-view/SchemaView"
 import { DataGrid } from "./data-grid/DataGrid"
-import { SqlEditor } from "./sql-editor/SqlEditor"
+import { SqlWorkspace } from "../sql-workspace/SqlWorkspace"
 import { RedisBrowser } from "./redis-browser/RedisBrowser"
 import { ElasticsearchIndexPanel } from "./elasticsearch/ElasticsearchIndexPanel"
 import { ExplorerTabBar } from "./ExplorerTabBar"
@@ -22,6 +22,10 @@ export interface ExplorerPanelsProps {
   expandedDbs: Set<string>
   connSchemas: Record<string, SchemaInfo>
   dbSchemas: Record<string, SchemaInfo>
+  ensureSchema: (id: string) => void
+  ensureDbSchema: (id: string, database: string) => void
+  sqlTableRequest?: { table: string; connId: string; database: string | null; nonce: number } | null
+  onCreateStandaloneSql?: () => void
   redisDbs: Record<string, import("@/app/dashboard/databases/redis-browser").RedisDbInfo[]>
   esIndices: Record<string, import("@/app/dashboard/databases/types").ElasticsearchIndexInfo[]>
   /** The connections with the ".system indices" toggle on. */
@@ -167,6 +171,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
   const [connectionsOpen, setConnectionsOpen] = useState(false)
   const activeIsRedis = isRedisTab(activeTable)
   const activeIsEsIndex = isElasticsearchIndexTab(activeTable)
+  const activeIsStandaloneSql = isSqlQueryTab(activeTable)
 
   // Escape closes the overlay; no-op when it is closed.
   useEffect(() => {
@@ -267,26 +272,28 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
         onCloseTab={props.onCloseTab}
         onTabContextMenu={props.onTabContextMenu}
       />
-        <div className="flex shrink-0 gap-2 border-b pb-2">
-          <Button size="sm" variant={rightTab === "data" ? "default" : "outline"} onClick={() => props.onRightTabChange("data")}>
-            Data
-          </Button>
-          {!activeIsRedis && !activeIsEsIndex ? (
-            <Button size="sm" variant={rightTab === "schema" ? "default" : "outline"} onClick={() => props.onRightTabChange("schema")}>
-              Schema
+        {!activeIsStandaloneSql ? (
+          <div className="flex shrink-0 gap-2 border-b pb-2">
+            <Button size="sm" variant={rightTab === "data" ? "default" : "outline"} onClick={() => props.onRightTabChange("data")}>
+              Data
             </Button>
-          ) : null}
-          {!activeIsRedis && !activeIsEsIndex ? (
-            <Button size="sm" variant={rightTab === "sql" ? "default" : "outline"} onClick={() => props.onRightTabChange("sql")}>
-              SQL
-            </Button>
-          ) : null}
-          {!activeIsRedis && !activeIsEsIndex ? (
-            <Button size="sm" variant={rightTab === "ddl" ? "default" : "outline"} onClick={() => props.onRightTabChange("ddl")}>
-              DDL
-            </Button>
-          ) : null}
-        </div>
+            {!activeIsRedis && !activeIsEsIndex ? (
+              <Button size="sm" variant={rightTab === "schema" ? "default" : "outline"} onClick={() => props.onRightTabChange("schema")}>
+                Schema
+              </Button>
+            ) : null}
+            {!activeIsRedis && !activeIsEsIndex ? (
+              <Button size="sm" variant={rightTab === "sql" ? "default" : "outline"} onClick={() => props.onRightTabChange("sql")}>
+                SQL
+              </Button>
+            ) : null}
+            {!activeIsRedis && !activeIsEsIndex ? (
+              <Button size="sm" variant={rightTab === "ddl" ? "default" : "outline"} onClick={() => props.onRightTabChange("ddl")}>
+                DDL
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {rightTab === "ddl" && activeTable && !activeIsRedis && !activeIsEsIndex ? (
           <DdlView
@@ -469,14 +476,17 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           />
         ) : null}
 
-        {rightTab === "sql" && selectedId && !selectedIsRedis ? (
-          <SqlEditor
-            sql={sql}
-            qResult={qResult}
-            qLoading={qLoading}
-            connName={conns.find((c) => c.id === selectedId)?.name ?? ""}
-            onSqlChange={props.onSqlChange}
-            onRunQuery={props.onRunQuery}
+        {rightTab === "sql" && !selectedIsRedis ? (
+          <SqlWorkspace
+            conns={conns}
+            connSchemas={props.connSchemas}
+            dbSchemas={props.dbSchemas}
+            ensureSchema={props.ensureSchema}
+            ensureDbSchema={props.ensureDbSchema}
+            tableRequest={props.sqlTableRequest}
+            activeSqlFileId={isSqlQueryTab(props.activeTable) ? props.activeTable?.sqlFileId ?? null : null}
+            activeTab={props.activeTable}
+            onNewStandaloneSql={props.onCreateStandaloneSql}
           />
         ) : null}
       </main>

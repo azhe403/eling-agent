@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Suspense } from "react"
 import { pageTitle } from "@/lib/page-title"
 
 import { ShellJobs } from "./ShellJobs"
@@ -10,5 +11,10 @@ export const metadata: Metadata = {
 }
 
 export default function ShellJobsPage() {
-  return <ShellJobs />
+  // The page reads its sort from the URL, which needs a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <ShellJobs />
+    </Suspense>
+  )
 }

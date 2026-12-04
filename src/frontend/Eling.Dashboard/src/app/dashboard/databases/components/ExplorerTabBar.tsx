@@ -1,6 +1,7 @@
+import { useRef } from "react"
 import { X } from "lucide-react"
 import { DbConn, DbTab } from "@/app/dashboard/databases/types"
-import { isRedisTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
 
 export interface ExplorerTabBarProps {
   conns: DbConn[]
@@ -25,14 +26,39 @@ export const ExplorerTabBar = ({
   onCloseTab,
   onTabContextMenu,
 }: ExplorerTabBarProps) => {
+  const lastSwitchRef = useRef(0)
+
+  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      event.currentTarget.scrollLeft += event.deltaX
+      event.preventDefault()
+      return
+    }
+    if (openTabs.length < 2 || event.deltaY === 0) return
+    const now = Date.now()
+    if (now - lastSwitchRef.current < 150) {
+      event.preventDefault()
+      return
+    }
+    lastSwitchRef.current = now
+    const current = activeTable
+      ? openTabs.findIndex((tab) => tabKey(tab) === tabKey(activeTable))
+      : -1
+    const next = current < 0
+      ? 0
+      : Math.min(openTabs.length - 1, Math.max(0, current + (event.deltaY > 0 ? 1 : -1)))
+    onActivateTab(next)
+    event.preventDefault()
+  }
+
   if (openTabs.length === 0) return null
 
   return (
-    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b pb-2">
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b pb-2" onWheel={handleWheel}>
       {openTabs.map((t, idx) => {
         const isActive = activeTable ? tabKey(activeTable) === tabKey(t) : false
         const connName = conns.find((c) => c.id === t.connId)?.name
-        const lineTwo = isRedisTab(t) ? `db${t.redisDb ?? 0}` : t.table
+        const lineTwo = isRedisTab(t) ? `db${t.redisDb ?? 0}` : isSqlQueryTab(t) ? `SQL · ${t.table}` : t.table
         return (
           <div
             key={tabKey(t)}

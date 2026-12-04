@@ -1,15 +1,26 @@
 "use client"
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { AlertCircle, Loader2 } from "lucide-react"
+import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { utcToLocal } from "@/lib/date-utils"
+import { usePersistedState } from "@/lib/persisted-state"
 
-import { type ShellJobLogTail, type ShellJobRecord, forgetJob, listJobs, stopJob, tailJob } from "./shell-jobs-client"
+import {
+  DEFAULT_JOB_ORDER,
+  DEFAULT_JOB_SORT,
+  JOB_ORDERS,
+  JOB_SORT_COPY,
+  JOB_SORT_KEYS,
+  type JobSortKey,
+  jobSortQuery,
+  workspaceName,
+} from "./job-sorting"
+import { type ShellJobLogTail, type ShellJobRecord, forgetJob, jobStreamUrl, listJobs, stopJob, tailJob } from "./shell-jobs-client"
 
 /** Status colors stay restrained: the badge is a hint, not the main event. */
 const statusTone: Record<ShellJobRecord["status"], string> = {
@@ -19,12 +30,14 @@ const statusTone: Record<ShellJobRecord["status"], string> = {
   Lost: "text-destructive",
 }
 
+/** The most lines kept in the viewer while a stream appends to it. */
+const MAX_LOG_LINES = 2_000
+
 export function ShellJobsCard() {
   const [jobs, setJobs] = useState<ShellJobRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tail, setTail] = useState<ShellJobLogTail | null>(null)
   const [paused, setPaused] = useState(false)
-  const [pollDone, setPollDone] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Kept apart from `error`: a healthy list poll must not erase a log or action error.
@@ -42,7 +55,24 @@ export function ShellJobsCard() {
   const [jobQuery, setJobQuery] = useState("")
   const [logQuery, setLogQuery] = useState("")
   const jobNeedle = jobQuery.trim().toLowerCase()
-  const visibleJobs = jobs.filter((job) => `${job.command} ${job.pid} ${job.status}`.toLowerCase().includes(jobNeedle))
+  // docs/sorting-standard.md: URL, then storage, then Name A to Z. The server
+  // arranges the rows; the client only filters them.
+  const [jobSort, setJobSort] = usePersistedState<JobSortKey>({
+    page: "shell-jobs",
+    param: "sort",
+    defaultValue: DEFAULT_JOB_SORT,
+    allowed: JOB_SORT_KEYS,
+  })
+  const [jobOrder, setJobOrder] = usePersistedState<(typeof JOB_ORDERS)[number]>({
+    page: "shell-jobs",
+    param: "order",
+    defaultValue: DEFAULT_JOB_ORDER,
+    allowed: JOB_ORDERS,
+  })
+  const sortQuery = jobSortQuery(jobSort, jobOrder)
+  const visibleJobs = jobs.filter((job) =>
+    `${job.command} ${job.pid} ${job.status} ${workspaceName(job.workingDirectory)}`.toLowerCase().includes(jobNeedle),
+  )
   // Not trimmed: leading or trailing spaces can be part of what is searched for.
   const logNeedle = logQuery.toLowerCase()
   const logLines = tail?.lines ?? []
@@ -64,7 +94,7 @@ export function ShellJobsCard() {
 
   const refresh = useCallback(async () => {
     try {
-      const rows = await listJobs()
+      const rows = await listJobs(sortQuery)
       setJobs(rows)
       setListError(null)
     } catch (err: unknown) {
@@ -72,7 +102,7 @@ export function ShellJobsCard() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [sortQuery])
 
   // Jobs are started and ended by other processes, and the backend only learns
   // that a process died when the list is read, so the list is polled rather than
@@ -93,36 +123,58 @@ export function ShellJobsCard() {
     }
   }, [refresh])
 
-  // Keep one timer while a job is selected and polling is not paused. A change
-  // to either clears the previous timer, so two intervals can never overlap.
-  const tick = useCallback(async () => {
-    if (!selectedId || paused) return
-    try {
-      const log = await tailJob(selectedId)
-      setTail(log)
-      setError(null)
-      if (log.status !== "Running") {
-        // One final tail was just fetched; stop the interval but keep the
-        // selection so Forget stays available.
-        setPollDone(true)
-        await refresh()
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Unknown error.")
-    }
-  }, [selectedId, paused, refresh])
-
+  // A running job streams over server-sent events, so a line shows up as soon
+  // as the job writes it. Pause closes the stream and resuming opens a new one,
+  // which starts with the current tail. A finished job never changes, so its
+  // log is fetched once, and that also loads the final lines when a job ends
+  // while it is open (the list poll flips its status and re-runs this effect).
+  const running = selected?.status === "Running"
   useEffect(() => {
-    if (!selectedId || paused || pollDone) return
-    void Promise.resolve().then(tick)
-    const timer = window.setInterval(() => void tick(), 1_000)
-    return () => window.clearInterval(timer)
-  }, [selectedId, paused, pollDone, tick])
+    if (!selectedId) return
 
+    if (!running) {
+      let cancelled = false
+      tailJob(selectedId)
+        .then((log) => {
+          if (cancelled) return
+          setTail(log)
+          setError(null)
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setError(err instanceof Error ? err.message : "Unknown error.")
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    if (paused) return
+
+    const source = new EventSource(jobStreamUrl(selectedId))
+    source.onmessage = (event: MessageEvent<string>) => {
+      const frame = JSON.parse(event.data) as { reset: boolean; lines: string[]; status: ShellJobRecord["status"] }
+      setTail((prev) => ({
+        jobId: selectedId,
+        status: frame.status,
+        truncated: false,
+        nextOffset: 0,
+        lines: frame.reset ? frame.lines : [...(prev?.lines ?? []), ...frame.lines].slice(-MAX_LOG_LINES),
+      }))
+      setError(null)
+    }
+    // Only the list poll decides a job has ended; the stream just stops.
+    source.addEventListener("end", () => {
+      source.close()
+      void refresh()
+    })
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) setError("The log stream was closed.")
+    }
+    return () => source.close()
+  }, [selectedId, running, paused, refresh])
   const select = (job: ShellJobRecord) => {
     setAutoScroll(true)
     setSelectedId(job.id)
-    setPollDone(job.status !== "Running")
     setTail(null)
     setError(null)
   }
@@ -133,7 +185,6 @@ export function ShellJobsCard() {
     try {
       await stopJob(selected.id)
       await refresh()
-      await tick()
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Unknown error.")
     } finally {
@@ -188,6 +239,36 @@ export function ShellJobsCard() {
                 aria-label="Search jobs"
                 className="h-7 text-xs md:text-xs"
               />
+              <div role="group" aria-label="Sort jobs" className="mt-1.5 flex flex-wrap items-center gap-1">
+                {JOB_SORT_KEYS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={jobSort === key}
+                    title={JOB_SORT_COPY[key].title}
+                    onClick={() => setJobSort(key)}
+                    className={
+                      "cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium " +
+                      (jobSort === key
+                        ? "border-border/60 bg-background text-foreground shadow-sm"
+                        : "border-border/40 bg-background/40 text-muted-foreground hover:bg-background hover:text-foreground")
+                    }
+                  >
+                    {JOB_SORT_COPY[key].label}
+                  </button>
+                ))}
+                <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+                <button
+                  type="button"
+                  aria-pressed={jobOrder === "desc"}
+                  aria-label={jobOrder === "asc" ? "Sort descending" : "Sort ascending"}
+                  title={jobOrder === "asc" ? "Sort descending" : "Sort ascending"}
+                  onClick={() => setJobOrder(jobOrder === "asc" ? "desc" : "asc")}
+                  className="cursor-pointer rounded-md border border-border/40 bg-background/40 px-1.5 py-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                >
+                  {jobOrder === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
+                </button>
+              </div>
             </div>
             <div className="divide-y overflow-y-auto">
               {visibleJobs.map((job) => (
@@ -204,6 +285,11 @@ export function ShellJobsCard() {
                     <span className="tabular-nums">PID {job.pid || "—"}</span>
                     <span>{utcToLocal(job.startedAt) || job.startedAt}</span>
                   </div>
+                  {workspaceName(job.workingDirectory) ? (
+                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={job.workingDirectory}>
+                      {workspaceName(job.workingDirectory)}
+                    </div>
+                  ) : null}
                 </button>
               ))}
               {jobs.length === 0 && !loading ? (

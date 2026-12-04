@@ -18,7 +18,9 @@ export type DbTab = {
   connId: string
   table: string
   database?: string | null
-  kind?: "redis" | "elasticsearch-index"
+  kind?: "redis" | "elasticsearch-index" | "sql-query"
+  /** The server-side file behind a standalone SQL query tab. */
+  sqlFileId?: string
   /** The logical Redis database this tab shows. Only set for a Redis tab. */
   redisDb?: number
   /** The Elasticsearch index this tab shows. Only set for an Elasticsearch tab. */
@@ -63,6 +65,9 @@ export const isRedisTab = (tab?: { table?: string; kind?: string } | null): bool
 export const isElasticsearchIndexTab = (tab?: { table?: string; kind?: string } | null): boolean =>
   tab?.kind === "elasticsearch-index"
 
+/** A standalone SQL query tab, as opposed to a table's own tabs. */
+export const isSqlQueryTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "sql-query"
+
 /**
  * The identity of a tab: a Redis tab by connection and database, an
  * Elasticsearch tab by connection and index, and a SQL tab by connection,
@@ -72,7 +77,9 @@ export const isElasticsearchIndexTab = (tab?: { table?: string; kind?: string } 
  * different tabs; the same holds for two indices of one cluster.
  */
 export const tabKey = (tab: DbTab): string =>
-  isElasticsearchIndexTab(tab)
+  isSqlQueryTab(tab)
+    ? `sql-file:${tab.table}`
+    : isElasticsearchIndexTab(tab)
     ? esTabKey(tab.connId, tab.index ?? "")
     : isRedisTab(tab)
       ? redisTabKey(tab)
@@ -105,6 +112,12 @@ export const sanitizePersistedTab = (t: unknown): DbTab | null => {
   if (raw.kind === "elasticsearch-index" && typeof raw.index === "string" && raw.index.length > 0) {
     tab.kind = "elasticsearch-index"
     tab.index = raw.index
+  }
+  if (raw.kind === "sql-query" || (/^New SQL \d+$/.test(table) && !raw.kind)) {
+    // Older builds saved standalone queries as plain table tabs. Treat them
+    // as SQL query tabs so they restore with the same behavior.
+    tab.kind = "sql-query"
+    if (typeof raw.sqlFileId === "string") tab.sqlFileId = raw.sqlFileId
   }
   // Session view state: keep whatever the reader committed before the reload.
   tab.browseFilters = sanitizeBrowseFilters(raw.browseFilters)

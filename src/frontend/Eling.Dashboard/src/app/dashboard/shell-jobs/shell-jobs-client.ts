@@ -20,9 +20,11 @@ export interface ShellJobLogTail {
   status: ShellJobRecord["status"]
   lines: string[]
   truncated: boolean
+  nextOffset: number
 }
 
-export const listJobs = () => apiFetch<ShellJobRecord[]>("/api/shell/jobs", { cache: "no-store" })
+/** The server arranges the rows (docs/sorting-standard.md); `query` is the sort query string. */
+export const listJobs = (query = "") => apiFetch<ShellJobRecord[]>(`/api/shell/jobs${query}`, { cache: "no-store" })
 
 export const tailJob = (id: string, tail = 200, maxBytes = 65_536) =>
   apiFetch<ShellJobLogTail>(`/api/shell/jobs/${id}/log?tail=${tail}&maxBytes=${maxBytes}`, { cache: "no-store" })
@@ -32,3 +34,6 @@ export const stopJob = (id: string) =>
 
 export const forgetJob = (id: string) =>
   apiFetch<void>(`/api/shell/jobs/${id}`, { method: "DELETE" })
+
+/** The live log: server-sent events that start with the current tail. */
+export const jobStreamUrl = (id: string, tail = 200) => `/api/shell/jobs/${id}/stream?tail=${tail}`

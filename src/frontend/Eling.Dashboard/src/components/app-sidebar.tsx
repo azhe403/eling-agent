@@ -25,6 +25,7 @@ import {
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { useApikerPendingCount } from "@/hooks/use-apiker-approvals"
 import { useHostIdentity } from "@/hooks/use-host-identity"
 import {
   Sidebar,
@@ -123,6 +124,8 @@ const navMain = [
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Name and email follow the machine's global git config.
   const { name, email } = useHostIdentity()
+  const apikerWaiting = useApikerPendingCount()
+  const items = navMain.map((item) => (item.url === "/dashboard/apiker" ? { ...item, badge: apikerWaiting } : item))
   const user = {
     name,
     email,
@@ -147,7 +150,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={navMain} />
+        <NavMain items={items} />
       </SidebarContent>
       <SidebarFooter className="gap-2">
         <div className="px-1 group-data-[collapsible=icon]:hidden">
