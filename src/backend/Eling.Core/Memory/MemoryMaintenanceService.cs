@@ -1,19 +1,16 @@
 using Eling.Core.Exceptions;
 using Eling.Core.Memory.Storage;
-using Eling.Core.Skill;
 
 namespace Eling.Core.Memory;
 
 public class MemoryMaintenanceService : IMemoryMaintenanceService
 {
     private readonly IScopedMemoryService _scoped;
-    private readonly ISkillService? _skills;
 
-    public MemoryMaintenanceService(IScopedMemoryService scoped, ISkillService? skills = null)
+    public MemoryMaintenanceService(IScopedMemoryService scoped)
     {
         ArgumentNullException.ThrowIfNull(scoped);
         _scoped = scoped;
-        _skills = skills;
     }
 
     public async Task<MaintenanceReport> RunAsync(MaintenanceRequest request, CancellationToken cancellationToken = default)
@@ -542,18 +539,12 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 return;
             }
 
-            if (finding.Operation == MaintenanceOperation.ExportSkill && _skills is not null)
+            if (finding.Operation == MaintenanceOperation.ExportSkill)
             {
-                var skillName = request.ExportSkillName
-                    ?? DeriveSkillName(memory.Content);
-                var skillDescription = request.ExportSkillDescription
+                var suggestedName = request.ExportSkillName ?? DeriveSkillName(memory.Content);
+                var suggestedDescription = request.ExportSkillDescription
                     ?? (memory.Content.Length > 120 ? memory.Content[..120] + "…" : memory.Content);
-
-                await _skills.SaveAsync(new SkillSaveInput(
-                    Name: skillName,
-                    Description: skillDescription,
-                    Body: memory.Content,
-                    Tags: memory.Tags.ToArray()));
+                finding.Result = $"archived; create skill '{suggestedName}' with body from memory content (description: {suggestedDescription}); agent may rewrite or merge with existing skills";
                 stats.ExportedToSkill++;
             }
 
@@ -566,8 +557,6 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 status: MemoryStatus.Archived);
             stats.Archived++;
         }
-
-        finding.Result = "archived";
     }
 
     private static string DeriveSkillName(string content)

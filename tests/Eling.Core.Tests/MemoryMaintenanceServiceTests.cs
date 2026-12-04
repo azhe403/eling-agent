@@ -141,10 +141,7 @@ public class MemoryMaintenanceServiceTests
     [Fact]
     public async Task RunAsync_ExportSkill_ArchivesMemoryAndCreatesSkill()
     {
-        var skillStorage = new InMemorySkillStorage();
-        var skillIndex = new FakeSkillIndex();
-        var skillService = new SkillService(skillStorage, skillIndex);
-        var (maintenance, service, storage, _, _) = NewScopedMaintenance(skillService: skillService);
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
         var target = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing", "workflow" });
         await storage.SaveAsync(target);
 
@@ -160,10 +157,31 @@ public class MemoryMaintenanceServiceTests
         var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
         Assert.True(finding.Applied);
         Assert.Equal(MaintenanceProposedAction.Archive, finding.ProposedAction);
+        Assert.NotNull(finding.Result);
+        Assert.Contains("archived", finding.Result!, StringComparison.Ordinal);
 
         var all = await service.ListAllAsync();
         Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
-        Assert.Equal(1, skillIndex.ItemCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkill_InstructionIncludesMemoryContentForAgent()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var target = new Memory.Memory(MemoryType.Lesson, "Use kebab-case for all commit messages", new[] { "git", "convention" });
+        await storage.SaveAsync(target);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { target.Id.Value }
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.Contains("use-kebab-case-for-all-commit", finding.Result, StringComparison.Ordinal);
+        Assert.Equal(1, report.Stats.ExportedToSkill);
     }
 
     [Fact]
@@ -332,10 +350,7 @@ public class MemoryMaintenanceServiceTests
     [Fact]
     public async Task RunAsync_ExportSkill_SavesSkillBeforeArchiving()
     {
-        var skillStorage = new InMemorySkillStorage();
-        var skillIndex = new FakeSkillIndex();
-        var skillService = new SkillService(skillStorage, skillIndex);
-        var (maintenance, service, storage, _, _) = NewScopedMaintenance(skillService: skillService);
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
         var target = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing" });
         await storage.SaveAsync(target);
 
@@ -350,9 +365,8 @@ public class MemoryMaintenanceServiceTests
         });
 
         Assert.Equal(1, report.Stats.ExportedToSkill);
-        var skill = await skillService.GetByNameAsync("test-before-commit");
-        Assert.NotNull(skill);
-        Assert.Contains("Always run tests before commit", skill!.Body, StringComparison.Ordinal);
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.Contains("test-before-commit", finding.Result, StringComparison.Ordinal);
         var all = await service.ListAllAsync();
         Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
     }
@@ -402,7 +416,7 @@ public class MemoryMaintenanceServiceTests
         }
     }
 
-    private static (MemoryMaintenanceService Maintenance, MemoryService Service, InMemoryMemoryStorage Storage, InMemoryMemoryStorage GlobalStorage, InMemoryMemoryStorage LocalStorage) NewScopedMaintenance(ISkillService? skillService = null)
+    private static (MemoryMaintenanceService Maintenance, MemoryService Service, InMemoryMemoryStorage Storage, InMemoryMemoryStorage GlobalStorage, InMemoryMemoryStorage LocalStorage) NewScopedMaintenance()
     {
         var storage = new InMemoryMemoryStorage();
         var index = new InMemoryMemoryIndex();
@@ -418,6 +432,6 @@ public class MemoryMaintenanceServiceTests
             new MemoryMerger(),
             Directory.GetCurrentDirectory(),
             localService: localService);
-        return (new MemoryMaintenanceService(scoped, skillService), service, storage, globalStorage, localStorage);
+        return (new MemoryMaintenanceService(scoped), service, storage, globalStorage, localStorage);
     }
 }
