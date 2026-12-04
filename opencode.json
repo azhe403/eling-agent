@@ -30,7 +30,7 @@
         "command": [
           "eling-backend"
         ],
-        "disabled": false,
+        "disabled": true,
         "codemode": false
       }
     }

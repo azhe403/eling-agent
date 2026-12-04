@@ -1,0 +1,53 @@
+# RCA: Skill Catalog Scan Failed With SQLite Disk I/O Error
+
+**Date:** 2026-11-28 (first seen 09:00:12 UTC+7) → 2026-12-01 (recurring)
+**Severity:** Medium — skill catalog stale after failed startup scan
+**Status:** Open; two observed occurrences on separate log days
+**Scope:** This workspace (Production). No client-workspace identifiers recorded.
+
+**Identifier policy:** local filesystem paths and hostnames are redacted; evidence uses process IDs, method names and exception text only.
+
+---
+
+## Summary
+
+At startup the backend logged:
+
+```
+Skill catalog scan failed on startup; continuing with the existing index.
+Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 10: 'disk I/O error'
+   at Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(...)
+```
+
+`ProcessId = 15676`, `CorrelationId = -`, `AspNetEnvironment = Production`. The service continues with the existing index, so skills can still be listed but the catalog is not refreshed.
+
+## Evidence
+
+- `backend.jsonl`, literal `contains = "Skill catalog scan failed"` → `filteredTotal = 1` at 09:38 UTC+7 on 2026-11-28 and `1` at 08:56 UTC+7 on 2026-12-01 (a different process ID). Both records name `SqliteSkillIndex.UpsertAsync` → `SkillCatalogScanner.ScanAsync` → `SkillCatalogScanHostedService.ScanSafeAsync`.
+- Exception is `SQLite Error 10`, a low-level I/O failure during index open/read, not a schema or foreign-key error.
+- The active backend log for 2026-11-27 reached about 1 GB, so disk pressure is plausible but was not verified in this triage.
+
+## Root cause
+
+The SQLite file backing the skill catalog could not be read at scan time. `SQLite Error 10` indicates the OS rejected an I/O operation on the database file. Possible causes include insufficient disk space, a transient storage error, or a locked/removable volume. The startup path treats the failure as non-fatal and keeps the old index, which is the right degradation but leaves the catalog stale.
+
+## Impact
+
+- Newly added or changed skills are invisible until a later successful scan.
+- One WARN per affected startup; no user-facing outage.
+
+## Resolution
+
+1. Check free disk space and file integrity on the machine-global agent data directory.
+2. Add bounded retry with backoff around the skill catalog index open/read at startup.
+3. Log the failing path at DEBUG with a relative path and keep the WARN message generic.
+4. Alert when the catalog scan fails on consecutive startups.
+
+## Prevention
+
+- Monitor disk free space for the agent data directory.
+- Add a startup health signal for the skill catalog index so staleness is visible in the dashboard.
+
+## Related Issues
+
+- Docs index `SQLite Error 5: 'database is locked'` (2026-11-27) — a different SQLite failure in a different subsystem, but both point to shared storage pressure and concurrency.
