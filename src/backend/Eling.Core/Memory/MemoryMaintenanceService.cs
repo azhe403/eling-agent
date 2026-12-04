@@ -1,16 +1,19 @@
 using Eling.Core.Exceptions;
 using Eling.Core.Memory.Storage;
+using Eling.Core.Skill;
 
 namespace Eling.Core.Memory;
 
 public class MemoryMaintenanceService : IMemoryMaintenanceService
 {
     private readonly IScopedMemoryService _scoped;
+    private readonly ISkillService? _skills;
 
-    public MemoryMaintenanceService(IScopedMemoryService scoped)
+    public MemoryMaintenanceService(IScopedMemoryService scoped, ISkillService? skills = null)
     {
         ArgumentNullException.ThrowIfNull(scoped);
         _scoped = scoped;
+        _skills = skills;
     }
 
     public async Task<MaintenanceReport> RunAsync(MaintenanceRequest request, CancellationToken cancellationToken = default)
@@ -439,11 +442,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                         await ApplyDeleteAsync(finding, stats, cancellationToken);
                         break;
                     case MaintenanceProposedAction.Archive:
-                        await ApplyArchiveAsync(finding, stats, cancellationToken);
-                        if (finding.Operation == MaintenanceOperation.ExportSkill)
-                        {
-                            stats.ExportedToSkill++;
-                        }
+                        await ApplyArchiveAsync(finding, request, stats, cancellationToken);
                         break;
                     case MaintenanceProposedAction.Index:
                     case MaintenanceProposedAction.RemoveFromIndex:
@@ -523,7 +522,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         finding.Result = "merged";
     }
 
-    private async Task ApplyArchiveAsync(MaintenanceFinding finding, MaintenanceStats stats, CancellationToken cancellationToken)
+    private async Task ApplyArchiveAsync(MaintenanceFinding finding, MaintenanceRequest request, MaintenanceStats stats, CancellationToken cancellationToken)
     {
         var service = ResolveService(finding.Scope);
         if (service is null)
@@ -543,6 +542,21 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 return;
             }
 
+            if (finding.Operation == MaintenanceOperation.ExportSkill && _skills is not null)
+            {
+                var skillName = request.ExportSkillName
+                    ?? DeriveSkillName(memory.Content);
+                var skillDescription = request.ExportSkillDescription
+                    ?? (memory.Content.Length > 120 ? memory.Content[..120] + "…" : memory.Content);
+
+                await _skills.SaveAsync(new SkillSaveInput(
+                    Name: skillName,
+                    Description: skillDescription,
+                    Body: memory.Content,
+                    Tags: memory.Tags.ToArray()));
+                stats.ExportedToSkill++;
+            }
+
             await service.UpdateAsync(
                 memory.Id,
                 content: null,
@@ -554,6 +568,13 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         }
 
         finding.Result = "archived";
+    }
+
+    private static string DeriveSkillName(string content)
+    {
+        var words = content.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var name = string.Join('-', words.Take(5).Select(w => char.ToLowerInvariant(w[0]) + w[1..].ToLowerInvariant()));
+        return name.Length > 50 ? name[..50] : name;
     }
 
     private async Task ApplyDeleteAsync(MaintenanceFinding finding, MaintenanceStats stats, CancellationToken cancellationToken)

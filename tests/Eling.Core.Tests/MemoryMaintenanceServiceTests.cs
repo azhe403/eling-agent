@@ -1,5 +1,8 @@
 using Eling.Core;
 using Eling.Core.Memory;
+using Eling.Core.Skill;
+using Eling.Core.Skill.Storage;
+using Eling.Core.Skill.Serialization;
 using Xunit;
 
 namespace Eling.Core.Tests;
@@ -138,7 +141,10 @@ public class MemoryMaintenanceServiceTests
     [Fact]
     public async Task RunAsync_ExportSkill_ArchivesMemoryAndCreatesSkill()
     {
-        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var skillStorage = new InMemorySkillStorage();
+        var skillIndex = new FakeSkillIndex();
+        var skillService = new SkillService(skillStorage, skillIndex);
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance(skillService: skillService);
         var target = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing", "workflow" });
         await storage.SaveAsync(target);
 
@@ -157,6 +163,7 @@ public class MemoryMaintenanceServiceTests
 
         var all = await service.ListAllAsync();
         Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
+        Assert.Equal(1, skillIndex.ItemCount);
     }
 
     [Fact]
@@ -322,7 +329,80 @@ public class MemoryMaintenanceServiceTests
         Assert.Equal(MaintenanceScope.Global, dedup.Scope);
     }
 
-    private static (MemoryMaintenanceService Maintenance, MemoryService Service, InMemoryMemoryStorage Storage, InMemoryMemoryStorage GlobalStorage, InMemoryMemoryStorage LocalStorage) NewScopedMaintenance()
+    [Fact]
+    public async Task RunAsync_ExportSkill_SavesSkillBeforeArchiving()
+    {
+        var skillStorage = new InMemorySkillStorage();
+        var skillIndex = new FakeSkillIndex();
+        var skillService = new SkillService(skillStorage, skillIndex);
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance(skillService: skillService);
+        var target = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing" });
+        await storage.SaveAsync(target);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { target.Id.Value },
+            ExportSkillName = "test-before-commit",
+            ExportSkillDescription = "Always run tests before commit"
+        });
+
+        Assert.Equal(1, report.Stats.ExportedToSkill);
+        var skill = await skillService.GetByNameAsync("test-before-commit");
+        Assert.NotNull(skill);
+        Assert.Contains("Always run tests before commit", skill!.Body, StringComparison.Ordinal);
+        var all = await service.ListAllAsync();
+        Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == target.Id).Status);
+    }
+
+    private sealed class FakeSkillIndex : ISkillIndex
+    {
+        public int ItemCount => _items.Count;
+        private readonly Dictionary<string, Eling.Core.Skill.Skill> _items = new(StringComparer.Ordinal);
+
+        public Task IndexAsync(Eling.Core.Skill.Skill skill)
+        {
+            _items[skill.Name] = skill;
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(string name)
+        {
+            _items.Remove(name);
+            return Task.CompletedTask;
+        }
+
+        public Task<Eling.Core.Skill.Skill?> GetByNameAsync(string name)
+            => Task.FromResult(_items.GetValueOrDefault(name));
+
+        public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null)
+            => Task.FromResult<IReadOnlyCollection<SkillSearchResult>>([]);
+
+        public Task<IReadOnlyList<Eling.Core.Skill.Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name")
+            => Task.FromResult<IReadOnlyList<Eling.Core.Skill.Skill>>(_items.Values.ToList());
+
+        public Task MarkTrashedAsync(string name, bool trashed) => Task.CompletedTask;
+
+        public Task AdoptExternalScanResultAsync(Eling.Core.Skill.Skill skill, string? bodyPath = null)
+            => Task.CompletedTask;
+
+        public Task<IReadOnlyDictionary<string, string>> ListPathsAsync()
+            => Task.FromResult<IReadOnlyDictionary<string, string>>(_items.ToDictionary(k => k.Key, v => $"skills/{v.Value.Name}/SKILL.md"));
+
+        public Task<bool> IsNameTakenAsync(string name)
+            => Task.FromResult(_items.ContainsKey(name));
+
+        public Task RebuildAsync(IEnumerable<Eling.Core.Skill.Skill> skills, IReadOnlySet<string>? carryExternalNames = null)
+        {
+            _items.Clear();
+            foreach (var s in skills) _items[s.Name] = s;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static (MemoryMaintenanceService Maintenance, MemoryService Service, InMemoryMemoryStorage Storage, InMemoryMemoryStorage GlobalStorage, InMemoryMemoryStorage LocalStorage) NewScopedMaintenance(ISkillService? skillService = null)
     {
         var storage = new InMemoryMemoryStorage();
         var index = new InMemoryMemoryIndex();
@@ -338,6 +418,6 @@ public class MemoryMaintenanceServiceTests
             new MemoryMerger(),
             Directory.GetCurrentDirectory(),
             localService: localService);
-        return (new MemoryMaintenanceService(scoped), service, storage, globalStorage, localStorage);
+        return (new MemoryMaintenanceService(scoped, skillService), service, storage, globalStorage, localStorage);
     }
 }
