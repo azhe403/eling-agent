@@ -1,18 +1,61 @@
 import type { ApikerHeader } from "./apiker-client"
 
 /** One "Name: value" per line; the value may itself contain colons. */
-export function parseHeaders(text: string): ApikerHeader[] | string {
+export function parseHeaders(text: string, previous?: ApikerHeader[] | null): ApikerHeader[] | string {
   const headers: ApikerHeader[] = []
   for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
     const at = line.indexOf(":")
     if (at <= 0) return `Header line needs the form "Name: value": ${line}`
-    headers.push({ name: line.slice(0, at).trim(), value: line.slice(at + 1).trim() })
+    const name = line.slice(0, at).trim()
+    const value = line.slice(at + 1).trim()
+    if (previous == null) {
+      headers.push({ name, value })
+    } else {
+      // The raw editor cannot show enabled; keep a previous flag for the same name.
+      const match = previous.find((h) => h.name.toLowerCase() === name.toLowerCase())
+      headers.push(match === undefined ? { name, value } : { name, value, enabled: match.enabled !== false })
+    }
   }
   return headers
 }
 
 export function formatHeaders(headers: ApikerHeader[] | null | undefined): string {
   return (headers ?? []).map((h) => `${h.name}: ${h.value}`).join("\n")
+}
+
+/** An HTTP header value must stay on one line, even in the Monaco long-value editor. */
+export function headerValueHasLineBreak(value: string): boolean {
+  return /[\r\n]/.test(value)
+}
+
+export type HeaderDraft = { name: string; value: string; enabled: boolean }
+
+export function headersToDraft(headers: ApikerHeader[] | null | undefined): HeaderDraft[] {
+  return (headers ?? []).map((header) => ({ name: header.name, value: header.value, enabled: header.enabled !== false }))
+}
+
+/** Turns editable rows into stored headers; a completely empty row is ignored. */
+export function draftToHeaders(draft: HeaderDraft[]): ApikerHeader[] | string {
+  const headers: ApikerHeader[] = []
+  for (const row of draft) {
+    const name = row.name.trim()
+    const value = row.value.trim()
+    if (!name && !value) continue
+    if (!name) return "A header needs a name"
+    headers.push({ name, value, enabled: row.enabled !== false })
+  }
+  return headers
+}
+
+export function draftIsDirty(stored: ApikerHeader[] | null | undefined, draft: HeaderDraft[]): boolean {
+  const cleaned = draftToHeaders(draft)
+  if (typeof cleaned === "string") return true
+  const before = headersToDraft(stored)
+  if (before.length !== cleaned.length) return true
+  return cleaned.some((header, index) =>
+    header.name !== before[index].name ||
+    header.value !== before[index].value ||
+    (header.enabled !== false) !== before[index].enabled)
 }
 
 type ModuleHeaders = { id: string; name: string; parentId: string | null; headers?: ApikerHeader[] | null }
@@ -44,9 +87,10 @@ export function inheritedHeaders(
   // `chain` is nearest first, so everything before an ancestor sits closer to the module.
   return chain.flatMap((owner, index) => {
     if (!owner.headers?.length) return []
+    // Only enabled headers replace; a disabled nearer header no longer shadows this one.
     const closer = new Set([
-      ...own.map((h) => lower(h.name)),
-      ...chain.slice(0, index).flatMap((m) => (m.headers ?? []).map((h) => lower(h.name))),
+      ...own.filter((h) => h.enabled !== false).map((h) => lower(h.name)),
+      ...chain.slice(0, index).flatMap((m) => (m.headers ?? []).filter((h) => h.enabled !== false).map((h) => lower(h.name))),
     ])
     return [{
       ownerName: owner.name,

@@ -5,7 +5,9 @@ import { ChevronDown, ChevronRight, Folder } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
-import type { ApikerRequest } from "./apiker-client"
+import type { ApikerPreset, ApikerRequest } from "./apiker-client"
+import { PresetList } from "./PresetList"
+import { PresetSaveControl } from "./PresetSaveControl"
 
 /** Keeps an open row unfilled, so only the selected module looks selected. */
 export const TREE_ROW = "aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50"
@@ -48,9 +50,13 @@ type Props = {
   openFolders: ReadonlySet<string>
   onToggle: (key: string) => void
   onOpen: (request: ApikerRequest) => void
+  presetsByRequest: Record<string, ApikerPreset[]>
+  onSavePreset: (requestId: string, name: string) => void
+  onApplyPreset: (preset: ApikerPreset) => void
+  onDeletePreset: (preset: ApikerPreset) => void
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, onSavePreset, onApplyPreset, onDeletePreset }: Props) {
   const render = (node: FolderNode, left: number) => (
     <>
       {node.folders.map((folder) => {
@@ -74,19 +80,32 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
           </Collapsible>
         )
       })}
-      {node.requests.map((request) => (
-        <Button
-          key={request.id}
-          variant="ghost"
-          size="xs"
-          className="w-full shrink-0 cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
-          style={{ paddingLeft: left + (node.path ? 4 : 0) }}
-          title={request.name}
-          onClick={() => onOpen(request)}
-        >
-          <span className="truncate">{request.name}</span>
-        </Button>
-      ))}
+      {node.requests.map((request) => {
+        const childIndent = left + (node.path ? 4 : 0) + INDENT
+        return (
+          <div key={request.id} className="flex flex-col gap-1">
+            <div className="group/request flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="min-w-0 flex-1 shrink cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
+                style={{ paddingLeft: left + (node.path ? 4 : 0) }}
+                title={request.name}
+                onClick={() => onOpen(request)}
+              >
+                <span className="truncate">{request.name}</span>
+              </Button>
+              <PresetSaveControl onSave={(name) => onSavePreset(request.id, name)} />
+            </div>
+            <PresetList
+              presets={presetsByRequest[request.id] ?? []}
+              indent={childIndent}
+              onApply={onApplyPreset}
+              onDelete={onDeletePreset}
+            />
+          </div>
+        )
+      })}
     </>
   )
 

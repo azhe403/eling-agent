@@ -46,6 +46,7 @@ import {
   type ApikerApproval,
   type ApikerAutoAllow,
   type ApikerRunResult,
+  type ApikerPreset,
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
@@ -60,6 +61,8 @@ import { buildRun, emptyInputs, parseStoredInputs, serializeInputs, type Request
 import { RequestPanel, showsBody } from "./RequestPanel"
 import { parseStoredTabs, serializeTabs, type OpenTab } from "./tabs-state"
 import { RequestTree, TREE_ROW } from "./RequestTree"
+import { ScratchpadTree } from "./ScratchpadTree"
+import { duplicateApi, presetsApi } from "./apiker-client"
 import { ModuleSortControl } from "./ModuleSortControl"
 import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-sorting"
 import { ResponsePanel } from "./ResponsePanel"
@@ -89,6 +92,8 @@ export function Apiker() {
   const [selected, setSelected] = useState<string | null>(() => loadPageParam("apiker", "selected"))
   const [loaded, setLoaded] = useState(false)
   const [scratchpad, setScratchpad] = useState<ApikerScratchEntry[]>([])
+  const [scratchFolders, setScratchFolders] = useState<string[]>([])
+  const [presetsByRequest, setPresetsByRequest] = useState<Record<string, ApikerPreset[]>>({})
   const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
   const [environmentsByModule, setEnvironmentsByModule] = useState<Record<string, ApikerEnvironment[]>>({})
   const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource | null>>({})
@@ -199,9 +204,16 @@ export function Apiker() {
 
   const load = useCallback(async () => {
     try {
-      const [nodes, entries] = await Promise.all([apikerApi.tree("name", moduleOrder), apikerApi.scratchpad()])
+      const [nodes, entries, folders, presets] = await Promise.all([
+        apikerApi.tree("name", moduleOrder), apikerApi.scratchpad(), apikerApi.scratchFolders(),
+        presetsApi.all()])
       setTree(nodes)
       setScratchpad(entries)
+      setScratchFolders(folders)
+      setPresetsByRequest(presets.reduce<Record<string, ApikerPreset[]>>((byRequest, preset) => {
+        (byRequest[preset.requestId] ??= []).push(preset)
+        return byRequest
+      }, {}))
       const ids = flatten(nodes).map(({ node }) => node.id)
       const details = await Promise.all(ids.map(async (id) => {
         try {
@@ -338,12 +350,80 @@ export function Apiker() {
     }
   }
 
+  const createScratchFolder = async (path: string) => {
+    try {
+      setScratchFolders(await apikerApi.createScratchFolder(path))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to create folder")
+    }
+  }
+
+  const moveScratchEntry = async (id: string, folder: string) => {
+    const target = folder === "" ? null : folder
+    // Show the move at once; the reload below settles anything the server changed.
+    setScratchpad((prev) => prev.map((e) => (e.id === id ? { ...e, folder: target } : e)))
+    try {
+      await apikerApi.moveScratchEntry(id, target)
+      setScratchFolders(await apikerApi.scratchFolders())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to move entry")
+      void load()
+    }
+  }
+
   const openTab = (id: string, name: string, moduleId: string | null) => {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, name, moduleId }]))
     setActiveTabId(id)
     if (moduleId !== null) setSelected(moduleId)
     // On a narrow screen the list is an overlay; picking an endpoint is its job.
     setModulesOpen(false)
+  }
+
+  const storedBody = (requestId: string): string | null =>
+    Object.values(requestsByModule).flat().find((r) => r.id === requestId)?.steps[0]?.body
+    ?? scratchpad.find((e) => e.id === requestId)?.steps[0]?.body
+    ?? null
+
+  const savePreset = async (requestId: string, name: string) => {
+    const inputs = inputsByTab[requestId] ?? emptyInputs(storedBody(requestId))
+    try {
+      await presetsApi.save(requestId, name, JSON.stringify(inputs))
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save preset")
+    }
+  }
+
+  const applyPreset = (preset: ApikerPreset) => {
+    try {
+      const parsed = JSON.parse(preset.inputs) as Record<string, unknown>
+      const inputs: RequestInputs = {
+        path: parsed.path && typeof parsed.path === "object" ? parsed.path as Record<string, string> : {},
+        query: parsed.query && typeof parsed.query === "object" ? parsed.query as Record<string, string> : {},
+        queryOff: parsed.queryOff && typeof parsed.queryOff === "object" ? parsed.queryOff as Record<string, boolean> : {},
+        extra: typeof parsed.extra === "string" ? parsed.extra : "",
+        body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
+      }
+      setInputsByTab((prev) => ({ ...prev, [preset.requestId]: inputs }))
+      const request = Object.values(requestsByModule).flat().find((r) => r.id === preset.requestId)
+      const scratch = scratchpad.find((e) => e.id === preset.requestId)
+      if (request) openTab(request.id, request.name, request.moduleId)
+      else if (scratch) openTab(scratch.id, scratch.name, null)
+    } catch {
+      setError("Preset is not readable")
+    }
+  }
+
+  const deletePreset = async (preset: ApikerPreset) => {
+    try {
+      await presetsApi.remove(preset.id)
+      setPresetsByRequest((prev) => ({
+        ...prev,
+        [preset.requestId]: (prev[preset.requestId] ?? []).filter((p) => p.id !== preset.id),
+      }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete preset")
+    }
   }
 
   const markModuleDirty = useCallback((moduleId: string, dirty: boolean) => {
@@ -416,6 +496,16 @@ export function Apiker() {
     ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
     : null
 
+  const duplicateRequest = async () => {
+    if (!activeTab) return
+    try {
+      if (activeTab.moduleId === null) await duplicateApi.scratchEntry(activeTab.id)
+      else await duplicateApi.moduleRequest(activeTab.id)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to duplicate request")
+    }
+  }
   const send = async () => {
     if (!activeTab || !activeStep || !activeInputs) return
     const id = activeTab.id
@@ -539,21 +629,18 @@ export function Apiker() {
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
               <ModuleSortControl order={moduleOrder} onOrderChange={setModuleOrder} />
-              <Button variant="outline" onClick={() => setSelected(null)} className="shrink-0 cursor-pointer">
-                Scratchpad ({scratchpad.length})
-              </Button>
-              {scratchpad.map((entry) => (
-                <Button
-                  key={entry.id}
-                  variant="ghost"
-                  size="xs"
-                  className="w-full shrink-0 cursor-pointer justify-start pl-5 font-normal text-muted-foreground"
-                  title={entry.name}
-                  onClick={() => openTab(entry.id, entry.name, null)}
-                >
-                  <span className="truncate">{entry.name}</span>
-                </Button>
-              ))}
+              <ScratchpadTree
+                entries={scratchpad}
+                folders={scratchFolders}
+                onSelect={() => setSelected(null)}
+                onOpen={(entry) => openTab(entry.id, entry.name, null)}
+                onCreateFolder={(path) => void createScratchFolder(path)}
+                onMove={(id, folder) => void moveScratchEntry(id, folder)}
+                presetsByRequest={presetsByRequest}
+                onSavePreset={(requestId, name) => void savePreset(requestId, name)}
+                onApplyPreset={applyPreset}
+                onDeletePreset={(preset) => void deletePreset(preset)}
+              />
               {flatten(tree, collapsedModules).map(({ node, depth }) => {
                 const requests = requestsByModule[node.id] ?? []
                 const collapsible = node.children.length > 0 || requests.length > 0
@@ -609,6 +696,10 @@ export function Apiker() {
                         openFolders={openFolders}
                         onToggle={toggleFolder}
                         onOpen={(req) => openTab(req.id, req.name, node.id)}
+                        presetsByRequest={presetsByRequest}
+                        onSavePreset={(requestId, name) => void savePreset(requestId, name)}
+                        onApplyPreset={applyPreset}
+                        onDeletePreset={(preset) => void deletePreset(preset)}
                       />
                     )}
                   </div>
@@ -688,6 +779,7 @@ export function Apiker() {
                     step={activeStep}
                     environment={activeTab.moduleId ? runEnvironment?.environment : undefined}
                     inputs={activeInputs}
+                    onDuplicate={() => void duplicateRequest()}
                     sending={sendingTabs.has(activeTab.id)}
                     onChange={(next) => setInputsByTab((prev) => ({ ...prev, [activeTab.id]: next }))}
                     onSend={() => void send()}

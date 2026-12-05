@@ -11,7 +11,8 @@ type Props = {
   language?: "json" | "plaintext"
   /** Gives the editor a name for assistive technology. */
   label: string
-  height: number
+  /** A number for a fixed height, or 100% to fill a flex parent. */
+  height: number | string
 }
 
 /**

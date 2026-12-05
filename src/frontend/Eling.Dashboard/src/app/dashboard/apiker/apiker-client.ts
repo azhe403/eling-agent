@@ -40,7 +40,7 @@ export type ApikerEnvironment = {
   updatedAt: string
 }
 
-export type ApikerHeader = { name: string; value: string }
+export type ApikerHeader = { name: string; value: string; /** A disabled header is kept but not sent. */ enabled?: boolean }
 
 export type ApikerSpecSource = {
   id: string
@@ -74,7 +74,7 @@ export type ApikerApproval = {
 /** A module whose agent requests, other than deletes, pass without asking until then. */
 export type ApikerAutoAllow = { moduleId: string; expiresAt: string }
 
-export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[] }
+export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[]; folder?: string | null }
 
 export type ApikerRunResult = {
   ok: boolean
@@ -157,6 +157,20 @@ export const apikerApi = {
   },
   scratchpad: () =>
     apiFetch<ApikerScratchEntry[]>("/api/apiker/scratchpad"),
+  scratchFolders: () => apiFetch<string[]>("/api/apiker/scratchpad/folders"),
+  createScratchFolder: (folder: string) =>
+    apiFetch<string[]>("/api/apiker/scratchpad/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder }),
+    }),
+  /** A null folder moves the entry back to the Scratchpad root. */
+  moveScratchEntry: (id: string, folder: string | null) =>
+    apiFetch<{ id: string; folder: string | null }>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/folder`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder }),
+    }),
   importCurl: (name: string, command: string) =>
     apiFetch<ApikerScratchEntry>("/api/apiker/scratchpad", {
       method: "POST",
@@ -183,4 +197,33 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requestId, ...values, env }),
     }),
+}
+
+export type ApikerPreset = { id: string; requestId: string; name: string; inputs: string; createdAt: string; updatedAt: string }
+
+export const presetsApi = {
+  all: () => apiFetch<ApikerPreset[]>("/api/apiker/presets"),
+  list: (requestId: string) =>
+    apiFetch<ApikerPreset[]>(`/api/apiker/presets?requestId=${encodeURIComponent(requestId)}`),
+  save: (requestId: string, name: string, inputs: string) =>
+    apiFetch<ApikerPreset[]>("/api/apiker/presets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId, name, inputs }),
+    }),
+  rename: (id: string, name: string) =>
+    apiFetch<ApikerPreset>(`/api/apiker/presets/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  remove: (id: string) =>
+    apiFetch<unknown>(`/api/apiker/presets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+}
+
+export const duplicateApi = {
+  scratchEntry: (id: string) =>
+    apiFetch<ApikerScratchEntry>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
+  moduleRequest: (id: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
 }

@@ -56,7 +56,7 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
   }
 
   const submit = () => {
-    const headers = parseHeaders(values.headerText)
+    const headers = parseHeaders(values.headerText, environment?.headers ?? [])
     if (typeof headers === "string") return setInvalid(headers)
     if (!values.name.trim() || !values.baseUrl.trim()) return setInvalid("Name and base URL are required")
     onSave({ name: values.name.trim(), baseUrl: values.baseUrl.trim(), headers, isDefault: values.isDefault })

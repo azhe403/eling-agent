@@ -1,6 +1,6 @@
 "use client"
 
-import { LoaderCircle, Play } from "lucide-react"
+import { Copy, LoaderCircle, Play } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -87,10 +87,12 @@ type Props = {
   sending: boolean
   onChange: (inputs: RequestInputs) => void
   onSend: () => void
+  /** Duplicate the stored request; absent when it cannot be. */
+  onDuplicate?: () => void
 }
 
 /** One endpoint: its URL as it will be sent, and everything that can be filled in. */
-export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend }: Props) {
+export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate }: Props) {
   const { pathParams, queryParams } = parseTemplate(step.pathOrUrl)
   const url = requestUrl(previewUrl(step.pathOrUrl, inputs), environment)
   const missing = missingPathParams(step.pathOrUrl, inputs)
@@ -106,6 +108,11 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                 <MethodName method={step.method} />
                 <p className="min-w-0 font-mono text-xs wrap-anywhere">{url ?? previewUrl(step.pathOrUrl, inputs)}</p>
               </div>
+              {onDuplicate !== undefined && (
+                <Button type="button" variant="outline" className="cursor-pointer gap-1.5" onClick={onDuplicate} title="Save a copy as a separate request">
+                  <Copy aria-hidden="true" /> Duplicate
+                </Button>
+              )}
               <Button
                 type="submit"
                 className="cursor-pointer"
@@ -142,6 +149,9 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             </fieldset>
           )}
 
+          {/* An endpoint the spec gives no query parameters has nothing to offer here;
+              a value already saved on the tab keeps the field so it is not lost silently. */}
+          {(queryParams.length > 0 || inputs.extra.trim() !== "") && (
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-medium">Query parameters</legend>
             {queryParams.map(({ label, key }) => (
@@ -168,6 +178,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
               onChange={(e) => onChange({ ...inputs, extra: e.target.value })}
             />
           </fieldset>
+          )}
 
           {showsBody(step) && (
             <div className="grid gap-2">
