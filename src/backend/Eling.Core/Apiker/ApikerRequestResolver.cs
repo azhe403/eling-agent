@@ -74,11 +74,12 @@ public static partial class ApikerRequestResolver
 
         // Weakest first: the outermost module, down to the module itself, then the
         // environment, then the step. A later header replaces an earlier one of the same name.
+        // Disabled entries are dropped before merging, so they neither are sent nor shadow a same-named header.
         var headers = new List<ApikerHeader>();
         foreach (var module in ModuleChain(snapshot, request.ModuleId).AsEnumerable().Reverse())
-            headers.AddRange(module.Headers ?? []);
-        if (env is not null) headers.AddRange(env.Headers);
-        headers.AddRange(step.Headers);
+            headers.AddRange(module.Headers?.Where(h => h.Enabled) ?? []);
+        if (env is not null) headers.AddRange(env.Headers.Where(h => h.Enabled));
+        headers.AddRange(step.Headers.Where(h => h.Enabled));
         headers = LastOfEachName(headers);
 
         var effectiveBody = body ?? step.Body;

@@ -23,7 +23,9 @@ public sealed record ApikerSnapshot(
     IReadOnlyList<ApikerRequest> Requests,
     IReadOnlyList<ApikerEnvironment> Environments,
     IReadOnlyList<ApikerSpecSource> SpecSources,
-    IReadOnlyList<ApikerScratchEntry> ScratchEntries);
+    IReadOnlyList<ApikerScratchEntry> ScratchEntries,
+    // Scratchpad folders, "/" nesting; kept so an empty folder survives a reload.
+    IReadOnlyList<string>? ScratchFolders = null);
 
 /// <summary>The outcome of one execution: an HTTP result, never stored request contents.</summary>
 public sealed record ApikerRunResult(

@@ -201,4 +201,56 @@ public class ApikerResolverTests
 
         Assert.Empty(ApikerRequestResolver.Resolve(snapshot, RequestIn("m1"), null, null, null, null).Headers);
     }
+
+    [Fact]
+    public void ApikerHeader_Enabled_DefaultsToTrue()
+    {
+        Assert.True(new ApikerHeader("n", "v").Enabled);
+    }
+
+    [Fact]
+    public void Resolve_DisabledModuleHeader_IsNotSent()
+    {
+        var snapshot = Snapshot([HeaderModule("m1", null, new ApikerHeader("X-A", "1", false))], []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("m1"), null, null, null, null);
+
+        Assert.Empty(result.Headers);
+    }
+
+    [Fact]
+    public void Resolve_DisabledHeader_DoesNotShadowInherited()
+    {
+        var snapshot = Snapshot(
+            [HeaderModule("root", null, new ApikerHeader("X-A", "root")),
+             HeaderModule("child", "root", new ApikerHeader("X-A", "child", false))],
+            []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("child"), null, null, null, null);
+
+        Assert.Equal("root", HeaderValue(result, "X-A"));
+        Assert.Single(result.Headers, h => h.Name == "X-A");
+    }
+
+    [Fact]
+    public void Resolve_DisabledEnvironmentHeader_IsNotSent()
+    {
+        var env = new ApikerEnvironment("e1", "m1", "dev", "https://api.example.com",
+            [new ApikerHeader("X-A", "env", false)], true, Stamp, Stamp);
+        var snapshot = Snapshot([Module("m1")], [env]);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("m1"), null, null, null, null);
+
+        Assert.DoesNotContain(result.Headers, h => h.Name == "X-A");
+    }
+
+    [Fact]
+    public void Resolve_DisabledStepHeader_IsNotSent()
+    {
+        var snapshot = Snapshot([Module("m1")], []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, RequestIn("m1", new ApikerHeader("X-A", "step", false)), null, null, null, null);
+
+        Assert.DoesNotContain(result.Headers, h => h.Name == "X-A");
+    }
 }

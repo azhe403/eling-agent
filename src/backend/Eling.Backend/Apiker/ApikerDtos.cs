@@ -19,6 +19,10 @@ public sealed record ApikerScheduleRequest(
     bool Enabled,
     int? IntervalMinutes = null);
 
+/// <summary>Body for creating a Scratchpad folder, or moving an entry into one.</summary>
+public sealed record ApikerScratchFolderRequest(
+    string? Folder);
+
 /// <summary>Body for saving a parsed curl command in the Scratchpad.</summary>
 public sealed record ApikerScratchRequest(
     string Name,
@@ -43,3 +47,10 @@ public sealed record ApikerRunRequest(
 /// </summary>
 public sealed record ApikerInputsRequest(
     string Inputs);
+
+/// <summary>Body for saving or updating a named preset for one request.</summary>
+public sealed record ApikerPresetRequest(
+    string? Name = null,
+    string? RequestId = null,
+    // The dashboard input shape as a JSON object; null leaves a stored preset unchanged.
+    string? Inputs = null);

@@ -105,6 +105,39 @@ public sealed class JsonApikerStoreTests : IDisposable
         Assert.Empty(snapshot.Modules);
     }
 
+    [Fact]
+    public void Header_WithoutEnabledField_ReadsAsTrue()
+    {
+        var store = NewStore();
+        File.WriteAllText(IndexPath, """
+            {
+              "Modules": [ { "Id": "m1", "Name": "X", "ParentId": null, "Description": null, "SortOrder": 0, "CreatedAt": "2026-11-30T00:00:00+00:00", "UpdatedAt": "2026-11-30T00:00:00+00:00", "Headers": [ { "Name": "X-A", "Value": "1" } ] } ],
+              "Requests": [], "Environments": [], "SpecSources": [], "ScratchEntries": []
+            }
+            """);
+
+        var header = Assert.Single(Assert.Single(store.GetSnapshot().Modules).Headers!);
+
+        Assert.True(header.Enabled);
+    }
+
+    [Fact]
+    public void Header_EnabledFalse_IsPersistedIndented()
+    {
+        var store = NewStore();
+
+        store.Update(current => current with
+        {
+            Modules = [Module("m1", "Users") with { Headers = [new ApikerHeader("X-A", "1", false)] }],
+        });
+
+        var file = File.ReadAllText(IndexPath);
+        Assert.Contains("\"Enabled\": false", file);
+        Assert.True(File.ReadAllLines(IndexPath).Length > 1, "file is written on a single line");
+        var header = Assert.Single(Assert.Single(NewStore().GetSnapshot().Modules).Headers!);
+        Assert.False(header.Enabled);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);

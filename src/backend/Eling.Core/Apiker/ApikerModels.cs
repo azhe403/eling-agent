@@ -11,10 +11,11 @@ public sealed record ApikerModule(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<ApikerHeader>? Headers = null);
 
-/// <summary>One header on an HTTP step or environment.</summary>
+/// <summary>One header on an HTTP step or environment. A disabled header is kept but not sent.</summary>
 public sealed record ApikerHeader(
     string Name,
-    string Value);
+    string Value,
+    bool Enabled = true);
 
 /// <summary>
 /// One step of a request. Version one accepts exactly one step, of kind "http".
@@ -78,4 +79,5 @@ public sealed record ApikerScratchEntry(
     IReadOnlyList<ApikerHttpStep> Steps,
     IReadOnlyList<string> UnsupportedFlags,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? Folder = null);

@@ -133,7 +133,7 @@ public static class ApikerEndpoints
             {
                 var invalid = req.Headers.Select(h => InvalidHeader(h)).FirstOrDefault(message => message is not null);
                 if (invalid is not null) return Results.BadRequest(invalid);
-                headers = [.. req.Headers.Select(h => new ApikerHeader((h.Name ?? "").Trim(), (h.Value ?? "").Trim()))];
+                headers = [.. req.Headers.Select(h => new ApikerHeader((h.Name ?? "").Trim(), (h.Value ?? "").Trim(), h.Enabled))];
             }
             var updated = existing with
             {
@@ -293,6 +293,103 @@ public static class ApikerEndpoints
 
         group.MapGet("/scratchpad", (JsonApikerStore store) => Results.Ok(store.GetSnapshot().ScratchEntries));
 
+        group.MapGet("/scratchpad/folders", (JsonApikerStore store) =>
+            Results.Ok(ApikerScratchFolders.All(store.GetSnapshot())));
+
+        group.MapPost("/scratchpad/folders", (ApikerScratchFolderRequest req, JsonApikerStore store) =>
+        {
+            var path = ApikerScratchFolders.Normalize(req.Folder);
+            if (path is null) return Results.BadRequest("folder name is required");
+            store.Update(current => current with
+            {
+                ScratchFolders = [.. ApikerScratchFolders.All(current).Concat(ApikerScratchFolders.WithAncestors(path)).Distinct(StringComparer.Ordinal)],
+            });
+            return Results.Ok(ApikerScratchFolders.All(store.GetSnapshot()));
+        });
+
+        group.MapPut("/scratchpad/{id}/folder", (string id, ApikerScratchFolderRequest req, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().ScratchEntries.All(e => e.Id != id)) return Results.NotFound("scratch entry not found");
+            var path = ApikerScratchFolders.Normalize(req.Folder);
+            store.Update(current => current with
+            {
+                ScratchEntries = [.. current.ScratchEntries.Select(e => e.Id == id ? e with { Folder = path } : e)],
+                ScratchFolders = path is null
+                    ? current.ScratchFolders
+                    : [.. ApikerScratchFolders.All(current).Concat(ApikerScratchFolders.WithAncestors(path)).Distinct(StringComparer.Ordinal)],
+            });
+            return Results.Ok(new { id, folder = path });
+        });
+
+        // A copy in the same module (or scratchpad), with its own id and name; spec
+        // links are dropped so a reimport cannot overwrite or collide with it.
+        group.MapPost("/scratchpad/{id}/duplicate", (string id, JsonApikerStore store) =>
+        {
+            var source = store.GetSnapshot().ScratchEntries.FirstOrDefault(e => e.Id == id);
+            if (source is null) return Results.NotFound("scratch entry not found");
+            var now = DateTimeOffset.UtcNow;
+            var copy = source with
+            {
+                Id = "scratch-" + Guid.NewGuid().ToString("N")[..12],
+                Name = source.Name + " copy",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            store.Update(current => current with { ScratchEntries = [.. current.ScratchEntries, copy] });
+            return Results.Ok(copy);
+        });
+
+        group.MapPost("/requests/{id}/duplicate", (string id, JsonApikerStore store) =>
+        {
+            var source = store.GetSnapshot().Requests.FirstOrDefault(r => r.Id == id);
+            if (source is null) return Results.NotFound("request not found");
+            var now = DateTimeOffset.UtcNow;
+            var copy = source with
+            {
+                Id = "req-" + Guid.NewGuid().ToString("N")[..12],
+                Name = source.Name + " copy",
+                Source = "copy",
+                SpecSourceId = null,
+                OperationId = null,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            store.Update(current => current with { Requests = [.. current.Requests, copy] });
+            return Results.Ok(copy);
+        });
+
+        // Named presets for one request's inputs, in <apiker>/presets.json.
+        group.MapGet("/presets", (string? requestId, JsonApikerStore store) =>
+            Results.Ok(ApikerPresetsStore.All(store.StorageDirectory)
+                .Where(p => requestId is null || p.RequestId == requestId)
+                .OrderBy(p => p.CreatedAt)));
+
+        group.MapPost("/presets", (ApikerPresetRequest req, JsonApikerStore store) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.RequestId)) return Results.BadRequest("requestId is required");
+            if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest("name is required");
+            var cleaned = ApikerPresetsStore.CleanInputs(req.Inputs ?? "{}");
+            if (cleaned.Error is not null) return Results.BadRequest(cleaned.Error);
+            ApikerPresetsStore.Add(store.StorageDirectory, req.RequestId, req.Name.Trim(), cleaned.Json!, DateTimeOffset.UtcNow);
+            return Results.Ok(ApikerPresetsStore.All(store.StorageDirectory).Where(p => p.RequestId == req.RequestId).OrderBy(p => p.CreatedAt));
+        });
+
+        group.MapPut("/presets/{id}", (string id, ApikerPresetRequest req, JsonApikerStore store) =>
+        {
+            string? json = null;
+            if (req.Inputs is not null)
+            {
+                var cleaned = ApikerPresetsStore.CleanInputs(req.Inputs);
+                if (cleaned.Error is not null) return Results.BadRequest(cleaned.Error);
+                json = cleaned.Json;
+            }
+            var before = ApikerPresetsStore.All(store.StorageDirectory).Count(p => p.Id == id);
+            ApikerPresetsStore.Update(store.StorageDirectory, id, req.Name?.Trim(), json, DateTimeOffset.UtcNow);
+            return before == 0 ? Results.NotFound("preset not found") : Results.Ok(ApikerPresetsStore.All(store.StorageDirectory).Where(p => p.Id == id).First());
+        });
+
+        group.MapDelete("/presets/{id}", (string id, JsonApikerStore store) =>
+            ApikerPresetsStore.Delete(store.StorageDirectory, id) ? Results.Ok() : Results.NotFound("preset not found"));
         group.MapPost("/scratchpad/parse", (ApikerScratchRequest req) =>
         {
             var result = ApikerCurlParser.Parse(req.Command);

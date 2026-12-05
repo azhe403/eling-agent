@@ -18,6 +18,7 @@ public static class ApikerInputsStore
     private const string Empty = "{}";
 
     private static readonly object Gate = new();
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     public static string Read(string directory)
     {
@@ -41,10 +42,13 @@ public static class ApikerInputsStore
         if (System.Text.Encoding.UTF8.GetByteCount(content) > MaxBytes)
             return $"inputs must be at most {MaxBytes} bytes";
 
+        string pretty;
         try
         {
             using var document = JsonDocument.Parse(content);
             if (document.RootElement.ValueKind != JsonValueKind.Object) return "inputs must be a JSON object";
+            // Stored indented, whatever the caller sent, so the file reads and diffs like the other Apiker files.
+            pretty = JsonSerializer.Serialize(document.RootElement, Indented);
         }
         catch (JsonException)
         {
@@ -56,7 +60,7 @@ public static class ApikerInputsStore
         {
             Directory.CreateDirectory(directory);
             var temp = path + ".tmp";
-            File.WriteAllText(temp, content);
+            File.WriteAllText(temp, pretty);
             File.Move(temp, path, overwrite: true);
         }
 

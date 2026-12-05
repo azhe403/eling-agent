@@ -53,12 +53,82 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 
         var read = await _client.GetFromJsonAsync<ApikerInputsRequest>("/api/apiker/inputs", WebJson);
-        Assert.Equal(blob, read!.Inputs);
+        using (var expected = JsonDocument.Parse(blob))
+        using (var actual = JsonDocument.Parse(read!.Inputs))
+            Assert.Equal(expected.RootElement.GetRawText(), JsonSerializer.Serialize(actual.RootElement));
+        Assert.Contains("\n", read.Inputs);
 
         var rejected = await _client.PutAsJsonAsync("/api/apiker/inputs", new ApikerInputsRequest("[1]"), WebJson);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
     }
 
+    [Fact]
+    public async Task ScratchFolders_CreateNested_MoveEntryInAndOut()
+    {
+        var created = await _client!.PostAsJsonAsync("/api/apiker/scratchpad/folders", new ApikerScratchFolderRequest("a/ b /c"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var folders = await _client.GetFromJsonAsync<List<string>>("/api/apiker/scratchpad/folders", WebJson);
+        Assert.Equal(["a", "a/b", "a/b/c"], folders);
+
+        var blank = await _client.PostAsJsonAsync("/api/apiker/scratchpad/folders", new ApikerScratchFolderRequest(" / "), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+
+        var entry = await (await _client.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("one", "curl https://example.test/x"), WebJson)).Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+        var moved = await _client.PutAsJsonAsync($"/api/apiker/scratchpad/{entry!.Id}/folder", new ApikerScratchFolderRequest("a/b"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        var inside = await _client.GetFromJsonAsync<ApikerScratchEntry>($"/api/apiker/scratchpad/{entry.Id}", WebJson);
+        Assert.Equal("a/b", inside!.Folder);
+
+        await _client.PutAsJsonAsync($"/api/apiker/scratchpad/{entry.Id}/folder", new ApikerScratchFolderRequest(null), WebJson);
+        var root = await _client.GetFromJsonAsync<ApikerScratchEntry>($"/api/apiker/scratchpad/{entry.Id}", WebJson);
+        Assert.Null(root!.Folder);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/scratchpad/nope/folder", new ApikerScratchFolderRequest("a"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Presets_SaveApplyDelete_AndDuplicateDoesNotTouchTheOriginal()
+    {
+        var blob = "{\"path\":{},\"query\":{},\"queryOff\":{},\"extra\":\"\",\"body\":\"{}\"}";
+        var saved = await (await _client!.PostAsJsonAsync("/api/apiker/presets",
+            new ApikerPresetRequest("full", "scratch-x", blob), WebJson)).Content.ReadFromJsonAsync<List<ApikerPreset>>(WebJson);
+        var preset = Assert.Single(saved!);
+        Assert.Equal("scratch-x", preset.RequestId);
+
+        var listed = await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets?requestId=scratch-x", WebJson);
+        Assert.Equal(preset.Id, Assert.Single(listed!).Id);
+
+        var other = await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets?requestId=nope", WebJson);
+        Assert.Empty(other!);
+
+        var bad = await _client.PostAsJsonAsync("/api/apiker/presets", new ApikerPresetRequest("x", "scratch-x", "[1]"), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        var renamed = await _client.PutAsJsonAsync($"/api/apiker/presets/{preset.Id}", new ApikerPresetRequest("renamed"), WebJson);
+        Assert.Equal("renamed", (await renamed.Content.ReadFromJsonAsync<ApikerPreset>(WebJson))!.Name);
+
+        var gone = await _client.DeleteAsync($"/api/apiker/presets/{preset.Id}");
+        Assert.Equal(HttpStatusCode.OK, gone.StatusCode);
+        Assert.Empty(await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets?requestId=scratch-x", WebJson) ?? []);
+    }
+
+    [Fact]
+    public async Task DuplicateScratch_CopiesWithNewIdAndName()
+    {
+        var created = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("one", "curl https://example.test/x"), WebJson)).Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+        var copy = await (await _client.PostAsync($"/api/apiker/scratchpad/{created!.Id}/duplicate", null)).Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+        Assert.NotEqual(created.Id, copy!.Id);
+        Assert.Equal("one copy", copy.Name);
+
+        var all = await _client.GetFromJsonAsync<List<ApikerScratchEntry>>("/api/apiker/scratchpad", WebJson);
+        Assert.Equal(2, all!.Count);
+
+        var missing = await _client.PostAsync("/api/apiker/scratchpad/nope/duplicate", null);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
     [Fact]
     public async Task CreateModule_ThenChild_ProducesNestedTree()
     {
@@ -160,6 +230,20 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
             new ApikerRunRequest(RequestId: "does-not-exist"), WebJson);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ModuleHeader_EnabledFalse_RoundTrips()
+    {
+        var module = await CreateModule("Headers", null);
+        var headers = new[] { new ApikerHeader("X-A", "1", false) };
+
+        var put = await _client!.PutAsJsonAsync($"/api/apiker/modules/{module.Id}",
+            new ApikerModuleRequest(module.Name, module.ParentId, module.Description, headers), WebJson);
+        put.EnsureSuccessStatusCode();
+
+        var body = await put.Content.ReadAsStringAsync();
+        Assert.Contains("\"enabled\":false", body, StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<ApikerModule> CreateModule(string name, string? parentId)
