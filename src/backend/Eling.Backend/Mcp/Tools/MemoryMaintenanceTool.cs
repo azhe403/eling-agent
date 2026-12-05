@@ -26,12 +26,14 @@ public sealed class MemoryMaintenanceTool
     public async Task<string> RunMaintenanceAsync(
         [Description("Scope: project, project-local, global, or merged. Defaults to 'merged'.")] string scope = "merged",
         [Description("Detect only without applying changes. Defaults to true.")] bool dryRun = true,
-        [Description("Array of operations to execute: 'dedup', 'merge', 'cleanup', 'reconcile', 'archive', 'exportSkill'. Defaults to all.")] string[]? operations = null,
+        [Description("Array of operations to execute: 'dedup', 'merge', 'cleanup', 'reconcile', 'archive', 'exportSkill', 'consolidate'. Defaults to dedup, merge, cleanup, reconcile.")] string[]? operations = null,
         [Description("Array of finding keys approved for risky operations (merge, cleanup). Ignored when dryRun=true.")] string[]? approveFindingIds = null,
         [Description("Memory ids to archive. Naming an id IS the approval; the memory is marked Archived and leaves recall.")] string[]? archiveMemoryIds = null,
         [Description("Memory ids to export as a skill. The memory content becomes the skill body; the memory is archived afterward.")] string[]? exportSkillMemoryIds = null,
         [Description("Skill name for the exported skill. When omitted, derived from the memory content.")] string? exportSkillName = null,
         [Description("One-line description for the exported skill. When omitted, derived from the memory content.")] string? exportSkillDescription = null,
+        [Description("Ids of overlapping memories you reviewed and want merged into one (needs consolidateContent). The oldest id survives and receives your text; the rest become Superseded and leave recall.")] string[]? consolidateMemoryIds = null,
+        [Description("Your merged text for consolidateMemoryIds. Required; the server never writes merged prose itself.")] string? consolidateContent = null,
         [Description("Similarity threshold in [0, 1] for fuzzy duplicate detection. Defaults to 0.8.")] double similarityThreshold = 0.8,
         [Description("Cutoff in days for stale archived/superseded memories to delete. Defaults to 90.")] int staleDays = 90,
         CancellationToken cancellationToken = default)
@@ -75,6 +77,8 @@ public sealed class MemoryMaintenanceTool
                 ExportSkillMemoryIds = exportSkillMemoryIds is not null ? new HashSet<string>(exportSkillMemoryIds) : new(),
                 ExportSkillName = exportSkillName,
                 ExportSkillDescription = exportSkillDescription,
+                ConsolidateMemoryIds = consolidateMemoryIds is not null ? new HashSet<string>(consolidateMemoryIds) : new(),
+                ConsolidateContent = consolidateContent,
                 SimilarityThreshold = similarityThreshold,
                 StaleDays = staleDays
             };

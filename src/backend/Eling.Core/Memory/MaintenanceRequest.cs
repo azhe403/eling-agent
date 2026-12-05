@@ -39,6 +39,20 @@ public sealed class MaintenanceRequest
     /// from the memory content.
     /// </summary>
     public string? ExportSkillDescription { get; set; }
+
+    /// <summary>
+    /// Overlapping memories the agent has reviewed and wants merged into one.
+    /// The oldest id survives (stable identity) and receives
+    /// <see cref="ConsolidateContent"/>; the rest become Superseded. Naming the
+    /// ids together with the content IS the approval.
+    /// </summary>
+    public HashSet<string> ConsolidateMemoryIds { get; set; } = new();
+
+    /// <summary>
+    /// The agent-authored merged text. Required: the server never invents
+    /// merged prose, so a missing or blank value produces no finding.
+    /// </summary>
+    public string? ConsolidateContent { get; set; }
     public double SimilarityThreshold { get; set; } = 0.8;
     public int StaleDays { get; set; } = 90;
 }

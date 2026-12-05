@@ -73,6 +73,14 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             stats.Skipped += request.ExportSkillMemoryIds.Count(id => !found.Contains(id));
         }
 
+        // Consolidate needs >= 2 ids in one scope plus non-blank content; any
+        // request that produced no finding is a caller mistake, reported once.
+        if (request.Operations.Contains(MaintenanceOperation.Consolidate) && request.ConsolidateMemoryIds.Count > 0
+            && !allFindings.Any(f => f.Operation == MaintenanceOperation.Consolidate))
+        {
+            stats.Skipped++;
+        }
+
         if (!request.DryRun)
         {
             await ApplyApprovedAsync(allFindings, request, stats, cancellationToken);
@@ -145,10 +153,53 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         if (request.Operations.Contains(MaintenanceOperation.ExportSkill))
         {
             var exportFindings = DetectExportSkillCandidates(scope, memories, request.ExportSkillMemoryIds);
-            stats.ExportedToSkill += exportFindings.Count(f => f.Applied);
             findings.AddRange(exportFindings);
         }
 
+        if (request.Operations.Contains(MaintenanceOperation.Consolidate))
+        {
+            findings.AddRange(DetectConsolidateCandidates(scope, memories, request));
+        }
+
+        return findings;
+    }
+
+    /// <summary>
+    /// One finding per scope that holds at least two of the requested ids and
+    /// a non-blank agent-authored content. The server never invents merged
+    /// prose, so without content (or with a single id) there is nothing to do
+    /// and the aggregate pass counts the request as skipped.
+    /// </summary>
+    private static List<MaintenanceFinding> DetectConsolidateCandidates(
+        MaintenanceScope scope,
+        IReadOnlyCollection<Memory> memories,
+        MaintenanceRequest request)
+    {
+        var findings = new List<MaintenanceFinding>();
+        if (request.ConsolidateMemoryIds.Count == 0 || string.IsNullOrWhiteSpace(request.ConsolidateContent))
+        {
+            return findings;
+        }
+
+        var ids = memories
+            .Where(m => request.ConsolidateMemoryIds.Contains(m.Id.Value))
+            .Select(m => m.Id.Value)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToList();
+        if (ids.Count < 2)
+        {
+            return findings;
+        }
+
+        findings.Add(new MaintenanceFinding
+        {
+            Key = $"consolidate:{scope.ToString().ToLowerInvariant()}:{string.Join(",", ids)}",
+            Operation = MaintenanceOperation.Consolidate,
+            Scope = scope,
+            MemoryIds = ids,
+            ProposedAction = MaintenanceProposedAction.Merge,
+            Reason = $"agent-authored merge of {ids.Count} overlapping memories"
+        });
         return findings;
     }
 
@@ -193,9 +244,12 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
     }
 
     /// <summary>
-    /// Turns an explicitly requested export-skill id into a finding only when
-    /// the id exists in this scope's list. The memory content becomes the
-    /// skill body; the memory is archived afterward so it leaves recall.
+    /// Groups every requested export-skill id in this scope's list into ONE
+    /// finding: the agent consolidates all the source memories into a single
+    /// skill, and archiving that skill's sources is a single coordinated
+    /// action, so the report shows one finding carrying every id. An id that
+    /// lives in another scope produces no group here; the caller's aggregate
+    /// pass counts it as skipped once every scope has been scanned.
     /// </summary>
     private static List<MaintenanceFinding> DetectExportSkillCandidates(
         MaintenanceScope scope,
@@ -208,25 +262,27 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             return findings;
         }
 
-        foreach (var memory in memories)
+        var ids = memories
+            .Where(m => requestedIds.Contains(m.Id.Value))
+            .Select(m => m.Id.Value)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToList();
+        if (ids.Count == 0)
         {
-            if (!requestedIds.Contains(memory.Id.Value))
-            {
-                continue;
-            }
-
-            findings.Add(new MaintenanceFinding
-            {
-                Key = $"export-skill:{scope.ToString().ToLowerInvariant()}:{memory.Id.Value}",
-                Operation = MaintenanceOperation.ExportSkill,
-                Scope = scope,
-                MemoryIds = [memory.Id.Value],
-                ProposedAction = MaintenanceProposedAction.Archive,
-                Reason = memory.Status == MemoryStatus.Active
-                    ? "export to skill and archive"
-                    : $"export to skill and archive (current status {memory.Status})"
-            });
+            return findings;
         }
+
+        findings.Add(new MaintenanceFinding
+        {
+            Key = $"export-skill:{scope.ToString().ToLowerInvariant()}:{string.Join(",", ids)}",
+            Operation = MaintenanceOperation.ExportSkill,
+            Scope = scope,
+            MemoryIds = ids,
+            ProposedAction = MaintenanceProposedAction.Archive,
+            Reason = ids.Count == 1
+                ? "export one memory to a skill and archive it"
+                : $"export {ids.Count} memories to one skill and archive them"
+        });
 
         return findings;
     }
@@ -421,7 +477,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile or MaintenanceOperation.Archive or MaintenanceOperation.ExportSkill;
+                var autoApply = finding.Operation is MaintenanceOperation.Dedup or MaintenanceOperation.Reconcile or MaintenanceOperation.Archive or MaintenanceOperation.ExportSkill or MaintenanceOperation.Consolidate;
                 var approved = autoApply || request.ApproveFindingIds.Contains(finding.Key);
                 if (!approved)
                 {
@@ -433,7 +489,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 switch (finding.ProposedAction)
                 {
                     case MaintenanceProposedAction.Merge:
-                        await ApplyMergeAsync(finding, stats, cancellationToken);
+                        await ApplyMergeAsync(finding, request, stats, cancellationToken);
                         break;
                     case MaintenanceProposedAction.Delete:
                         await ApplyDeleteAsync(finding, stats, cancellationToken);
@@ -458,7 +514,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         }
     }
 
-    private async Task ApplyMergeAsync(MaintenanceFinding finding, MaintenanceStats stats, CancellationToken cancellationToken)
+    private async Task ApplyMergeAsync(MaintenanceFinding finding, MaintenanceRequest request, MaintenanceStats stats, CancellationToken cancellationToken)
     {
         var service = ResolveService(finding.Scope);
         if (service is null)
@@ -495,9 +551,15 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             .Select(m => m.Source)
             .FirstOrDefault();
 
+        // Agent-authored merge: the survivor takes the reviewed text instead of
+        // keeping the oldest content verbatim, so no detail is lost to recall.
+        var survivorContent = finding.Operation == MaintenanceOperation.Consolidate
+            ? request.ConsolidateContent!.Trim()
+            : survivor.Content;
+
         await service.UpdateAsync(
             survivor.Id,
-            content: survivor.Content,
+            content: survivorContent,
             type: null,
             tags: mergedTags.ToArray(),
             source: mostRecentSource ?? survivor.Source,
@@ -529,6 +591,14 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             return;
         }
 
+        var first = await service.GetByIdAsync(MemoryId.Parse(finding.MemoryIds[0]));
+        if (first is null)
+        {
+            finding.Result = $"skipped: missing {finding.MemoryIds[0]}";
+            stats.Skipped++;
+            return;
+        }
+
         foreach (var idValue in finding.MemoryIds)
         {
             var memory = await service.GetByIdAsync(MemoryId.Parse(idValue));
@@ -539,15 +609,6 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 return;
             }
 
-            if (finding.Operation == MaintenanceOperation.ExportSkill)
-            {
-                var suggestedName = request.ExportSkillName ?? DeriveSkillName(memory.Content);
-                var suggestedDescription = request.ExportSkillDescription
-                    ?? (memory.Content.Length > 120 ? memory.Content[..120] + "…" : memory.Content);
-                finding.Result = $"archived; create skill '{suggestedName}' with body from memory content (description: {suggestedDescription}); agent may rewrite or merge with existing skills";
-                stats.ExportedToSkill++;
-            }
-
             await service.UpdateAsync(
                 memory.Id,
                 content: null,
@@ -556,6 +617,18 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
                 source: null,
                 status: MemoryStatus.Archived);
             stats.Archived++;
+        }
+
+        if (finding.Operation == MaintenanceOperation.ExportSkill)
+        {
+            var sourceCount = finding.MemoryIds.Count;
+            var suggestedName = request.ExportSkillName ?? DeriveSkillName(first.Content);
+            var suggestedDescription = request.ExportSkillDescription
+                ?? (first.Content.Length > 120 ? first.Content[..120] + "…" : first.Content);
+            finding.Result = sourceCount == 1
+                ? $"archived; create skill '{suggestedName}' with body from the memory content (description: {suggestedDescription}); agent may rewrite or merge with existing skills"
+                : $"archived {sourceCount} memories; create one skill '{suggestedName}' by consolidating their content (description: {suggestedDescription}); agent may rewrite or merge with existing skills";
+            stats.ExportedToSkill++;
         }
     }
 

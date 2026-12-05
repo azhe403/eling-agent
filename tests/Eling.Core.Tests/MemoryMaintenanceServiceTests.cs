@@ -139,6 +139,176 @@ public class MemoryMaintenanceServiceTests
     }
 
     [Fact]
+    public async Task RunAsync_Consolidate_WritesAgentContentToSurvivorAndSupersedesRest()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "run tests before commit", new[] { "git" });
+        var b = new Memory.Memory(MemoryType.Lesson, "run lint before push", new[] { "ci" });
+        var c = new Memory.Memory(MemoryType.Lesson, "unrelated", new[] { "other" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+        await storage.SaveAsync(c);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Consolidate },
+            ConsolidateMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value },
+            ConsolidateContent = "Run tests before commit and lint before push."
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.Consolidate);
+        Assert.True(finding.Applied);
+        Assert.Equal(1, report.Stats.Merged);
+        Assert.Equal(1, report.Stats.Superseded);
+
+        var all = await service.ListAllAsync();
+        var survivor = all.Single(m => m.Id == a.Id);
+        Assert.Equal(MemoryStatus.Active, survivor.Status);
+        Assert.Equal("Run tests before commit and lint before push.", survivor.Content);
+        Assert.Contains("git", survivor.Tags);
+        Assert.Contains("ci", survivor.Tags);
+        Assert.Equal(MemoryStatus.Superseded, all.Single(m => m.Id == b.Id).Status);
+        Assert.Equal(MemoryStatus.Active, all.Single(m => m.Id == c.Id).Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_Consolidate_DryRun_DoesNotMutate()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "rule one", new[] { "x" });
+        var b = new Memory.Memory(MemoryType.Lesson, "rule two", new[] { "x" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Consolidate },
+            ConsolidateMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value },
+            ConsolidateContent = "rules one and two"
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.Consolidate);
+        Assert.False(finding.Applied);
+        Assert.Equal("rule one", (await service.GetByIdAsync(a.Id))!.Content);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(b.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_Consolidate_WithoutContentOrSingleId_ProducesNoFindingAndSkips()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "rule one", new[] { "x" });
+        var b = new Memory.Memory(MemoryType.Lesson, "rule two", new[] { "x" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Consolidate },
+            ConsolidateMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value },
+            ConsolidateContent = "   "
+        });
+
+        Assert.Empty(report.Findings);
+        Assert.True(report.Stats.Skipped >= 1);
+        Assert.Equal("rule one", (await service.GetByIdAsync(a.Id))!.Content);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(b.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkill_MultipleMemoryIds_BecomeOneFindingAllArchived()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "Always run tests before commit", new[] { "testing" });
+        var b = new Memory.Memory(MemoryType.Lesson, "Always run lint before push", new[] { "testing" });
+        var c = new Memory.Memory(MemoryType.Fact, "unrelated memory that stays", new[] { "other" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+        await storage.SaveAsync(c);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value },
+            ExportSkillName = "pre-commit-checks",
+            ExportSkillDescription = "Run tests and lint before commit/push"
+        });
+
+        // One skill groups both source memories; both are archived.
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.Equal(2, finding.MemoryIds.Count);
+        Assert.Contains(a.Id.Value, finding.MemoryIds);
+        Assert.Contains(b.Id.Value, finding.MemoryIds);
+        Assert.True(finding.Applied);
+        // One skill from two source memories: exportedToSkill counts skills, archived counts memories.
+        Assert.Equal(1, report.Stats.ExportedToSkill);
+        Assert.Equal(2, report.Stats.Archived);
+
+        var all = await service.ListAllAsync();
+        Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == a.Id).Status);
+        Assert.Equal(MemoryStatus.Archived, all.Single(m => m.Id == b.Id).Status);
+        Assert.Equal(MemoryStatus.Active, all.Single(m => m.Id == c.Id).Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkill_InstructionNamesTheConsolidatedSkill()
+    {
+        var (maintenance, _, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "first rule of the skill", new[] { "x" });
+        var b = new Memory.Memory(MemoryType.Lesson, "second rule of the skill", new[] { "x" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value },
+            ExportSkillName = "consolidated-skill",
+            ExportSkillDescription = "two rules combined"
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.Contains("consolidated-skill", finding.Result, StringComparison.Ordinal);
+        Assert.Contains("two rules combined", finding.Result, StringComparison.Ordinal);
+        Assert.Contains("2", finding.Result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExportSkill_DryRun_GroupsIdsWithoutMutating()
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var a = new Memory.Memory(MemoryType.Lesson, "stale rule one", new[] { "rule" });
+        var b = new Memory.Memory(MemoryType.Lesson, "stale rule two", new[] { "rule" });
+        await storage.SaveAsync(a);
+        await storage.SaveAsync(b);
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.ExportSkill },
+            ExportSkillMemoryIds = new HashSet<string> { a.Id.Value, b.Id.Value }
+        });
+
+        var finding = Assert.Single(report.Findings, f => f.Operation == MaintenanceOperation.ExportSkill);
+        Assert.Equal(2, finding.MemoryIds.Count);
+        Assert.False(finding.Applied);
+        Assert.Equal(0, report.Stats.ExportedToSkill);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(a.Id))!.Status);
+        Assert.Equal(MemoryStatus.Active, (await service.GetByIdAsync(b.Id))!.Status);
+    }
+
+    [Fact]
     public async Task RunAsync_ExportSkill_ArchivesMemoryAndCreatesSkill()
     {
         var (maintenance, service, storage, _, _) = NewScopedMaintenance();

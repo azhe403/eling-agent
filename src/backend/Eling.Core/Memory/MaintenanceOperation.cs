@@ -7,5 +7,6 @@ public enum MaintenanceOperation
     Cleanup,
     Reconcile,
     Archive,
-    ExportSkill
+    ExportSkill,
+    Consolidate
 }
