@@ -66,7 +66,10 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     /// must reach the caller as errors.
     /// </summary>
     private static bool IsUnreachable(Exception ex) =>
-        (ex is RedisConnectionException or TimeoutException) &&
+        // A disposed connection is not a server answer either: the pool entry
+        // died (usually after a connectivity failure), which is exactly when a
+        // cached answer must serve. It must not become a hard request failure.
+        (ex is RedisConnectionException or TimeoutException or ObjectDisposedException) &&
         !IsCredentialFailure(ex);
 
     /// <summary>
@@ -247,7 +250,9 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Scan failed");
+            // One WARN per request is enough; ScanAsync (or the API middleware)
+            // owns that. This inner record keeps the detail at DEBUG.
+            _logger?.LogDebug(ex, "Scan failed");
             throw;
         }
 

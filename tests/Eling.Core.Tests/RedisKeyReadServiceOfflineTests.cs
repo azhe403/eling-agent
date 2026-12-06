@@ -115,6 +115,33 @@ public sealed class RedisKeyReadServiceOfflineTests : IDisposable
     }
 
     [Fact]
+    public async Task Scan_WhenTheConnectionIsDisposedAndThePageWasCached_AnswersFromCache()
+    {
+        var cache = NewCache();
+        Assert.True(RedisDatabaseIndex.TryCreate(0, out var db));
+        cache.SetPage("c1", db, "session:", 0, 0, 200, ScanPage("session:"));
+        var service = new RedisKeyReadService(new DisposedPool(), cache);
+
+        // preferCache=false forces a live scan first, as a refresh=true call does.
+        var result = await service.ScanAsync(Connection(), db, "session:", 0, 0, 200, preferCache: false);
+
+        Assert.True(result.FromCache);
+        Assert.NotNull(result.CachedAt);
+        Assert.Equal(["session:abc"], result.Keys.Select(k => k.Key));
+    }
+
+    [Fact]
+    public async Task Scan_WhenTheConnectionIsDisposedAndNothingWasCached_Rethrows()
+    {
+        var cache = NewCache();
+        Assert.True(RedisDatabaseIndex.TryCreate(0, out var db));
+        var service = new RedisKeyReadService(new DisposedPool(), cache);
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            service.ScanAsync(Connection(), db, "", 0, 0, 200));
+    }
+
+    [Fact]
     public async Task Inspect_WhenTheServerIsDown_ReportsTheTtlLeftFromTheAbsoluteExpiry()
     {
         var cache = NewCache();
@@ -230,6 +257,19 @@ public sealed class RedisKeyReadServiceOfflineTests : IDisposable
             GetAsyncCount++;
             return Task.FromException<IConnectionMultiplexer>(new TimeoutException("no connection is available"));
         }
+
+        public void Invalidate(string connectionId)
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>A connection that was disposed out from under an in-flight scan.</summary>
+    private sealed class DisposedPool : IRedisConnectionPool
+    {
+        public Task<IConnectionMultiplexer> GetAsync(DatabaseConnection connection, CancellationToken ct = default) =>
+            Task.FromException<IConnectionMultiplexer>(new ObjectDisposedException("Connection is being disposed"));
 
         public void Invalidate(string connectionId)
         {
