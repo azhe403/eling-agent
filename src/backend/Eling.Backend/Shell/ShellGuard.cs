@@ -35,7 +35,15 @@ public sealed class ShellGuard
     /// Validates a command and its working directory, returning the resolved
     /// directory on success. No process is started here.
     /// </summary>
-    public ShellGuardResult Validate(string command, string workingDirectory)
+    /// <param name="enforceDirectoryBoundary">
+    /// Whether the directory must sit inside the session workspace or an
+    /// allowed directory. A new command always enforces it. Rerunning a job
+    /// that was already accepted does not: its directory was checked against
+    /// the session that created it, and the root of whichever session reruns
+    /// it says nothing about that job. The directory must still exist, and
+    /// every other gate still applies.
+    /// </param>
+    public ShellGuardResult Validate(string command, string workingDirectory, bool enforceDirectoryBoundary = true)
     {
         if (string.IsNullOrWhiteSpace(command))
         {
@@ -77,7 +85,7 @@ public sealed class ShellGuard
             return Fail($"workingDirectory does not exist: {directory}", "not_found");
         }
 
-        if (config.RestrictToAllowedDirectories && !IsAllowedDirectory(config, workspaceRoot, directory))
+        if (enforceDirectoryBoundary && config.RestrictToAllowedDirectories && !IsAllowedDirectory(config, workspaceRoot, directory))
         {
             _logger?.LogWarning("Shell refused a sandbox escape: {Directory}", directory);
             return Fail($"workingDirectory is outside the workspace root ({workspaceRoot}) and not in an allowed directory: {directory}", "sandbox_violation");

@@ -1,3 +1,4 @@
+using Eling.Backend.Bootstrap;
 using Eling.Backend.Shell;
 using Eling.Core.Database;
 using Eling.Core.Shell;
@@ -128,6 +129,69 @@ public static class ShellEndpoints
             await ShellJobLogStream.WriteAsync(context, store, id, tail ?? 200, logger, context.RequestAborted);
         }).ExcludeFromDescription();
 
+        // Rerun a known, non-running job with its stored command + working directory.
+        // Re-runs all five ShellGuard gates; no arbitrary command, no create route,
+        // and the old record is left untouched while a new ShellJobRecord is created.
+        group.MapPost("/jobs/{id}/restart", (string id, HttpContext context, ShellJobStore store, ShellGuard guard, ShellJobLauncher launcher) =>
+        {
+            try
+            {
+                var record = store.Get(id);
+                if (record is null)
+                {
+                    return Results.NotFound();
+                }
+
+                if (record.Status == ShellJobStatus.Running)
+                {
+                    return Results.Conflict($"Job {id} is already {record.Status}.");
+                }
+
+                // Re-read the latest record immediately before launching.
+                var current = store.Get(id);
+                if (current is null)
+                {
+                    return Results.NotFound();
+                }
+
+                if (current.Status == ShellJobStatus.Running)
+                {
+                    return Results.Conflict($"Job {id} is already {current.Status}.");
+                }
+
+                // A job from another workspace was accepted when it was created; this
+                // process's root is not a reason to refuse it now. Policy still applies.
+                var validation = guard.Validate(current.Command, current.WorkingDirectory, enforceDirectoryBoundary: false);
+                if (!validation.Ok)
+                {
+                    return Refusal(validation, context);
+                }
+
+                var launched = launcher.Start(current.Command, validation.Directory ?? current.WorkingDirectory);
+                if (launched.Status == ShellJobStatus.Lost)
+                {
+                    context.Items[ApiEnvelopeMiddleware.ErrorCodeItem] = "internal_error";
+                    return Results.Json(
+                        new { ok = false, message = "Could not launch the background job.", code = "internal_error" },
+                        statusCode: StatusCodes.Status500InternalServerError);
+                }
+
+                return Results.Ok(launched);
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(ex.Message);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex);
+            }
+        });
+
         group.MapPost("/jobs/{id}/stop", (string id, ShellJobStore store, ShellProcessProbe probe) =>
         {
             try
@@ -203,6 +267,25 @@ public static class ShellEndpoints
 
     private static IResult Problem(Exception ex)
         => Results.Problem(statusCode: 500, title: "Shell job store operation failed.", detail: ex.Message);
+
+    /// <summary>
+    /// ShellGuard refusal for restart: policy and invalid-input failures. The
+    /// `ApiEnvelopeMiddleware` emits `{ code, message, data }` for non-2xx.
+    /// </summary>
+    private static IResult Refusal(ShellGuardResult validation, HttpContext context)
+    {
+        var status = validation.Code switch
+        {
+            "shell_disabled" => StatusCodes.Status503ServiceUnavailable,
+            "invalid_argument" or "not_found" or "sandbox_violation" => StatusCodes.Status400BadRequest,
+            _ => StatusCodes.Status409Conflict, // guardrail_violation, command_blocked
+        };
+
+        // ApiEnvelopeMiddleware rewrites non-2xx to { code, message, data }; the
+        // domain code travels via the error-code item, the text via `message`.
+        context.Items[ApiEnvelopeMiddleware.ErrorCodeItem] = validation.Code;
+        return Results.Json(new { message = validation.Error }, statusCode: status);
+    }
 
     private static ShellConfig PackWithStamp(ShellConfig current, ShellConfig req)
     {

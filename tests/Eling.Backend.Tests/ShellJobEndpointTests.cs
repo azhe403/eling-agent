@@ -42,13 +42,15 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         string id,
         ShellJobStatus status,
         int pid = 0,
-        DateTimeOffset? startedAt = null)
+        DateTimeOffset? startedAt = null,
+        string command = "echo hi",
+        string workingDirectory = ".")
     {
         var record = new ShellJobRecord
         {
             Id = id,
-            Command = "echo hi",
-            WorkingDirectory = ".",
+            Command = command,
+            WorkingDirectory = workingDirectory,
             Pid = pid,
             ProcessStartTicks = pid > 0 ? ShellProcessProbe.ReadStartTicks(pid) : 0,
             Status = status,
@@ -60,6 +62,12 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         _store.Add(record);
         return record;
     }
+
+    private void EnableShell()
+        => _app!.Services.GetRequiredService<ShellConfigStore>().Update(config => config with { Enabled = true });
+
+    private string WorkspaceRoot()
+        => _app!.Services.GetRequiredService<ShellSessionRoot>().Root;
 
     [Fact]
     public async Task List_Empty()
@@ -289,6 +297,148 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         Assert.True(
             response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
             $"POST /api/shell/jobs answered {response.StatusCode}; there must be no create route.");
+    }
+
+    [Fact]
+    public async Task Restart_UnknownId_Is404()
+    {
+        EnableShell();
+        var response = await _client!.PostAsync("/api/shell/jobs/does-not-exist/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Restart_RunningJob_Is409_AndNoSecondRecord()
+    {
+        EnableShell();
+        Seed("running", ShellJobStatus.Running, Environment.ProcessId, workingDirectory: WorkspaceRoot());
+
+        var response = await _client!.PostAsync("/api/shell/jobs/running/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Restart_StoppedJob_Is200_ReusesStoredCommandAndWorkingDirectory_NewId_OldUnchanged()
+    {
+        EnableShell();
+        var root = WorkspaceRoot();
+        var old = Seed("old", ShellJobStatus.Stopped, workingDirectory: root);
+        var oldCommand = old.Command;
+        var oldWorkingDirectory = old.WorkingDirectory;
+        var oldStatus = old.Status;
+
+        var response = await _client!.PostAsync("/api/shell/jobs/old/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = Parse(await response.Content.ReadAsStringAsync());
+        var newId = created.GetProperty("id").GetString();
+        Assert.False(string.IsNullOrEmpty(newId));
+        Assert.NotEqual("old", newId);
+        Assert.Equal(oldCommand, created.GetProperty("command").GetString());
+        Assert.Equal(root, created.GetProperty("workingDirectory").GetString());
+
+        var stillOld = _store!.Get("old")!;
+        Assert.Equal("old", stillOld.Id);
+        Assert.Equal(oldCommand, stillOld.Command);
+        Assert.Equal(oldWorkingDirectory, stillOld.WorkingDirectory);
+        Assert.Equal(oldStatus, stillOld.Status);
+        Assert.Equal(2, _store.List().Count);
+    }
+
+    [Fact]
+    public async Task Restart_ShellDisabled_Is503_NoNewRecord()
+    {
+        Seed("stopped", ShellJobStatus.Stopped, workingDirectory: WorkspaceRoot());
+
+        var response = await _client!.PostAsync("/api/shell/jobs/stopped/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("shell_disabled", body.GetProperty("code").GetString());
+        Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Restart_BlockedCommandPolicy_IsCommandBlocked_NoNewRecord()
+    {
+        EnableShell();
+        _app!.Services.GetRequiredService<ShellConfigStore>().Update(config => config with
+        {
+            BlockedCommands = [new Eling.Core.Shell.BlockedCommandRule { Pattern = "echo" }]
+        });
+        Seed("stopped", ShellJobStatus.Stopped, workingDirectory: WorkspaceRoot());
+
+        var response = await _client!.PostAsync("/api/shell/jobs/stopped/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("command_blocked", body.GetProperty("code").GetString());
+        Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Restart_GuardrailViolation_IsGuardrailViolation_NoNewRecord()
+    {
+        EnableShell();
+        Seed("stopped", ShellJobStatus.Stopped, command: "rm -rf /", workingDirectory: WorkspaceRoot());
+
+        var response = await _client!.PostAsync("/api/shell/jobs/stopped/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("guardrail_violation", body.GetProperty("code").GetString());
+        Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Restart_WorkingDirectoryNoLongerExists_IsNotFound_NoNewRecord()
+    {
+        EnableShell();
+        var missing = Path.Combine(WorkspaceRoot(), "no-such-directory-" + Guid.NewGuid().ToString("N"));
+        Seed("stopped", ShellJobStatus.Stopped, workingDirectory: missing);
+
+        var response = await _client!.PostAsync("/api/shell/jobs/stopped/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("not_found", body.GetProperty("code").GetString());
+        Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Restart_JobFromAnotherWorkspace_IsNotRefusedForItsDirectory()
+    {
+        // The job was started from a session rooted elsewhere, so the dashboard's
+        // own root says nothing about whether it may run again: the directory
+        // boundary is not rechecked on a restart.
+        EnableShell();
+        var outside = Directory.GetParent(WorkspaceRoot())?.FullName ?? WorkspaceRoot();
+        Seed("elsewhere", ShellJobStatus.Stopped, workingDirectory: outside);
+
+        var response = await _client!.PostAsync("/api/shell/jobs/elsewhere/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(outside, created.GetProperty("workingDirectory").GetString());
+        Assert.NotEqual("elsewhere", created.GetProperty("id").GetString());
+        Assert.Equal(2, _store!.List().Count);
+    }
+
+    [Fact]
+    public async Task Restart_InvalidArgument_Is400_NoNewRecord()
+    {
+        EnableShell();
+        Seed("stopped", ShellJobStatus.Stopped, command: "", workingDirectory: WorkspaceRoot());
+
+        var response = await _client!.PostAsync("/api/shell/jobs/stopped/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("invalid_argument", body.GetProperty("code").GetString());
+        Assert.Single(_store!.List());
     }
 
     public async Task DisposeAsync()

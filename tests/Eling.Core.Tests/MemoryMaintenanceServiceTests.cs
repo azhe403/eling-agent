@@ -164,12 +164,17 @@ public class MemoryMaintenanceServiceTests
         Assert.Equal(1, report.Stats.Superseded);
 
         var all = await service.ListAllAsync();
-        var survivor = all.Single(m => m.Id == a.Id);
+        // ULID creation order does not guarantee ordinal order, so the survivor
+        // is whichever id the service's ordinal rule picked, exactly as the
+        // merge test above asserts.
+        var survivorId = string.CompareOrdinal(a.Id.Value, b.Id.Value) < 0 ? a.Id : b.Id;
+        var absorbedId = survivorId == a.Id ? b.Id : a.Id;
+        var survivor = all.Single(m => m.Id == survivorId);
         Assert.Equal(MemoryStatus.Active, survivor.Status);
         Assert.Equal("Run tests before commit and lint before push.", survivor.Content);
         Assert.Contains("git", survivor.Tags);
         Assert.Contains("ci", survivor.Tags);
-        Assert.Equal(MemoryStatus.Superseded, all.Single(m => m.Id == b.Id).Status);
+        Assert.Equal(MemoryStatus.Superseded, all.Single(m => m.Id == absorbedId).Status);
         Assert.Equal(MemoryStatus.Active, all.Single(m => m.Id == c.Id).Status);
     }
 

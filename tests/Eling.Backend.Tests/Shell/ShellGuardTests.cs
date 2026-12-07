@@ -98,6 +98,36 @@ public sealed class ShellGuardTests : IDisposable
     }
 
     [Fact]
+    public void OutsideDirectory_IsAllowedWhenTheBoundaryIsNotEnforced()
+    {
+        Enable();
+        var result = _guard.Validate("echo hi", _outside, enforceDirectoryBoundary: false);
+
+        Assert.True(result.Ok);
+        Assert.Equal(_outside, result.Directory);
+    }
+
+    [Fact]
+    public void WithoutTheBoundary_EveryOtherGateStillApplies()
+    {
+        Enable("git checkout");
+
+        Assert.Equal("command_blocked", Code(_guard.Validate("git checkout main", _outside, enforceDirectoryBoundary: false)));
+        Assert.Equal("guardrail_violation", Code(_guard.Validate("rm -rf /", _outside, enforceDirectoryBoundary: false)));
+        Assert.Equal("not_found", Code(_guard.Validate("echo hi", Path.Combine(_outside, "gone"), enforceDirectoryBoundary: false)));
+        Assert.Equal("invalid_argument", Code(_guard.Validate("  ", _outside, enforceDirectoryBoundary: false)));
+    }
+
+    [Fact]
+    public void WithoutTheBoundary_ADisabledShellIsStillRefused()
+    {
+        var result = _guard.Validate("echo hi", _outside, enforceDirectoryBoundary: false);
+
+        Assert.False(result.Ok);
+        Assert.Equal("shell_disabled", Code(result));
+    }
+
+    [Fact]
     public void MissingDirectory_IsNotFound()
     {
         Enable();
