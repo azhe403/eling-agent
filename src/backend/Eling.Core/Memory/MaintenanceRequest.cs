@@ -4,12 +4,13 @@ public sealed class MaintenanceRequest
 {
     public MaintenanceScope Scope { get; set; } = MaintenanceScope.Merged;
     public bool DryRun { get; set; } = true;
+    // Reconcile is not in the defaults: without a store resolver it can only
+    // report "skipped", so it stays opt-in until the resolver lands.
     public HashSet<MaintenanceOperation> Operations { get; set; } = new()
     {
         MaintenanceOperation.Dedup,
         MaintenanceOperation.Merge,
-        MaintenanceOperation.Cleanup,
-        MaintenanceOperation.Reconcile
+        MaintenanceOperation.Cleanup
     };
     public HashSet<string> ApproveFindingIds { get; set; } = new();
 

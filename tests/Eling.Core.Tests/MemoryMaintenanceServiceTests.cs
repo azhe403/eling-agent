@@ -10,6 +10,56 @@ namespace Eling.Core.Tests;
 public class MemoryMaintenanceServiceTests
 {
     [Fact]
+    public void MaintenanceRequest_DefaultOperations_ExcludeReconcile()
+    {
+        // Reconcile has no store resolver, so it cannot report drift. Keeping it
+        // in the defaults would advertise an operation that is structurally empty.
+        var request = new MaintenanceRequest();
+
+        Assert.Equal(
+            new HashSet<MaintenanceOperation>
+            {
+                MaintenanceOperation.Dedup,
+                MaintenanceOperation.Merge,
+                MaintenanceOperation.Cleanup
+            },
+            request.Operations);
+        Assert.DoesNotContain(MaintenanceOperation.Reconcile, request.Operations);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReconcileWithoutStoreResolver_AddsReportNote()
+    {
+        var (maintenance, _, _, _, _) = NewScopedMaintenance();
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Global,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Reconcile }
+        });
+
+        Assert.NotNull(report.Notes);
+        Assert.Contains("reconcile skipped: no store resolver for scope global", report.Notes);
+        Assert.DoesNotContain(report.Findings, f => f.Operation == MaintenanceOperation.Reconcile);
+    }
+
+    [Fact]
+    public async Task RunAsync_WithoutReconcile_AddsNoNotes()
+    {
+        var (maintenance, _, _, _, _) = NewScopedMaintenance();
+
+        var report = await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Global,
+            DryRun = true,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Dedup }
+        });
+
+        Assert.True(report.Notes is null || report.Notes.Count == 0);
+    }
+
+    [Fact]
     public async Task RunAsync_DryRun_DetectsFuzzyDuplicatesWithoutMutating()
     {
         var (maintenance, service, storage, _, _) = NewScopedMaintenance();

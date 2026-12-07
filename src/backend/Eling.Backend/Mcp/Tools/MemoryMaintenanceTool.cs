@@ -26,7 +26,7 @@ public sealed class MemoryMaintenanceTool
     public async Task<string> RunMaintenanceAsync(
         [Description("Scope: project, project-local, global, or merged. Defaults to 'merged'.")] string scope = "merged",
         [Description("Detect only without applying changes. Defaults to true.")] bool dryRun = true,
-        [Description("Array of operations to execute: 'dedup', 'merge', 'cleanup', 'reconcile', 'archive', 'exportSkill', 'consolidate'. Defaults to dedup, merge, cleanup, reconcile.")] string[]? operations = null,
+        [Description("Array of operations to execute: 'dedup', 'merge', 'cleanup', 'reconcile', 'archive', 'exportSkill', 'consolidate'. Defaults to dedup, merge, cleanup.")] string[]? operations = null,
         [Description("Array of finding keys approved for risky operations (merge, cleanup). Ignored when dryRun=true.")] string[]? approveFindingIds = null,
         [Description("Memory ids to archive. Naming an id IS the approval; the memory is marked Archived and leaves recall.")] string[]? archiveMemoryIds = null,
         [Description("Memory ids to export as a skill. The memory content becomes the skill body; the memory is archived afterward.")] string[]? exportSkillMemoryIds = null,
@@ -48,30 +48,10 @@ public sealed class MemoryMaintenanceTool
                 _ => MaintenanceScope.Merged
             };
 
-            var ops = new HashSet<MaintenanceOperation>();
-            if (operations is null || operations.Length == 0)
-            {
-                ops.Add(MaintenanceOperation.Dedup);
-                ops.Add(MaintenanceOperation.Merge);
-                ops.Add(MaintenanceOperation.Cleanup);
-                ops.Add(MaintenanceOperation.Reconcile);
-            }
-            else
-            {
-                foreach (var op in operations)
-                {
-                    if (Enum.TryParse<MaintenanceOperation>(op, ignoreCase: true, out var parsed))
-                    {
-                        ops.Add(parsed);
-                    }
-                }
-            }
-
             var request = new MaintenanceRequest
             {
                 Scope = maintenanceScope,
                 DryRun = dryRun,
-                Operations = ops,
                 ApproveFindingIds = approveFindingIds is not null ? new HashSet<string>(approveFindingIds) : new(),
                 ArchiveMemoryIds = archiveMemoryIds is not null ? new HashSet<string>(archiveMemoryIds) : new(),
                 ExportSkillMemoryIds = exportSkillMemoryIds is not null ? new HashSet<string>(exportSkillMemoryIds) : new(),
@@ -82,6 +62,20 @@ public sealed class MemoryMaintenanceTool
                 SimilarityThreshold = similarityThreshold,
                 StaleDays = staleDays
             };
+            // Omitted operations keep MaintenanceRequest's defaults, so the
+            // default set lives in one place only.
+            if (operations is { Length: > 0 })
+            {
+                var ops = new HashSet<MaintenanceOperation>();
+                foreach (var op in operations)
+                {
+                    if (Enum.TryParse<MaintenanceOperation>(op, ignoreCase: true, out var parsed))
+                    {
+                        ops.Add(parsed);
+                    }
+                }
+                request.Operations = ops;
+            }
 
             _logger?.LogInformation("Running memory maintenance (scope={Scope}, dryRun={DryRun})", scope, dryRun);
             var report = await _maintenance.RunAsync(request, cancellationToken);

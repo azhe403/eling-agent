@@ -70,7 +70,7 @@ The operations are requested via `operations` (an array); each has a detection p
 
 | `consolidate` | ids in `consolidateMemoryIds` (>= 2 in one scope) plus non-blank `consolidateContent` | `merge` | **auto-apply** (ids + content IS the approval) | Agent-authored merge: oldest id survives and takes the agent's text, tags are unioned, the rest become `Superseded` |
 
-Defaults when `operations` is omitted: `dedup, merge, cleanup, reconcile`. `archive` and `exportSkill` are opt-in because they need an explicit id list.
+Defaults when `operations` is omitted: `dedup, merge, cleanup`. `archive` and `exportSkill` are opt-in because they need an explicit id list; `reconcile` is opt-in while it has no store resolver.
 
 ### 3.2 Auto-apply vs advisory
 
@@ -83,7 +83,7 @@ This split is the core safety rule: **exact-duplicate and explicit-id operations
 
 ### 3.3 Reconcile today
 
-`DetectReconcileCandidates` returns an empty list — index reconcile is not implemented, and apply reports any reconcile finding as `noop: index reconcile not yet implemented` instead of pretending it ran. `orphanFiles`/`danglingEntries` are therefore structurally zero until a store resolver lands.
+`DetectReconcileCandidates` returns an empty list - index reconcile is not implemented, and apply reports any reconcile finding as `noop: index reconcile not yet implemented` instead of pretending it ran. `orphanFiles`/`danglingEntries` are therefore structurally zero until a store resolver lands. Because of that, `reconcile` is not a default operation, and when it is requested explicitly the report carries a note `reconcile skipped: no store resolver for scope <scope>` so zero findings cannot be read as zero drift.
 
 ---
 

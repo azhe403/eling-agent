@@ -35,6 +35,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
 
         var allFindings = new List<MaintenanceFinding>();
         var stats = new MaintenanceStats();
+        var notes = new List<string>();
 
         foreach (var scope in scopes)
         {
@@ -47,7 +48,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
 
             var scoped = await service.ListAllAsync();
             stats.MemoriesScanned += scoped.Count;
-            var scopeFindings = await RunForScopeAsync(scope, scoped, request, stats, cancellationToken);
+            var scopeFindings = await RunForScopeAsync(scope, scoped, request, stats, notes, cancellationToken);
             allFindings.AddRange(scopeFindings);
         }
 
@@ -90,7 +91,8 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         {
             DryRun = request.DryRun,
             Findings = allFindings,
-            Stats = stats
+            Stats = stats,
+            Notes = notes.Count == 0 ? null : notes
         };
     }
 
@@ -99,6 +101,7 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
         IReadOnlyCollection<Memory> memories,
         MaintenanceRequest request,
         MaintenanceStats stats,
+        List<string> notes,
         CancellationToken cancellationToken)
     {
         var findings = new List<MaintenanceFinding>();
@@ -141,6 +144,9 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             stats.OrphanFiles += reconcileFindings.Count(f => f.ProposedAction == MaintenanceProposedAction.Index);
             stats.DanglingEntries += reconcileFindings.Count(f => f.ProposedAction == MaintenanceProposedAction.RemoveFromIndex);
             findings.AddRange(reconcileFindings);
+            // No IMemoryStoreResolver is registered, so drift cannot be read at
+            // all. Say so instead of letting zero findings look like zero drift.
+            notes.Add($"reconcile skipped: no store resolver for scope {ScopeName(scope)}");
         }
 
         if (request.Operations.Contains(MaintenanceOperation.Archive))
@@ -460,9 +466,17 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
     {
         // Index reconcile is not implemented: there is nothing to find yet, and
         // ApplyApprovedAsync reports any stale finding as a noop instead of
-        // silently pretending it ran.
+        // silently pretending it ran. The caller records a report note for it.
         return new List<MaintenanceFinding>();
     }
+
+    private static string ScopeName(MaintenanceScope scope) => scope switch
+    {
+        MaintenanceScope.ProjectLocal => "project-local",
+        MaintenanceScope.Project => "project",
+        MaintenanceScope.Global => "global",
+        _ => "merged"
+    };
 
     private static string Normalize(string content) => content.Trim().ToLowerInvariant();
 
