@@ -1,15 +1,28 @@
 "use client"
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { selectAll, type WorkspaceSelection } from "@/components/workspaces/selection"
 import { utcToLocal } from "@/lib/date-utils"
 import { usePersistedState } from "@/lib/persisted-state"
 
+import { stripAnsi } from "./ansi"
+import { LogEditor } from "./LogEditor"
 import {
   DEFAULT_JOB_ORDER,
   DEFAULT_JOB_SORT,
@@ -20,7 +33,18 @@ import {
   jobSortQuery,
   workspaceName,
 } from "./job-sorting"
-import { type ShellJobLogTail, type ShellJobRecord, forgetJob, jobStreamUrl, listJobs, stopJob, tailJob } from "./shell-jobs-client"
+import { jobInWorkspace } from "./shell-jobs-scope"
+import {
+  type ShellJobLogTail,
+  type ShellJobRecord,
+  forgetJob,
+  jobStreamUrl,
+  listJobs,
+  restartJob,
+  startJob,
+  stopJob,
+  tailJob,
+} from "./shell-jobs-client"
 
 /** Status colors stay restrained: the badge is a hint, not the main event. */
 const statusTone: Record<ShellJobRecord["status"], string> = {
@@ -33,7 +57,10 @@ const statusTone: Record<ShellJobRecord["status"], string> = {
 /** The most lines kept in the viewer while a stream appends to it. */
 const MAX_LOG_LINES = 2_000
 
-export function ShellJobsCard() {
+type WrapMode = "on" | "off"
+
+/** The job registry is global; `workspaceSelection` only narrows what this view shows. */
+export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceSelection?: WorkspaceSelection } = {}) {
   const [jobs, setJobs] = useState<ShellJobRecord[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tail, setTail] = useState<ShellJobLogTail | null>(null)
@@ -43,6 +70,8 @@ export function ShellJobsCard() {
   // Kept apart from `error`: a healthy list poll must not erase a log or action error.
   const [listError, setListError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Start and Restart both rerun a known job; confirmation guards the side effects.
+  const [confirmAction, setConfirmAction] = useState<"start" | "restart" | null>(null)
   const selected = jobs.find((job) => job.id === selectedId) ?? null
   // The selected job was removed elsewhere. Adjusting during render drops it
   // before its stale log can be painted.
@@ -54,6 +83,12 @@ export function ShellJobsCard() {
   const shownError = listError ?? error
   const [jobQuery, setJobQuery] = useState("")
   const [logQuery, setLogQuery] = useState("")
+  const [wordWrap, setWordWrap] = usePersistedState<WrapMode>({
+    page: "shell-jobs",
+    param: "wrap",
+    defaultValue: "on",
+    allowed: ["on", "off"],
+  })
   const jobNeedle = jobQuery.trim().toLowerCase()
   // docs/sorting-standard.md: URL, then storage, then Name A to Z. The server
   // arranges the rows; the client only filters them.
@@ -70,27 +105,24 @@ export function ShellJobsCard() {
     allowed: JOB_ORDERS,
   })
   const sortQuery = jobSortQuery(jobSort, jobOrder)
-  const visibleJobs = jobs.filter((job) =>
+  // The rows keep the server's order; the scope and the search only drop rows.
+  const scopedJobs = jobs.filter((job) => jobInWorkspace(job, workspaceSelection))
+  const visibleJobs = scopedJobs.filter((job) =>
     `${job.command} ${job.pid} ${job.status} ${workspaceName(job.workingDirectory)}`.toLowerCase().includes(jobNeedle),
   )
   // Not trimmed: leading or trailing spaces can be part of what is searched for.
   const logNeedle = logQuery.toLowerCase()
-  const logLines = tail?.lines ?? []
-  const visibleLines = logLines.filter((line) => line.toLowerCase().includes(logNeedle))
-  const logRef = useRef<HTMLPreElement>(null)
+  // Colour codes are dropped before the lines are searched, so the search
+  // matches the words the reader sees, not the escape bytes between them.
+  // The editor still receives the raw lines and paints the colours as ranges.
+  const logRows = (tail?.lines ?? []).map((raw) => ({ raw, clean: stripAnsi(raw) }))
+  const logLines = logRows.map((row) => row.clean)
+  const matchedRows = logRows.filter((row) => row.clean.toLowerCase().includes(logNeedle))
+  const visibleRawLines = matchedRows.map((row) => row.raw)
+  const visibleLines = matchedRows.map((row) => row.clean)
   // Scrolling up turns this off and reaching the bottom turns it back on, so
   // reading older lines is not undone by the next poll.
   const [autoScroll, setAutoScroll] = useState(true)
-
-  useLayoutEffect(() => {
-    const log = logRef.current
-    if (log && autoScroll) log.scrollTop = log.scrollHeight
-  }, [autoScroll, tail, logQuery])
-
-  const trackLogScroll = () => {
-    const log = logRef.current
-    if (log) setAutoScroll(log.scrollHeight - log.scrollTop - log.clientHeight < 24)
-  }
 
   const refresh = useCallback(async () => {
     try {
@@ -207,10 +239,26 @@ export function ShellJobsCard() {
     }
   }
 
+  // A known non-running job is rerun with its stored command + working directory.
+  const rerun = async (kind: "start" | "restart") => {
+    if (!selected || busy || selected.status === "Running") return
+    setBusy(true)
+    try {
+      if (kind === "start") await startJob(selected.id)
+      else await restartJob(selected.id)
+      setError(null)
+      await refresh()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Unknown error.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card className="min-h-0 flex-1">
       <CardHeader>
-        <CardTitle>Background shell jobs</CardTitle>
+        <CardTitle>Shell Jobs</CardTitle>
         <CardDescription>
           Jobs started with <code>shell_job_start</code> keep running detached. Select one to follow its log.
         </CardDescription>
@@ -297,7 +345,10 @@ export function ShellJobsCard() {
                   No jobs yet. Start one from chat with <code>shell_job_start</code>.
                 </div>
               ) : null}
-              {jobs.length > 0 && visibleJobs.length === 0 ? (
+              {jobs.length > 0 && scopedJobs.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs text-muted-foreground">No jobs in the selected workspaces.</div>
+              ) : null}
+              {scopedJobs.length > 0 && visibleJobs.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-muted-foreground">No jobs match.</div>
               ) : null}
             </div>
@@ -323,6 +374,14 @@ export function ShellJobsCard() {
                 className="h-7 w-56 text-xs md:text-xs"
               />
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                Wrap
+                <Switch
+                  checked={wordWrap === "on"}
+                  onCheckedChange={(enabled) => setWordWrap(enabled ? "on" : "off")}
+                  aria-label="Line wrap"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 Auto scroll
                 <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto scroll" />
               </label>
@@ -330,23 +389,55 @@ export function ShellJobsCard() {
                 Pause
                 <Switch checked={paused} onCheckedChange={setPaused} aria-label="Pause" />
               </label>
+              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("start")}>
+                Start
+              </Button>
               <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => void stop()}>
                 Stop
+              </Button>
+              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("restart")}>
+                Restart
               </Button>
               <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => void forget()}>
                 Forget
               </Button>
             </div>
-            <pre
-              ref={logRef}
-              onScroll={trackLogScroll}
-              className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs"
-            >
-              {visibleLines.join("\n")}
-            </pre>
+            <div className="min-h-0 min-w-0 flex-1">
+              <LogEditor lines={visibleRawLines} onScroll={setAutoScroll} autoScroll={autoScroll} wordWrap={wordWrap} />
+            </div>
           </div>
         </div>
       </CardContent>
+
+      <AlertDialog open={confirmAction !== null} onOpenChange={(open) => { if (!open) setConfirmAction(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmAction === "start" ? "Start job?" : "Restart job?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              The stored command will run again and side effects can repeat.{" "}
+              {confirmAction === "start" ? "Starting" : "Restarting"} a known job does not reverse prior side effects.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer" disabled={busy} onClick={() => setConfirmAction(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer"
+              disabled={busy}
+              onClick={(event) => {
+                event.preventDefault()
+                const action = confirmAction
+                setConfirmAction(null)
+                if (action === "start") void rerun("start")
+                else if (action === "restart") void rerun("restart")
+              }}
+            >
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }

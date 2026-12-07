@@ -25,6 +25,23 @@ vi.mock("@/components/dashboard-header", () => ({
   DashboardHeader: ({ label }: { label: string }) => <div>{label}</div>,
 }))
 
+// Monaco touches the DOM and loads a worker, neither of which exists in jsdom.
+// The fake keeps the two things the card depends on: the visible text and the
+// at-bottom signal that drives auto scroll.
+vi.mock("./LogEditor", () => ({
+  LogEditor: ({ lines, onScroll, wordWrap }: { lines: readonly string[]; onScroll: (atBottom: boolean) => void; wordWrap?: "on" | "off" }) => (
+    <pre
+      data-testid="log-editor"
+      data-wrap={wordWrap ?? "on"}
+      onScroll={(event) =>
+        onScroll(event.currentTarget.scrollHeight - event.currentTarget.scrollTop - event.currentTarget.clientHeight < 24)
+      }
+    >
+      {lines.map((line) => String(line).replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")).join("\n")}
+    </pre>
+  ),
+}))
+
 const jobs = [
   {
     id: "a",
@@ -99,6 +116,9 @@ function mockApi() {
     }
     if (url === "/api/shell/jobs/a" && options?.method === "DELETE") {
       return Promise.resolve({ ok: true })
+    }
+    if (url === "/api/shell/jobs/a/restart" && options?.method === "POST") {
+      return Promise.resolve({ ...jobs[0], id: "a2", status: "Running" })
     }
     return Promise.reject(new Error(`unexpected request: ${options?.method ?? "GET"} ${url}`))
   })
@@ -299,7 +319,7 @@ describe("ShellJobsCard", () => {
       toggle.click()
     })
     expect(checked()).toBe("true")
-    expect(log.scrollTop).toBe(500)
+    // Monaco owns the jump to the newest line; see LogEditor.test for revealLine.
   })
 
   async function nextListPoll() {
@@ -480,5 +500,252 @@ describe("ShellJobsCard", () => {
     })
 
     expect(screen.getByRole("alert").textContent).toContain("The log stream was closed.")
+  })
+
+  it("shows `Shell Jobs` as the card title, not `Background shell jobs`", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+
+    expect(screen.getByText("Shell Jobs")).toBeDefined()
+    expect(screen.queryByText("Background shell jobs")).toBeNull()
+  })
+
+  it("a selected non-running job enables Start and Restart, disables Stop", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    expect(screen.getByRole("button", { name: "Start" })).toHaveProperty("disabled", false)
+    expect(screen.getByRole("button", { name: "Restart" })).toHaveProperty("disabled", false)
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", true)
+  })
+
+  it("a selected running job enables Stop, disables Start and Restart", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false)
+    expect(screen.getByRole("button", { name: "Start" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Restart" })).toHaveProperty("disabled", true)
+  })
+
+  it("Start opens confirmation; Cancel does not call restart; Confirm calls /api/shell/jobs/a/restart", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Start" }).click()
+    })
+    expect(screen.getByRole("alertdialog").textContent).toContain("side effects can repeat")
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Cancel" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).not.toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.anything())
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Start" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
+  })
+
+  it("Restart opens confirmation; Cancel does not call restart; Confirm calls /api/shell/jobs/a/restart", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Exited" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    expect(screen.getByRole("alertdialog").textContent).toContain("side effects can repeat")
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Cancel" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).not.toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.anything())
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
+  })
+
+  it("Stop calls existing /api/shell/jobs/a/stop", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Stop" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/stop", expect.objectContaining({ method: "POST" }))
+  })
+
+  it("mutation in flight disables controls", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    let release: (value: unknown) => void = () => {}
+    apiFetch.mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/shell/jobs/a/restart" && options?.method === "POST") {
+        return new Promise((resolve) => { release = resolve })
+      }
+      if (url === "/api/shell/jobs" && !options?.method) return Promise.resolve(currentJobs)
+      return Promise.resolve({})
+    })
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Start" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+    })
+
+    expect(screen.getByRole("button", { name: "Start" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Restart" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", true)
+
+    await act(async () => {
+      release({ ...jobs[0], id: "a2", status: "Running" })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  })
+
+  it("shows a coloured CLI log as plain text, and searches the text the reader sees", async () => {
+    const esc = String.fromCharCode(27)
+    const coloured = [`${esc}[0;92mWails CLI${esc}[0m ${esc}[0;31mv2.17.0${esc}[0m`, `${esc}[90mCompiling frontend: ${esc}[0mDone.`]
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Exited" }))
+    apiFetch.mockImplementation((url: string) => {
+      if (String(url).startsWith("/api/shell/jobs/a/log")) {
+        return Promise.resolve({ jobId: "a", status: "Exited", lines: coloured, truncated: false, nextOffset: 0 })
+      }
+      return String(url).startsWith("/api/shell/jobs") ? Promise.resolve(currentJobs) : Promise.resolve({})
+    })
+    const { container } = render(<ShellJobsCard />)
+    await selectJob()
+
+    expect(container.querySelector("pre")?.textContent).toBe("Wails CLI v2.17.0\nCompiling frontend: Done.")
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search log" }), { target: { value: "wails cli v2" } })
+    expect(container.querySelector("pre")?.textContent).toBe("Wails CLI v2.17.0")
+    expect(screen.getByText("1 of 2 lines")).toBeDefined()
+  })
+
+  it("persists line wrap and passes it to the editor", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+    const editor = () => screen.getByTestId("log-editor")
+
+    expect(editor().getAttribute("data-wrap")).toBe("on")
+
+    await act(async () => {
+      screen.getByRole("switch", { name: "Line wrap" }).click()
+    })
+    expect(editor().getAttribute("data-wrap")).toBe("off")
+    expect(window.localStorage.getItem("eling:shell-jobs:wrap")).toBe("off")
+    expect(nav.replace.mock.calls.at(-1)?.[0]).toContain("wrap=off")
+
+    await act(async () => {
+      screen.getByRole("switch", { name: "Line wrap" }).click()
+    })
+    expect(editor().getAttribute("data-wrap")).toBe("on")
+    expect(window.localStorage.getItem("eling:shell-jobs:wrap")).toBeNull()
+  })
+
+  describe("workspace scope", () => {
+    const eling = "C:\\work\\eling-agent"
+    const bbone = "C:\\work\\bbone-rbac-mgmt-go"
+    const scoped = [
+      { ...jobs[0], id: "e", command: "pnpm dev", workingDirectory: eling, status: "Stopped" },
+      { ...jobs[0], id: "w", command: "wails dev", workingDirectory: bbone, status: "Stopped" },
+    ]
+
+    const serve = () =>
+      apiFetch.mockImplementation((url: string) =>
+        String(url).startsWith("/api/shell/jobs") ? Promise.resolve(scoped) : Promise.resolve({}),
+      )
+
+    it("shows every job under All workspaces", async () => {
+      serve()
+      render(<ShellJobsCard workspaceSelection={{ kind: "all" }} />)
+      await flush()
+
+      expect(screen.getByText("pnpm dev")).toBeDefined()
+      expect(screen.getByText("wails dev")).toBeDefined()
+    })
+
+    it("keeps only the jobs whose directory is inside the selected workspace", async () => {
+      serve()
+      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [bbone] }} />)
+      await flush()
+
+      expect(screen.getByText("wails dev")).toBeDefined()
+      expect(screen.queryByText("pnpm dev")).toBeNull()
+    })
+
+    it("says so when the selected workspace has no jobs, instead of claiming there are none at all", async () => {
+      serve()
+      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: ["C:\\work\\other"] }} />)
+      await flush()
+
+      expect(screen.getByText("No jobs in the selected workspaces.")).toBeDefined()
+      expect(screen.queryByText(/No jobs yet/)).toBeNull()
+    })
+
+    it("combines the workspace scope with the job search", async () => {
+      serve()
+      render(<ShellJobsCard workspaceSelection={{ kind: "all" }} />)
+      await flush()
+
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search jobs" }), { target: { value: "wails" } })
+
+      expect(screen.getByText("wails dev")).toBeDefined()
+      expect(screen.queryByText("pnpm dev")).toBeNull()
+    })
+
+    it("never sends the workspace to the server: the list request and its sort stay as they were", async () => {
+      serve()
+      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [bbone] }} />)
+      await flush()
+
+      const listUrls = apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/shell/jobs"))
+      expect(listUrls).toEqual(["/api/shell/jobs"])
+    })
+  })
+
+  it("error from backend is shown inline", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    apiFetch.mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/shell/jobs/a/restart" && options?.method === "POST") {
+        return Promise.reject(new Error("Command blocked by user policy."))
+      }
+      if (url === "/api/shell/jobs" && !options?.method) return Promise.resolve(currentJobs)
+      return Promise.resolve({})
+    })
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByRole("alert").textContent).toContain("Command blocked by user policy.")
   })
 })

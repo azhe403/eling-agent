@@ -214,3 +214,24 @@
   .md-preview td { @apply border border-border px-2 py-1; }
   .md-preview input[type="checkbox"] { @apply mr-1.5 accent-primary; }
 }
+
+/* ANSI log colours. The log editor uses a fixed dark terminal surface, so
+   these are chosen for contrast on #0b1120 rather than from the page theme. */
+.shell-jobs-log .ansi-fg-30 { color: #64748b !important; }
+.shell-jobs-log .ansi-fg-31 { color: #f87171 !important; }
+.shell-jobs-log .ansi-fg-32 { color: #4ade80 !important; }
+.shell-jobs-log .ansi-fg-33 { color: #fde047 !important; }
+.shell-jobs-log .ansi-fg-34 { color: #60a5fa !important; }
+.shell-jobs-log .ansi-fg-35 { color: #e879f9 !important; }
+.shell-jobs-log .ansi-fg-36 { color: #22d3ee !important; }
+.shell-jobs-log .ansi-fg-37 { color: #e2e8f0 !important; }
+.shell-jobs-log .ansi-fg-90 { color: #94a3b8 !important; }
+.shell-jobs-log .ansi-fg-91 { color: #fca5a5 !important; }
+.shell-jobs-log .ansi-fg-92 { color: #86efac !important; }
+.shell-jobs-log .ansi-fg-93 { color: #fef08a !important; }
+.shell-jobs-log .ansi-fg-94 { color: #93c5fd !important; }
+.shell-jobs-log .ansi-fg-95 { color: #f0abfc !important; }
+.shell-jobs-log .ansi-fg-96 { color: #67e8f9 !important; }
+.shell-jobs-log .ansi-fg-97 { color: #f8fafc !important; }
+.shell-jobs-log .ansi-bold { font-weight: 700 !important; }
+.shell-jobs-log .ansi-dim { opacity: 0.75 !important; }

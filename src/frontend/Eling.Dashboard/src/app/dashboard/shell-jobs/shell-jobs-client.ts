@@ -32,6 +32,13 @@ export const tailJob = (id: string, tail = 200, maxBytes = 65_536) =>
 export const stopJob = (id: string) =>
   apiFetch<ShellJobRecord>(`/api/shell/jobs/${id}/stop`, { method: "POST" })
 
+/** Rerun an existing job's stored command and working directory; no arbitrary command is created. */
+export const restartJob = (id: string) =>
+  apiFetch<ShellJobRecord>(`/api/shell/jobs/${id}/restart`, { method: "POST" })
+
+/** Start a known non-running job; same safe rerun-existing-job action as restart. */
+export const startJob = restartJob
+
 export const forgetJob = (id: string) =>
   apiFetch<void>(`/api/shell/jobs/${id}`, { method: "DELETE" })
 
