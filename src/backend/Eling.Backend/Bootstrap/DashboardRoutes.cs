@@ -58,12 +58,14 @@ public static class DashboardRoutes
         // codebase dir ("codebase" events on any index rebuild), the shared
         // database registry ("databases" events on any connection change) and
         // the machine-global skill catalog ("skills" events on any on-disk
-        // change, reconciled via a rescan).
+        // change, reconciled via a rescan), and the machine-global lease file
+        // ("commit-lease" events on any process's write).
         app.Services.GetService<RuntimeDirWatcher>()?.Start();
         app.Services.GetService<CodebaseDirWatcher>()?.Start();
         app.Services.GetService<AuditDirWatcher>()?.Start();
         app.Services.GetService<DatabaseRegistryWatcher>()?.Start();
         app.Services.GetService<SkillCatalogDirWatcher>()?.Start();
+        app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
         app.Services.GetService<DocsDirWatcher>()?.Start();
 
         app.MapGet("/health", () => Results.Ok(HealthPayload()));

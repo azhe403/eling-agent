@@ -233,6 +233,15 @@ public static class DashboardServices
                 SkillCatalogPaths.SkillsDirectory,
                 logger: sp.GetService<ILogger<SkillCatalogDirWatcher>>()));
 
+            // The machine-global lease file is also a change signal: a peer
+            // may relay its mutation to a different dashboard port, leaving
+            // this owner's SSE stream silent. Watch the shared file so every
+            // on-disk write wakes the lease panel regardless of which process
+            // made it. The in-proc HTTP loopback below stays for the fast path.
+            services.AddSingleton(sp => new CommitLeaseFileWatcher(
+                sp.GetRequiredService<MemoryChangeBroadcaster>(),
+                logger: sp.GetService<ILogger<CommitLeaseFileWatcher>>()));
+
             // Mirrors what AppServices.Create and the MCP host do when the
             // dashboard port is known: anything in this process that injects
             // ICommitLeaseChangeNotifier relays mutations to the owner over HTTP
