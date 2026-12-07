@@ -85,8 +85,9 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task List_NewestFirst()
     {
         Enable();
-        var older = NewRecord("older", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
-        var newer = NewRecord("newer", DateTimeOffset.Parse("2026-11-30T01:00:00Z"));
+        // Recent timestamps: the store prunes finished jobs older than 7 days on every read.
+        var older = NewRecord("older", DateTimeOffset.UtcNow.AddMinutes(-10));
+        var newer = NewRecord("newer", DateTimeOffset.UtcNow.AddMinutes(-5));
         _jobStore.Add(older);
         _jobStore.Add(newer);
 
@@ -101,7 +102,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Log_ReturnsTail()
     {
         Enable();
-        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        var record = NewRecord("a", DateTimeOffset.UtcNow.AddMinutes(-5));
         File.WriteAllLines(record.LogPath, ["one", "two", "three"]);
         _jobStore.Add(record);
 
@@ -131,7 +132,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Stop_ReusedPid_DoesNotSignal()
     {
         Enable();
-        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z")) with
+        var record = NewRecord("a", DateTimeOffset.UtcNow.AddMinutes(-5)) with
         {
             Pid = Environment.ProcessId,
             Status = ShellJobStatus.Running
@@ -151,7 +152,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Stop_ZeroStartTicks_DoesNotSignal()
     {
         Enable();
-        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z")) with
+        var record = NewRecord("a", DateTimeOffset.UtcNow.AddMinutes(-5)) with
         {
             Pid = Environment.ProcessId,
             ProcessStartTicks = 0,
@@ -180,7 +181,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Log_SearchesAndFollowsWithOffsets()
     {
         Enable();
-        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        var record = NewRecord("a", DateTimeOffset.UtcNow.AddMinutes(-5));
         File.WriteAllText(record.LogPath, "error: first\nfine\n");
         _jobStore.Add(record);
 
@@ -202,7 +203,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Log_BadOffset_ReturnsInvalidArgument(long offset)
     {
         Enable();
-        var record = NewRecord("a", DateTimeOffset.Parse("2026-11-30T00:00:00Z"));
+        var record = NewRecord("a", DateTimeOffset.UtcNow.AddMinutes(-5));
         File.WriteAllText(record.LogPath, "one\n");
         _jobStore.Add(record);
 
