@@ -114,11 +114,13 @@ export const apikerApi = {
     }),
   /** The remembered per-tab inputs, as the JSON text the page serialized. */
   inputs: () => apiFetch<{ inputs: string }>("/api/apiker/inputs"),
-  saveInputs: (inputs: string) =>
+  /** keepalive lets the write outlive the page that started it (leave-flush). */
+  saveInputs: (inputs: string, keepalive = false) =>
     apiFetch<{ inputs: string }>("/api/apiker/inputs", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ inputs }),
+      keepalive,
     }),
   /** Removes the module, its descendants and all they own. */
   deleteModule: (id: string) =>

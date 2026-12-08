@@ -1,0 +1,94 @@
+"use client"
+
+import { useEffect, useRef } from "react"
+import { X } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { cn } from "@/lib/utils"
+
+import type { OpenTab } from "./tabs-state"
+
+const PILL = "h-full flex-none cursor-pointer rounded-none text-[11px] font-normal after:hidden"
+// The parent strip's active tab: a 2px foreground line over the strip's border.
+const ACTIVE = "border-b-2 border-foreground bg-muted/50 text-foreground"
+const INACTIVE = "border-b-2 border-transparent text-muted-foreground hover:bg-muted/30"
+
+type Props = {
+  /** The open preset sub tabs of the parent tab. */
+  subTabs: OpenTab[]
+  /** The active child id, or null while the parent's own inputs are shown. */
+  activeId: string | null
+  onSelect: (childId: string | null) => void
+  onClose: (childId: string) => void
+}
+
+/**
+ * Second-level tabs inside a request tab: the request itself, then one entry
+ * per open preset. Presets are snapshots, so a sub tab is just another view of
+ * the same request with its own inputs.
+ */
+export function PresetTabRow({ subTabs, activeId, onSelect, onClose }: Props) {
+  const list = useRef<HTMLDivElement>(null)
+
+  // Opening a preset from the tree may activate a pill scrolled out of sight.
+  // Only the strip scrolls, never the page.
+  useEffect(() => {
+    const strip = list.current
+    const item = strip?.querySelector<HTMLElement>("[data-current=true]")
+    if (!strip || !item) return
+    const box = strip.getBoundingClientRect()
+    const target = item.getBoundingClientRect()
+    if (target.left < box.left) strip.scrollLeft -= box.left - target.left
+    else if (target.right > box.right) strip.scrollLeft += target.right - box.right
+  }, [activeId, subTabs.length])
+
+  if (subTabs.length === 0) return null
+
+  return (
+    <Tabs
+      value={activeId ?? "main"}
+      onValueChange={(value) => onSelect(value === "main" ? null : String(value))}
+    >
+      <TabsList
+        ref={list}
+        variant="line"
+        aria-label="Preset tabs"
+        className="h-8 w-full justify-start gap-0 overflow-x-auto overflow-y-hidden rounded-none border-b bg-muted/40 p-0 [scrollbar-width:none]"
+      >
+        <div
+          data-current={activeId === null}
+          className={cn("flex h-full shrink-0 items-center", activeId === null ? ACTIVE : INACTIVE)}
+        >
+          <TabsTrigger value="main" className={cn(PILL, "px-2.5")}>
+            Request
+          </TabsTrigger>
+        </div>
+        {subTabs.map((tab) => (
+          <div
+            key={tab.id}
+            data-current={tab.id === activeId}
+            className={cn("flex h-full shrink-0 items-center gap-0.5 pr-1", tab.id === activeId ? ACTIVE : INACTIVE)}
+          >
+            <TabsTrigger
+              value={tab.id}
+              title={tab.name}
+              className={cn(PILL, "min-w-16 max-w-56 px-2")}
+            >
+              <span className="truncate">{tab.name}</span>
+            </TabsTrigger>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="cursor-pointer text-muted-foreground"
+              aria-label={`Close ${tab.name}`}
+              onClick={() => onClose(tab.id)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+        ))}
+      </TabsList>
+    </Tabs>
+  )
+}

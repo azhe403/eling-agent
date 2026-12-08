@@ -1,24 +1,25 @@
 "use client"
 
 import { useState } from "react"
-import { BookmarkPlus } from "lucide-react"
+import { BookmarkPlus, Ellipsis } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 /** Lives on the request row, revealed by hover/focus, never as a tree child. */
 export function PresetSaveControl({ onSave }: { onSave: (name: string) => void }) {
-  const [open, setOpen] = useState(false)
+  const [naming, setNaming] = useState(false)
   const [name, setName] = useState("")
 
   const commit = () => {
     const trimmed = name.trim()
-    setOpen(false)
+    setNaming(false)
     setName("")
     if (trimmed) onSave(trimmed)
   }
 
-  if (open) {
+  if (naming) {
     return (
       <span className="flex shrink-0 items-center gap-1 opacity-100" onClick={(e) => e.stopPropagation()}>
         <Input
@@ -29,10 +30,10 @@ export function PresetSaveControl({ onSave }: { onSave: (name: string) => void }
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") commit()
-            if (e.key === "Escape") { setOpen(false); setName("") }
+            if (e.key === "Escape") { setNaming(false); setName("") }
           }}
         />
-        <Button variant="ghost" size="icon-sm" className="size-6 shrink-0" title="Save preset" onClick={commit}>
+        <Button variant="ghost" size="icon-sm" className="size-6 shrink-0 cursor-pointer" title="Save preset" aria-label="Save preset" onClick={commit}>
           <BookmarkPlus className="size-3" aria-hidden="true" />
         </Button>
       </span>
@@ -40,15 +41,21 @@ export function PresetSaveControl({ onSave }: { onSave: (name: string) => void }
   }
 
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="size-6 shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/request:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-      title="Save current inputs as a preset"
-      aria-label="Save preset"
-      onClick={(e) => { e.stopPropagation(); setOpen(true) }}
-    >
-      <BookmarkPlus className="size-3" aria-hidden="true" />
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-sm" />}
+        className="size-6 shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/request:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+        title="Request actions"
+        aria-label="Request actions"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Ellipsis className="size-3" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenuItem className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setNaming(true) }}>
+          <BookmarkPlus aria-hidden="true" /> Create preset
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

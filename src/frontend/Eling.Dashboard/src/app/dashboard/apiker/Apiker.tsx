@@ -58,8 +58,9 @@ import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
 import { buildRun, emptyInputs, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
+import { PresetTabRow } from "./PresetTabRow"
 import { RequestPanel, showsBody } from "./RequestPanel"
-import { parseStoredTabs, serializeTabs, type OpenTab } from "./tabs-state"
+import { fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
 import { RequestTree, TREE_ROW } from "./RequestTree"
 import { ScratchpadTree } from "./ScratchpadTree"
 import { duplicateApi, presetsApi } from "./apiker-client"
@@ -71,6 +72,14 @@ import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResiz
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
+}
+
+/**
+ * A preset sub tab id. Request, scratch and preset ids have no "::" in them,
+ * so the parent can always be read back from the prefix.
+ */
+function childTabId(requestId: string, presetId: string): string {
+  return `${requestId}::${presetId}`
 }
 
 // A collapsed module keeps its row and drops its subtree.
@@ -118,6 +127,10 @@ export function Apiker() {
   // empty first render would overwrite it.
   const [inputsByTab, setInputsByTab] = useState<Record<string, RequestInputs>>({})
   const [inputsHydrated, setInputsHydrated] = useState(false)
+  // The exact object the server copy was read into; the save effect must not
+  // write it straight back, because a leave-flush from the previous page may
+  // still be landing and this write would overwrite it with the older copy.
+  const hydratedInputs = useRef<Record<string, RequestInputs> | null>(null)
   const isWide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
   const [modulesOpen, setModulesOpen] = useState(false)
 
@@ -149,7 +162,13 @@ export function Apiker() {
       .then(({ inputs }) => {
         if (cancelled) return
         // Anything typed while the request was in flight wins over the stored copy.
-        setInputsByTab((typed) => ({ ...parseStoredInputs(inputs), ...typed }))
+        setInputsByTab((typed) => {
+          const next = { ...parseStoredInputs(inputs), ...typed }
+          // Only when nothing was typed during the read is next exactly the
+          // server copy; then it must not be saved straight back.
+          hydratedInputs.current = Object.keys(typed).length === 0 ? next : null
+          return next
+        })
       })
       .catch(() => {
         // Nothing stored yet, or the server is unreachable: start empty.
@@ -161,13 +180,28 @@ export function Apiker() {
   }, [])
 
   useEffect(() => {
-    if (!inputsHydrated) return
+    if (!inputsHydrated || inputsByTab === hydratedInputs.current) return
+    const payload = serializeInputs(inputsByTab) ?? "{}"
     const id = setTimeout(() => {
-      apikerApi.saveInputs(serializeInputs(inputsByTab) ?? "{}").catch(() => {
+      apikerApi.saveInputs(payload).catch(() => {
         // The next change saves again; losing one save only loses a keystroke burst.
       })
     }, 600)
-    return () => clearTimeout(id)
+    // A reload or close inside the debounce window would drop the last edit, and
+    // the next visit would restore the older value - a preset saved afterwards
+    // would capture it one step behind. keepalive lets the write finish after
+    // the page is gone.
+    const flush = () => {
+      if (inputsByTab === hydratedInputs.current) return
+      apikerApi.saveInputs(payload, true).catch((e: unknown) => {
+        console.error("Failed to flush the Apiker inputs while leaving the page", e)
+      })
+    }
+    window.addEventListener("pagehide", flush)
+    return () => {
+      clearTimeout(id)
+      window.removeEventListener("pagehide", flush)
+    }
   }, [inputsByTab, inputsHydrated])
   // Nothing renders from this until the tree has loaded, so reading storage in
   // the initializer cannot cause a hydration mismatch.
@@ -242,11 +276,21 @@ export function Apiker() {
           ...entries.map((e) => [e.id, null] as const),
         ])
         const linked = new URLSearchParams(window.location.search).get("tab")
+        const childNames = new Map<string, string>(
+          presets.flatMap((p) => [[childTabId(p.requestId, p.id), p.name] as const]))
         setOpenTabs((prev) => {
-          const kept = prev
-            .filter((t) => names.has(t.id))
-            .map((t) => ({ ...t, name: names.get(t.id) ?? t.name }))
-          return linked && names.has(linked) && !kept.some((t) => t.id === linked)
+          const kept = pruneTabs(prev, names, childNames, owners)
+          if (!linked || kept.some((t) => t.id === linked)) return kept
+          const childName = childNames.get(linked)
+          if (childName !== undefined) {
+            // A link to a preset sub tab needs its parent tab as well.
+            const parentId = linked.slice(0, linked.indexOf("::"))
+            if (!names.has(parentId)) return kept
+            const parent = kept.find((t) => t.id === parentId)
+              ?? { id: parentId, name: names.get(parentId)!, moduleId: owners.get(parentId) ?? null }
+            return [...kept, parent, { id: linked, name: childName, moduleId: parent.moduleId, parentId }]
+          }
+          return names.has(linked)
             ? [...kept, { id: linked, name: names.get(linked)!, moduleId: owners.get(linked) ?? null }]
             : kept
         })
@@ -385,7 +429,13 @@ export function Apiker() {
     ?? null
 
   const savePreset = async (requestId: string, name: string) => {
-    const inputs = inputsByTab[requestId] ?? emptyInputs(storedBody(requestId))
+    // The preset keeps what the user is looking at: a sub tab of this request
+    // when one is active, otherwise the request's own inputs.
+    const active = openTabs.find((t) => t.id === activeTabId)
+    const snapshotId = active && (active.id === requestId || active.parentId === requestId)
+      ? active.id
+      : requestId
+    const inputs = inputsByTab[snapshotId] ?? emptyInputs(storedBody(requestId))
     try {
       await presetsApi.save(requestId, name, JSON.stringify(inputs))
       await load()
@@ -394,7 +444,7 @@ export function Apiker() {
     }
   }
 
-  const applyPreset = (preset: ApikerPreset) => {
+  const openPreset = (preset: ApikerPreset) => {
     try {
       const parsed = JSON.parse(preset.inputs) as Record<string, unknown>
       const inputs: RequestInputs = {
@@ -404,11 +454,17 @@ export function Apiker() {
         extra: typeof parsed.extra === "string" ? parsed.extra : "",
         body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
       }
-      setInputsByTab((prev) => ({ ...prev, [preset.requestId]: inputs }))
+      const childId = childTabId(preset.requestId, preset.id)
+      // Seed the sub tab once; whatever is edited there afterwards stays.
+      setInputsByTab((prev) => (prev[childId] ? prev : { ...prev, [childId]: inputs }))
       const request = Object.values(requestsByModule).flat().find((r) => r.id === preset.requestId)
       const scratch = scratchpad.find((e) => e.id === preset.requestId)
       if (request) openTab(request.id, request.name, request.moduleId)
       else if (scratch) openTab(scratch.id, scratch.name, null)
+      setOpenTabs((prev) => prev.some((t) => t.id === childId)
+        ? prev
+        : [...prev, { id: childId, name: preset.name, moduleId: request?.moduleId ?? null, parentId: preset.requestId }])
+      setActiveTabId(childId)
     } catch {
       setError("Preset is not readable")
     }
@@ -417,6 +473,7 @@ export function Apiker() {
   const deletePreset = async (preset: ApikerPreset) => {
     try {
       await presetsApi.remove(preset.id)
+      closeTab(childTabId(preset.requestId, preset.id))
       setPresetsByRequest((prev) => ({
         ...prev,
         [preset.requestId]: (prev[preset.requestId] ?? []).filter((p) => p.id !== preset.id),
@@ -453,16 +510,17 @@ export function Apiker() {
   }
 
   const closeTabs = (ids: ReadonlySet<string>) => {
+    // Closing a request closes its preset sub tabs with it.
+    const all = new Set(ids)
+    for (const tab of openTabs) if (tab.parentId && all.has(tab.parentId)) all.add(tab.id)
     for (const tab of openTabs) {
-      if (!ids.has(tab.id)) continue
+      if (!all.has(tab.id)) continue
       if (tab.moduleId && isModuleTab(tab.id)) markModuleDirty(tab.moduleId, false)
       setInputsByTab((prev) => without(prev, tab.id))
       setResultByTab((prev) => without(prev, tab.id))
     }
-    setOpenTabs((prev) => prev.filter((t) => !ids.has(t.id)))
-    if (activeTab && ids.has(activeTab.id)) {
-      setActiveTabId(openTabs.filter((t) => !ids.has(t.id)).at(-1)?.id ?? "")
-    }
+    setOpenTabs((prev) => prev.filter((t) => !all.has(t.id)))
+    if (activeTab && all.has(activeTab.id)) setActiveTabId(fallbackTabId(openTabs, all, activeTab))
   }
 
   const closeTab = (id: string) => closeTabs(new Set([id]))
@@ -471,6 +529,11 @@ export function Apiker() {
   const activeTab = loaded
     ? (openTabs.find((t) => t.id === activeTabId) ?? openTabs.at(-1) ?? null)
     : null
+  // A preset sub tab shows the request it belongs to: the panel, the run and
+  // the environment resolve from that root, while inputs stay per tab.
+  const rootTab = activeTab?.parentId
+    ? (openTabs.find((t) => t.id === activeTab.parentId) ?? activeTab)
+    : activeTab
 
   // The selector follows what Run would hit: the open endpoint's module, or the
   // selected module while nothing is open. Scratchpad entries have no module.
@@ -489,25 +552,25 @@ export function Apiker() {
     savePageParam("apiker", "environment", name)
   }
 
-  const activeStep = activeTab?.moduleId
-    ? requestsByModule[activeTab.moduleId]?.find((r) => r.id === activeTab.id)?.steps[0]
-    : scratchpad.find((e) => e.id === activeTab?.id)?.steps[0]
+  const activeStep = rootTab?.moduleId
+    ? requestsByModule[rootTab.moduleId]?.find((r) => r.id === rootTab.id)?.steps[0]
+    : scratchpad.find((e) => e.id === rootTab?.id)?.steps[0]
   const activeInputs = activeTab && activeStep
     ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
     : null
 
   const duplicateRequest = async () => {
-    if (!activeTab) return
+    if (!activeTab || !rootTab) return
     try {
-      if (activeTab.moduleId === null) await duplicateApi.scratchEntry(activeTab.id)
-      else await duplicateApi.moduleRequest(activeTab.id)
+      if (rootTab.moduleId === null) await duplicateApi.scratchEntry(rootTab.id)
+      else await duplicateApi.moduleRequest(rootTab.id)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to duplicate request")
     }
   }
   const send = async () => {
-    if (!activeTab || !activeStep || !activeInputs) return
+    if (!activeTab || !rootTab || !activeStep || !activeInputs) return
     const id = activeTab.id
     const values = buildRun(activeStep.pathOrUrl, activeInputs, showsBody(activeStep), activeStep.body)
     setSendingTabs((prev) => new Set(prev).add(id))
@@ -516,7 +579,7 @@ export function Apiker() {
     try {
       // Only a name this module really has is sent: the server would otherwise
       // fall back to the default without saying so.
-      outcome = await apikerApi.run(id, values, chosenMatch?.environment.name ?? null)
+      outcome = await apikerApi.run(rootTab.id, values, chosenMatch?.environment.name ?? null)
     } catch (e) {
       outcome = {
         ok: false, statusCode: 0, reasonPhrase: "", headers: {}, body: null, isBinary: false,
@@ -638,7 +701,7 @@ export function Apiker() {
                 onMove={(id, folder) => void moveScratchEntry(id, folder)}
                 presetsByRequest={presetsByRequest}
                 onSavePreset={(requestId, name) => void savePreset(requestId, name)}
-                onApplyPreset={applyPreset}
+                onOpenPreset={openPreset}
                 onDeletePreset={(preset) => void deletePreset(preset)}
               />
               {flatten(tree, collapsedModules).map(({ node, depth }) => {
@@ -698,7 +761,7 @@ export function Apiker() {
                         onOpen={(req) => openTab(req.id, req.name, node.id)}
                         presetsByRequest={presetsByRequest}
                         onSavePreset={(requestId, name) => void savePreset(requestId, name)}
-                        onApplyPreset={applyPreset}
+                        onOpenPreset={openPreset}
                         onDeletePreset={(preset) => void deletePreset(preset)}
                       />
                     )}
@@ -735,10 +798,12 @@ export function Apiker() {
             <p className="text-sm text-muted-foreground">No endpoint open. Pick one from the list.</p>
           )}
 
-          {activeTab && (
-            <Tabs value={activeTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
-              <EndpointTabList tabs={openTabs} activeId={activeTab.id} onClose={requestCloseTab} />
+          {activeTab && rootTab && (
+            <Tabs value={rootTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
+              <EndpointTabList tabs={openTabs.filter((t) => !t.parentId)} activeId={rootTab.id} onClose={requestCloseTab} />
               {openTabs.map((tab) => {
+                // A preset sub tab lives inside its parent's content, not here.
+                if (tab.parentId) return null
                 const owner = isModuleTab(tab.id) && tab.moduleId ? moduleById[tab.moduleId] : undefined
                 if (!owner) return null
                 const subtree = flatten(tree).find((entry) => entry.node.id === owner.id)?.node
@@ -769,15 +834,21 @@ export function Apiker() {
                   </TabsContent>
                 )
               })}
-              {!isModuleTab(activeTab.id) && (
-              <TabsContent value={activeTab.id} className="mt-2 flex flex-col gap-4">
+              {!isModuleTab(rootTab.id) && (
+              <TabsContent value={rootTab.id} className="mt-2 flex flex-col gap-4">
+                <PresetTabRow
+                  subTabs={openTabs.filter((t) => t.parentId === rootTab.id)}
+                  activeId={activeTab.parentId === rootTab.id ? activeTab.id : null}
+                  onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
+                  onClose={closeTab}
+                />
                 {activeStep && activeInputs ? (
                   <RequestPanel
-                    caption={`${activeTab.moduleId
-                      ? (flatten(tree).find(({ node }) => node.id === activeTab.moduleId)?.node.name ?? activeTab.moduleId)
-                      : "Scratchpad"} · ${activeTab.name}`}
+                    caption={`${rootTab.moduleId
+                      ? (flatten(tree).find(({ node }) => node.id === rootTab.moduleId)?.node.name ?? rootTab.moduleId)
+                      : "Scratchpad"} · ${rootTab.name}`}
                     step={activeStep}
-                    environment={activeTab.moduleId ? runEnvironment?.environment : undefined}
+                    environment={rootTab.moduleId ? runEnvironment?.environment : undefined}
                     inputs={activeInputs}
                     onDuplicate={() => void duplicateRequest()}
                     sending={sendingTabs.has(activeTab.id)}

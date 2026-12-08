@@ -52,11 +52,11 @@ type Props = {
   onOpen: (request: ApikerRequest) => void
   presetsByRequest: Record<string, ApikerPreset[]>
   onSavePreset: (requestId: string, name: string) => void
-  onApplyPreset: (preset: ApikerPreset) => void
+  onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, onSavePreset, onApplyPreset, onDeletePreset }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
   const render = (node: FolderNode, left: number) => (
     <>
       {node.folders.map((folder) => {
@@ -100,7 +100,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
             <PresetList
               presets={presetsByRequest[request.id] ?? []}
               indent={childIndent}
-              onApply={onApplyPreset}
+              onOpen={onOpenPreset}
               onDelete={onDeletePreset}
             />
           </div>

@@ -10,12 +10,12 @@ type Props = {
   presets: ApikerPreset[]
   /** Left padding of the owning request row, plus one indent. */
   indent: number
-  onApply: (preset: ApikerPreset) => void
+  onOpen: (preset: ApikerPreset) => void
   onDelete: (preset: ApikerPreset) => void
 }
 
 /** Presets are direct children of the request they belong to, never separate requests. */
-export function PresetList({ presets, indent, onApply, onDelete }: Props) {
+export function PresetList({ presets, indent, onOpen, onDelete }: Props) {
   if (presets.length === 0) return null
 
   return (
@@ -27,7 +27,7 @@ export function PresetList({ presets, indent, onApply, onDelete }: Props) {
             size="xs"
             className="min-w-0 flex-1 cursor-pointer justify-start font-normal text-muted-foreground"
             title={`Apply preset ${preset.name}`}
-            onClick={() => onApply(preset)}
+            onClick={() => onOpen(preset)}
           >
             <span className="truncate">{preset.name}</span>
           </Button>
