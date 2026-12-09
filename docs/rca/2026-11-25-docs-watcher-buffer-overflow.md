@@ -1,6 +1,6 @@
 # RCA: Docs Watcher Overflow Drops File Events Without a Rescan
 
-**Period:** 2026-11-25 (first recorded) → 2026-12-03 (recurring)
+**Period:** 2026-11-25 (first recorded) → 2026-12-09 (recurring; 23 on 12-07 incl. 5 `Win32Exception (5): Access is denied` on a git worktree root, 8 on 12-08 full day, 19 on 12-09 to ~16:20. A sibling `CommitLeaseFileWatcher` logs the same `InternalBufferOverflowException` on the Eling data directory: 15 on 12-07, 1 on 12-08. A third sibling, `CodebaseWatcherService`, logs `Codebase watcher buffer overflow; triggering full incremental rescan.` 8 times on 12-09, again on the same workspace root.)
 **Severity:** Medium — the docs index can go stale without any visible failure
 **Status:** Open
 **Scope:** Shared backend log; several workspace roots affected. Root paths are omitted.

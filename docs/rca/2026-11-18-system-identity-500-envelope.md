@@ -1,8 +1,8 @@
 # RCA: System Identity Endpoint Returns 500 Envelope On Cancelled Git Read
 
-**Date:** 2026-11-18 (first recorded) → 2026-12-03 (recurring)
+**Date:** 2026-11-18 (first recorded) → 2026-12-09 (recurring)
 **Severity:** Low — one identity lookup fails; no confirmed effect on other endpoints
-**Status:** Open; **55** full-day on 2026-12-01, **9** on 2026-12-02 so far, **14** on 2026-12-03 so far
+**Status:** Open; **55** full-day on 2026-12-01, **9** on 12-02, **14** on 12-03, **10** on 12-04, **~16** on 12-05, **43** of 49 `Unhandled exception` on 12-07 (full day), **0** on 12-08 by ~14:00, **19** on 12-09 by ~16:20
 **Scope:** Shared production log; this workspace and one client workspace on the first day. Client identifiers are omitted.
 
 **Identifier policy:** local filesystem paths, hosts and client workspace names are redacted. Evidence uses the HTTP route, method names, process IDs and exception text only.
@@ -55,5 +55,8 @@ The route is `GET /api/system/identity`. The failing step is the `git config` re
 
 ## Related Issues
 
+- **2026-12-09:** 19 `Unhandled exception ... 500 envelope` records, with the same `OperationCanceledException: Command execution canceled. Underlying process (git.exe#…) was forcefully terminated` from CliWrap in `GitConfigReader.ReadGlobalAsync` → `GitIdentityService` → `SystemController`, from several workspaces and both environments.
 - MCP `subscriptions/listen` cancellations in `2026-11-28-mcp-request-handler-cancel.md` are also `OperationCanceledException` at WARN, but they occur in a long-poll handler in a different subsystem.
 - Promotion port timeout storm is unrelated; it shares only the same active log file.
+- **2026-12-06:** `Unhandled exception ({Method} {Path}); answered with a 500 envelope instead` also occurs on other routes, not only this one — e.g. `GET /api/audit/changes` with `TaskCanceledException` from `SqliteAuditIndex.OpenConnectionAsync`. Total counts of this template are not this issue's count.
+- **2026-12-07:** 43 of the day's 49 `Unhandled exception` records are this route, all from the Development backend, with the same shape as before: `OperationCanceledException: Command execution canceled. Underlying process (git.exe#…) was forcefully terminated` from CliWrap in `GitConfigReader.ReadGlobalAsync` (`GitConfigReader.cs:50`) → `GitIdentityService.GetIdentityAsync` → `SystemController.GetIdentityAsync`. The request was cancelled (client navigated away or reloaded) and the cancellation surfaces as a 500 envelope instead of being treated as a client abort. Resolution items 1–2 above still apply; no code change yet.

@@ -1,6 +1,6 @@
 # RCA: Apiker Scheduled Reimport Fails With HTTP 418
 
-**Period:** 2026-12-01 (first recorded) → 2026-12-03 (recurring)
+**Period:** 2026-12-01 (first recorded) → 2026-12-08 (recurring)
 **Severity:** Medium — the scheduled reimport never succeeds, so imported modules are never refreshed
 **Status:** Open
 **Scope:** Every backend process on this machine that loads the Apiker scheduler, across several workspaces. Identifiers are reduced to a spec-source id.
@@ -26,6 +26,15 @@ System.InvalidOperationException: fetch failed with HTTP 418
 | 2026-12-01 | 3 (21:04, 23:05) |
 | 2026-12-02 | 5 (07:34, 22:07, 23:08 among them) |
 | 2026-12-03, morning | 4 (06:22, 07:22, …) |
+| 2026-12-06 | ~40 |
+| 2026-12-07, full day | 24 |
+| 2026-12-08, full day so far | 11 (2 × HTTP 418, the rest a new shape, below) |
+| 2026-12-09, to ~16:20 | **11** (all `HttpRequestException` / `SocketException (10061)` connection refused against the same loopback spec source `spec-aeab90706f8e`; no 418 on this day) |
+
+### 2026-12-07 / 12-08 update
+
+- The 418 now also comes from a **second spec source** (`spec-b500ff2e699b`) and from a manual `POST /api/apiker/spec-sources/{id}/refresh`, not only from the scheduler. So the refusal is not specific to `spec-3ca1034e5758`.
+- **New shape on 2026-12-08:** `HttpRequestException` / `SocketException (10061)` "actively refused" against a **loopback** URL for spec source `spec-aeab90706f8e`, from the Development backend. That is a local spec server that is not running, not a remote refusal. It shares the template and the missing backoff, but its fix is configuration (start the local server or disable that schedule), not the 418 investigation.
 
 ## Root cause
 
