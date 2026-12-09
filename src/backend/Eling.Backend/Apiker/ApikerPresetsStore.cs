@@ -17,6 +17,30 @@ public static class ApikerPresetsStore
         lock (Gate) return Load(directory);
     }
 
+    /// <summary>Changes whenever presets.json does, whichever process wrote it.</summary>
+    public static string ChangeToken(string directory)
+    {
+        lock (Gate)
+        {
+            var info = new FileInfo(PathFor(directory));
+            return info.Exists ? $"{info.LastWriteTimeUtc.Ticks}:{info.Length}" : "";
+        }
+    }
+
+    /// <summary>
+    /// The preset a run names: an exact id first, then a case-insensitive name,
+    /// newest first when several share it. Only presets of the request count.
+    /// </summary>
+    public static ApikerPreset? Find(IReadOnlyList<ApikerPreset> presets, string requestId, string key)
+    {
+        var ofRequest = presets.Where(p => p.RequestId == requestId).ToList();
+        return ofRequest.FirstOrDefault(p => p.Id == key)
+            ?? ofRequest
+                .Where(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.CreatedAt)
+                .FirstOrDefault();
+    }
+
     public static IReadOnlyList<ApikerPreset> Add(string directory, string requestId, string name, string inputs, DateTimeOffset now)
     {
         lock (Gate)

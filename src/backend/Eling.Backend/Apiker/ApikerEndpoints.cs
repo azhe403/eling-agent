@@ -37,6 +37,7 @@ public static class ApikerEndpoints
             var approvals = ApikerApprovalStore.For(store.StorageDirectory);
             var last = store.ChangeToken();
             var lastApprovals = approvals.ChangeToken();
+            var lastPresets = ApikerPresetsStore.ChangeToken(store.StorageDirectory);
             var idle = 0;
             try
             {
@@ -60,6 +61,15 @@ public static class ApikerEndpoints
                     else if (++idle % 15 == 0)
                     {
                         await context.Response.WriteAsync(": keepalive\n\n", ct);
+                    }
+                    // Presets live in their own file: a preset saved by another window
+                    // or an agent must refresh the page's tree too.
+                    var nowPresets = ApikerPresetsStore.ChangeToken(store.StorageDirectory);
+                    if (nowPresets != lastPresets)
+                    {
+                        lastPresets = nowPresets;
+                        idle = 0;
+                        await context.Response.WriteAsync("data: changed\n\n", ct);
                     }
                     await context.Response.Body.FlushAsync(ct);
                 }
@@ -496,25 +506,43 @@ public static class ApikerEndpoints
     private static bool IsTokenCharacter(char c) =>
         char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c);
 
+    // A 3.x document names its base URLs in servers; a 2.0 document splits it
+    // into schemes, host and basePath.
     private static List<ApikerEnvironment> Seed(string json, string moduleId, DateTimeOffset now)
     {
         var envs = new List<ApikerEnvironment>();
         var root = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
-        if (root?["servers"] is not System.Text.Json.Nodes.JsonArray servers) return envs;
-        var index = 1;
-        foreach (var node in servers)
+        if (root?["servers"] is System.Text.Json.Nodes.JsonArray servers)
         {
-            if (node is not System.Text.Json.Nodes.JsonObject server) continue;
-            var url = server["url"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(url) ||
-                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("http" or "https")) continue;
-            var name = server["description"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(name)) name = $"env-{index}";
-            envs.Add(new ApikerEnvironment(
-                "env-" + Guid.NewGuid().ToString("N")[..12], moduleId,
-                name, url, [], envs.Count == 0, now, now));
-            index++;
+            var index = 1;
+            foreach (var node in servers)
+            {
+                if (node is not System.Text.Json.Nodes.JsonObject server) continue;
+                var url = server["url"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(url) ||
+                    !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                    uri.Scheme is not ("http" or "https")) continue;
+                var name = server["description"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(name)) name = $"env-{index}";
+                envs.Add(new ApikerEnvironment(
+                    "env-" + Guid.NewGuid().ToString("N")[..12], moduleId,
+                    name, url, [], envs.Count == 0, now, now));
+                index++;
+            }
+        }
+
+        if (envs.Count == 0 && root?["host"]?.GetValue<string>() is { Length: > 0 } host)
+        {
+            var scheme = (root["schemes"] as System.Text.Json.Nodes.JsonArray)?
+                .Select((s) => s?.GetValue<string>())
+                .FirstOrDefault((s) => s is "http" or "https") ?? "http";
+            var basePath = root["basePath"]?.GetValue<string>()?.TrimEnd('/') ?? "";
+            if (basePath.Length > 0 && !basePath.StartsWith('/')) basePath = "/" + basePath;
+            var url = $"{scheme}://{host}{basePath}";
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+                envs.Add(new ApikerEnvironment(
+                    "env-" + Guid.NewGuid().ToString("N")[..12], moduleId,
+                    "env-1", url, [], true, now, now));
         }
         return envs;
     }

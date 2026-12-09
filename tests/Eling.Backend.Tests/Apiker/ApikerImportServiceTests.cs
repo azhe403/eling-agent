@@ -159,7 +159,7 @@ public sealed class ApikerImportServiceTests : IDisposable
 
         var result = await ApikerImportService.RefreshAsync(
             Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance,
-            Client(HttpStatusCode.OK, """{ "swagger": "2.0" }"""));
+            Client(HttpStatusCode.OK, """{ "swagger": "1.2" }"""));
 
         Assert.Contains("unsupported_version", result.Error);
         Assert.Single(Store.GetSnapshot().Requests);

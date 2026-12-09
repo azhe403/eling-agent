@@ -175,6 +175,53 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ImportOpenApi_Swagger20_SeedsEnvironmentFromHost()
+    {
+        var module = await CreateModule("LegacyModule", null);
+        const string json = """
+            {
+              "swagger": "2.0",
+              "info": { "title": "Legacy", "version": "1.0" },
+              "host": "api.example.com",
+              "basePath": "/v1",
+              "schemes": ["https"],
+              "paths": { "/ping": { "get": { "operationId": "legacyPing" } } }
+            }
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("legacy-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "swagger.json");
+
+        var response = await _client!.PostAsync($"/api/apiker/modules/{module.Id}/import/openapi", form);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var envs = await _client.GetFromJsonAsync<List<ApikerEnvironment>>($"/api/apiker/modules/{module.Id}/environments", WebJson);
+        var env = Assert.Single(envs!);
+        Assert.Equal("https://api.example.com/v1", env.BaseUrl);
+        Assert.True(env.IsDefault);
+    }
+
+    [Fact]
+    public async Task ImportOpenApi_Swagger20WithoutHost_SeedsNoEnvironment()
+    {
+        var module = await CreateModule("LegacyNoHost", null);
+        const string json = """{ "swagger": "2.0", "paths": { "/ping": { "get": { "operationId": "ping" } } } }""";
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("no-host-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "swagger.json");
+
+        var response = await _client!.PostAsync($"/api/apiker/modules/{module.Id}/import/openapi", form);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var envs = await _client.GetFromJsonAsync<List<ApikerEnvironment>>($"/api/apiker/modules/{module.Id}/environments", WebJson);
+        Assert.Empty(envs!);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",

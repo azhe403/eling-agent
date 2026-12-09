@@ -25,12 +25,20 @@ public static class ApikerOpenApiImporter
 
             var root = JsonNode.Parse(json) as JsonObject
                 ?? throw Failure("invalid_spec", "the OpenAPI document is not a JSON object");
-            if (root["swagger"] is not null)
-                throw Failure("unsupported_version", "Swagger 2.0 documents are not supported");
-
-            var version = root["openapi"]?.GetValue<string>();
-            if (string.IsNullOrWhiteSpace(version) || !version.StartsWith("3.", StringComparison.Ordinal))
-                throw Failure("not_openapi_document", "the document has no OpenAPI 3.x version field");
+            // Swagger 2.0 shares enough shape with OpenAPI 3.x for this projection;
+            // any other Swagger version is refused by name.
+            if (root["swagger"] is JsonNode swagger)
+            {
+                var swaggerVersion = swagger.GetValue<string>();
+                if (swaggerVersion != "2.0")
+                    throw Failure("unsupported_version", $"Swagger {swaggerVersion} documents are not supported");
+            }
+            else
+            {
+                var version = root["openapi"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(version) || !version.StartsWith("3.", StringComparison.Ordinal))
+                    throw Failure("not_openapi_document", "the document has no OpenAPI 3.x version field");
+            }
 
             var info = root["info"] as JsonObject;
             var title = info?["title"]?.GetValue<string>();
@@ -54,7 +62,7 @@ public static class ApikerOpenApiImporter
                         var step = new ApikerHttpStep(
                             "http",
                             method.ToUpperInvariant(),
-                            PathWithQuery(pathEntry.Key, operation),
+                            PathWithQuery(pathEntry.Key, pathItem, operation),
                             [],
                             ExampleBody(operation));
                         requests.Add(new ApikerImportedRequest(name, operationId, step, Folder(operation)));
@@ -116,28 +124,52 @@ public static class ApikerOpenApiImporter
         return [.. requests.OrderBy(r => r.Folder is not null && rank.TryGetValue(r.Folder, out var at) ? at : int.MaxValue)];
     }
 
-    private static string PathWithQuery(string path, JsonObject operation)
+    // Path-level parameters apply to every operation under them, so they are
+    // merged before the placeholders are built. OpenAPI 3.x and Swagger 2.0
+    // declare query parameters the same way.
+    private static string PathWithQuery(string path, JsonObject pathItem, JsonObject operation)
     {
-        if (operation["parameters"] is not JsonArray parameters) return path;
         var query = new List<string>();
-        foreach (var node in parameters)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var source in new[] { pathItem["parameters"], operation["parameters"] })
         {
-            if (node is not JsonObject parameter) continue;
-            if (!string.Equals(parameter["in"]?.GetValue<string>(), "query", StringComparison.Ordinal)) continue;
-            var name = parameter["name"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(name)) query.Add($"{name}={{{{{name}}}}}");
+            if (source is not JsonArray parameters) continue;
+            foreach (var node in parameters)
+            {
+                if (node is not JsonObject parameter) continue;
+                if (!string.Equals(parameter["in"]?.GetValue<string>(), "query", StringComparison.Ordinal)) continue;
+                var name = parameter["name"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(name) && seen.Add(name)) query.Add($"{name}={{{{{name}}}}}");
+            }
         }
         return query.Count == 0 ? path : $"{path}?{string.Join('&', query)}";
     }
 
     private static string? ExampleBody(JsonObject operation)
     {
-        if (operation["requestBody"] is not JsonObject body) return null;
-        if (body["content"] is not JsonObject content) return null;
-        foreach (var media in content)
+        if (operation["requestBody"] is JsonObject body)
         {
-            if (media.Value is JsonObject value && value["example"] is JsonNode example)
+            if (body["content"] is not JsonObject content) return null;
+            foreach (var media in content)
+            {
+                if (media.Value is JsonObject value && value["example"] is JsonNode example)
+                    return example.ToJsonString();
+            }
+            return null;
+        }
+        // Swagger 2.0 keeps the request body in a parameter with "in": "body".
+        if (operation["parameters"] is not JsonArray parameters) return null;
+        foreach (var node in parameters)
+        {
+            if (node is not JsonObject parameter) continue;
+            if (!string.Equals(parameter["in"]?.GetValue<string>(), "body", StringComparison.Ordinal)) continue;
+            if (parameter["x-example"] is JsonNode xExample)
+                return xExample is JsonValue value && value.TryGetValue<string>(out var text)
+                    ? text
+                    : xExample.ToJsonString();
+            if (parameter["schema"] is JsonObject schema && schema["example"] is JsonNode example)
                 return example.ToJsonString();
+            return null;
         }
         return null;
     }

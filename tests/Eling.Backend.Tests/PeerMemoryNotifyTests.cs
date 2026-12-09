@@ -194,7 +194,11 @@ public sealed class PeerMemoryNotifyTests : IAsyncLifetime, IDisposable
                            "SSE stream ended before the expected event arrived.");
 
             if (line == expected) return line;
-            if (line.Length == 0 || line == ": ping" || line == "data: runtimes") continue;
+            // Keep-alive pings, separators and topics other than the coordinator
+            // are noise here: a memory save also appends to the audit trail,
+            // whose watcher broadcasts on the same stream.
+            if (line.Length == 0 || line == ": ping" || line == "data: runtimes"
+                || line == "data: audit:changes" || line == "data: audit:access") continue;
 
             throw new InvalidOperationException(
                 $"Unexpected SSE event '{line}' while waiting for '{expected}'.");

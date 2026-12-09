@@ -21,12 +21,13 @@ public sealed class ApikerRunTool
         _apikerGate = new ApikerApprovalGate(ApikerApprovalStore.For(apikerStore.StorageDirectory), ApikerAutoAllowStore.For(apikerStore.StorageDirectory));
     }
 
-    [McpServerTool(Name = "apiker_run"), Description("Execute a named Apiker item and return the HTTP outcome. Supply only business inputs: optional body, query parameters and variables. The stored request, its environment and its header values are applied internally and never returned. Methods other than GET, HEAD and OPTIONS need a reason and a person's approval in the dashboard.")]
+    [McpServerTool(Name = "apiker_run"), Description("Execute a named Apiker item and return the HTTP outcome. Supply only business inputs: optional body, query parameters, variables, or a saved preset. The stored request, its environment and its header values are applied internally and never returned. Methods other than GET, HEAD and OPTIONS need a reason and a person's approval in the dashboard.")]
     public async Task<ApikerRunResult> RunAsync(
         [Description("Request id. Takes precedence over moduleId + name.")] string? requestId = null,
         [Description("Module id, used with name.")] string? moduleId = null,
         [Description("Request name within the module.")] string? name = null,
         [Description("Environment name, otherwise the module or ancestor default.")] string? env = null,
+        [Description("Preset name or id of this request; its inputs fill this call as defaults and explicit arguments win.")] string? preset = null,
         [Description("Replace the stored body for this call only.")] string? body = null,
         [Description("Query parameters for this call.")] Dictionary<string, string>? query = null,
         [Description("Values for {name} path parameters and {{name}} placeholders in the stored request.")] Dictionary<string, string>? variables = null,
@@ -49,6 +50,18 @@ public sealed class ApikerRunTool
         if (request is null)
             return new ApikerRunResult(false, 0, "", new Dictionary<string, string>(), null, false, false,
                 0, false, "request not found", "not_found");
+
+        if (preset is not null)
+        {
+            var outcome = ApikerRunPreset.Resolve(
+                ApikerPresetsStore.All(_jsonApikerStore.StorageDirectory), request.Id, preset, query, variables, body);
+            if (outcome.Values is null)
+                return new ApikerRunResult(false, 0, "", new Dictionary<string, string>(), null, false, false,
+                    0, false, outcome.Error, outcome.ErrorCode);
+            query = outcome.Values.Query.Count == 0 ? null : new Dictionary<string, string>(outcome.Values.Query);
+            variables = outcome.Values.Variables.Count == 0 ? null : new Dictionary<string, string>(outcome.Values.Variables);
+            body = outcome.Values.Body;
+        }
 
         var resolved = ApikerRequestResolver.Resolve(snapshot, request, env, query, body, variables);
         if (ApikerApprovalGate.NeedsApproval(resolved.Method))

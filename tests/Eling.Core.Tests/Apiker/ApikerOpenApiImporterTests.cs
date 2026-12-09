@@ -69,12 +69,74 @@ public class ApikerOpenApiImporterTests
         Assert.Equal("{\"a\":1}", Assert.Single(result.Requests, r => r.Name == "createUser").Step.Body);
     }
 
-    [Fact]
-    public void SwaggerDocument_ThrowsUnsupportedVersion()
+    private const string Swagger20 = """
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => ApikerOpenApiImporter.Import("{\"swagger\":\"2.0\"}"));
+      "swagger": "2.0",
+      "info": { "title": "Legacy", "version": "1.0" },
+      "host": "api.example.com",
+      "basePath": "/v1",
+      "schemes": ["https"],
+      "tags": [{ "name": "Orders" }],
+      "paths": {
+        "/orders": {
+          "parameters": [{ "name": "tenant", "in": "query" }],
+          "get": { "operationId": "listOrders", "tags": ["Orders"], "parameters": [{ "name": "page", "in": "query" }] },
+          "post": { "operationId": "createOrder", "tags": ["Orders"], "parameters": [
+            { "name": "body", "in": "body", "schema": { "example": { "a": 1 } } }
+          ] }
+        }
+      }
+    }
+    """;
+
+    [Fact]
+    public void Swagger20_ProjectsOperations()
+    {
+        var result = ApikerOpenApiImporter.Import(Swagger20);
+
+        Assert.Equal("Legacy", result.Title);
+        Assert.Equal(2, result.Requests.Count);
+        Assert.All(result.Requests, r => Assert.Equal("Orders", r.Folder));
+    }
+
+    [Fact]
+    public void Swagger20_PathAndOperationQueryParameters_BecomePlaceholders()
+    {
+        var result = ApikerOpenApiImporter.Import(Swagger20);
+
+        Assert.Equal("/orders?tenant={{tenant}}&page={{page}}",
+            Assert.Single(result.Requests, r => r.Name == "listOrders").Step.PathOrUrl);
+    }
+
+    [Fact]
+    public void Swagger20_BodyParameterExample_SeedsStepBody()
+    {
+        var result = ApikerOpenApiImporter.Import(Swagger20);
+
+        Assert.Equal("{\"a\":1}", Assert.Single(result.Requests, r => r.Name == "createOrder").Step.Body);
+    }
+
+    [Fact]
+    public void Swagger20_XExample_WinsOverSchemaExample()
+    {
+        const string spec = """
+        { "swagger": "2.0", "paths": { "/x": { "post": { "parameters": [
+          { "name": "body", "in": "body", "x-example": "{\"b\":2}", "schema": { "example": { "a": 1 } } }
+        ] } } } }
+        """;
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        Assert.Equal("{\"b\":2}", Assert.Single(result.Requests).Step.Body);
+    }
+
+    [Fact]
+    public void Swagger12Document_ThrowsUnsupportedVersion()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => ApikerOpenApiImporter.Import("{\"swagger\":\"1.2\"}"));
 
         Assert.Contains("unsupported_version", ex.Message);
+        Assert.Contains("1.2", ex.Message);
     }
 
     [Fact]

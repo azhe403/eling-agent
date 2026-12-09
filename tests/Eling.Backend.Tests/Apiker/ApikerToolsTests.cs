@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Eling.Backend.Apiker;
+using Eling.Backend.Mcp;
 using Eling.Backend.Mcp.Tools;
 using Eling.Backend.Tools;
 using Eling.Core.Apiker;
@@ -24,11 +25,84 @@ public sealed class ApikerToolsTests : IDisposable
     }
 
     [Fact]
-    public void ToolCatalog_ContainsAllFiveApikerTools_InApikerGroup()
+    public void ToolCatalog_ContainsAllEightApikerTools_InApikerGroup()
     {
         Assert.Equal(
-            new[] { "apiker_modules", "apiker_requests", "apiker_specs", "apiker_run", "apiker_import_curl" },
+            new[] { "apiker_modules", "apiker_requests", "apiker_specs", "apiker_run", "apiker_import_curl", "apiker_presets", "apiker_save_preset", "apiker_delete_preset" },
             ToolCatalog.MembersOf(ToolCatalog.ApikerGroup));
+    }
+
+    [Fact]
+    public async Task Presets_ReturnsIdsAndNamesOnly()
+    {
+        var store = Store;
+        ApikerPresetsStore.Add(store.StorageDirectory, "r1", "prod", "{\"query\":{\"secret\":\"TOP-SECRET\"}}", Stamp);
+
+        var items = await new ApikerPresetsTool(store).PresetsAsync();
+
+        var item = Assert.Single(items);
+        Assert.Equal("r1", item.RequestId);
+        Assert.Equal("prod", item.Name);
+        Assert.DoesNotContain("TOP-SECRET", JsonSerializer.Serialize(item));
+    }
+
+    [Fact]
+    public async Task SavePreset_CreatesThenUpdatesById()
+    {
+        var store = Store;
+        store.Update(current => current with
+        {
+            Modules = [new ApikerModule("m1", "Users", null, null, 0, Stamp, Stamp)],
+            Requests = [new ApikerRequest("r1", "m1", "getUsers",
+                [new ApikerHttpStep("http", "GET", "https://api.example.com/x", [], null)],
+                "manual", null, null, Stamp, Stamp)],
+        });
+        var tool = new ApikerSavePresetTool(store);
+
+        var created = await tool.SaveAsync("r1", "prod", "{\"query\":{\"a\":\"1\"}}");
+        Assert.True(created.Ok);
+        var updated = await tool.SaveAsync("r1", "prod-2", "{\"query\":{\"a\":\"2\"}}", created.Id);
+
+        Assert.True(updated.Ok);
+        var preset = Assert.Single(ApikerPresetsStore.All(store.StorageDirectory));
+        Assert.Equal("prod-2", preset.Name);
+        Assert.Contains("\"a\":\"2\"", preset.Inputs);
+    }
+
+    [Fact]
+    public async Task SavePreset_UnknownRequest_ReturnsError()
+    {
+        var result = await new ApikerSavePresetTool(Store).SaveAsync("nope", "prod", "{}");
+
+        Assert.False(result.Ok);
+        Assert.Contains("request not found", result.Error);
+    }
+
+    [Fact]
+    public async Task SavePreset_ScratchEntryId_IsAccepted()
+    {
+        var store = Store;
+        store.Update(current => current with
+        {
+            ScratchEntries = [new ApikerScratchEntry("s1", "lint", [], [], Stamp, Stamp)],
+        });
+
+        var result = await new ApikerSavePresetTool(store).SaveAsync("s1", "prod", "{}");
+
+        Assert.True(result.Ok);
+        Assert.Equal("s1", Assert.Single(ApikerPresetsStore.All(store.StorageDirectory)).RequestId);
+    }
+
+    [Fact]
+    public async Task DeletePreset_RemovesIt()
+    {
+        var store = Store;
+        var preset = Assert.Single(ApikerPresetsStore.Add(store.StorageDirectory, "r1", "prod", "{}", Stamp));
+
+        var result = await new ApikerDeletePresetTool(store).DeleteAsync(preset.Id);
+
+        Assert.True(result.Ok);
+        Assert.Empty(ApikerPresetsStore.All(store.StorageDirectory));
     }
 
     [Fact]
@@ -101,6 +175,60 @@ public sealed class ApikerToolsTests : IDisposable
 
         Assert.DoesNotContain("TOP-SECRET", json);
         Assert.DoesNotContain("api.example.com", json);
+    }
+
+    [Fact]
+    public void ServerInstructions_MentionEveryApikerTool()
+    {
+        foreach (var tool in ToolCatalog.MembersOf(ToolCatalog.ApikerGroup))
+            Assert.Contains(tool, ServerInstructions.Default, StringComparison.Ordinal);
+        Assert.Contains("`preset`", ServerInstructions.Default, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FindPreset_IdBeatsName_AndNewestNameWins()
+    {
+        var old = new ApikerPreset("p1", "r1", "prod", "{}", Stamp, Stamp);
+        var newest = new ApikerPreset("p2", "r1", "prod", "{}", Stamp.AddMinutes(1), Stamp.AddMinutes(1));
+        var other = new ApikerPreset("p3", "r2", "prod", "{}", Stamp, Stamp);
+        var all = new[] { old, newest, other };
+
+        Assert.Equal("p1", ApikerPresetsStore.Find(all, "r1", "p1")?.Id);
+        Assert.Equal("p2", ApikerPresetsStore.Find(all, "r1", "prod")?.Id);
+        Assert.Null(ApikerPresetsStore.Find(all, "r1", "missing"));
+    }
+
+    [Fact]
+    public void ResolveRunPreset_Unknown_ReturnsCodedError()
+    {
+        var outcome = ApikerRunPreset.Resolve([], "r1", "prod", null, null, null);
+
+        Assert.Null(outcome.Values);
+        Assert.Equal("preset_not_found", outcome.ErrorCode);
+    }
+
+    [Fact]
+    public void ResolveRunPreset_MergesInputsAsDefaults()
+    {
+        var preset = new ApikerPreset("p1", "r1", "prod",
+            "{\"query\":{\"page\":\"2\"},\"body\":\"{\\\"x\\\":1}\"}", Stamp, Stamp);
+
+        var outcome = ApikerRunPreset.Resolve([preset], "r1", "prod",
+            new Dictionary<string, string> { ["page"] = "9" }, null, null);
+
+        Assert.Null(outcome.ErrorCode);
+        Assert.Equal("9", outcome.Values!.Query["page"]);
+        Assert.Equal("{\"x\":1}", outcome.Values.Body);
+    }
+
+    [Fact]
+    public void ResolveRunPreset_UnreadableInputs_ReturnsCodedError()
+    {
+        var preset = new ApikerPreset("p1", "r1", "prod", "not json", Stamp, Stamp);
+
+        var outcome = ApikerRunPreset.Resolve([preset], "r1", "prod", null, null, null);
+
+        Assert.Equal("invalid_preset", outcome.ErrorCode);
     }
 
     public void Dispose()

@@ -96,8 +96,11 @@ public static class ToolCatalog
         new("apiker_modules", ApikerGroup, "List Apiker module ids and names as a tree (no contents)."),
         new("apiker_requests", ApikerGroup, "List request ids and names in a module or the Scratchpad."),
         new("apiker_specs", ApikerGroup, "List imported spec ids, names and schedule status (no values)."),
-        new("apiker_run", ApikerGroup, "Execute a named Apiker item with optional body, query and variables."),
+        new("apiker_run", ApikerGroup, "Execute a named Apiker item with optional body, query, variables or a preset."),
         new("apiker_import_curl", ApikerGroup, "Parse a curl command and save it in the Scratchpad."),
+        new("apiker_presets", ApikerGroup, "List Apiker preset ids, request ids and names (no inputs)."),
+        new("apiker_save_preset", ApikerGroup, "Create or update a named preset for a request's inputs."),
+        new("apiker_delete_preset", ApikerGroup, "Delete an Apiker preset by id."),
     }.AsReadOnly();
 
     public static bool Exists(string toolName)
