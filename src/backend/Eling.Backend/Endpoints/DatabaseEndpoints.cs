@@ -83,7 +83,10 @@ public static class DatabaseEndpoints
                     connStr,
                     req.Environment,
                     req.AllowAgentMutations,
-                    req.RequireApprovalForMutations);
+                    req.RequireApprovalForMutations,
+                    req.AllowRedisSet,
+                    req.AllowRedisExpire,
+                    req.AllowRedisDelete);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -114,6 +117,9 @@ public static class DatabaseEndpoints
             var env = req.Environment ?? existing.Environment;
             var allow = req.AllowAgentMutations ?? existing.AllowAgentMutations;
             var require = req.RequireApprovalForMutations ?? existing.RequireApprovalForMutations;
+            var allowRedisSet = req.AllowRedisSet ?? existing.AllowRedisSet;
+            var allowRedisExpire = req.AllowRedisExpire ?? existing.AllowRedisExpire;
+            var allowRedisDelete = req.AllowRedisDelete ?? existing.AllowRedisDelete;
 
             try
             {
@@ -124,7 +130,10 @@ public static class DatabaseEndpoints
                     Environment = env,
                     ConnectionString = connStr,
                     AllowAgentMutations = allow,
-                    RequireApprovalForMutations = require
+                    RequireApprovalForMutations = require,
+                    AllowRedisSet = allowRedisSet,
+                    AllowRedisExpire = allowRedisExpire,
+                    AllowRedisDelete = allowRedisDelete
                 };
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
@@ -1008,7 +1017,10 @@ public static class DatabaseEndpoints
         c.CreatedAt,
         c.LastConnectedAt,
         ToDetails(c),
-        DatabaseConnectionStringFactory.IsServerLevel(c));
+        DatabaseConnectionStringFactory.IsServerLevel(c),
+        c.AllowRedisSet,
+        c.AllowRedisExpire,
+        c.AllowRedisDelete);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

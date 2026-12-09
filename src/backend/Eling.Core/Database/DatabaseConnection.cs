@@ -11,7 +11,10 @@ public sealed record DatabaseConnection(
     bool AllowAgentMutations,
     bool RequireApprovalForMutations,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LastConnectedAt)
+    DateTimeOffset? LastConnectedAt,
+    bool AllowRedisSet = false,
+    bool AllowRedisExpire = false,
+    bool AllowRedisDelete = false)
 {
     public static DatabaseConnection Create(
         string name,
@@ -20,6 +23,9 @@ public sealed record DatabaseConnection(
         DatabaseEnvironment environment,
         bool allowAgentMutations = false,
         bool requireApprovalForMutations = true,
+        bool allowRedisSet = false,
+        bool allowRedisExpire = false,
+        bool allowRedisDelete = false,
         DateTimeOffset? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -53,6 +59,9 @@ public sealed record DatabaseConnection(
             allowAgentMutations,
             requireApprovalForMutations,
             createdAt ?? DateTimeOffset.UtcNow,
-            null);
+            null,
+            allowRedisSet,
+            allowRedisExpire,
+            allowRedisDelete);
     }
 }

@@ -40,6 +40,10 @@ public static class DatabaseAuditActions
 
     public const string RedisPrefixDelete = "redis_prefix_delete";
 
+    public const string RedisSet = "redis_set";
+
+    public const string RedisExpire = "redis_expire";
+
     public const string EsIndices = "es_indices";
 
     public const string EsMapping = "es_mapping";

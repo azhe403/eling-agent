@@ -12,6 +12,7 @@ using Eling.Backend.Mcp;
 using Eling.Backend.Services;
 using Eling.Backend.Updates;
 using Eling.Core;
+using Eling.Core.Approval;
 using Eling.Core.Codebase;
 using Eling.Core.Database;
 using Eling.Core.Database.SqlFiles;
@@ -148,6 +149,18 @@ public static class DashboardServices
         services.AddSingleton<IDatabaseConnectionStore>(sp => new JsonDatabaseConnectionStore(
             Path.Combine(globalAgentDir, "databases.json"),
             sp.GetRequiredService<ILogger<JsonDatabaseConnectionStore>>()));
+
+        // The shared approval queue, like the database registry above: one file
+        // in the central Eling directory that every eling process on this
+        // machine reads and writes. The gate is the waiting half the MCP tools
+        // call; the dashboard host serves the queue's REST routes and resolves
+        // both, so both are registered here (and in the MCP host).
+        services.AddSingleton<IToolApprovalStore>(_ => new ToolApprovalStore(
+            globalAgentDir,
+            TimeProvider.System));
+        services.AddSingleton<IToolApprovalGate>(sp => new ToolApprovalGate(
+            sp.GetRequiredService<IToolApprovalStore>(),
+            TimeProvider.System));
 
         services.AddSingleton<IDatabaseReadCache>(sp => new JsonDatabaseReadCache(
             globalAgentDir,

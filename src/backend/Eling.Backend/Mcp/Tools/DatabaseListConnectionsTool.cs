@@ -46,7 +46,10 @@ public sealed class DatabaseListConnectionsTool
             c.RequireApprovalForMutations,
             c.CreatedAt,
             c.LastConnectedAt,
-            Details: null)).ToList();
+            Details: null,
+            AllowRedisSet: c.AllowRedisSet,
+            AllowRedisExpire: c.AllowRedisExpire,
+            AllowRedisDelete: c.AllowRedisDelete)).ToList();
 
         var unimported = new List<McpDetectedCandidate>();
         if (_scanner is not null)

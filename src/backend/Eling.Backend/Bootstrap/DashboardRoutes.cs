@@ -95,6 +95,7 @@ public static class DashboardRoutes
         app.MapDatabaseEndpoints();
         app.MapSqlFileRoutes();
         app.MapDatabaseKeyEndpoints();
+        app.MapToolApprovalEndpoints();
         // The ES routes live in their own file to keep it reviewable; the URL
         // shape is the same /api/databases/{id}/es/... either way.
         app.MapDatabaseElasticsearchEndpoints();

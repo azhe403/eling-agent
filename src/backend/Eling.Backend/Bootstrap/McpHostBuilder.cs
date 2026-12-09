@@ -1,7 +1,10 @@
+using Eling.Backend.Approval;
 using Eling.Backend.Database;
 using Eling.Backend.Mcp;
 using Eling.Backend.Services;
 using Eling.Core;
+using Eling.Core.Approval;
+using Eling.Core.Audit;
 using Eling.Core.Database;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
@@ -115,6 +118,28 @@ public static class McpHostBuilder
                 sp.GetRequiredService<IRedisConnectionPool>(),
                 sp.GetRequiredService<IRedisReadCache>(),
                 sp.GetRequiredService<ILogger<RedisKeyReadService>>()));
+            // The mutation pipeline's command seam: the same pool and standalone
+            // refusal as the read service, but only one exact key per command.
+            services.AddSingleton<IRedisCommandRunner>(sp => new StackExchangeRedisCommandRunner(
+                sp.GetRequiredService<IRedisConnectionPool>()));
+            // Redis mutations ask the same shared approval queue as every other
+            // tool family: the adapter files the Redis request and maps the
+            // answer back, so a grant or a person's decision behaves identically
+            // for Redis and SQL connections.
+            services.AddSingleton<IRedisApprovalGate>(sp => new SharedRedisApprovalGate(
+                sp.GetRequiredService<IToolApprovalGate>(),
+                TimeProvider.System));
+            // The mutation pipeline behind redis_set/redis_expire/redis_delete:
+            // guards, per-operation permission, approval, command, cache
+            // eviction and audit in one place, so the tools stay thin.
+            services.AddSingleton<IRedisKeyMutationService>(sp => new RedisKeyMutationService(
+                sp.GetRequiredService<IRedisCommandRunner>(),
+                sp.GetRequiredService<IRedisApprovalGate>(),
+                sp.GetRequiredService<IRedisReadCache>(),
+                sp.GetRequiredService<IDatabaseConnectionStore>(),
+                sp.GetRequiredService<IRedisKeyReadService>(),
+                sp.GetRequiredService<IAuditLogger>(),
+                sp.GetService<ILogger<RedisKeyMutationService>>()));
             // ES: same shape as HTTP host (curated/peer hosts serve the MCP
             // tools too). No read cache — cluster data is never cached in v1.
             services.AddSingleton<IElasticsearchClientCache>(sp =>
@@ -138,6 +163,17 @@ public static class McpHostBuilder
                     effectiveContext.Chain.Cwd),
                 sp.GetRequiredService<ILogger<AppSettingsConnectionScanner>>()));
             services.AddSingleton<DatabaseConnectionImporter>();
+
+            // The shared approval queue: the same file and cross-process lock
+            // the dashboard host serves, so a request filed by an MCP tool
+            // shows up in the Approvals page and a person's decision reaches
+            // the waiting call.
+            services.AddSingleton<IToolApprovalStore>(_ => new ToolApprovalStore(
+                globalAgentDir,
+                TimeProvider.System));
+            services.AddSingleton<IToolApprovalGate>(sp => new ToolApprovalGate(
+                sp.GetRequiredService<IToolApprovalStore>(),
+                TimeProvider.System));
 
             services.AddSingleton(shared.Registry);
             services.AddSingleton(shared.Broadcaster);

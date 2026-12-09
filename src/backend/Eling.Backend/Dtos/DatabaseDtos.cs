@@ -13,7 +13,10 @@ public sealed record DatabaseConnectionView(
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastConnectedAt,
     DatabaseConnectionDetails? Details = null,
-    bool IsServerLevel = false);
+    bool IsServerLevel = false,
+    bool AllowRedisSet = false,
+    bool AllowRedisExpire = false,
+    bool AllowRedisDelete = false);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -33,6 +36,9 @@ public sealed record CreateDatabaseConnectionRequest(
     DatabaseEnvironment Environment,
     bool AllowAgentMutations,
     bool RequireApprovalForMutations,
+    bool AllowRedisSet = false,
+    bool AllowRedisExpire = false,
+    bool AllowRedisDelete = false,
     ManualConnectionFields? Manual = null);
 
 public sealed record UpdateDatabaseConnectionRequest(
@@ -41,6 +47,9 @@ public sealed record UpdateDatabaseConnectionRequest(
     string? ConnectionString,
     bool? AllowAgentMutations,
     bool? RequireApprovalForMutations,
+    bool? AllowRedisSet = null,
+    bool? AllowRedisExpire = null,
+    bool? AllowRedisDelete = null,
     ManualConnectionFields? Manual = null);
 
 /// <summary>
