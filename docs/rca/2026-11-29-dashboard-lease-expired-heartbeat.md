@@ -1,6 +1,6 @@
 # RCA: Dashboard Owner Lease Heartbeat Expired While Owner Alive
 
-**Date:** 2026-11-29 → 2026-12-03 (ongoing)
+**Date:** 2026-11-29 → 2026-12-09 (quiet from 12-09)
 **Severity:** Medium–High — a transient file error drops dashboard ownership; top WARN family on 2026-12-01
 **Status:** Open; heartbeat failure cause identified on 2026-12-01, not fixed
 **Scope:** This workspace (Development) and the shared Production log. Client-workspace identifiers are omitted.
@@ -169,4 +169,31 @@ Test-first, in `DashboardOwnerLeaseStore` plus its tests:
 
 Verification: `dotnet test --filter "FullyQualifiedName~DashboardLeaseConfigTests|FullyQualifiedName~DashboardOwnerLeaseTests"` → **47/47 passing**; the four new tests were red before the change. `DashboardLifecycleTests` (real spawned processes on the dashboard port) were **not** run: they are excluded from the pre-commit hook and would contend with the running backend.
 
-Still open: the 2026-12-03 dead-owner variant (a lease with no heartbeat loop at all) is not fixed by this. `RunHeartbeatAsync` still cancels owner mode on any non-cancellation exception, and the release still waits for the host to drain; both are tracked here as follow-ups.
+## Findings 2026-12-07 / 2026-12-08
+
+| Template | 12-07 full day | 12-08 to ~14:00 |
+|----------|----------------|-----------------|
+| `Still waiting for the dashboard owner lease on port {Port} ...` | **262** | **156** |
+| `... has an expired heartbeat but process {Pid} is still alive ...` | 16 | 0 |
+| `Dashboard owner heartbeat failed for lease {LeaseId}; stopping owner mode` | 9 (all `TimeoutException` on the 5 s gate) | 7 (all `TimeoutException` on the 5 s gate) |
+| `Dashboard owner lease {LeaseId} on port {Port} was not renewed; stopping owner mode` | — | 1 |
+| `Failed to acquire ...` (ERROR) | 0 | 0 |
+
+With Redis and database cached-schema at **0** on both days, this is now the **largest WARN family**: ~287 of 458 WARN on 12-07 and ~157 of 233 on 12-08.
+
+- The once-per-lease guard works: expired-heartbeat dropped from hundreds per day (12-01/02) to 16, and 0 on 12-08.
+- "Still waiting" is the follower's normal state (one record per waiting process per interval, `Waited` 00:10:00 → 01:00:00 against a live owner on the production port). It is volume, not a fault. Recommended fix item 4 (lower it to Information, or log only on holder change) is the remaining lever and is **not done**.
+- The 5 s gate-timeout variant of `heartbeat failed` still occurs (9 on 12-07), and each one stops owner mode: follow-up "tolerate transient errors in `RunHeartbeatAsync`" is still open.
+
+## Fix applied (2026-12-08)
+
+Test-first, in `HttpLoop` plus `DashboardOwnerLeaseTests`:
+
+1. **"Still waiting" is Information, not WARN.** `WaitForLeaseAsync` now delegates to `WaitForLeaseCoreAsync(..., reportEvery, ...)` (default every 5 min, unchanged) and logs the reminder at Information. This removes the largest WARN family of 12-07/12-08 (262 / 156) without losing the record.
+2. **A transient heartbeat failure inside the TTL keeps owner mode.** `RunHeartbeatAsync` catches a non-cancellation exception from `HeartbeatAsync` (gate timeout, file in use), logs it at Information, and retries on the next interval as long as *time since the last successful renewal + interval < TTL*. Only when that budget is spent does it log the existing WARN and cancel owner mode. `renewed == false` (lease gone or replaced) still stops owner mode at once.
+
+Tests: `WaitForLease_LiveHolder_ReportsStillWaitingAtInformationNotWarning` and `Heartbeat_TransientFailureInsideTtl_KeepsOwnerMode` were red before the change (Warning level; owner mode cancelled) and are green after; `Heartbeat_FailureWithNoTtlBudgetLeft_StopsOwnerModeWithWarning` guards the stop path. `DashboardOwnerLeaseTests` + `DashboardLeaseConfigTests` **50/50**. Full `Eling.Backend.Tests` without `DashboardLifecycleTests`: **1619/1620**; the one failure is a `DocsDirWatcherTests` timing assertion that moves between tests across reruns (unrelated flake). `DashboardLifecycleTests` were not run (real processes on the dashboard port).
+
+**2026-12-09 recheck:** `Still waiting` **0**, `heartbeat failed` **0**, `was not renewed` **0**, `expired heartbeat` **0** in the active log to ~16:20. All four lease WARN families vanished at once, which is consistent with the 12-08 change being deployed (or with no lease contention at all in that window). Since no gate-timeout WARN appears either, the transient-failure path cannot be evaluated from this day's log.
+
+Still open: release still waits for the host to drain, and the 2026-12-03 dead-owner variant (a lease with no heartbeat loop at all) is not fixed by this. `RunHeartbeatAsync` still cancels owner mode on any non-cancellation exception, and the release still waits for the host to drain; both are tracked here as follow-ups.

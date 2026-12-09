@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Eling.Backend.Apiker;
@@ -357,13 +358,39 @@ public static class HttpLoop
         ILogger logger)
     {
         var token = ownerCts.Token;
+        var ttl = TimeSpan.FromSeconds(lease.TtlSeconds);
+        var lastRenewed = Stopwatch.GetTimestamp();
         try
         {
             while (!token.IsCancellationRequested)
             {
                 await Task.Delay(interval, token);
-                var renewed = await store.HeartbeatAsync(
-                    lease.LeaseId, lease.ProcessId, lease.ProcessStartTicks, token);
+                bool renewed;
+                try
+                {
+                    renewed = await store.HeartbeatAsync(
+                        lease.LeaseId, lease.ProcessId, lease.ProcessStartTicks, token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // A transient failure (lease gate timeout, file in use) does not
+                    // mean the lease is lost: the record is still ours until its TTL
+                    // passes. Keep owner mode while the next attempt can still land
+                    // inside the TTL; give up only when that budget is spent.
+                    if (Stopwatch.GetElapsedTime(lastRenewed) + interval < ttl)
+                    {
+                        logger.LogInformation(
+                            ex,
+                            "Dashboard owner heartbeat for lease {LeaseId} failed transiently; retrying within the TTL",
+                            lease.LeaseId);
+                        continue;
+                    }
+
+                    logger.LogWarning(ex, "Dashboard owner heartbeat failed for lease {LeaseId}; stopping owner mode", lease.LeaseId);
+                    ownerCts.Cancel();
+                    return;
+                }
+
                 if (!renewed)
                 {
                     logger.LogWarning(
@@ -373,6 +400,7 @@ public static class HttpLoop
                     return;
                 }
 
+                lastRenewed = Stopwatch.GetTimestamp();
                 logger.LogDebug("Dashboard owner lease {LeaseId} renewed", lease.LeaseId);
             }
         }
@@ -387,14 +415,23 @@ public static class HttpLoop
         }
     }
 
-    private static async Task WaitForLeaseAsync(
+    private static Task WaitForLeaseAsync(
         int port,
         TimeSpan poll,
         ILogger logger,
         DashboardOwnerLeaseStore store,
         CancellationToken ct)
+        => WaitForLeaseCoreAsync(port, poll, TimeSpan.FromMinutes(5), logger, store, ct);
+
+    private static async Task WaitForLeaseCoreAsync(
+        int port,
+        TimeSpan poll,
+        TimeSpan reportEvery,
+        ILogger logger,
+        DashboardOwnerLeaseStore store,
+        CancellationToken ct)
     {
-        var nextWarnAt = TimeSpan.FromMinutes(5);
+        var nextWarnAt = reportEvery;
         var waited = TimeSpan.Zero;
 
         while (!ct.IsCancellationRequested)
@@ -431,10 +468,12 @@ public static class HttpLoop
             }
             else if (waited >= nextWarnAt)
             {
-                logger.LogWarning(
+                // Waiting behind a live owner is a follower's normal state; the
+                // periodic reminder is information, not a warning.
+                logger.LogInformation(
                     "Still waiting for the dashboard owner lease on port {Port} (holder PID {Pid}, lease {LeaseId}) after {Waited}",
                     port, lease!.ProcessId, lease!.LeaseId, waited);
-                nextWarnAt += TimeSpan.FromMinutes(5);
+                nextWarnAt += reportEvery;
             }
             else
             {

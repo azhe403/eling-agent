@@ -299,6 +299,102 @@ public sealed class DashboardOwnerLeaseTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitForLease_LiveHolder_ReportsStillWaitingAtInformationNotWarning()
+    {
+        // Waiting behind a live owner is a follower's normal state, not a fault.
+        var store = new DashboardOwnerLeaseStore(StorePath);
+        using var process = Process.GetCurrentProcess();
+        var now = DateTimeOffset.UtcNow;
+        Seed(new DashboardOwnerLease(
+            Ulid.NewUlid().ToString(), 4317, process.Id,
+            process.StartTime.ToUniversalTime().Ticks, now, now, 30));
+        var logger = new LevelCapturingLogger();
+        using var cts = new CancellationTokenSource();
+        var method = typeof(HttpLoop).GetMethod(
+            "WaitForLeaseCoreAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var wait = (Task)method.Invoke(
+            null,
+            [4317, TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(1), logger, store, cts.Token])!;
+
+        await Task.Delay(300);
+        cts.Cancel();
+        await wait.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var stillWaiting = logger.Entries.Where(e => e.Message.StartsWith("Still waiting", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(stillWaiting);
+        Assert.All(stillWaiting, e => Assert.Equal(LogLevel.Information, e.Level));
+    }
+
+    [Fact]
+    public async Task Heartbeat_TransientFailureInsideTtl_KeepsOwnerMode()
+    {
+        var failNext = 0;
+        var successfulWrites = 0;
+        var store = new DashboardOwnerLeaseStore(
+            StorePath,
+            writeFile: (path, content) =>
+            {
+                // Three failures exhaust the store's own retry, so HeartbeatAsync throws once.
+                if (Interlocked.Decrement(ref failNext) >= 0) throw new IOException("the file is in use");
+                File.WriteAllText(path, content);
+                Interlocked.Increment(ref successfulWrites);
+            });
+        using var process = Process.GetCurrentProcess();
+        var ticks = process.StartTime.ToUniversalTime().Ticks;
+        var lease = (await store.TryAcquireAsync(4317, process.Id, ticks))!;
+        var writesAfterAcquire = successfulWrites;
+        Interlocked.Exchange(ref failNext, 3);
+
+        var logger = new LevelCapturingLogger();
+        using var ownerCts = new CancellationTokenSource();
+        var heartbeat = InvokeHeartbeat(store, lease, ownerCts, TimeSpan.FromMilliseconds(20), logger);
+
+        await Task.Delay(400);
+        var cancelled = ownerCts.IsCancellationRequested;
+        ownerCts.Cancel();
+        await heartbeat.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(cancelled, "A transient heartbeat failure inside the TTL must not stop owner mode.");
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("stopping owner mode", StringComparison.Ordinal));
+        Assert.True(successfulWrites > writesAfterAcquire, "The heartbeat should renew again after the transient failure.");
+    }
+
+    [Fact]
+    public async Task Heartbeat_FailureWithNoTtlBudgetLeft_StopsOwnerModeWithWarning()
+    {
+        var store = new DashboardOwnerLeaseStore(StorePath);
+        using var process = Process.GetCurrentProcess();
+        var ticks = process.StartTime.ToUniversalTime().Ticks;
+        var acquired = (await store.TryAcquireAsync(4317, process.Id, ticks))!;
+        var failingStore = new DashboardOwnerLeaseStore(
+            StorePath,
+            writeFile: (_, _) => throw new UnauthorizedAccessException("access denied"));
+        // A zero TTL leaves no budget, so the first failure must stop owner mode.
+        var lease = acquired with { TtlSeconds = 0 };
+
+        var logger = new LevelCapturingLogger();
+        using var ownerCts = new CancellationTokenSource();
+        var heartbeat = InvokeHeartbeat(failingStore, lease, ownerCts, TimeSpan.FromMilliseconds(20), logger);
+        await heartbeat.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(ownerCts.IsCancellationRequested);
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("stopping owner mode", StringComparison.Ordinal));
+    }
+
+    private static Task InvokeHeartbeat(
+        DashboardOwnerLeaseStore store,
+        DashboardOwnerLease lease,
+        CancellationTokenSource ownerCts,
+        TimeSpan interval,
+        ILogger logger)
+    {
+        var method = typeof(HttpLoop).GetMethod(
+            "RunHeartbeatAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        return (Task)method.Invoke(null, [store, lease, ownerCts, interval, logger])!;
+    }
+
+    [Fact]
     public async Task ExpiredLease_LiveOwner_LogsWarningAndKeepsLease()
     {
         var logger = new CapturingLogger();
@@ -396,6 +492,37 @@ public sealed class DashboardOwnerLeaseTests : IDisposable
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.TryAcquireAsync(4317, 222, 2000));
         Assert.Null(await new DashboardOwnerLeaseStore(StorePath).ReadAsync(4317));
+    }
+
+    private sealed class LevelCapturingLogger : ILogger
+    {
+        private readonly object _gate = new();
+        private readonly List<(LogLevel Level, string Message)> _entries = [];
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Entries
+        {
+            get { lock (_gate) return _entries.ToList(); }
+        }
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (_gate) _entries.Add((logLevel, formatter(state, exception)));
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
     }
 
     private sealed class CapturingLogger : ILogger<DashboardOwnerLeaseStore>
