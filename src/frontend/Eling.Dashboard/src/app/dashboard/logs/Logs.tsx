@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { RefreshCw } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select"
 import { useLogTail } from "@/hooks/use-log-tail"
 import { apiFetch, ApiError } from "@/lib/api"
+import { LogsViewer } from "./LogsViewer"
 
 interface LogFile {
   name: string
@@ -33,36 +34,6 @@ interface ReadResponse {
 const LEVELS = ["all", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const
 
 type LogFormat = "text" | "jsonl"
-
-function levelOf(line: string): string {
-  // JSONL lines are objects. Serilog's core JsonFormatter (verified on 4.4.0)
-  // writes plain "Level" fields with the full name, e.g. "Level":"Warning" —
-  // not the OTel-compact "@lt":"WRN" form. The bracket-token regex below only
-  // understands the text template, so JSONL gets its own branch.
-  if (line.trimStart().startsWith("{")) {
-    const jm = line.match(/"Level":"(Verbose|Debug|Information|Warning|Error|Fatal)"/i)
-    if (!jm) return "info"
-    const t = jm[1].toLowerCase()
-    if (t === "error" || t === "fatal") return "error"
-    if (t === "warning") return "warn"
-    if (t === "debug" || t === "verbose") return "debug"
-    return "info"
-  }
-  const m = line.match(/\[(DBG|INF|WRN|ERR|FTL|DEBUG|INFO|WARN|ERROR|FATAL)\]/i)
-  if (!m) return "info"
-  const t = m[1].toUpperCase()
-  if (t.startsWith("ERR") || t === "FTL" || t === "FATAL") return "error"
-  if (t === "WRN" || t === "WARN") return "warn"
-  if (t === "DBG" || t === "DEBUG") return "debug"
-  return "info"
-}
-
-const levelColor: Record<string, string> = {
-  error: "text-destructive",
-  warn: "text-amber-500 dark:text-amber-400",
-  debug: "text-muted-foreground",
-  info: "text-foreground",
-}
 
 export function Logs() {
   const [stream, setStream] = useState("backend")
@@ -83,8 +54,7 @@ export function Logs() {
 
   const activeFileName = `${stream}.${format === "jsonl" ? "jsonl" : "log"}`
 
-  const containerRef = useRef<HTMLDivElement>(null)
-  const atBottomRef = useRef(true)
+  const [atBottom, setAtBottom] = useState(true)
   const prevLiveLinesRef = useRef(0)
 
   const liveTail = useLogTail({ level, contains: debouncedContains, enabled: live, tail: tailCount })
@@ -169,7 +139,7 @@ export function Logs() {
     const t = setTimeout(() => {
       if (!live) void fetchHistory()
       else {
-        atBottomRef.current = true
+        setAtBottom(true)
         setNewLinesCount(0)
       }
     }, 0)
@@ -179,7 +149,7 @@ export function Logs() {
   useEffect(() => {
     if (live) {
       const diff = liveTail.lines.length - prevLiveLinesRef.current
-      if (diff > 0 && !atBottomRef.current) {
+      if (diff > 0 && !atBottom) {
         setNewLinesCount((c) => c + diff)
       }
       prevLiveLinesRef.current = liveTail.lines.length
@@ -187,28 +157,16 @@ export function Logs() {
       prevLiveLinesRef.current = 0
       setNewLinesCount(0)
     }
-  }, [live, liveTail.lines.length])
+  }, [live, liveTail.lines.length, atBottom])
 
-  const handleScroll = useCallback(() => {
-    const el = containerRef.current
-    if (!el) return
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4
-    atBottomRef.current = atBottom
-    if (atBottom) setNewLinesCount(0)
+  const handleScroll = useCallback((bottom: boolean) => {
+    setAtBottom(bottom)
+    if (bottom) setNewLinesCount(0)
   }, [])
 
-  useLayoutEffect(() => {
-    const el = containerRef.current
-    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight
-  })
-
   const scrollToBottom = useCallback(() => {
-    const el = containerRef.current
-    if (el) {
-      el.scrollTop = el.scrollHeight
-      atBottomRef.current = true
-      setNewLinesCount(0)
-    }
+    setAtBottom(true)
+    setNewLinesCount(0)
   }, [])
 
   const lines = useMemo<string[]>(() => {
@@ -240,7 +198,7 @@ export function Logs() {
           variant="outline"
           size="sm"
           onClick={() => {
-            atBottomRef.current = true
+            setAtBottom(true)
             setLoading(true)
             void fetchHistory()
           }}
@@ -322,21 +280,20 @@ export function Logs() {
         )}
 
         <div className="relative min-w-0">
-          <div
-            ref={containerRef}
-            onScroll={handleScroll}
-            className="h-[calc(100vh-12rem)] min-h-[320px] overflow-auto rounded-xl border bg-muted/30 p-3 font-mono text-xs leading-5"
-          >
-            {lines.length === 0 && !loading ? (
-              <div className="text-muted-foreground">No matching log lines.</div>
-            ) : (
-              lines.map((l, i) => (
-                <div key={i} className={`${levelColor[levelOf(l)]} ${wrap ? "whitespace-pre-wrap break-all" : "whitespace-nowrap"}`}>
-                  {l}
-                </div>
-              ))
-            )}
+          <div className="h-[calc(100vh-12rem)] min-h-[320px] overflow-hidden rounded-xl border">
+            <LogsViewer
+              lines={lines}
+              onScroll={handleScroll}
+              autoScroll={atBottom}
+              wordWrap={wrap ? "on" : "off"}
+              label="Backend log"
+            />
           </div>
+          {lines.length === 0 && !loading && (
+            <div className="pointer-events-none absolute inset-0 p-3 font-mono text-xs text-muted-foreground">
+              No matching log lines.
+            </div>
+          )}
           {newLinesCount > 0 && (
             <button
               onClick={scrollToBottom}

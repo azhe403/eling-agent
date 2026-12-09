@@ -235,3 +235,10 @@
 .shell-jobs-log .ansi-fg-97 { color: #f8fafc !important; }
 .shell-jobs-log .ansi-bold { font-weight: 700 !important; }
 .shell-jobs-log .ansi-dim { opacity: 0.75 !important; }
+
+/* Level colours for the dashboard log viewer. Monaco paints token colours
+   itself, so these must win with !important, like the ANSI palette above.
+   Chosen for contrast on the viewer's fixed dark surface (#0b1120). */
+.logs-viewer .log-line-error { color: #f87171 !important; }
+.logs-viewer .log-line-warn { color: #fbbf24 !important; }
+.logs-viewer .log-line-debug { color: #94a3b8 !important; }
