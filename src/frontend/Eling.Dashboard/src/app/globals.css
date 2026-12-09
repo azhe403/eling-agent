@@ -238,7 +238,11 @@
 
 /* Level colours for the dashboard log viewer. Monaco paints token colours
    itself, so these must win with !important, like the ANSI palette above.
-   Chosen for contrast on the viewer's fixed dark surface (#0b1120). */
-.logs-viewer .log-line-error { color: #f87171 !important; }
-.logs-viewer .log-line-warn { color: #fbbf24 !important; }
-.logs-viewer .log-line-debug { color: #94a3b8 !important; }
+   The viewer follows the dashboard theme, so each level has a light value
+   (darker tones on white) and a dark one (brighter tones on #0b1120). */
+.logs-viewer .log-line-error { color: #dc2626 !important; }
+.logs-viewer .log-line-warn { color: #b45309 !important; }
+.logs-viewer .log-line-debug { color: #64748b !important; }
+.dark .logs-viewer .log-line-error { color: #f87171 !important; }
+.dark .logs-viewer .log-line-warn { color: #fbbf24 !important; }
+.dark .logs-viewer .log-line-debug { color: #94a3b8 !important; }

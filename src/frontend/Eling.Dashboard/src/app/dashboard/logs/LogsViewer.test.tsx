@@ -9,7 +9,12 @@ const fake = vi.hoisted(() => ({
   setScrollTop: vi.fn(),
   updateOptions: vi.fn(),
   revealLine: vi.fn(),
+  setTheme: vi.fn(),
 }))
+
+const themeState = vi.hoisted(() => ({ resolvedTheme: "dark" as string | undefined }))
+
+vi.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: themeState.resolvedTheme }) }))
 
 vi.mock("monaco-editor", () => ({
   Range: class {
@@ -22,6 +27,7 @@ vi.mock("monaco-editor", () => ({
   },
   editor: {
     defineTheme: vi.fn(),
+    setTheme: fake.setTheme,
     create: (host: HTMLElement, options: { ariaLabel?: string }) => {
       const input = document.createElement("textarea")
       input.setAttribute("aria-label", options.ariaLabel ?? "")
@@ -102,5 +108,17 @@ describe("LogsViewer", () => {
 
     expect(fake.setValue).toHaveBeenCalledWith("one\ntwo")
     expect(fake.setScrollTop).toHaveBeenCalledWith(0)
+  })
+
+  it("follows the dashboard theme instead of a fixed dark editor", async () => {
+    themeState.resolvedTheme = "dark"
+    const { rerender } = render(<LogsViewer lines={["one"]} onScroll={() => {}} />)
+    await screen.findByRole("textbox", { name: "Backend log" })
+    await waitFor(() => expect(fake.setTheme).toHaveBeenLastCalledWith("eling-logs-dark"))
+
+    themeState.resolvedTheme = "light"
+    rerender(<LogsViewer lines={["one"]} onScroll={() => {}} />)
+
+    await waitFor(() => expect(fake.setTheme).toHaveBeenLastCalledWith("eling-logs-light"))
   })
 })

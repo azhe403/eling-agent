@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import type * as Monaco from "monaco-editor"
+import { useTheme } from "next-themes"
+
+const DARK_THEME = "eling-logs-dark"
+const LIGHT_THEME = "eling-logs-light"
 
 type Props = {
   /** Log lines, already merged (history + live). */
@@ -67,7 +71,9 @@ export function LogsViewer({
   const valueRef = useRef("")
   const textRef = useRef("")
   const onScrollRef = useRef(onScroll)
+  const themeRef = useRef(DARK_THEME)
   const [ready, setReady] = useState(false)
+  const { resolvedTheme } = useTheme()
 
   const text = useMemo(() => lines.join("\n"), [lines])
   const levelNames = useMemo(() => lines.map(levelOf), [lines])
@@ -80,6 +86,12 @@ export function LogsViewer({
     onScrollRef.current = onScroll
   }, [onScroll])
 
+  // The theme name the editor is created with; later switches go through
+  // setTheme below. next-themes resolves "system" to light or dark here.
+  useEffect(() => {
+    themeRef.current = resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME
+  }, [resolvedTheme])
+
   useEffect(() => {
     let disposed = false
     const globals = globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker: () => Worker } }
@@ -90,7 +102,7 @@ export function LogsViewer({
     void import("monaco-editor").then((module) => {
       if (disposed || !hostRef.current) return
       const monaco = module as unknown as typeof Monaco
-      monaco.editor.defineTheme("eling-logs", {
+      monaco.editor.defineTheme(DARK_THEME, {
         base: "vs-dark",
         inherit: true,
         rules: [],
@@ -104,10 +116,24 @@ export function LogsViewer({
           "editorCursor.foreground": "#94a3b8",
         },
       })
+      monaco.editor.defineTheme(LIGHT_THEME, {
+        base: "vs",
+        inherit: true,
+        rules: [],
+        colors: {
+          "editor.background": "#ffffff",
+          "editor.foreground": "#0f172a",
+          "editorLineNumber.foreground": "#94a3b8",
+          "editorLineNumber.activeForeground": "#334155",
+          "editor.selectionBackground": "#cbd5e180",
+          "editor.lineHighlightBackground": "#ffffff",
+          "editorCursor.foreground": "#475569",
+        },
+      })
       const editor = monaco.editor.create(hostRef.current, {
         value: textRef.current,
         language: "plaintext",
-        theme: "eling-logs",
+        theme: themeRef.current,
         readOnly: true,
         domReadOnly: true,
         ariaLabel: label,
@@ -188,6 +214,13 @@ export function LogsViewer({
     const editor = editorRef.current
     if (editor) editor.updateOptions({ wordWrap })
   }, [ready, wordWrap])
+
+  // Follow the dashboard's light/dark switch without rebuilding the editor.
+  useEffect(() => {
+    const monaco = monacoRef.current
+    if (!ready || !monaco) return
+    monaco.editor.setTheme(resolvedTheme === "dark" ? DARK_THEME : LIGHT_THEME)
+  }, [ready, resolvedTheme])
 
   useEffect(() => {
     if (!ready || !autoScroll) return
