@@ -1,6 +1,6 @@
 "use client"
 
-import { ChevronDown, ChevronRight, Folder } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -51,12 +51,14 @@ type Props = {
   onToggle: (key: string) => void
   onOpen: (request: ApikerRequest) => void
   presetsByRequest: Record<string, ApikerPreset[]>
+  /** Tab ids with a run in flight; their rows show a spinner. */
+  runningIds: ReadonlySet<string>
   onSavePreset: (requestId: string, name: string) => void
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
   const render = (node: FolderNode, left: number) => (
     <>
       {node.folders.map((folder) => {
@@ -94,12 +96,16 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                 onClick={() => onOpen(request)}
               >
                 <span className="truncate">{request.name}</span>
+                {runningIds.has(request.id) && (
+                  <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                )}
               </Button>
               <PresetSaveControl onSave={(name) => onSavePreset(request.id, name)} />
             </div>
             <PresetList
               presets={presetsByRequest[request.id] ?? []}
               indent={childIndent}
+              runningIds={runningIds}
               onOpen={onOpenPreset}
               onDelete={onDeletePreset}
             />

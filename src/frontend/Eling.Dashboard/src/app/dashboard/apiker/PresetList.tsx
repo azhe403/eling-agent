@@ -1,21 +1,24 @@
 "use client"
 
-import { Trash2 } from "lucide-react"
+import { LoaderCircle, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
 import type { ApikerPreset } from "./apiker-client"
+import { childTabId } from "./tabs-state"
 
 type Props = {
   presets: ApikerPreset[]
   /** Left padding of the owning request row, plus one indent. */
   indent: number
+  /** Tab ids with a run in flight; a preset row shows a spinner for its sub tab. */
+  runningIds: ReadonlySet<string>
   onOpen: (preset: ApikerPreset) => void
   onDelete: (preset: ApikerPreset) => void
 }
 
 /** Presets are direct children of the request they belong to, never separate requests. */
-export function PresetList({ presets, indent, onOpen, onDelete }: Props) {
+export function PresetList({ presets, indent, runningIds, onOpen, onDelete }: Props) {
   if (presets.length === 0) return null
 
   return (
@@ -30,6 +33,9 @@ export function PresetList({ presets, indent, onOpen, onDelete }: Props) {
             onClick={() => onOpen(preset)}
           >
             <span className="truncate">{preset.name}</span>
+            {runningIds.has(childTabId(preset.requestId, preset.id)) && (
+              <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            )}
           </Button>
           <Button
             variant="ghost"

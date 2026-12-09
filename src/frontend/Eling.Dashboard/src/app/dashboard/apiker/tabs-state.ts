@@ -16,6 +16,14 @@ export function serializeTabs(tabs: OpenTab[]): string | null {
   return tabs.length === 0 ? null : JSON.stringify(tabs)
 }
 
+/**
+ * A preset sub tab id. Request, scratch and preset ids have no "::" in them,
+ * so the parent can always be read back from the prefix.
+ */
+export function childTabId(requestId: string, presetId: string): string {
+  return `${requestId}::${presetId}`
+}
+
 /** Reads saved tabs, dropping anything that is not a well-formed, unique tab. */
 export function parseStoredTabs(raw: string | null): OpenTab[] {
   let stored: unknown

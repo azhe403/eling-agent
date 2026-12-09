@@ -149,9 +149,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             </fieldset>
           )}
 
-          {/* An endpoint the spec gives no query parameters has nothing to offer here;
-              a value already saved on the tab keeps the field so it is not lost silently. */}
-          {(queryParams.length > 0 || inputs.extra.trim() !== "") && (
+          {queryParams.length > 0 && (
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-medium">Query parameters</legend>
             {queryParams.map(({ label, key }) => (
@@ -170,13 +168,6 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                 })}
               />
             ))}
-            <Input
-              aria-label="Additional query parameters"
-              className="font-mono sm:col-span-2 md:text-xs"
-              placeholder="Additional, as a=1&b=2"
-              value={inputs.extra}
-              onChange={(e) => onChange({ ...inputs, extra: e.target.value })}
-            />
           </fieldset>
           )}
 

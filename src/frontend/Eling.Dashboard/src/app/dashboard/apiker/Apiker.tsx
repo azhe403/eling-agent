@@ -60,7 +60,7 @@ import { ParentSelect } from "./ParentSelect"
 import { buildRun, emptyInputs, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
 import { PresetTabRow } from "./PresetTabRow"
 import { RequestPanel, showsBody } from "./RequestPanel"
-import { fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
+import { childTabId, fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
 import { RequestTree, TREE_ROW } from "./RequestTree"
 import { ScratchpadTree } from "./ScratchpadTree"
 import { duplicateApi, presetsApi } from "./apiker-client"
@@ -72,14 +72,6 @@ import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResiz
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
-}
-
-/**
- * A preset sub tab id. Request, scratch and preset ids have no "::" in them,
- * so the parent can always be read back from the prefix.
- */
-function childTabId(requestId: string, presetId: string): string {
-  return `${requestId}::${presetId}`
 }
 
 // A collapsed module keeps its row and drops its subtree.
@@ -451,7 +443,6 @@ export function Apiker() {
         path: parsed.path && typeof parsed.path === "object" ? parsed.path as Record<string, string> : {},
         query: parsed.query && typeof parsed.query === "object" ? parsed.query as Record<string, string> : {},
         queryOff: parsed.queryOff && typeof parsed.queryOff === "object" ? parsed.queryOff as Record<string, boolean> : {},
-        extra: typeof parsed.extra === "string" ? parsed.extra : "",
         body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
       }
       const childId = childTabId(preset.requestId, preset.id)
@@ -700,6 +691,7 @@ export function Apiker() {
                 onCreateFolder={(path) => void createScratchFolder(path)}
                 onMove={(id, folder) => void moveScratchEntry(id, folder)}
                 presetsByRequest={presetsByRequest}
+                runningIds={sendingTabs}
                 onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                 onOpenPreset={openPreset}
                 onDeletePreset={(preset) => void deletePreset(preset)}
@@ -760,6 +752,7 @@ export function Apiker() {
                         onToggle={toggleFolder}
                         onOpen={(req) => openTab(req.id, req.name, node.id)}
                         presetsByRequest={presetsByRequest}
+                        runningIds={sendingTabs}
                         onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                         onOpenPreset={openPreset}
                         onDeletePreset={(preset) => void deletePreset(preset)}
@@ -800,7 +793,7 @@ export function Apiker() {
 
           {activeTab && rootTab && (
             <Tabs value={rootTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
-              <EndpointTabList tabs={openTabs.filter((t) => !t.parentId)} activeId={rootTab.id} onClose={requestCloseTab} />
+              <EndpointTabList tabs={openTabs.filter((t) => !t.parentId)} activeId={rootTab.id} runningIds={sendingTabs} onClose={requestCloseTab} />
               {openTabs.map((tab) => {
                 // A preset sub tab lives inside its parent's content, not here.
                 if (tab.parentId) return null
@@ -839,6 +832,8 @@ export function Apiker() {
                 <PresetTabRow
                   subTabs={openTabs.filter((t) => t.parentId === rootTab.id)}
                   activeId={activeTab.parentId === rootTab.id ? activeTab.id : null}
+                  runningIds={sendingTabs}
+                  requestRunning={sendingTabs.has(rootTab.id)}
                   onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
                   onClose={closeTab}
                 />
@@ -846,7 +841,7 @@ export function Apiker() {
                   <RequestPanel
                     caption={`${rootTab.moduleId
                       ? (flatten(tree).find(({ node }) => node.id === rootTab.moduleId)?.node.name ?? rootTab.moduleId)
-                      : "Scratchpad"} · ${rootTab.name}`}
+                      : "Playground"} · ${rootTab.name}`}
                     step={activeStep}
                     environment={rootTab.moduleId ? runEnvironment?.environment : undefined}
                     inputs={activeInputs}
@@ -905,7 +900,7 @@ export function Apiker() {
           <DialogHeader>
             <DialogTitle>Import curl</DialogTitle>
             <DialogDescription>
-              The command is saved as a Scratchpad entry, not in a module.
+              The command is saved as a Playground entry, not in a module.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">

@@ -1,7 +1,7 @@
 "use client"
 
 import { type DragEvent, useState } from "react"
-import { ChevronDown, ChevronRight, Folder, FolderPlus } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, FolderPlus, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -26,13 +26,15 @@ type Props = {
   /** Selecting the header clears the module selection, as it did before. */
   onSelect: () => void
   presetsByRequest: Record<string, ApikerPreset[]>
+  /** Tab ids with a run in flight; their rows show a spinner. */
+  runningIds: ReadonlySet<string>
   onSavePreset: (requestId: string, name: string) => void
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
 }
 
 /** The Scratchpad: collapsible, with folders, and entries that drag between them. */
-export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onSelect, presetsByRequest, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
   const [collapsed, setCollapsed] = useState(() => loadPageParam("apiker", "scratch-collapsed") === "1")
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(loadPageParam("apiker", "scratch-folders")?.split("\n").filter(Boolean) ?? []))
@@ -109,12 +111,16 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
           onClick={() => onOpen(entry)}
         >
           <span className="truncate">{entry.name}</span>
+          {runningIds.has(entry.id) && (
+            <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+          )}
         </Button>
         <PresetSaveControl onSave={(name) => onSavePreset(entry.id, name)} />
       </div>
       <PresetList
         presets={presetsByRequest[entry.id] ?? []}
         indent={left + INDENT}
+        runningIds={runningIds}
         onOpen={onOpenPreset}
         onDelete={onDeletePreset}
       />
@@ -173,14 +179,14 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
           aria-expanded={!collapsed}
         >
           <ChevronRoot className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">Scratchpad ({entries.length})</span>
+          <span className="truncate">Playground ({entries.length})</span>
         </Button>
         <Button
           variant="ghost"
           size="icon-sm"
           className="shrink-0 cursor-pointer text-muted-foreground"
           title="New folder"
-          aria-label="New Scratchpad folder"
+          aria-label="New Playground folder"
           onClick={() => setCreating("")}
         >
           <FolderPlus className="size-3.5" aria-hidden="true" />

@@ -11,8 +11,6 @@ export type RequestInputs = {
    * back without retyping it.
    */
   queryOff: Record<string, boolean>
-  /** Free-form "a=1&b=2" added to the request. */
-  extra: string
   body: string
 }
 
@@ -58,7 +56,7 @@ export function parseTemplate(template: string): { pathParams: string[]; queryPa
 }
 
 export function emptyInputs(storedBody: string | null): RequestInputs {
-  return { path: {}, query: {}, queryOff: {}, extra: "", body: storedBody ?? "" }
+  return { path: {}, query: {}, queryOff: {}, body: storedBody ?? "" }
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -99,7 +97,6 @@ export function parseStoredInputs(raw: string | null): Record<string, RequestInp
         path: stringRecord(value.path),
         query: stringRecord(value.query),
         queryOff: booleanRecord(value.queryOff),
-        extra: typeof value.extra === "string" ? value.extra : "",
         body: typeof value.body === "string" ? value.body : "",
       } satisfies RequestInputs]]
     }))
@@ -109,10 +106,6 @@ export function parseStoredInputs(raw: string | null): Record<string, RequestInp
 export function serializeInputs(inputsByTab: Record<string, RequestInputs>): string | null {
   const entries = Object.entries(inputsByTab)
   return entries.length === 0 ? null : JSON.stringify(Object.fromEntries(entries))
-}
-
-function parseExtra(extra: string): Array<[string, string]> {
-  return extra.split("&").filter(Boolean).map(splitPair).filter(([name]) => name !== "")
 }
 
 /** The path or URL as it will be sent, before the base URL is put in front. */
@@ -127,9 +120,6 @@ export function previewUrl(template: string, inputs: RequestInputs): string {
     if (!isQueryOn(inputs, key)) return []
     return inputs.query[key] ? [`${label}=${encodeURIComponent(inputs.query[key])}`] : []
   })
-  for (const [name, value] of parseExtra(inputs.extra)) {
-    query.push(`${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
-  }
   return query.length === 0 ? filledPath : `${filledPath}?${query.join("&")}`
 }
 
@@ -141,11 +131,10 @@ export function missingPathParams(template: string, inputs: RequestInputs): stri
 export function buildRun(template: string, inputs: RequestInputs, showBody: boolean, storedBody: string | null) {
   const { pathParams, queryParams } = parseTemplate(template)
   const variables = Object.fromEntries(pathParams.map((name) => [name, inputs.path[name] ?? ""]))
-  const query = Object.fromEntries([
-    ...queryParams.flatMap(({ key }) =>
+  const query = Object.fromEntries(
+    queryParams.flatMap(({ key }) =>
       isQueryOn(inputs, key) && inputs.query[key] ? [[key, inputs.query[key]]] : []),
-    ...parseExtra(inputs.extra),
-  ]) as Record<string, string>
+  ) as Record<string, string>
   // Null means "use the stored body"; an emptied stored body must stay empty.
   const body = !showBody || (inputs.body === "" && !storedBody) ? null : inputs.body
   return { variables, query, body }

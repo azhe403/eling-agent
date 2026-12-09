@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { Settings2, X } from "lucide-react"
+import { LoaderCircle, Settings2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -13,11 +13,13 @@ import { isModuleTab } from "./module-tabs"
 type Props = {
   tabs: Array<{ id: string; name: string }>
   activeId: string
+  /** Tabs with a run in flight; they show a spinner. */
+  runningIds: ReadonlySet<string>
   onClose: (id: string) => void
 }
 
 /** One scrolling row of open endpoints and module settings. Must be rendered inside Tabs. */
-export function EndpointTabList({ tabs, activeId, onClose }: Props) {
+export function EndpointTabList({ tabs, activeId, runningIds, onClose }: Props) {
   const list = useRef<HTMLDivElement>(null)
 
   // The scrollbar is hidden, so a plain mouse wheel moves the strip sideways.
@@ -75,7 +77,14 @@ export function EndpointTabList({ tabs, activeId, onClose }: Props) {
                   <Settings2 className="size-3.5" aria-hidden="true" />
                   <span className="truncate">{tab.name}</span>
                 </span>
-              ) : <MethodLabel name={tab.name} />}
+              ) : (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <MethodLabel name={tab.name} />
+                  {runningIds.has(tab.id) && (
+                    <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                  )}
+                </span>
+              )}
             </TabsTrigger>
             <Button
               variant="ghost"

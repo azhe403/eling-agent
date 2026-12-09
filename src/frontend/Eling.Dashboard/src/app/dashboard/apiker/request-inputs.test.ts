@@ -26,9 +26,9 @@ describe("previewUrl", () => {
     expect(previewUrl(spec, emptyInputs(null))).toBe("/v1/items/{item_id}?fixed=1")
   })
 
-  it("encodes filled values and appends the extra query", () => {
-    const inputs = { ...emptyInputs(null), path: { item_id: "a b" }, query: { verbose: "true" }, extra: "x=1&y=a b" }
-    expect(previewUrl(spec, inputs)).toBe("/v1/items/a%20b?verbose=true&fixed=1&x=1&y=a%20b")
+  it("encodes filled values", () => {
+    const inputs = { ...emptyInputs(null), path: { item_id: "a b" }, query: { verbose: "true" } }
+    expect(previewUrl(spec, inputs)).toBe("/v1/items/a%20b?verbose=true&fixed=1")
   })
 })
 
@@ -40,10 +40,10 @@ describe("missingPathParams", () => {
 
 describe("buildRun", () => {
   it("sends path values as variables and filled query values as query", () => {
-    const inputs = { ...emptyInputs(null), path: { item_id: "7" }, query: { verbose: "" }, extra: "a=1&bad&b=x=y" }
+    const inputs = { ...emptyInputs(null), path: { item_id: "7" }, query: { verbose: "true" } }
     expect(buildRun(spec, inputs, false, null)).toEqual({
       variables: { item_id: "7" },
-      query: { a: "1", bad: "", b: "x=y" },
+      query: { verbose: "true" },
       body: null,
     })
   })
@@ -57,7 +57,7 @@ describe("buildRun", () => {
 
 describe("remembering the inputs", () => {
   it("round-trips every field", () => {
-    const inputs = { ...emptyInputs(null), path: { item_id: "7" }, query: { verbose: "true" }, queryOff: { verbose: true }, extra: "a=1", body: "{}" }
+    const inputs = { ...emptyInputs(null), path: { item_id: "7" }, query: { verbose: "true" }, queryOff: { verbose: true }, body: "{}" }
     const restored = parseStoredInputs(serializeInputs({ "req-1": inputs }))
     expect(restored).toEqual({ "req-1": inputs })
   })
@@ -72,14 +72,14 @@ describe("remembering the inputs", () => {
     expect(parseStoredInputs("[1,2]")).toEqual({})
   })
 
-  it("fills a field an older entry did not have", () => {
+  it("fills a field an older entry did not have, and drops one it no longer has", () => {
     const restored = parseStoredInputs(JSON.stringify({ "req-1": { path: { a: "1" }, extra: "b=2", body: "" } }))
-    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, extra: "b=2", body: "" })
+    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, body: "" })
   })
 
   it("drops an entry that is not an object", () => {
     expect(parseStoredInputs(JSON.stringify({ "req-1": null, "req-2": { body: "x" } }))).toEqual({
-      "req-2": { path: {}, query: {}, queryOff: {}, extra: "", body: "x" },
+      "req-2": { path: {}, query: {}, queryOff: {}, body: "x" },
     })
   })
 })

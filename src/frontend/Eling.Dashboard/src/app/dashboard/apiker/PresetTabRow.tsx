@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { X } from "lucide-react"
+import { LoaderCircle, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -19,6 +19,10 @@ type Props = {
   subTabs: OpenTab[]
   /** The active child id, or null while the parent's own inputs are shown. */
   activeId: string | null
+  /** Tabs with a run in flight; they show a spinner. */
+  runningIds: ReadonlySet<string>
+  /** Whether the parent request itself is running. */
+  requestRunning: boolean
   onSelect: (childId: string | null) => void
   onClose: (childId: string) => void
 }
@@ -28,7 +32,7 @@ type Props = {
  * per open preset. Presets are snapshots, so a sub tab is just another view of
  * the same request with its own inputs.
  */
-export function PresetTabRow({ subTabs, activeId, onSelect, onClose }: Props) {
+export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, onSelect, onClose }: Props) {
   const list = useRef<HTMLDivElement>(null)
 
   // Opening a preset from the tree may activate a pill scrolled out of sight.
@@ -60,8 +64,11 @@ export function PresetTabRow({ subTabs, activeId, onSelect, onClose }: Props) {
           data-current={activeId === null}
           className={cn("flex h-full shrink-0 items-center", activeId === null ? ACTIVE : INACTIVE)}
         >
-          <TabsTrigger value="main" className={cn(PILL, "px-2.5")}>
+          <TabsTrigger value="main" className={cn(PILL, "gap-1.5 px-2.5")}>
             Request
+            {requestRunning && (
+              <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            )}
           </TabsTrigger>
         </div>
         {subTabs.map((tab) => (
@@ -73,9 +80,12 @@ export function PresetTabRow({ subTabs, activeId, onSelect, onClose }: Props) {
             <TabsTrigger
               value={tab.id}
               title={tab.name}
-              className={cn(PILL, "min-w-16 max-w-56 px-2")}
+              className={cn(PILL, "min-w-16 max-w-56 gap-1.5 px-2")}
             >
               <span className="truncate">{tab.name}</span>
+              {runningIds.has(tab.id) && (
+                <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+              )}
             </TabsTrigger>
             <Button
               variant="ghost"
