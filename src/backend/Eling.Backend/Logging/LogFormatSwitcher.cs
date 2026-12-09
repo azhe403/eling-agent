@@ -144,6 +144,8 @@ public sealed class LogFormatSwitcher : IDisposable
             .Enrich.WithProperty("CorrelationId", "-")
             .Enrich.With<AspNetEnvironmentEnricher>()
             .Enrich.With<MemoryUsageEnricher>()
+            .Enrich.WithProperty("SourceContext", "-")
+            .Enrich.With<CallerInfoEnricher>()
             // Same demotion as ElingLoggingConfig.ConfigureElingDefaults - keep in step.
             .WriteTo.Sink(new HostingFailureDemotingSink(fileSink))
             .WriteTo.Console(

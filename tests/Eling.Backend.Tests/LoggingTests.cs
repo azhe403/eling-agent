@@ -107,6 +107,36 @@ public class LoggingTests : IDisposable
     }
 
     [Fact]
+    public void ConfigureElingDefaults_RendersSourceContext_WithHyphenFallback()
+    {
+        using var sink = ElingLoggingConfig.CreateSink(_tempLogsDir, "backend.log", "backend");
+        using var logger = new LoggerConfiguration()
+            .ConfigureElingDefaults(sink, projectId: "test-proj", processId: 12345)
+            .CreateLogger();
+
+        // A static-log style event carries no category, so the template's
+        // fallback must keep the field readable instead of rendering "[src:]".
+        logger.Information("No origin");
+        // A logger with a context carries its type name, which must win over
+        // the fallback - the field is the origin of the line, not a constant.
+        logger.ForContext<LoggingTests>().Information("With origin");
+        // Warning is where the caller resolution starts, so this line carries
+        // the real file (the line number is not pinned - it moves with edits).
+        logger.Warning("Origin needed");
+
+        var content = ReadFileShared(Path.Combine(_tempLogsDir, "backend.log"));
+        // Field by field, not "[src:-] No origin": the template legitimately
+        // gains fields around these tokens, and pinning two fields adjacent is
+        // what the correlation test above warns against.
+        Assert.Contains("[src:-]", content);
+        Assert.Contains($"[src:{typeof(LoggingTests).FullName}]", content);
+        // Information is below the caller threshold, so file and line render
+        // their fallback; the Warning above carries the real origin.
+        Assert.Contains("[at:-:-]", content);
+        Assert.Contains("[at:LoggingTests.cs:", content);
+    }
+
+    [Fact]
     public void Rollover_ArchivesPreviousDayToDateNamedFile_AndKeepsMcpLog()
     {
         var day1 = new DateTimeOffset(2026, 8, 13, 10, 0, 0, TimeSpan.FromHours(7));

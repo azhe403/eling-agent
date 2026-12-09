@@ -7,7 +7,7 @@ namespace Eling.Core.Logging;
 public static class ElingLoggingConfig
 {
     public const string DefaultOutputTemplate =
-        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [pid:{ProcessId}] [mem:{MemoryUsage}] [project:{ProjectId}] [env:{AspNetEnvironment}] [{CorrelationId}] {Message:lj}{NewLine}{Exception}";
+        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [pid:{ProcessId}] [mem:{MemoryUsage}] [project:{ProjectId}] [env:{AspNetEnvironment}] [src:{SourceContext}] [at:{SourceFile}:{SourceLine}] [{CorrelationId}] {Message:lj}{NewLine}{Exception}";
 
     public static MessageTemplateTextFormatter CreateDefaultFormatter(string? outputTemplate = null) =>
         new(outputTemplate ?? DefaultOutputTemplate);
@@ -64,6 +64,16 @@ public static class ElingLoggingConfig
             .Enrich.WithProperty("ProjectId", effectiveProjectId)
             .Enrich.WithProperty("CorrelationId", "-")
             .Enrich.With<AspNetEnvironmentEnricher>()
+            .Enrich.With<MemoryUsageEnricher>()
+            // The origin of a line: the logger category (namespace.Class) the
+            // Microsoft.Extensions.Logging bridge already put on the event. The
+            // fallback keeps the template readable for events that carry no
+            // category (static Serilog.Log calls); a real value always wins.
+            .Enrich.WithProperty("SourceContext", "-")
+            // File and line of the call site, resolved only for Warning and
+            // above - a stack walk per event is too expensive at the volume of
+            // lower levels. See CallerInfoEnricher.
+            .Enrich.With<CallerInfoEnricher>()
             // The generic host's duplicate "Hosting failed to start" bind-race
             // Error is demoted to Warning here; HttpLoop owns the real signal.
             .WriteTo.Sink(new HostingFailureDemotingSink(sink));
