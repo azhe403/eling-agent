@@ -20,12 +20,14 @@ import {
   GitCommitHorizontal,
   FileStack,
   Activity,
+  ShieldCheck,
 } from "lucide-react"
 
 import { NavMain } from "@/components/nav-main"
 import { NavUser } from "@/components/nav-user"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useApikerPendingCount } from "@/hooks/use-apiker-approvals"
+import { useDbApprovalPendingCount } from "@/hooks/use-db-approvals"
 import { useHostIdentity } from "@/hooks/use-host-identity"
 import {
   Sidebar,
@@ -90,6 +92,11 @@ const navMain = [
     icon: <Database className="size-4" />,
   },
   {
+    title: "Approvals",
+    url: "/dashboard/approvals",
+    icon: <ShieldCheck className="size-4" />,
+  },
+  {
     title: "Judge",
     url: "/dashboard/judge",
     icon: <Scale className="size-4" />,
@@ -125,7 +132,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Name and email follow the machine's global git config.
   const { name, email } = useHostIdentity()
   const apikerWaiting = useApikerPendingCount()
-  const items = navMain.map((item) => (item.url === "/dashboard/apiker" ? { ...item, badge: apikerWaiting } : item))
+  const approvalsWaiting = useDbApprovalPendingCount()
+  const items = navMain.map((item) => {
+    if (item.url === "/dashboard/apiker") return { ...item, badge: apikerWaiting }
+    if (item.url === "/dashboard/approvals") return { ...item, badge: approvalsWaiting }
+    return item
+  })
   const user = {
     name,
     email,

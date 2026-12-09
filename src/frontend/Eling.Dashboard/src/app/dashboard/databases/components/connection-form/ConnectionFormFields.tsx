@@ -31,6 +31,14 @@ export interface ConnectionFormFieldsProps {
   loadDatabases: () => Promise<string[]>
   /** The key that names the server the credentials reach; a change reloads the list. */
   serverKey: string
+  /** True when the per-operation Redis mutation checkboxes are shown. */
+  showRedisOperations?: boolean
+  allowRedisSet?: boolean
+  allowRedisExpire?: boolean
+  allowRedisDelete?: boolean
+  onAllowRedisSetChange?: (value: boolean) => void
+  onAllowRedisExpireChange?: (value: boolean) => void
+  onAllowRedisDeleteChange?: (value: boolean) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
   onHostChange: (value: string) => void
@@ -58,6 +66,13 @@ export const ConnectionFormFields = ({
   portInvalid,
   loadDatabases,
   serverKey,
+  showRedisOperations,
+  allowRedisSet,
+  allowRedisExpire,
+  allowRedisDelete,
+  onAllowRedisSetChange,
+  onAllowRedisExpireChange,
+  onAllowRedisDeleteChange,
   onProviderChange,
   onModeChange,
   onHostChange,
@@ -95,6 +110,40 @@ export const ConnectionFormFields = ({
     </div>
   )
 
+  /* Only a Redis connection has these operations, and only the edit form
+     shows them (the create form registers a connection without mutations). */
+  const redisOperations = showRedisOperations && provider === "Redis" ? (
+    <div className="space-y-1 rounded-lg border p-2">
+      <p className="text-xs font-medium text-muted-foreground">Redis operations</p>
+      <div className="flex flex-wrap gap-x-6 gap-y-1">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={allowRedisSet ?? false}
+            onChange={(e) => onAllowRedisSetChange?.(e.target.checked)}
+          />
+          Allow set
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={allowRedisExpire ?? false}
+            onChange={(e) => onAllowRedisExpireChange?.(e.target.checked)}
+          />
+          Allow expire
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={allowRedisDelete ?? false}
+            onChange={(e) => onAllowRedisDeleteChange?.(e.target.checked)}
+          />
+          Allow delete
+        </label>
+      </div>
+    </div>
+  ) : null
+
   if (mode === "raw") {
     return (
       <div className="space-y-3">
@@ -115,6 +164,7 @@ export const ConnectionFormFields = ({
             Browse
           </Button>
         </div>
+        {redisOperations}
       </div>
     )
   }
@@ -186,6 +236,8 @@ export const ConnectionFormFields = ({
           />
         </div>
       )}
+
+      {redisOperations}
 
       {portInvalid ? <p className="text-xs text-destructive">Port must be a number between 1 and 65535.</p> : null}
     </div>

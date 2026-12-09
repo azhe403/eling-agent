@@ -1601,6 +1601,9 @@ export function Databases() {
                 showMutationOptions
                 allowAgentMutations={edit.allowAgentMutations}
                 requireApprovalForMutations={edit.requireApprovalForMutations}
+                allowRedisSet={edit.allowRedisSet}
+                allowRedisExpire={edit.allowRedisExpire}
+                allowRedisDelete={edit.allowRedisDelete}
                 name={edit.name}
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
                 onEnvironmentChange={(value) =>
@@ -1628,6 +1631,15 @@ export function Databases() {
                 }
                 onRequireApprovalChange={(value) =>
                   setEdit((prev) => (prev ? { ...prev, requireApprovalForMutations: value } : prev))
+                }
+                onAllowRedisSetChange={(value) =>
+                  setEdit((prev) => (prev ? { ...prev, allowRedisSet: value } : prev))
+                }
+                onAllowRedisExpireChange={(value) =>
+                  setEdit((prev) => (prev ? { ...prev, allowRedisExpire: value } : prev))
+                }
+                onAllowRedisDeleteChange={(value) =>
+                  setEdit((prev) => (prev ? { ...prev, allowRedisDelete: value } : prev))
                 }
                 onBrowseFile={() => { void openPicker("edit") }}
                 onTest={() => { void testConnectionEdit() }}

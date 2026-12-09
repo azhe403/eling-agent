@@ -53,6 +53,9 @@ export type EditFormState = {
   environment: string
   allowAgentMutations: boolean
   requireApprovalForMutations: boolean
+  allowRedisSet: boolean
+  allowRedisExpire: boolean
+  allowRedisDelete: boolean
 }
 
 /**
@@ -122,6 +125,9 @@ export function useConnectionForm() {
       environment: edit.environment,
       allowAgentMutations: edit.allowAgentMutations,
       requireApprovalForMutations: edit.requireApprovalForMutations,
+      allowRedisSet: edit.allowRedisSet,
+      allowRedisExpire: edit.allowRedisExpire,
+      allowRedisDelete: edit.allowRedisDelete,
     }
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
@@ -176,6 +182,9 @@ export function useConnectionForm() {
       environment: conn.environment,
       allowAgentMutations: conn.allowAgentMutations,
       requireApprovalForMutations: conn.requireApprovalForMutations,
+      allowRedisSet: conn.allowRedisSet ?? false,
+      allowRedisExpire: conn.allowRedisExpire ?? false,
+      allowRedisDelete: conn.allowRedisDelete ?? false,
     })
   }, [])
 

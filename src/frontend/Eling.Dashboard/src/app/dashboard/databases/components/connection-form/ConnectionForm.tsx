@@ -34,6 +34,10 @@ export interface ConnectionFormProps {
   showMutationOptions?: boolean
   allowAgentMutations?: boolean
   requireApprovalForMutations?: boolean
+  /** The per-operation Redis mutation flags; the Redis group shows when mutations are shown. */
+  allowRedisSet?: boolean
+  allowRedisExpire?: boolean
+  allowRedisDelete?: boolean
   /** The name the form shows; the create dialog fills it from the fields. */
   name: string
   onNameChange: (value: string) => void
@@ -49,6 +53,9 @@ export interface ConnectionFormProps {
   onConnStrChange: (value: string) => void
   onAllowAgentMutationsChange: (value: boolean) => void
   onRequireApprovalChange: (value: boolean) => void
+  onAllowRedisSetChange?: (value: boolean) => void
+  onAllowRedisExpireChange?: (value: boolean) => void
+  onAllowRedisDeleteChange?: (value: boolean) => void
   onBrowseFile: () => void
   onTest: () => void
   onSubmit: () => void
@@ -78,6 +85,9 @@ export const ConnectionForm = ({
   showMutationOptions,
   allowAgentMutations,
   requireApprovalForMutations,
+  allowRedisSet,
+  allowRedisExpire,
+  allowRedisDelete,
   name,
   onNameChange,
   onEnvironmentChange,
@@ -92,6 +102,9 @@ export const ConnectionForm = ({
   onConnStrChange,
   onAllowAgentMutationsChange,
   onRequireApprovalChange,
+  onAllowRedisSetChange,
+  onAllowRedisExpireChange,
+  onAllowRedisDeleteChange,
   onBrowseFile,
   onTest,
   onSubmit,
@@ -126,6 +139,13 @@ export const ConnectionForm = ({
           portInvalid={portInvalid}
           loadDatabases={loadDatabases}
           serverKey={serverKey}
+          showRedisOperations={showMutationOptions}
+          allowRedisSet={allowRedisSet}
+          allowRedisExpire={allowRedisExpire}
+          allowRedisDelete={allowRedisDelete}
+          onAllowRedisSetChange={onAllowRedisSetChange}
+          onAllowRedisExpireChange={onAllowRedisExpireChange}
+          onAllowRedisDeleteChange={onAllowRedisDeleteChange}
           onProviderChange={onProviderChange}
           onModeChange={onModeChange}
           onHostChange={onHostChange}

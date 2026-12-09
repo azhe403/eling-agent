@@ -1,0 +1,140 @@
+import { apiFetch } from "@/lib/api"
+
+/**
+ * The dashboard side of the shared tool-approval queue
+ * (`/api/db-approvals` on the dashboard host): the waiting requests, the
+ * active auto-allow grants and the machine-wide wait limit, plus the
+ * decisions a person makes on them.
+ *
+ * The types mirror the backend DTOs. A request's payload is the requester's
+ * own JSON object text, capped at 1 KB; nothing here interprets it beyond
+ * the optional known fields the card renders.
+ */
+
+/** How the backend spells a connection's environment. */
+export type ApprovalEnvironment = "Development" | "Staging" | "Production" | "ReadOnly"
+
+/** One agent tool call waiting for a person. Mirrors `ToolApprovalRequest`. */
+export type ApprovalRequest = {
+  id: string
+  kind: string
+  operation: string
+  connectionId: string
+  connectionName: string
+  environment: ApprovalEnvironment
+  reason: string
+  /** The requester's JSON object text: known fields when it parses, raw otherwise. */
+  payload: string
+  status: string
+  createdAt: string
+  heartbeatAt: string
+  decidedAt: string | null
+  approval: string | null
+}
+
+/** One auto-allow grant: operations on a connection until `expiresAt`. Mirrors `ToolApprovalGrant`. */
+export type ApprovalGrant = {
+  connectionId: string
+  operations: string[]
+  expiresAt: string
+  createdAt: string
+}
+
+/** The machine-wide wait limit in seconds (10-300). */
+export type ApprovalSettings = { waitSeconds: number }
+
+/** What `GET /api/db-approvals` answers. */
+export type ApprovalSnapshot = {
+  requests: ApprovalRequest[]
+  grants: ApprovalGrant[]
+  settings: ApprovalSettings
+}
+
+/** The subset of a database connection this page reads. */
+export type ApprovalConnection = {
+  id: string
+  name: string
+  provider: string
+  environment: ApprovalEnvironment
+  /** Per-operation Redis mutation permissions; absent means off. */
+  allowRedisSet?: boolean
+  allowRedisExpire?: boolean
+  allowRedisDelete?: boolean
+}
+
+/** An auto-allow window: how long it stays open and which operations it covers. */
+export type AutoAllow = { minutes: number; operations: string[] }
+
+/** The operation names a Redis request carries and a grant may name. */
+export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
+
+/** The known fields a Redis request payload may carry, when its text parses. */
+export type ApprovalPayload = {
+  key?: string
+  database?: string | number
+  ttlSeconds?: number
+  persist?: boolean
+  valuePreview?: string
+}
+
+/**
+ * The payload as an object, or null when the text is not a JSON object (the
+ * card then shows the raw text). The fields are typed as expected but the
+ * text is requester-supplied, so the card checks each type before rendering.
+ */
+export function parsePayload(text: string): ApprovalPayload | null {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return null
+    return value as ApprovalPayload
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The Redis operations a connection may be auto-allowed: only a Redis
+ * connection, never a Production one, and only the operations its own
+ * permission flags allow. The server refuses anything else, so the form
+ * never offers it.
+ */
+export function permittedRedisOperations(connection: ApprovalConnection): RedisOperation[] {
+  if (connection.provider !== "Redis") return []
+  if (connection.environment === "Production") return []
+  const permitted: RedisOperation[] = []
+  if (connection.allowRedisSet) permitted.push("redis.set")
+  if (connection.allowRedisExpire) permitted.push("redis.expire")
+  if (connection.allowRedisDelete) permitted.push("redis.delete")
+  return permitted
+}
+
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+})
+
+export const approvalsApi = {
+  /** The pending queue, the active grants and the wait limit. */
+  list: () => apiFetch<ApprovalSnapshot>("/api/db-approvals"),
+  /** Registered connections, for the grant form's permissions and names. */
+  connections: () => apiFetch<ApprovalConnection[]>("/api/databases"),
+  /** Approve one request; an auto-allow window opens with it when given. */
+  approve: (id: string, autoAllow?: AutoAllow) =>
+    apiFetch<ApprovalRequest>(
+      `/api/db-approvals/${encodeURIComponent(id)}/approve`,
+      jsonBody("POST", autoAllow ? { autoAllow } : {}),
+    ),
+  deny: (id: string) =>
+    apiFetch<ApprovalRequest>(`/api/db-approvals/${encodeURIComponent(id)}/deny`, { method: "POST" }),
+  /** Replace the connection's grant with this window. */
+  grant: (connectionId: string, window: AutoAllow) =>
+    apiFetch<ApprovalGrant>(
+      `/api/db-approvals/grants/${encodeURIComponent(connectionId)}`,
+      jsonBody("PUT", window),
+    ),
+  revoke: (connectionId: string) =>
+    apiFetch<void>(`/api/db-approvals/grants/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  saveSettings: (waitSeconds: number) =>
+    apiFetch<ApprovalSettings>("/api/db-approvals/settings", jsonBody("PUT", { waitSeconds })),
+}

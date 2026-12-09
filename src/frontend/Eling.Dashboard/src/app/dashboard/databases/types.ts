@@ -13,6 +13,10 @@ export type DbConn = {
   hasConnectionString: boolean
   allowAgentMutations: boolean
   requireApprovalForMutations: boolean
+  /** Per-operation Redis mutation permissions; absent from older answers means off. */
+  allowRedisSet?: boolean
+  allowRedisExpire?: boolean
+  allowRedisDelete?: boolean
   createdAt: string
   lastConnectedAt: string | null
   details?: DbConnDetails | null
