@@ -14,13 +14,16 @@ public sealed class DatabaseReadService : IDatabaseReadService
 {
     private readonly IDatabaseReadCache _cache;
     private readonly ILogger<DatabaseReadService>? _logger;
+    private readonly DatabaseUnavailableLogThrottle _databaseUnavailableLog;
 
     public DatabaseReadService(
         IDatabaseReadCache cache,
-        ILogger<DatabaseReadService>? logger = null)
+        ILogger<DatabaseReadService>? logger = null,
+        TimeProvider? timeProvider = null)
     {
         _cache = cache;
         _logger = logger;
+        _databaseUnavailableLog = new DatabaseUnavailableLogThrottle(timeProvider);
     }
 
     public async Task<QueryResult> QueryAsync(
@@ -79,7 +82,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
             if (_cache.TryGetQuery(connection.Id, database, maxRows, key, out var cached, out var cachedAt)
                 && cached is not null)
             {
-                _logger?.LogWarning(ex, "Database unavailable; serving cached query result for {Id}", connection.Id);
+                LogUnavailable(ex, "Database unavailable; serving cached query result for {Id}", connection.Id);
                 return cached with
                 {
                     FromCache = true,
@@ -138,7 +141,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
             if (_cache.TryGetSchema(connection.Id, database, out var stale, out var staleAt)
                 && stale is not null && staleAt is not null)
             {
-                _logger?.LogWarning(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
+                LogUnavailable(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
                 return Decorate(stale, staleAt.Value, CacheSources.Offline);
             }
 
@@ -176,7 +179,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
             if (_cache.TryGetDatabaseList(connection.Id, out var cachedList, out var cachedListAt)
                 && cachedList is not null)
             {
-                _logger?.LogWarning(ex, "Database unavailable; serving cached database list for {Id}", connection.Id);
+                LogUnavailable(ex, "Database unavailable; serving cached database list for {Id}", connection.Id);
                 return cachedList;
             }
 
@@ -212,14 +215,14 @@ public sealed class DatabaseReadService : IDatabaseReadService
                 && cached is not null && cachedAt is not null)
             {
                 var schema = new DatabaseSchemaInfo([]) { Databases = cached };
-                _logger?.LogWarning(ex, "Database unavailable; serving cached database list for {Id}", connection.Id);
+                LogUnavailable(ex, "Database unavailable; serving cached database list for {Id}", connection.Id);
                 return Decorate(schema, cachedAt.Value, CacheSources.Offline);
             }
 
             if (_cache.TryGetSchema(connection.Id, null, out var cachedSchema, out var schemaCachedAt)
                 && cachedSchema is not null && schemaCachedAt is not null)
             {
-                _logger?.LogWarning(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
+                LogUnavailable(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
                 return Decorate(cachedSchema, schemaCachedAt.Value, CacheSources.Offline);
             }
 
@@ -238,6 +241,13 @@ public sealed class DatabaseReadService : IDatabaseReadService
         _cache.SetSchema(connection.Id, null, schema);
         return schema with { Source = CacheSources.Live };
     }
+
+    /// <summary>
+    /// Shared throttle, so the cached fallback and the endpoint's hard failure
+    /// get the same one-WARN-per-connection-per-hour policy.
+    /// </summary>
+    private void LogUnavailable(Exception ex, string template, string connectionId)
+        => _databaseUnavailableLog.Log(_logger, ex, template, connectionId);
 
     /// <summary>
     /// The cached snapshot, dressed with the facts a reader needs: where it

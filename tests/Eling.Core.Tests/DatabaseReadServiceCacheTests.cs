@@ -4,6 +4,7 @@ using Eling.Core.Database;
 using Eling.Core.Serialization;
 
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Eling.Core.Tests;
@@ -147,6 +148,67 @@ public sealed class DatabaseReadServiceCacheTests : IDisposable
     // PreferCacheFalse_OnAnUnreachableDatabase_FallsBackToTheSnapshot does.
 
     [Fact]
+    public async Task OfflineFallback_WarnsOncePerConnectionWithinTheWindow()
+    {
+        var connection = BrokenConnection();
+        SeedSchema(connection, DateTimeOffset.UtcNow, Schema("users"));
+        var logger = new LevelCapturingLogger();
+        var service = new DatabaseReadService(new JsonDatabaseReadCache(_dir), logger);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var result = await service.GetSchemaAsync(connection, null, preferCache: false);
+            Assert.Equal(CacheSources.Offline, result.Source);
+        }
+
+        var warnings = logger.Entries.Where(e =>
+            e.Message.StartsWith("Database unavailable; serving cached schema", StringComparison.Ordinal)
+            && e.Level == LogLevel.Warning).ToList();
+        Assert.Single(warnings);
+        Assert.Contains(logger.Entries, e =>
+            e.Message.StartsWith("Database unavailable; serving cached schema", StringComparison.Ordinal)
+            && e.Level == LogLevel.Debug);
+    }
+
+    [Fact]
+    public async Task OfflineFallback_WarnsAgainWhenTheWindowHasPassed()
+    {
+        var connection = BrokenConnection();
+        SeedSchema(connection, DateTimeOffset.UtcNow, Schema("users"));
+        var time = new ManualClock(DateTimeOffset.UtcNow);
+        var logger = new LevelCapturingLogger();
+        var service = new DatabaseReadService(new JsonDatabaseReadCache(_dir), logger, time);
+
+        await service.GetSchemaAsync(connection, null, preferCache: false);
+        await service.GetSchemaAsync(connection, null, preferCache: false);
+        time.Advance(TimeSpan.FromHours(1).Add(TimeSpan.FromSeconds(1)));
+        await service.GetSchemaAsync(connection, null, preferCache: false);
+
+        Assert.Equal(2, logger.Entries.Count(e =>
+            e.Message.StartsWith("Database unavailable; serving cached schema", StringComparison.Ordinal)
+            && e.Level == LogLevel.Warning));
+    }
+
+    [Fact]
+    public async Task OfflineFallback_TracksTheWindowPerConnection()
+    {
+        var first = BrokenConnection();
+        var second = BrokenConnection();
+        SeedSchema(first, DateTimeOffset.UtcNow, Schema("users"));
+        SeedSchema(second, DateTimeOffset.UtcNow, Schema("orders"));
+        var logger = new LevelCapturingLogger();
+        var service = new DatabaseReadService(new JsonDatabaseReadCache(_dir), logger);
+
+        await service.GetSchemaAsync(first, null, preferCache: false);
+        await service.GetSchemaAsync(first, null, preferCache: false);
+        await service.GetSchemaAsync(second, null, preferCache: false);
+
+        Assert.Equal(2, logger.Entries.Count(e =>
+            e.Message.StartsWith("Database unavailable; serving cached schema", StringComparison.Ordinal)
+            && e.Level == LogLevel.Warning));
+    }
+
+    [Fact]
     public async Task ACachedAnswer_CarriesAConsistentTtl()
     {
         var connection = BrokenConnection();
@@ -160,6 +222,40 @@ public sealed class DatabaseReadServiceCacheTests : IDisposable
         Assert.NotNull(result.CacheTtlSeconds);
         var expected = (long)Math.Max(0, (result.CacheExpiresAt!.Value - DateTimeOffset.UtcNow).TotalSeconds);
         Assert.InRange(result.CacheTtlSeconds!.Value, expected - 5, expected + 5);
+    }
+
+    private sealed class LevelCapturingLogger : ILogger<DatabaseReadService>
+    {
+        private readonly List<(LogLevel Level, string Message)> _entries = [];
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Entries => _entries;
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => _entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
     }
 
     public void Dispose()

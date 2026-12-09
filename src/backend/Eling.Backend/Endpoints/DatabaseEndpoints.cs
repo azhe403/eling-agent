@@ -14,6 +14,12 @@ namespace Eling.Backend.Endpoints;
 
 public static class DatabaseEndpoints
 {
+    // One policy for every unavailable-database WARN: the read service uses
+    // its own instance for cached fallbacks, the endpoints use this one for
+    // hard failures. A dead database polled by the dashboard must not write a
+    // WARN per poll.
+    private static readonly DatabaseUnavailableLogThrottle UnavailableLog = new();
+
     public static WebApplication MapDatabaseEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/api/databases");
@@ -438,7 +444,7 @@ public static class DatabaseEndpoints
             catch (Exception ex)
             {
                 sw.Stop();
-                logger.LogWarning(ex, "Schema failed for {Id}", id);
+                UnavailableLog.Log(logger, ex, "Schema failed for {Id}", id);
                 await auditLogger.RecordAsync(new AuditEvent
                 {
                     Trail = AuditTrail.Access,
