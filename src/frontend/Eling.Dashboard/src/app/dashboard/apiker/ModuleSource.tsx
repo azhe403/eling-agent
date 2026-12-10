@@ -117,7 +117,7 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Not bound to an OpenAPI document. Import one to get its endpoints and to be able to reimport it later.
+          Not bound to a spec document. Import one to get its endpoints and to be able to reimport it later.
         </p>
       )}
 
@@ -140,7 +140,7 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
           <p className="text-xs text-muted-foreground">
-            Only OpenAPI 3.x JSON is accepted.{spec && " This replaces the module's current source."}
+            OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.x JSON is accepted.{spec && " This replaces the module's current source."}
           </p>
           <div className="flex justify-end gap-2">
             {spec && (
@@ -154,7 +154,7 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
               </Button>
             )}
             <Button type="submit" className="cursor-pointer" disabled={busy !== null}>
-              {busy === "import" ? "Importing" : "Import OpenAPI"}
+              {busy === "import" ? "Importing" : "Import spec"}
             </Button>
           </div>
         </form>

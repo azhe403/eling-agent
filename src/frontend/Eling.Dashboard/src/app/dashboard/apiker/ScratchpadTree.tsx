@@ -23,6 +23,7 @@ type Props = {
   /** An empty folder means the Scratchpad root. */
   onMove: (entryId: string, folder: string) => void
   onCreateFolder: (path: string) => void
+  onDeleteEntry: (entry: ApikerScratchEntry) => void
   /** Selecting the header clears the module selection, as it did before. */
   onSelect: () => void
   presetsByRequest: Record<string, ApikerPreset[]>
@@ -34,7 +35,7 @@ type Props = {
 }
 
 /** The Scratchpad: collapsible, with folders, and entries that drag between them. */
-export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onDeleteEntry, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
   const [collapsed, setCollapsed] = useState(() => loadPageParam("apiker", "scratch-collapsed") === "1")
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(loadPageParam("apiker", "scratch-folders")?.split("\n").filter(Boolean) ?? []))
@@ -115,7 +116,10 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
             <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
           )}
         </Button>
-        <PresetSaveControl onSave={(name) => onSavePreset(entry.id, name)} />
+        <PresetSaveControl
+          onSave={(name) => onSavePreset(entry.id, name)}
+          onDelete={() => onDeleteEntry(entry)}
+        />
       </div>
       <PresetList
         presets={presetsByRequest[entry.id] ?? []}

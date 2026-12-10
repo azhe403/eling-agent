@@ -50,6 +50,7 @@ type Props = {
   openFolders: ReadonlySet<string>
   onToggle: (key: string) => void
   onOpen: (request: ApikerRequest) => void
+  onDeleteRequest: (request: ApikerRequest) => void
   presetsByRequest: Record<string, ApikerPreset[]>
   /** Tab ids with a run in flight; their rows show a spinner. */
   runningIds: ReadonlySet<string>
@@ -58,7 +59,7 @@ type Props = {
   onDeletePreset: (preset: ApikerPreset) => void
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
   const render = (node: FolderNode, left: number) => (
     <>
       {node.folders.map((folder) => {
@@ -100,7 +101,10 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                   <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
                 )}
               </Button>
-              <PresetSaveControl onSave={(name) => onSavePreset(request.id, name)} />
+              <PresetSaveControl
+                onSave={(name) => onSavePreset(request.id, name)}
+                onDelete={() => onDeleteRequest(request)}
+              />
             </div>
             <PresetList
               presets={presetsByRequest[request.id] ?? []}

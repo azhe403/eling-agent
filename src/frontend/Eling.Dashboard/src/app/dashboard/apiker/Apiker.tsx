@@ -102,6 +102,8 @@ export function Apiker() {
   // Module tabs with unsaved edits, and the one waiting for a discard answer.
   const [dirtyModules, setDirtyModules] = useState<ReadonlySet<string>>(() => new Set())
   const [closingTabId, setClosingTabId] = useState<string | null>(null)
+  // The request or Playground entry waiting for the delete confirmation.
+  const [deleting, setDeleting] = useState<{ kind: "request" | "entry"; id: string; name: string } | null>(null)
   const [approvals, setApprovals] = useState<ApikerApproval[]>([])
   const [windows, setWindows] = useState<ApikerAutoAllow[]>([])
   const [approvalsOpen, setApprovalsOpen] = useState(false)
@@ -500,6 +502,21 @@ export function Apiker() {
     await load()
   }
 
+  const confirmDelete = async () => {
+    if (!deleting) return
+    const target = deleting
+    try {
+      if (target.kind === "request") await apikerApi.deleteRequest(target.id)
+      else await apikerApi.deleteScratchEntry(target.id)
+      setDeleting(null)
+      // Its tab and preset sub tabs have nothing left to show.
+      closeTabs(new Set([target.id]))
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete")
+    }
+  }
+
   const closeTabs = (ids: ReadonlySet<string>) => {
     // Closing a request closes its preset sub tabs with it.
     const all = new Set(ids)
@@ -690,6 +707,7 @@ export function Apiker() {
                 onOpen={(entry) => openTab(entry.id, entry.name, null)}
                 onCreateFolder={(path) => void createScratchFolder(path)}
                 onMove={(id, folder) => void moveScratchEntry(id, folder)}
+                onDeleteEntry={(entry) => setDeleting({ kind: "entry", id: entry.id, name: entry.name })}
                 presetsByRequest={presetsByRequest}
                 runningIds={sendingTabs}
                 onSavePreset={(requestId, name) => void savePreset(requestId, name)}
@@ -751,6 +769,7 @@ export function Apiker() {
                         openFolders={openFolders}
                         onToggle={toggleFolder}
                         onOpen={(req) => openTab(req.id, req.name, node.id)}
+                        onDeleteRequest={(request) => setDeleting({ kind: "request", id: request.id, name: request.name })}
                         presetsByRequest={presetsByRequest}
                         runningIds={sendingTabs}
                         onSavePreset={(requestId, name) => void savePreset(requestId, name)}
@@ -954,6 +973,24 @@ export function Apiker() {
               }}
             >
               Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the {deleting?.kind === "entry" ? "Playground entry" : "request"} and its saved presets.
+              A request generated from a spec comes back on the next reimport.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="cursor-pointer" onClick={() => void confirmDelete()}>
+              Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

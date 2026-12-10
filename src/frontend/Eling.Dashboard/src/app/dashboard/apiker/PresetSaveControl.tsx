@@ -1,14 +1,17 @@
 "use client"
 
 import { useState } from "react"
-import { BookmarkPlus, Ellipsis } from "lucide-react"
+import { BookmarkPlus, Ellipsis, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 /** Lives on the request row, revealed by hover/focus, never as a tree child. */
-export function PresetSaveControl({ onSave }: { onSave: (name: string) => void }) {
+export function PresetSaveControl({ onSave, onDelete }: {
+  onSave: (name: string) => void
+  onDelete: () => void
+}) {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState("")
 
@@ -54,6 +57,9 @@ export function PresetSaveControl({ onSave }: { onSave: (name: string) => void }
       <DropdownMenuContent align="end" className="w-40" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setNaming(true) }}>
           <BookmarkPlus aria-hidden="true" /> Create preset
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); onDelete() }}>
+          <Trash2 aria-hidden="true" /> Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

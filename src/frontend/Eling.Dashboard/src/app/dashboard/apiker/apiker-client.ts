@@ -125,6 +125,10 @@ export const apikerApi = {
   /** Removes the module, its descendants and all they own. */
   deleteModule: (id: string) =>
     apiFetch<{ deleted: number }>(`/api/apiker/modules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteRequest: (id: string) =>
+    apiFetch<{ deleted: string }>(`/api/apiker/requests/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteScratchEntry: (id: string) =>
+    apiFetch<{ deleted: string }>(`/api/apiker/scratchpad/${encodeURIComponent(id)}`, { method: "DELETE" }),
   moduleDetail: (id: string) =>
     apiFetch<{
       module: ApikerModule
