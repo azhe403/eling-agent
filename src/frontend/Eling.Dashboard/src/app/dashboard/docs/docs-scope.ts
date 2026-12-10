@@ -21,10 +21,23 @@ export function docKindLabel(k: DocKindFilter): string {
   return k.charAt(0).toUpperCase() + k.slice(1)
 }
 
+const KIND_BY_NAME: Record<string, DocKindDto> = { spec: 0, plan: 1, doc: 2, scratch: 3 }
+
+/**
+ * The list endpoint sends the kind NAME ("Plan") while the read endpoint and
+ * the client types use the numeric enum. Normalize at the edge so labels and
+ * status text never silently fall back to the Doc branch.
+ */
+export function docKindValue(kind: DocKindDto | string): DocKindDto {
+  if (typeof kind === "number") return kind
+  return KIND_BY_NAME[kind.toLowerCase()] ?? 2
+}
+
 /** Status codes are shared across kinds, so the same number means a different thing per kind. */
-export function docStatusLabel(kind: DocKindDto, status: number): string {
-  if (kind === 0) return ["Proposed", "Approved", "Rejected", "Superseded"][status] ?? `Status ${status}`
-  if (kind === 1) return ["Draft", "Active", "Completed", "Superseded"][status] ?? `Status ${status}`
+export function docStatusLabel(kind: DocKindDto | string, status: number): string {
+  const value = docKindValue(kind)
+  if (value === 0) return ["Proposed", "Approved", "Rejected", "Superseded"][status] ?? `Status ${status}`
+  if (value === 1) return ["Draft", "Active", "Completed", "Superseded"][status] ?? `Status ${status}`
   return ["Active", "Archived", "Superseded"][status] ?? `Status ${status}`
 }
 

@@ -6,7 +6,7 @@ import { RelativeTime } from "@/components/relative-time"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import type { DocListItem, DocKindDto } from "@/lib/types"
-import { docStatusLabel } from "./docs-scope"
+import { docKindValue, docStatusLabel } from "./docs-scope"
 
 interface DocCardProps {
   doc: DocListItem
@@ -28,18 +28,25 @@ const KIND_COLORS: Record<DocKindDto, string> = {
   3: "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20",
 }
 
-const STATUS_STYLE: Record<number, { icon: React.ReactNode; color: string }> = {
-  0: { icon: <Clock className="size-3" />, color: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
-  1: { icon: <CheckCircle2 className="size-3" />, color: "bg-green-500/10 text-green-600 dark:text-green-400" },
-  2: { icon: <AlertCircle className="size-3" />, color: "bg-destructive/10 text-destructive" },
-  3: { icon: <ChevronRight className="size-3" />, color: "bg-gray-500/10 text-gray-600 dark:text-gray-400" },
+// Keyed by the resolved label, not the raw status code: the same code is
+// "Draft" for a plan but "Active" for a doc, and only the label knows which.
+const STATUS_STYLE: Record<string, { icon: React.ReactNode; color: string }> = {
+  Proposed: { icon: <Clock className="size-3" />, color: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  Draft: { icon: <Clock className="size-3" />, color: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  Active: { icon: <CheckCircle2 className="size-3" />, color: "bg-green-500/10 text-green-600 dark:text-green-400" },
+  Approved: { icon: <CheckCircle2 className="size-3" />, color: "bg-green-500/10 text-green-600 dark:text-green-400" },
+  Completed: { icon: <CheckCircle2 className="size-3" />, color: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
+  Rejected: { icon: <AlertCircle className="size-3" />, color: "bg-destructive/10 text-destructive" },
+  Superseded: { icon: <ChevronRight className="size-3" />, color: "bg-gray-500/10 text-gray-600 dark:text-gray-400" },
+  Archived: { icon: <ChevronRight className="size-3" />, color: "bg-gray-500/10 text-gray-600 dark:text-gray-400" },
 }
 
 export function DocCard({ doc, selected, onSelect }: DocCardProps) {
-  const kindLabel = KIND_LABELS[doc.kind as DocKindDto] ?? `Kind ${doc.kind}`
-  const kindColor = KIND_COLORS[doc.kind as DocKindDto] ?? "bg-gray-500/10 text-gray-600"
-  const statusStyle = STATUS_STYLE[doc.status] ?? { icon: <FileText className="size-3" />, color: "bg-gray-500/10 text-gray-600" }
-  const statusLabel = docStatusLabel(doc.kind as DocKindDto, doc.status)
+  const kind = docKindValue(doc.kind)
+  const kindLabel = KIND_LABELS[kind]
+  const kindColor = KIND_COLORS[kind]
+  const statusLabel = docStatusLabel(kind, doc.status)
+  const statusStyle = STATUS_STYLE[statusLabel] ?? { icon: <FileText className="size-3" />, color: "bg-gray-500/10 text-gray-600" }
 
   // Rows with no usable mTime drop the badge entirely instead of showing
   // "unknown"; the label itself refreshes on a shared clock.

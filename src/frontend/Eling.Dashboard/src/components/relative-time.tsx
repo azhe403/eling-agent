@@ -4,8 +4,9 @@ import { useSyncExternalStore } from "react"
 import { formatDistanceToNowStrict } from "date-fns"
 
 // One timer serves every label, so a long list does not create one interval
-// per card.
-const TICK_MS = 30_000
+// per card. One second keeps the shortest unit ("12 seconds ago") live; the
+// formatter itself decides when longer spans change.
+const TICK_MS = 1_000
 const listeners = new Set<() => void>()
 let revision = 0
 let timer: ReturnType<typeof setInterval> | null = null

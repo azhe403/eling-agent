@@ -25,7 +25,8 @@ vi.mock("@/lib/api", () => ({
             workspaceId: "ws-a",
             path: "docs/specs/example.md",
             archived: false,
-            kind: 0,
+            // The list wire sends the kind NAME, not the numeric enum.
+            kind: "Plan",
             title: "Example Spec",
             status: 0,
             topic: "specs",
@@ -104,6 +105,9 @@ describe("DocsList unified surface", () => {
     expect(await screen.findByText("Example Spec")).toBeDefined()
     expect(screen.queryByText(/ws:/)).toBeNull()
     expect(screen.getByText(/hours ago/)).toBeDefined()
+    // A plan with status 0 is a Draft, not the doc-branch "Active".
+    expect(screen.getByText("Draft")).toBeDefined()
+    expect(screen.queryByText("Active")).toBeNull()
   })
 
   it("clears sort from the URL and storage when the default is chosen from a non-default link", async () => {

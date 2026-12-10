@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/dialog"
 import { apiFetch } from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
-import { docStatusLabel } from "./docs-scope"
+import { docKindValue, docStatusLabel } from "./docs-scope"
 import { usePersistedState } from "@/lib/persisted-state"
 import type {
   DocListItem,
@@ -144,12 +144,21 @@ const REL_KIND_COLORS: Record<RelationKindDto, string> = {
   2: "bg-green-500/10 text-green-600 dark:text-green-400",
 }
 
-function SpecStatusColor(status: number): string {
-  if (status === 0) return "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-  if (status === 1) return "bg-green-500/10 text-green-600 dark:text-green-400"
-  if (status === 2) return "bg-destructive/10 text-destructive"
-  if (status === 3) return "bg-gray-500/10 text-gray-600 dark:text-gray-400"
-  return "bg-gray-500/10 text-gray-600"
+// Keyed by the resolved label, not the raw status code: the same code is
+// "Draft" for a plan but "Active" for a doc.
+const STATUS_COLORS: Record<string, string> = {
+  Proposed: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  Draft: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  Active: "bg-green-500/10 text-green-600 dark:text-green-400",
+  Approved: "bg-green-500/10 text-green-600 dark:text-green-400",
+  Completed: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+  Rejected: "bg-destructive/10 text-destructive",
+  Superseded: "bg-gray-500/10 text-gray-600 dark:text-gray-400",
+  Archived: "bg-gray-500/10 text-gray-600 dark:text-gray-400",
+}
+
+function SpecStatusColor(label: string): string {
+  return STATUS_COLORS[label] ?? "bg-gray-500/10 text-gray-600"
 }
 
 // Inline Tabs implementation.
@@ -284,7 +293,8 @@ export function DocDetailPanel({
   // can reuse the real header (title/path/badges are already in `summary`)
   // instead of replacing the whole panel with a bare "Loading..." box.
   const currentDoc = doc as DocListItem
-  const kindLabel = KIND_LABELS[currentDoc?.kind as DocKindDto] ?? `Kind ${currentDoc?.kind}`
+  const kind = currentDoc ? docKindValue(currentDoc.kind) : null
+  const kindLabel = kind !== null ? KIND_LABELS[kind] : ""
   const kindColor = KIND_COLORS[currentDoc?.kind as DocKindDto] ?? "bg-gray-500/10 text-gray-600"
 
   const docTime = currentDoc?.mTime && !Number.isNaN(Date.parse(currentDoc.mTime)) ? currentDoc.mTime : null
@@ -432,8 +442,8 @@ export function DocDetailPanel({
             {currentDoc.archived && (
               <Badge variant="outline" className="text-xs bg-muted/50">Archived</Badge>
             )}
-            <Badge variant="outline" className={`text-xs ${SpecStatusColor(currentDoc.status)}`}>
-              {docStatusLabel(currentDoc.kind as DocKindDto, currentDoc.status)}
+            <Badge variant="outline" className={`text-xs ${SpecStatusColor(docStatusLabel(currentDoc.kind, currentDoc.status))}`}>
+              {docStatusLabel(currentDoc.kind, currentDoc.status)}
             </Badge>
           </div>
           <h2 className="text-base font-semibold leading-snug break-words">{currentDoc.title}</h2>
@@ -585,8 +595,8 @@ export function DocDetailPanel({
               <Collapsible key={section.anchor} defaultOpen={section.level <= 2}>
                 <CollapsibleTrigger className="w-full text-left p-2 hover:bg-accent rounded transition-colors">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className={`text-[10px] ${SpecStatusColor(section.status)}`}>
-                      {docStatusLabel(currentDoc.kind as DocKindDto, section.status)}
+                    <Badge variant="outline" className={`text-[10px] ${SpecStatusColor(docStatusLabel(currentDoc.kind, section.status))}`}>
+                      {docStatusLabel(currentDoc.kind, section.status)}
                     </Badge>
                     <span className="font-medium flex-1 truncate">
                       {"  ".repeat(Math.max(0, section.level - 1))}{section.heading}
