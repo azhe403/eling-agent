@@ -16,7 +16,8 @@ public sealed record DatabaseConnectionView(
     bool IsServerLevel = false,
     bool AllowRedisSet = false,
     bool AllowRedisExpire = false,
-    bool AllowRedisDelete = false);
+    bool AllowRedisDelete = false,
+    string? Group = null);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -39,7 +40,8 @@ public sealed record CreateDatabaseConnectionRequest(
     bool AllowRedisSet = false,
     bool AllowRedisExpire = false,
     bool AllowRedisDelete = false,
-    ManualConnectionFields? Manual = null);
+    ManualConnectionFields? Manual = null,
+    string? Group = null);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -50,12 +52,9 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? AllowRedisSet = null,
     bool? AllowRedisExpire = null,
     bool? AllowRedisDelete = null,
-    ManualConnectionFields? Manual = null);
+    ManualConnectionFields? Manual = null,
+    string? Group = null);
 
-/// <summary>
-/// A connection to try out before it is saved. Both shapes are optional: with
-/// neither, the stored connection is tested as it is.
-/// </summary>
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,
     ManualConnectionFields? Manual = null);
@@ -87,13 +86,4 @@ public sealed record DetectedConnectionDto(
     DatabaseProvider? Provider,
     string? RejectionReason,
     string? SourceFile = null);
-
-public sealed record ImportRequest(string[] SettingsKeys);
-
-public sealed record ImportResultDto(
-    string SettingsKey,
-    string? ConnectionId,
-    string? Name,
-    bool Imported,
-    string? Reason);
 

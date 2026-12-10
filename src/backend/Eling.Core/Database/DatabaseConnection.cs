@@ -14,7 +14,8 @@ public sealed record DatabaseConnection(
     DateTimeOffset? LastConnectedAt,
     bool AllowRedisSet = false,
     bool AllowRedisExpire = false,
-    bool AllowRedisDelete = false)
+    bool AllowRedisDelete = false,
+    string? Group = null)
 {
     public static DatabaseConnection Create(
         string name,
@@ -26,7 +27,8 @@ public sealed record DatabaseConnection(
         bool allowRedisSet = false,
         bool allowRedisExpire = false,
         bool allowRedisDelete = false,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? group = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -62,6 +64,14 @@ public sealed record DatabaseConnection(
             null,
             allowRedisSet,
             allowRedisExpire,
-            allowRedisDelete);
+            allowRedisDelete,
+            NormalizeGroup(group));
     }
+
+    /// <summary>
+    /// A group with no visible name is no group: blank text would otherwise
+    /// create an unnamed folder in the tree, distinct from "none".
+    /// </summary>
+    public static string? NormalizeGroup(string? group) =>
+        string.IsNullOrWhiteSpace(group) ? null : group.Trim();
 }

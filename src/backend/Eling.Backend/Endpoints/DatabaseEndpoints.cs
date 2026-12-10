@@ -92,7 +92,8 @@ public static class DatabaseEndpoints
                     req.RequireApprovalForMutations,
                     req.AllowRedisSet,
                     req.AllowRedisExpire,
-                    req.AllowRedisDelete);
+                    req.AllowRedisDelete,
+                    group: req.Group);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -126,6 +127,12 @@ public static class DatabaseEndpoints
             var allowRedisSet = req.AllowRedisSet ?? existing.AllowRedisSet;
             var allowRedisExpire = req.AllowRedisExpire ?? existing.AllowRedisExpire;
             var allowRedisDelete = req.AllowRedisDelete ?? existing.AllowRedisDelete;
+            // Absent keeps the stored group, blank text clears it - the same
+            // shape the database field uses, so a form that never touches the
+            // group leaves it alone.
+            var group = req.Group is null
+                ? existing.Group
+                : DatabaseConnection.NormalizeGroup(req.Group);
 
             try
             {
@@ -139,7 +146,8 @@ public static class DatabaseEndpoints
                     RequireApprovalForMutations = require,
                     AllowRedisSet = allowRedisSet,
                     AllowRedisExpire = allowRedisExpire,
-                    AllowRedisDelete = allowRedisDelete
+                    AllowRedisDelete = allowRedisDelete,
+                    Group = group
                 };
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
@@ -1026,7 +1034,8 @@ public static class DatabaseEndpoints
         DatabaseConnectionStringFactory.IsServerLevel(c),
         c.AllowRedisSet,
         c.AllowRedisExpire,
-        c.AllowRedisDelete);
+        c.AllowRedisDelete,
+        c.Group);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can
