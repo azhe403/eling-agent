@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -294,6 +295,29 @@ public static class LogReader
     /// Handles file shrink (rotation) by resetting position to 0.
     /// </summary>
     public static IReadOnlyList<string> ReadNewLines(string path, ref long position, string? level, string? contains)
+        => ReadNewLines(path, ref position, level, contains, DefaultReadChunkBytes, DefaultLineCarryCapBytes);
+
+    /// <summary>
+    /// The most bytes one poll reads before returning. A tailing stream runs
+    /// this every 500 ms per open viewer, so a poll must not allocate the whole
+    /// unread delta of a log that has grown to hundreds of megabytes.
+    /// </summary>
+    internal const int DefaultReadChunkBytes = 256 * 1024;
+
+    /// <summary>
+    /// Hard cap for completing one line that spans windows. Past it the line is
+    /// treated as a hole in the file and skipped, so a newline that never comes
+    /// cannot stall the stream forever.
+    /// </summary>
+    internal const int DefaultLineCarryCapBytes = 4 * 1024 * 1024;
+
+    internal static IReadOnlyList<string> ReadNewLines(
+        string path,
+        ref long position,
+        string? level,
+        string? contains,
+        int chunkBytes,
+        int carryCapBytes)
     {
         var result = new List<string>();
         if (!File.Exists(path)) { position = 0; return result; }
@@ -303,40 +327,80 @@ public static class LogReader
 
         if (info.Length == position) return result;
 
-        // Read the new bytes into a buffer so we can track the consumed position
-        // exactly. Using StreamReader alone is unsafe here because its internal
-        // buffer reads ahead of the logical line position, which would skip lines
-        // on the next poll (spec section 4.3 step 2).
-        long remaining = info.Length - position;
-        var buffer = new byte[remaining];
-        int read = 0;
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        // Read a bounded window instead of the whole unread delta. A single
+        // line can span windows, so the window is extended only until that
+        // line's newline is in hand, up to the carry cap.
+        var want = (int)Math.Min(info.Length - position, chunkBytes);
+        var buffer = ArrayPool<byte>.Shared.Rent(want);
+        var read = 0;
+        try
         {
-            stream.Seek(position, SeekOrigin.Begin);
-            while (read < remaining)
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
-                int r = stream.Read(buffer, read, (int)(remaining - read));
-                if (r <= 0) break;
-                read += r;
+                // After a skipped monster line the position can sit mid-line;
+                // the tail of that line must not surface as a fake line.
+                var midLine = false;
+                if (position > 0)
+                {
+                    stream.Seek(position - 1, SeekOrigin.Begin);
+                    midLine = stream.ReadByte() != (byte)'\n';
+                }
+
+                stream.Seek(position, SeekOrigin.Begin);
+                read = ReadFully(stream, buffer.AsSpan(0, want));
+                while (FindLastNewline(buffer, read) < 0
+                    && read < carryCapBytes
+                    && position + read < info.Length)
+                {
+                    var grown = ArrayPool<byte>.Shared.Rent(
+                        (int)Math.Min(Math.Max((long)read * 2, chunkBytes), carryCapBytes));
+                    Array.Copy(buffer, grown, read);
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = grown;
+
+                    var more = (int)Math.Min(grown.Length - read, info.Length - position - read);
+                    var r = ReadFully(stream, grown.AsSpan(read, more));
+                    if (r == 0) break;
+                    read += r;
+                }
+
+                return Consume(buffer, read, midLine, ref position, level, contains, carryCapBytes, result);
             }
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
 
+    private static IReadOnlyList<string> Consume(
+        byte[] buffer,
+        int read,
+        bool midLine,
+        ref long position,
+        string? level,
+        string? contains,
+        int carryCapBytes,
+        List<string> result)
+    {
         if (read == 0) return result;
 
-        // Only emit complete lines (up to the last newline). Keep any trailing
-        // partial bytes for the next poll by not advancing past them.
-        int lastNewline = -1;
-        for (int i = read - 1; i >= 0; i--)
+        // Only complete lines are emitted: position never advances past a
+        // trailing partial line, so the next poll sees it again in full.
+        var lastNewline = FindLastNewline(buffer, read);
+        if (lastNewline < 0)
         {
-            if (buffer[i] == (byte)'\n') { lastNewline = i; break; }
+            // No newline within the carry cap: the region cannot be read as
+            // lines. Advancing keeps the stream from retrying it forever.
+            if (read >= carryCapBytes) position += read;
+            return result;
         }
-        if (lastNewline < 0) return result; // no complete line yet
 
-        int consumeLen = lastNewline + 1;
+        var consumeLen = lastNewline + 1;
         var text = System.Text.Encoding.UTF8.GetString(buffer, 0, consumeLen);
         var lines = text.Split('\n');
         // Drop the trailing empty element produced by the final '\n'.
-        for (int i = 0; i < lines.Length - 1; i++)
+        for (int i = midLine ? 1 : 0; i < lines.Length - 1; i++)
         {
             var line = lines[i];
             if (line.EndsWith("\r")) line = line.Substring(0, line.Length - 1);
@@ -352,6 +416,27 @@ public static class LogReader
 
         position += consumeLen;
         return result;
+    }
+
+    private static int ReadFully(Stream stream, Span<byte> destination)
+    {
+        var read = 0;
+        while (read < destination.Length)
+        {
+            var r = stream.Read(destination[read..]);
+            if (r <= 0) break;
+            read += r;
+        }
+        return read;
+    }
+
+    private static int FindLastNewline(byte[] buffer, int length)
+    {
+        for (var i = length - 1; i >= 0; i--)
+        {
+            if (buffer[i] == (byte)'\n') return i;
+        }
+        return -1;
     }
 
     public static long FileSize(string path) => File.Exists(path) ? new FileInfo(path).Length : 0;

@@ -105,6 +105,79 @@ public sealed class LogReaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadNewLines_OnePollConsumesAtMostOneWindow()
+    {
+        var path = Path.Combine(_dir, "backend.log");
+        File.WriteAllText(path, string.Concat(Enumerable.Range(0, 50).Select(i => $"line{i:00}\n")));
+        long pos = 0;
+
+        var first = LogReader.ReadNewLines(path, ref pos, null, null, chunkBytes: 64, carryCapBytes: 1024);
+
+        Assert.NotEmpty(first);
+        Assert.InRange(pos, 1, 64);
+    }
+
+    [Fact]
+    public void ReadNewLines_RepeatedPollsReturnEveryLineExactlyOnce()
+    {
+        var path = Path.Combine(_dir, "backend.log");
+        var expected = Enumerable.Range(0, 50).Select(i => $"line{i:00}").ToList();
+        File.WriteAllText(path, string.Concat(expected.Select(l => l + "\n")));
+        long pos = 0;
+
+        var received = new List<string>();
+        for (var poll = 0; poll < 100; poll++)
+        {
+            var chunk = LogReader.ReadNewLines(path, ref pos, null, null, chunkBytes: 64, carryCapBytes: 1024);
+            if (chunk.Count == 0) break;
+            received.AddRange(chunk);
+        }
+
+        Assert.Equal(expected, received);
+    }
+
+    [Fact]
+    public void ReadNewLines_ALineLongerThanTheWindowIsCarriedUntilItsNewline()
+    {
+        var path = Path.Combine(_dir, "backend.log");
+        var longLine = new string('x', 200);
+        File.WriteAllText(path, longLine + "\nafter\n");
+        long pos = 0;
+
+        var received = new List<string>();
+        for (var poll = 0; poll < 20; poll++)
+        {
+            var chunk = LogReader.ReadNewLines(path, ref pos, null, null, chunkBytes: 64, carryCapBytes: 1024);
+            if (chunk.Count == 0) break;
+            received.AddRange(chunk);
+        }
+
+        // The window is extended only until the long line's newline is in hand,
+        // so the line arrives whole and exactly once.
+        Assert.Equal([longLine, "after"], received);
+    }
+
+    [Fact]
+    public void ReadNewLines_ALineBeyondTheCarryCapIsSkippedAndTheStreamRecovers()
+    {
+        var path = Path.Combine(_dir, "backend.log");
+        File.WriteAllText(path, new string('x', 500) + "\nafter\n");
+        long pos = 0;
+
+        var received = new List<string>();
+        for (var poll = 0; poll < 30; poll++)
+        {
+            received.AddRange(LogReader.ReadNewLines(path, ref pos, null, null, chunkBytes: 64, carryCapBytes: 128));
+            if (received.Contains("after")) break;
+        }
+
+        // The monster line is dropped in bounded steps, never re-read forever,
+        // and the next real line still arrives - without the tail of the
+        // dropped line surfacing as a fake short line.
+        Assert.Equal(["after"], received);
+    }
+
+    [Fact]
     public void Matches_FiltersLevelAndContains()
     {
         Assert.True(LogReader.Matches("2026 [ERROR] boom", "ERROR", "boom"));
