@@ -1,3 +1,4 @@
+using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
 using Eling.Core.Skill.Storage;
@@ -293,6 +294,70 @@ public sealed class SkillCatalogScannerTests : IDisposable
                 _ = ex.Message;
             }
         }
+    }
+
+    private sealed class FixedSources(params SkillSourceDescriptor[] sources) : ISkillSourceProvider
+    {
+        public IReadOnlyList<SkillSourceDescriptor> GetSources() => sources;
+    }
+
+    [Fact]
+    public async Task Second_root_indexes_with_provenance_and_namespaced_names()
+    {
+        await WriteElingSkill("code-review");
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        Directory.CreateDirectory(Path.Combine(agentRoot, "code-review"));
+        await File.WriteAllTextAsync(Path.Combine(agentRoot, "code-review", "SKILL.md"), ExternalDoc("code-review"));
+        Directory.CreateDirectory(Path.Combine(agentRoot, "unique-helper"));
+        await File.WriteAllTextAsync(Path.Combine(agentRoot, "unique-helper", "SKILL.md"), ExternalDoc("unique-helper"));
+
+        var index = NewIndex();
+        var scanner = new SkillCatalogScanner(index, new FixedSources(new SkillSourceDescriptor("opencode", agentRoot)));
+        await scanner.ScanAsync();
+
+        Assert.NotNull(await index.GetByNameAsync("code-review"));          // catalog copy untouched
+        var namespaced = await index.GetByNameAsync("code-review-opencode");
+        Assert.NotNull(namespaced);
+        Assert.Equal(SkillOrigin.External, namespaced!.Origin);
+        Assert.Equal("opencode", namespaced.Source!.Upstream);
+        Assert.NotNull(await index.GetByNameAsync("unique-helper"));
+
+        // A rescan must be idempotent: it reuses the namespaced name instead of
+        // adding another suffix.
+        await scanner.ScanAsync();
+        Assert.NotNull(await index.GetByNameAsync("code-review-opencode"));
+        Assert.Null(await index.GetByNameAsync("code-review-opencode-2"));
+    }
+
+    [Fact]
+    public async Task Absent_source_root_does_not_remove_indexed_rows()
+    {
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        Directory.CreateDirectory(Path.Combine(agentRoot, "helper"));
+        await File.WriteAllTextAsync(Path.Combine(agentRoot, "helper", "SKILL.md"), ExternalDoc("helper"));
+
+        var index = NewIndex();
+        var scanner = new SkillCatalogScanner(index, new FixedSources(new SkillSourceDescriptor("opencode", agentRoot)));
+        await scanner.ScanAsync();
+        Assert.NotNull(await index.GetByNameAsync("helper"));
+
+        Directory.Delete(agentRoot, recursive: true);
+        await scanner.ScanAsync();
+        Assert.NotNull(await index.GetByNameAsync("helper"));               // not treated as missing
+    }
+
+    [Fact]
+    public async Task Unknown_source_without_a_root_is_skipped_not_removed()
+    {
+        var index = NewIndex();
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("orphan", "d", "b", source: new SkillSource("gone", true)),
+            "skills/orphan/SKILL.md",
+            sourceRoot: null);
+
+        await NewScanner(index).ScanAsync();
+
+        Assert.NotNull(await index.GetByNameAsync("orphan"));
     }
 
     private static void TryDeleteDirectory(string path)

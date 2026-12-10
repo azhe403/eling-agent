@@ -28,14 +28,32 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 {
     private const int MaxDescriptionLength = Skill.MaxDescriptionLength;
 
+    private static readonly IReadOnlySet<string> NoOccupiedNames = new HashSet<string>(StringComparer.Ordinal);
+
     private readonly ISkillIndex _index;
     private readonly string _skillsDir;
+    private readonly ISkillSourceProvider? _sourceProvider;
     private readonly ILogger<SkillCatalogScanner>? _logger;
 
     public SkillCatalogScanner(ISkillIndex index, string? catalogRoot = null, ILogger<SkillCatalogScanner>? logger = null)
+        : this(index, null, catalogRoot, logger)
+    {
+    }
+
+    public SkillCatalogScanner(ISkillIndex index, ISkillSourceProvider sourceProvider, ILogger<SkillCatalogScanner>? logger = null)
+        : this(index, sourceProvider, null, logger)
+    {
+    }
+
+    private SkillCatalogScanner(
+        ISkillIndex index,
+        ISkillSourceProvider? sourceProvider,
+        string? catalogRoot,
+        ILogger<SkillCatalogScanner>? logger)
     {
         ArgumentNullException.ThrowIfNull(index);
         _index = index;
+        _sourceProvider = sourceProvider;
         var root = Path.GetFullPath(catalogRoot ?? SkillCatalogPaths.CatalogDirectory);
         CatalogRoot = root;
         _skillsDir = Path.Combine(root, SkillCatalogPaths.SkillsSubdir);
@@ -73,6 +91,26 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
             }
         }
 
+        // Every name in the index - any origin, active or trashed - is claimed:
+        // a newly sourced skill is namespaced instead of ever overwriting one.
+        var claimed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in await _index.ListAsync(includeTrashed: true, origin: null))
+        {
+            claimed.Add(row.Name);
+        }
+
+        // Existing sourced rows keyed by stored body path, so a rescan reuses
+        // the namespaced name a row already has instead of adding a suffix on
+        // every scan.
+        var existingByBodyPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in await _index.ListPathsAsync())
+        {
+            if (!string.IsNullOrEmpty(pair.Value.SourceUpstream))
+            {
+                existingByBodyPath[pair.Value.BodyPath] = pair.Key;
+            }
+        }
+
         var discovered = 0;
         var external = 0;
         var failed = 0;
@@ -80,14 +118,24 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         var renamedFrom = new HashSet<string>(StringComparer.Ordinal);
         var failures = new List<SkillScanFailure>();
 
-        if (Directory.Exists(_skillsDir))
+        foreach (var root in ScanRoots())
         {
+            var skillsDir = root.IsCatalog ? _skillsDir : root.RootPath;
+            if (!Directory.Exists(skillsDir))
+            {
+                _logger?.LogWarning("Skill source {SkillsDirectory} does not exist; skipping it for this scan.", skillsDir);
+                continue;
+            }
+
+            // Catalog rows are stored relative to the catalog root
+            // ("skills/<folder>/SKILL.md"); a sourced row is relative to its
+            // own source root ("<folder>/SKILL.md").
+            var relPrefix = root.IsCatalog ? SkillCatalogPaths.SkillsSubdir + "/" : string.Empty;
+            var occupiedForRelax = root.IsCatalog ? elingOccupied : NoOccupiedNames;
+
             // Deterministic order: alphabetical scan, so name claims are stable
-            // across runs. Eling rows & external rows keep their precedence
-            // rules; a folder that fails kebab-case can be indexed only when
-            // its frontmatter carries a valid kebab-case `name` (the display
-            // name) and that name is free.
-            foreach (var folder in Directory.EnumerateDirectories(_skillsDir).OrderBy(d => d, StringComparer.Ordinal))
+            // across runs.
+            foreach (var folder in Directory.EnumerateDirectories(skillsDir).OrderBy(d => d, StringComparer.Ordinal))
             {
                 var folderName = Path.GetFileName(folder);
 
@@ -97,16 +145,17 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     continue;
                 }
 
+                var relativeBodyPath = $"{relPrefix}{folderName}/SKILL.md";
+                existingByBodyPath.TryGetValue(relativeBodyPath, out var existingName);
+
                 // The display name is the name the index and the UI use. For
-                // kebab-valid folders it is the folder name (unchanged); for
-                // non-kebab folders (sync flatten artifacts) it comes from the
-                // frontmatter `name`, and the index row's body_path must keep
-                // the real filesystem location under this folder.
+                // kebab-valid folders it starts as the folder name; a sourced
+                // folder is namespaced when the name is already claimed.
                 var displayName = folderName;
                 string? externalBodyPath = null;
                 if (!Skill.ValidateName(folderName))
                 {
-                    var relaxed = await TryRelaxFolderNameAsync(folder, folderName, elingOccupied, failures);
+                    var relaxed = await TryRelaxFolderNameAsync(folder, folderName, occupiedForRelax, failures, relPrefix);
                     if (relaxed is null)
                     {
                         failed++;
@@ -124,6 +173,11 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         "Indexing non-kebab-case folder {Folder} under frontmatter name '{Name}'.",
                         folder,
                         displayName);
+                }
+
+                if (!root.IsCatalog)
+                {
+                    displayName = existingName ?? UniqueName(displayName, root.Key!, claimed);
                 }
 
                 var file = Path.Combine(folder, FileSystemSkillStorage.SkillFileName);
@@ -148,6 +202,48 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     continue;
                 }
 
+                if (!root.IsCatalog)
+                {
+                    // A folder outside the catalog is ALWAYS external, even when
+                    // its frontmatter carries an Eling ULID: Eling never owns a
+                    // file it did not write. The file is never modified.
+                    var foreign = IndexNonEling(
+                        displayName,
+                        raw,
+                        byName,
+                        elingOccupied,
+                        parseError: null,
+                        source: new SkillSource(root.Key!, true),
+                        allowElingIdentity: true);
+                    switch (foreign)
+                    {
+                        case ExternalAdoption adoption:
+                            try
+                            {
+                                await _index.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? relativeBodyPath, root.RootPath);
+                                claimed.Add(displayName);
+                                if (adoption.IsNew)
+                                {
+                                    external++;
+                                }
+                            }
+                            catch (ArgumentException adoptError)
+                            {
+                                _logger?.LogWarning(adoptError, "Skipping skill folder {Folder}: {Message}", folder, adoptError.Message);
+                                failed++;
+                                failures.Add(new SkillScanFailure(folder, displayName, adoptError.Message));
+                            }
+
+                            break;
+                        case FailedAdoption failure:
+                            failed++;
+                            failures.Add(new SkillScanFailure(folder, displayName, failure.Reason));
+                            break;
+                    }
+
+                    continue;
+                }
+
                 Skill? eling;
                 try
                 {
@@ -162,6 +258,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                             try
                             {
                                 await _index.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? $"skills/{folderName}/SKILL.md");
+                                claimed.Add(displayName);
                                 if (adoption.IsNew)
                                 {
                                     external++;
@@ -198,6 +295,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     }
 
                     await _index.IndexAsync(eling);
+                    claimed.Add(eling.Name);
                 }
                 catch (ArgumentException ex)
                 {
@@ -209,16 +307,13 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 }
             }
         }
-        else
-        {
-            _logger?.LogWarning("Catalog skills directory {SkillsDirectory} does not exist; skipping missing-row detection.", _skillsDir);
-        }
 
         var missing = 0;
         if (Directory.Exists(_skillsDir))
         {
-            // A row is missing only when the filesystem path stored for it
-            // (body_path) is gone. [..]
+            // A row is missing only when its stored path (body_path) is gone
+            // AND its source root is present. An absent source root means the
+            // owning tool is not mounted - never that its skills were deleted.
             var paths = await _index.ListPathsAsync();
             var catalogRootAbs = Path.GetFullPath(CatalogRoot);
             foreach (var row in active)
@@ -232,9 +327,15 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 
                 if (paths.TryGetValue(row.Name, out var pathInfo))
                 {
-                    var absolute = Path.GetFullPath(
-                        Path.Combine(catalogRootAbs, pathInfo.BodyPath.Replace('/', Path.DirectorySeparatorChar)));
-                    if (File.Exists(absolute))
+                    if (!string.IsNullOrEmpty(pathInfo.SourceUpstream)
+                        && !Directory.Exists(pathInfo.SourceRoot))
+                    {
+                        continue;
+                    }
+
+                    var absolute = SkillPathResolver.Resolve(
+                        pathInfo.SourceUpstream, pathInfo.SourceRoot, pathInfo.BodyPath, catalogRootAbs);
+                    if (absolute is null || File.Exists(absolute))
                     {
                         continue;
                     }
@@ -270,7 +371,8 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         string folder,
         string folderName,
         IReadOnlySet<string> elingOccupied,
-        List<SkillScanFailure> failures)
+        List<SkillScanFailure> failures,
+        string relPrefix = "skills/")
     {
         var file = Path.Combine(folder, FileSystemSkillStorage.SkillFileName);
         if (!File.Exists(file))
@@ -323,7 +425,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
             return null;
         }
 
-        return new RelaxedFolder(name, $"skills/{folderName}/SKILL.md");
+        return new RelaxedFolder(name, $"{relPrefix}{folderName}/SKILL.md");
     }
 
     private AdoptionOutcome IndexNonEling(
@@ -331,17 +433,21 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         string raw,
         IReadOnlyDictionary<string, Skill> byName,
         IReadOnlySet<string> elingOccupied,
-        SkillFrontMatterException parseError)
+        SkillFrontMatterException? parseError,
+        SkillSource? source = null,
+        bool allowElingIdentity = false)
     {
         var probe = FrontMatterProbe.Read(raw);
 
         // A ULID 'id' means somebody meant this to be one of ours: a broken
         // Eling file must never be reclassified as read-only external content.
-        var claimsElingIdentity = probe.HasUlidId;
+        // A folder OUTSIDE the catalog is different - it is never ours, so its
+        // frontmatter id is just foreign data (allowElingIdentity).
+        var claimsElingIdentity = !allowElingIdentity && probe.HasUlidId;
         // ANY Eling row under this name — active or trashed — means the folder
         // is ours (or was); externalizing would make it permanently read-only
         // and the external upsert would wipe the (possibly trashed) Eling row.
-        var occupiesElingName = elingOccupied.Contains(name);
+        var occupiesElingName = !allowElingIdentity && elingOccupied.Contains(name);
 
         if (probe.YamlInvalid || claimsElingIdentity || occupiesElingName)
         {
@@ -409,7 +515,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 probe.Tags,
                 relatedMemories: null,
                 relatedSnippets: null,
-                source: null,
+                source: source,
                 id: reuse?.Id ?? SkillId.NewId(),
                 origin: SkillOrigin.External,
                 createdAt: createdAt,
@@ -423,6 +529,45 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 
         return new ExternalAdoption(skill, IsNew: reuse is null);
     }
+
+    /// <summary>The catalog first, then every agentic source; the catalog always wins name claims.</summary>
+    private IEnumerable<ScanRoot> ScanRoots()
+    {
+        yield return new ScanRoot(null, CatalogRoot, IsCatalog: true);
+        if (_sourceProvider is null)
+        {
+            yield break;
+        }
+
+        foreach (var source in _sourceProvider.GetSources())
+        {
+            yield return new ScanRoot(source.Key, Path.GetFullPath(source.RootPath), IsCatalog: false);
+        }
+    }
+
+    /// <summary>
+    /// First free name: the base itself, then <c>{base}-{sourceKey}</c>,
+    /// <c>{base}-{sourceKey}-2</c>, … Namespacing keeps every skill visible
+    /// instead of dropping one on a collision.
+    /// </summary>
+    private static string UniqueName(string baseName, string sourceKey, HashSet<string> claimed)
+    {
+        if (!claimed.Contains(baseName))
+        {
+            return baseName;
+        }
+
+        var candidate = $"{baseName}-{sourceKey}";
+        var ordinal = 2;
+        while (claimed.Contains(candidate))
+        {
+            candidate = $"{baseName}-{sourceKey}-{ordinal++}";
+        }
+
+        return candidate;
+    }
+
+    private sealed record ScanRoot(string? Key, string RootPath, bool IsCatalog);
 
     private static string? FirstNonEmptyLine(string text)
     {
