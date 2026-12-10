@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Copy, LoaderCircle, Play } from "lucide-react"
+import { Braces, Copy, LoaderCircle, Play } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -20,6 +20,15 @@ const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
 export function showsBody(step: ApikerStep) {
   return METHODS_WITH_BODY.has(step.method) || Boolean(step.body)
+}
+
+/** The body re-indented when it parses as JSON; null when it does not. */
+function prettyJson(text: string): string | null {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return null // Not JSON: nothing to beautify.
+  }
 }
 
 function Field({ id, label, value, onChange, required }: {
@@ -205,9 +214,25 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
           </fieldset>
           )}
 
-          {showsBody(step) && (
+          {showsBody(step) && (() => {
+            // Beautify is offered only when the body already parses as JSON.
+            const prettyBody = prettyJson(inputs.body)
+            return (
             <div className="grid gap-2">
-              <Label>Body</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label>Body</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer gap-1.5"
+                  disabled={prettyBody === null}
+                  title={prettyBody === null ? "The body is not valid JSON" : "Format the JSON body"}
+                  onClick={() => { if (prettyBody !== null) onChange({ ...inputs, body: prettyBody }) }}
+                >
+                  <Braces aria-hidden="true" /> Beautify
+                </Button>
+              </div>
               <CodeEditor
                 label="Request body"
                 height={240}
@@ -217,7 +242,8 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
               />
               <p className="text-xs text-muted-foreground">Ctrl+Enter sends.</p>
             </div>
-          )}
+            )
+          })()}
 
           <p className="text-xs text-muted-foreground">These values are saved on the server with this tab.</p>
         </form>
