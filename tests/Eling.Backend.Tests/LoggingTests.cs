@@ -80,7 +80,7 @@ public class LoggingTests : IDisposable
     }
 
     [Fact]
-    public void ConfigureElingDefaults_FallsBackToHyphenForCorrelationId_WhenNotInFlow()
+    public void ConfigureElingDefaults_FallsBackToProcessTokenForCorrelationId_WhenNotInFlow()
     {
         using var sink = ElingLoggingConfig.CreateSink(_tempLogsDir, "backend.log", "backend");
         using var logger = new LoggerConfiguration()
@@ -102,8 +102,11 @@ public class LoggingTests : IDisposable
         // this test break on an unrelated template change while still saying
         // nothing extra about correlation ids. pid/project have their own
         // assertions above.
-        Assert.Contains("[-] Startup without flow", content);
+        Assert.Contains($"[{ElingLoggingConfig.ProcessCorrelationId}] Startup without flow", content);
         Assert.Contains("[flow-abc] Inside active flow", content);
+        // The old placeholder is gone: an unscoped line carries the process
+        // token, never a bare dash.
+        Assert.DoesNotContain("[-] ", content);
     }
 
     [Fact]

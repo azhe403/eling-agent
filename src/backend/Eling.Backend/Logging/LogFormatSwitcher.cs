@@ -141,7 +141,7 @@ public sealed class LogFormatSwitcher : IDisposable
             .Enrich.FromLogContext()
             .Enrich.WithProperty("ProcessId", effectiveProcessId)
             .Enrich.WithProperty("ProjectId", effectiveProjectId)
-            .Enrich.WithProperty("CorrelationId", "-")
+            .Enrich.WithProperty("CorrelationId", ElingLoggingConfig.ProcessCorrelationId)
             .Enrich.With<AspNetEnvironmentEnricher>()
             .Enrich.With<MemoryUsageEnricher>()
             .Enrich.WithProperty("SourceContext", "-")

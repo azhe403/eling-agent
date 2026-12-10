@@ -9,6 +9,14 @@ public static class ElingLoggingConfig
     public const string DefaultOutputTemplate =
         "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [pid:{ProcessId}] [mem:{MemoryUsage}] [project:{ProjectId}] [env:{AspNetEnvironment}] [src:{SourceContext}] [at:{SourceFile}:{SourceLine}] [{CorrelationId}] {Message:lj}{NewLine}{Exception}";
 
+    /// <summary>
+    /// The correlation id this process uses when no scope pushed its own: one
+    /// random token per process, so every line still carries something to
+    /// correlate by instead of a bare "-". Scoped operations (an HTTP request,
+    /// an MCP tool call) push their own id, which always wins.
+    /// </summary>
+    public static readonly string ProcessCorrelationId = "proc-" + Guid.NewGuid().ToString("N")[..8];
+
     public static MessageTemplateTextFormatter CreateDefaultFormatter(string? outputTemplate = null) =>
         new(outputTemplate ?? DefaultOutputTemplate);
 
@@ -62,7 +70,7 @@ public static class ElingLoggingConfig
             .Enrich.FromLogContext()
             .Enrich.WithProperty("ProcessId", effectiveProcessId)
             .Enrich.WithProperty("ProjectId", effectiveProjectId)
-            .Enrich.WithProperty("CorrelationId", "-")
+            .Enrich.WithProperty("CorrelationId", ProcessCorrelationId)
             .Enrich.With<AspNetEnvironmentEnricher>()
             .Enrich.With<MemoryUsageEnricher>()
             // The origin of a line: the logger category (namespace.Class) the
