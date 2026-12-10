@@ -38,15 +38,15 @@ public sealed class SkillCatalogDirWatcher : IDisposable
     private readonly object _sync = new();
     private readonly ISkillCatalogScanner _scanner;
     private readonly MemoryChangeBroadcaster _broadcaster;
-    private readonly string _skillsDirectory;
+    private readonly Func<IReadOnlyList<string>> _rootsProvider;
     private readonly TimeSpan _interval;
     private readonly ILogger<SkillCatalogDirWatcher> _logger;
+    private readonly List<FileSystemWatcher> _watchers = new();
 
     // All accesses go through Interlocked so the drain's clear-before-work is
     // atomic with respect to the event handlers' set. (Interlocked is used
     // instead of volatile+plain so the drain can atomically exchange.)
     private int _dirty;
-    private FileSystemWatcher? _watcher;
     private CancellationTokenSource? _cts;
     private bool _started;
     private bool _disposed;
@@ -57,14 +57,30 @@ public sealed class SkillCatalogDirWatcher : IDisposable
         string? skillsDirectory = null,
         TimeSpan? interval = null,
         ILogger<SkillCatalogDirWatcher>? logger = null)
+        : this(scanner, broadcaster, () => [skillsDirectory ?? SkillCatalogPaths.SkillsDirectory], interval, logger)
+    {
+    }
+
+    /// <summary>
+    /// Multi-root form: every root returned by <paramref name="rootsProvider"/>
+    /// is watched, but only the FIRST (the catalog) is ever created. A source
+    /// root that does not exist is skipped - never created - and is picked up
+    /// on a later start/scan when it appears.
+    /// </summary>
+    public SkillCatalogDirWatcher(
+        ISkillCatalogScanner scanner,
+        MemoryChangeBroadcaster broadcaster,
+        Func<IReadOnlyList<string>> rootsProvider,
+        TimeSpan? interval = null,
+        ILogger<SkillCatalogDirWatcher>? logger = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
+        _rootsProvider = rootsProvider ?? throw new ArgumentNullException(nameof(rootsProvider));
         if (interval is { } value && value <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(interval), "The drain interval must be positive.");
         }
-        _skillsDirectory = skillsDirectory ?? SkillCatalogPaths.SkillsDirectory;
         _interval = interval ?? DefaultInterval;
         _logger = logger ?? NullLogger<SkillCatalogDirWatcher>.Instance;
     }
@@ -81,43 +97,70 @@ public sealed class SkillCatalogDirWatcher : IDisposable
         {
             if (_disposed || _started) return;
 
+            var roots = _rootsProvider()
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(Path.GetFullPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (roots.Count == 0)
+            {
+                _logger.LogWarning("No skill source roots are configured; the catalog watcher is not running.");
+                return;
+            }
+
+            // The catalog is the first root and the only folder Eling may
+            // create. A source root is watched only when it already exists:
+            // creating it would mutate another tool's config tree.
             try
             {
-                Directory.CreateDirectory(_skillsDirectory);
+                Directory.CreateDirectory(roots[0]);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
                     "Could not create the skill catalog directory {Directory}; the catalog watcher is not running.",
-                    _skillsDirectory);
+                    roots[0]);
                 return;
             }
 
-            try
+            foreach (var root in roots)
             {
-                // No Filter is set: the default matches everything (the catalog
-                // holds only skill folders, so there is nothing to exclude).
-                _watcher = new FileSystemWatcher(_skillsDirectory)
+                if (!Directory.Exists(root))
                 {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.LastWrite
-                        | NotifyFilters.FileName
-                        | NotifyFilters.DirectoryName
-                };
-                _watcher.Created += OnFileEvent;
-                _watcher.Changed += OnFileEvent;
-                _watcher.Deleted += OnFileEvent;
-                _watcher.Renamed += OnFileEvent;
-                _watcher.Error += OnWatcherError;
-                _watcher.EnableRaisingEvents = true;
+                    _logger.LogDebug("Skill source {Directory} is not present; not watching it.", root);
+                    continue;
+                }
+
+                try
+                {
+                    // No Filter is set: the default matches everything (a skill
+                    // root holds only skill folders, so there is nothing to exclude).
+                    var watcher = new FileSystemWatcher(root)
+                    {
+                        IncludeSubdirectories = true,
+                        NotifyFilter = NotifyFilters.LastWrite
+                            | NotifyFilters.FileName
+                            | NotifyFilters.DirectoryName
+                    };
+                    watcher.Created += OnFileEvent;
+                    watcher.Changed += OnFileEvent;
+                    watcher.Deleted += OnFileEvent;
+                    watcher.Renamed += OnFileEvent;
+                    watcher.Error += OnWatcherError;
+                    watcher.EnableRaisingEvents = true;
+                    _watchers.Add(watcher);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex,
+                        "Could not arm the skill source watcher on {Directory}; it is skipped.",
+                        root);
+                }
             }
-            catch (Exception ex)
+
+            if (_watchers.Count == 0)
             {
-                _logger.LogError(ex,
-                    "Could not arm the skill catalog watcher on {Directory}; the catalog watcher is not running.",
-                    _skillsDirectory);
-                _watcher?.Dispose();
-                _watcher = null;
+                _logger.LogError("No skill source watcher could be armed; the catalog watcher is not running.");
                 return;
             }
 
@@ -127,8 +170,8 @@ public sealed class SkillCatalogDirWatcher : IDisposable
             _started = true;
 
             _logger.LogInformation(
-                "Watching the skill catalog for changes: {Directory}",
-                _skillsDirectory);
+                "Watching {Count} skill source folder(s) for changes.",
+                _watchers.Count);
         }
     }
 
@@ -189,24 +232,25 @@ public sealed class SkillCatalogDirWatcher : IDisposable
             if (_disposed) return;
             _disposed = true;
 
-            try
+            foreach (var watcher in _watchers)
             {
-                if (_watcher is not null)
+                try
                 {
-                    _watcher.EnableRaisingEvents = false;
-                    _watcher.Created -= OnFileEvent;
-                    _watcher.Changed -= OnFileEvent;
-                    _watcher.Deleted -= OnFileEvent;
-                    _watcher.Renamed -= OnFileEvent;
-                    _watcher.Error -= OnWatcherError;
-                    _watcher.Dispose();
-                    _watcher = null;
+                    watcher.EnableRaisingEvents = false;
+                    watcher.Created -= OnFileEvent;
+                    watcher.Changed -= OnFileEvent;
+                    watcher.Deleted -= OnFileEvent;
+                    watcher.Renamed -= OnFileEvent;
+                    watcher.Error -= OnWatcherError;
+                    watcher.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to dispose a skill source watcher cleanly.");
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to dispose the skill catalog watcher cleanly.");
-            }
+
+            _watchers.Clear();
 
             try
             {

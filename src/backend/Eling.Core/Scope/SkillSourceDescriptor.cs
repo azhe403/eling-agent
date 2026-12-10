@@ -5,4 +5,6 @@ namespace Eling.Core.Scope;
 /// source key (kebab-case, also the provenance <c>upstream</c> value) and the
 /// absolute root folder holding <c>{name}/SKILL.md</c> skill folders.
 /// </summary>
-public sealed record SkillSourceDescriptor(string Key, string RootPath);
+public sealed record SkillSourceDescriptor(
+    string Key,
+    string RootPath);

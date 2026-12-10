@@ -1,4 +1,5 @@
 using Eling.Backend;
+using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
 using Eling.Core.Skill.Storage;
@@ -123,6 +124,55 @@ public sealed class SkillCatalogDirWatcherTests : IAsyncLifetime
         Assert.True(frames.Count >= 2,
             $"Expected at least 2 skills frames (one from the trigger, one from the mid-scan write), got {frames.Count}.");
         Assert.All(frames, frame => Assert.Equal(SkillChangeTopics.Skills, frame));
+    }
+
+    [Fact]
+    public void Start_does_not_create_absent_source_roots()
+    {
+        var scanner = new SkillCatalogScanner(_index, _root);
+        var absent = Path.Combine(_root, "gemini", "skills");
+        _watcher = new SkillCatalogDirWatcher(
+            scanner,
+            _broadcaster,
+            rootsProvider: () => [SkillsDir, absent],
+            interval: TimeSpan.FromMilliseconds(50));
+
+        _watcher.Start();
+
+        Assert.True(Directory.Exists(SkillsDir));
+        Assert.False(Directory.Exists(absent));
+    }
+
+    [Fact]
+    public async Task FileEvent_in_a_source_root_is_rescanned_and_broadcast()
+    {
+        var sourceRoot = Path.Combine(_root, "opencode", "skills");
+        Directory.CreateDirectory(sourceRoot);
+
+        var scanner = new SkillCatalogScanner(_index, new OneSource("opencode", sourceRoot));
+        _watcher = new SkillCatalogDirWatcher(
+            scanner,
+            _broadcaster,
+            rootsProvider: () => [SkillsDir, sourceRoot],
+            interval: TimeSpan.FromMilliseconds(50));
+        _watcher.Start();
+
+        // Generous timeout: under the full-suite load a FileSystemWatcher
+        // event can take many seconds to surface.
+        var received = ReceiveTopicAsync(TimeSpan.FromSeconds(30));
+
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "helper"));
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceRoot, "helper", "SKILL.md"),
+            "---\nname: helper\ndescription: supplied by another tool\n---\n# helper\n");
+
+        Assert.Equal(SkillChangeTopics.Skills, await received);
+        Assert.NotNull(await _index.GetByNameAsync("helper"));
+    }
+
+    private sealed class OneSource(string key, string root) : ISkillSourceProvider
+    {
+        public IReadOnlyList<SkillSourceDescriptor> GetSources() => [new SkillSourceDescriptor(key, root)];
     }
 
     private async Task<string> ReceiveTopicAsync(TimeSpan timeout)

@@ -35,6 +35,9 @@ public static class TestAppBuilder
         // ~/.agents by default, so an unset override would let every test host
         // read and write the real catalog (including its trash).
         Environment.SetEnvironmentVariable(Eling.Core.Scope.SkillCatalogPaths.SkillsDirEnvironmentVariable, Path.Combine(tempDir, "agents"));
+        // Isolate source discovery too: a test host must never index the real
+        // ~/.config/opencode or ~/.claude skill folders.
+        Environment.SetEnvironmentVariable(Eling.Core.Skill.LocalSkillSourceProvider.SourceHomeEnvironmentVariable, Path.Combine(tempDir, "source_home"));
         var context = new ProjectContext(
             chain,
             userScope,

@@ -32,7 +32,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 
     private readonly ISkillIndex _index;
     private readonly string _skillsDir;
-    private readonly ISkillSourceProvider? _sourceProvider;
+    private readonly ISkillSourceProvider? _skillSourceProvider;
     private readonly ILogger<SkillCatalogScanner>? _logger;
 
     public SkillCatalogScanner(ISkillIndex index, string? catalogRoot = null, ILogger<SkillCatalogScanner>? logger = null)
@@ -53,7 +53,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
     {
         ArgumentNullException.ThrowIfNull(index);
         _index = index;
-        _sourceProvider = sourceProvider;
+        _skillSourceProvider = sourceProvider;
         var root = Path.GetFullPath(catalogRoot ?? SkillCatalogPaths.CatalogDirectory);
         CatalogRoot = root;
         _skillsDir = Path.Combine(root, SkillCatalogPaths.SkillsSubdir);
@@ -455,7 +455,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 ? "frontmatter YAML invalid"
                 : occupiesElingName
                     ? "name occupied by an Eling-managed skill"
-                    : parseError.Message;
+                    : parseError?.Message ?? "frontmatter does not describe an Eling-managed skill";
 
             _logger?.LogWarning(
                 parseError,
@@ -534,12 +534,12 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
     private IEnumerable<ScanRoot> ScanRoots()
     {
         yield return new ScanRoot(null, CatalogRoot, IsCatalog: true);
-        if (_sourceProvider is null)
+        if (_skillSourceProvider is null)
         {
             yield break;
         }
 
-        foreach (var source in _sourceProvider.GetSources())
+        foreach (var source in _skillSourceProvider.GetSources())
         {
             yield return new ScanRoot(source.Key, Path.GetFullPath(source.RootPath), IsCatalog: false);
         }
@@ -567,7 +567,10 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         return candidate;
     }
 
-    private sealed record ScanRoot(string? Key, string RootPath, bool IsCatalog);
+    private sealed record ScanRoot(
+        string? Key,
+        string RootPath,
+        bool IsCatalog);
 
     private static string? FirstNonEmptyLine(string text)
     {

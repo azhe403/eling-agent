@@ -276,9 +276,12 @@ public static class McpServiceExtensions
             SkillCatalogPaths.CatalogDirectory,
             sp.GetService<ILogger<FileSystemSkillStorage>>()));
         services.AddSingleton<ISkillService, SkillService>();
+        // Local agentic sources (OpenCode, Claude Code, …) are discovered
+        // structurally on each scan; nothing is created or downloaded.
+        services.AddSingleton<ISkillSourceProvider, LocalSkillSourceProvider>();
         services.AddSingleton<ISkillCatalogScanner>(sp => new SkillCatalogScanner(
             sp.GetRequiredService<ISkillIndex>(),
-            SkillCatalogPaths.CatalogDirectory,
+            sp.GetRequiredService<ISkillSourceProvider>(),
             sp.GetService<ILogger<SkillCatalogScanner>>()));
         // Fire-and-forget reconciliation at host start; never blocks boot and
         // never takes the host down on a scan failure (see the service).

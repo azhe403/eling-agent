@@ -6,4 +6,7 @@ namespace Eling.Core.Skill.Storage;
 /// otherwise the discovered source and its root). Resolve with
 /// <see cref="SkillPathResolver"/>.
 /// </summary>
-public sealed record SkillRowPath(string BodyPath, string SourceUpstream, string? SourceRoot);
+public sealed record SkillRowPath(
+    string BodyPath,
+    string SourceUpstream,
+    string? SourceRoot);

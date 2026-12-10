@@ -243,7 +243,11 @@ public static class DashboardServices
             services.AddSingleton(sp => new SkillCatalogDirWatcher(
                 sp.GetRequiredService<ISkillCatalogScanner>(),
                 sp.GetRequiredService<MemoryChangeBroadcaster>(),
-                SkillCatalogPaths.SkillsDirectory,
+                () =>
+                [
+                    SkillCatalogPaths.SkillsDirectory,
+                    .. sp.GetRequiredService<ISkillSourceProvider>().GetSources().Select(s => s.RootPath),
+                ],
                 logger: sp.GetService<ILogger<SkillCatalogDirWatcher>>()));
 
             // The machine-global lease file is also a change signal: a peer
