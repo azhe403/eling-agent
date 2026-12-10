@@ -1,6 +1,6 @@
 # RCA: Docs Watcher Overflow Drops File Events Without a Rescan
 
-**Period:** 2026-11-25 (first recorded) → 2026-12-09 (recurring; 23 on 12-07 incl. 5 `Win32Exception (5): Access is denied` on a git worktree root, 8 on 12-08 full day, 19 on 12-09 to ~16:20. A sibling `CommitLeaseFileWatcher` logs the same `InternalBufferOverflowException` on the Eling data directory: 15 on 12-07, 1 on 12-08. A third sibling, `CodebaseWatcherService`, logs `Codebase watcher buffer overflow; triggering full incremental rescan.` 8 times on 12-09, again on the same workspace root.)
+**Period:** 2026-11-25 (first recorded) → 2026-12-10 (recurring; 23 on 12-07 incl. 5 `Win32Exception (5): Access is denied` on a git worktree root, 8 on 12-08 full day, **42 on 12-09** full day, 9 on 12-10 to ~16:20. A sibling `CommitLeaseFileWatcher` logs the same `InternalBufferOverflowException` on the Eling data directory: 15 on 12-07, 1 on 12-08. A third sibling, `CodebaseWatcherService`, logs `Codebase watcher buffer overflow; triggering full incremental rescan.` **19 times on 12-09** and 7 on 12-10, again on the same workspace root.)
 **Severity:** Medium — the docs index can go stale without any visible failure
 **Status:** Open
 **Scope:** Shared backend log; several workspace roots affected. Root paths are omitted.
@@ -59,7 +59,15 @@ The single access-denied record has a different cause (a root that became unread
 3. Avoid watching a parent root and its child roots twice, or filter the watcher to `*.md` where that does not lose directory renames.
 4. Log the first overflow per root at WARN and repeats at DEBUG.
 
-No code was changed during this triage.
+## Fix applied (2026-12-10, test-first)
+
+1. **The `Error` handler now arms a scan.** `DocsDirWatcher.OnWatcherError` sets `_dirty[root]` under `_sync`, so a dropped event batch is followed by a full scan on the next tick. This was resolution item 1, the correctness fix.
+2. **Overflow warnings are rate-limited.** A new `Eling.Core.Logging.RepeatLogLimiter` allows one WARN per key per hour (injectable `TimeProvider`); repeats go to DEBUG. The limiter is shared by all three watchers that overflow on the same workspace roots: `DocsDirWatcher` (keyed per root), `CommitLeaseFileWatcher`, and `CodebaseWatcherService` (which already queued a rescan; its request flag is still always set).
+3. Message templates are unchanged, so existing log filters keep matching.
+
+Tests: `RepeatLogLimiterTests` (3), `DocsDirWatcherTests.WatcherError_ArmsAFullScanAndWarnsOncePerWindow`, `CommitLeaseFileWatcherTests.WatcherError_FlagsDirtyAndWarnsOncePerWindow`, `CodebaseWatcherOverflowLogTests` - each watchable test was red before the change. `Eling.Core.Tests` **1323/1323** and the backend suite ran separately (see the triage summary for the final count).
+
+Still open: raising `InternalBufferSize` for the docs watcher (it keeps the 8 KB default; the codebase watcher uses 64 KB), and avoiding watching a parent root and its children twice.
 
 ## Prevention
 

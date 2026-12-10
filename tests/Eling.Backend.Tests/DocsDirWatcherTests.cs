@@ -2,6 +2,8 @@ using System.Text.Json;
 using Eling.Backend;
 using Eling.Core.Docs;
 using Eling.Core.Docs.Storage;
+using Eling.Core.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Eling.Backend.Tests;
@@ -41,6 +43,29 @@ public class DocsDirWatcherTests : IDisposable
         var path = Path.Combine(root, file);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
+    }
+
+    [Fact]
+    public void WatcherError_ArmsAFullScanAndWarnsOncePerWindow()
+    {
+        // An overflow means Windows dropped events: the root must be rescanned
+        // on the next tick, but the warning is limited so a storm cannot flood
+        // the shared log with one repeated record.
+        var logger = new CapturingLogger<DocsDirWatcher>();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        using var watcher = new DocsDirWatcher(_service, _broadcaster, logger: logger, time: clock);
+        var overflow = new InternalBufferOverflowException("overflow");
+
+        watcher.OnWatcherError(_rootA, overflow);
+        watcher.OnWatcherError(_rootA, overflow);
+
+        Assert.True(watcher.IsDirty(_rootA));
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Debug);
+
+        clock.Advance(RepeatLogLimiter.DefaultWindow + TimeSpan.FromSeconds(1));
+        watcher.OnWatcherError(_rootA, overflow);
+        Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Warning));
     }
 
     [Fact]
@@ -179,6 +204,35 @@ public class DocsDirWatcherTests : IDisposable
         await blockedScan;
 
         Assert.True(await WaitFor(() => Task.FromResult(index.WasIndexed("docs/event.md"))));
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
     }
 
     private sealed class GateBlockingIndex : IDocsIndex

@@ -1,5 +1,7 @@
 using Eling.Backend;
 using Eling.Backend.Services;
+using Eling.Core.Logging;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Eling.Backend.Tests;
@@ -46,6 +48,28 @@ public sealed class CommitLeaseFileWatcherTests : IAsyncLifetime
     }
 
     [Fact]
+    public void WatcherError_FlagsDirtyAndWarnsOncePerWindow()
+    {
+        // An overflow can drop events, so the store is flagged dirty for the
+        // next drain; the warning itself is limited because a storm repeats it.
+        var logger = new CapturingLogger<CommitLeaseFileWatcher>();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        _watcher = new CommitLeaseFileWatcher(_broadcaster, directory: _root, logger: logger, time: clock);
+        var overflow = new InternalBufferOverflowException("overflow");
+
+        _watcher.HandleWatcherError(overflow);
+        _watcher.HandleWatcherError(overflow);
+
+        Assert.True(_watcher.IsDirtyPending);
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Debug);
+
+        clock.Advance(RepeatLogLimiter.DefaultWindow + TimeSpan.FromSeconds(1));
+        _watcher.HandleWatcherError(overflow);
+        Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Warning));
+    }
+
+    [Fact]
     public async Task ExternalStoreWrite_BroadcastsCommitLeaseTopic()
     {
         _watcher = new CommitLeaseFileWatcher(
@@ -79,5 +103,34 @@ public sealed class CommitLeaseFileWatcherTests : IAsyncLifetime
             TestLogs.Log("lease-file-watch test receive: timed out waiting for a topic.", ex);
         }
         throw new TimeoutException("No commit-lease broadcast arrived within the timeout.");
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
     }
 }

@@ -1,5 +1,6 @@
 using System.IO;
 using Eling.Core.Docs;
+using Eling.Core.Logging;
 using Eling.Core.Projects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,6 +31,7 @@ public sealed class DocsDirWatcher : IDisposable
     private readonly Dictionary<string, int> _dirty = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly IWorkspacesRegistry? _workspacesRegistry;
+    private readonly RepeatLogLimiter _repeatLogLimit;
 
     private CancellationTokenSource? _cts;
     private bool _started;
@@ -39,12 +41,14 @@ public sealed class DocsDirWatcher : IDisposable
         DocsService docsService,
         MemoryChangeBroadcaster broadcaster,
         IWorkspacesRegistry? registry = null,
-        ILogger<DocsDirWatcher>? logger = null)
+        ILogger<DocsDirWatcher>? logger = null,
+        TimeProvider? time = null)
     {
         _docsService = docsService ?? throw new ArgumentNullException(nameof(docsService));
         _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _workspacesRegistry = registry;
         _logger = logger ?? NullLogger<DocsDirWatcher>.Instance;
+        _repeatLogLimit = new RepeatLogLimiter(time);
         _interval = DefaultInterval;
     }
 
@@ -95,7 +99,7 @@ public sealed class DocsDirWatcher : IDisposable
                 watcher.Changed += (_, args) => OnFileEvent(root, args.FullPath);
                 watcher.Deleted += (_, args) => OnFileEvent(root, args.FullPath);
                 watcher.Renamed += (_, args) => OnFileEvent(root, args.OldFullPath, args.FullPath);
-                watcher.Error += (_, args) => _logger.LogWarning(args.GetException(), "Docs watcher error in {Root}", root);
+                watcher.Error += (_, args) => OnWatcherError(root, args.GetException());
                 watcher.EnableRaisingEvents = true;
                 _watchers[root] = watcher;
                 _dirty[root] = 1; // scan a newly registered workspace on the next tick
@@ -107,8 +111,39 @@ public sealed class DocsDirWatcher : IDisposable
         }
     }
 
-    private void OnFileEvent(string root, string path, string? renamedTo = null)
+    /// <summary>
+    /// A watcher error (typically a buffer overflow) means Windows dropped
+    /// events, so the root is marked for a full scan on the next tick. The
+    /// warning is rate-limited: a storm repeats one identical record hundreds
+    /// of times a day and would drown out unrelated signals.
+    /// </summary>
+    internal void OnWatcherError(string root, Exception exception)
     {
+        lock (_sync)
+        {
+            _dirty[root] = 1;
+        }
+
+        if (_repeatLogLimit.ShouldWarn(root))
+        {
+            _logger.LogWarning(exception, "Docs watcher error in {Root}", root);
+        }
+        else
+        {
+            _logger.LogDebug(exception, "Docs watcher error in {Root}", root);
+        }
+    }
+
+    /// <summary>Whether the root has a scan pending. Exposed for the error-path test.</summary>
+    internal bool IsDirty(string root)
+    {
+        lock (_sync)
+        {
+            return _dirty.GetValueOrDefault(root) != 0;
+        }
+    }
+
+    private void OnFileEvent(string root, string path, string? renamedTo = null)    {
         lock (_sync)
         {
             if (!_pending.TryGetValue(root, out var paths))

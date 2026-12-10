@@ -1,4 +1,5 @@
 using Eling.Backend.Services;
+using Eling.Core.Logging;
 using Eling.Core.Scope;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,6 +35,7 @@ public sealed class CommitLeaseFileWatcher : IDisposable
     private readonly string _directory;
     private readonly TimeSpan _interval;
     private readonly ILogger<CommitLeaseFileWatcher> _logger;
+    private readonly RepeatLogLimiter _repeatLogLimit;
 
     private int _dirty;
     private FileSystemWatcher? _watcher;
@@ -45,7 +47,8 @@ public sealed class CommitLeaseFileWatcher : IDisposable
         MemoryChangeBroadcaster broadcaster,
         string? directory = null,
         TimeSpan? interval = null,
-        ILogger<CommitLeaseFileWatcher>? logger = null)
+        ILogger<CommitLeaseFileWatcher>? logger = null,
+        TimeProvider? time = null)
     {
         _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         if (interval is { } value && value <= TimeSpan.Zero)
@@ -53,6 +56,7 @@ public sealed class CommitLeaseFileWatcher : IDisposable
         _directory = directory ?? CentralAgentDirectory.Resolve();
         _interval = interval ?? DefaultInterval;
         _logger = logger ?? NullLogger<CommitLeaseFileWatcher>.Instance;
+        _repeatLogLimit = new RepeatLogLimiter(time);
     }
 
     /// <summary>Starts watching. Idempotent; a disposed watcher cannot restart.</summary>
@@ -93,11 +97,28 @@ public sealed class CommitLeaseFileWatcher : IDisposable
     private void OnFileEvent(object sender, FileSystemEventArgs e) =>
         Interlocked.Exchange(ref _dirty, 1);
 
-    private void OnWatcherError(object sender, ErrorEventArgs e)
+    private void OnWatcherError(object sender, ErrorEventArgs e) => HandleWatcherError(e.GetException());
+
+    /// <summary>
+    /// An overflow can drop events, so the store is flagged dirty for the next
+    /// drain whatever happens. The warning is rate-limited: one record per
+    /// window says the same thing as hundreds.
+    /// </summary>
+    internal void HandleWatcherError(Exception exception)
     {
-        _logger.LogWarning(e.GetException(), "Commit-lease file watcher error; flagging the store dirty for the next drain.");
         Interlocked.Exchange(ref _dirty, 1);
+        if (_repeatLogLimit.ShouldWarn("commit-lease"))
+        {
+            _logger.LogWarning(exception, "Commit-lease file watcher error; flagging the store dirty for the next drain.");
+        }
+        else
+        {
+            _logger.LogDebug(exception, "Commit-lease file watcher error (repeat suppressed); the store stays dirty for the next drain.");
+        }
     }
+
+    /// <summary>Whether a broadcast is pending. Exposed for the error-path test.</summary>
+    internal bool IsDirtyPending => Volatile.Read(ref _dirty) != 0;
 
     private async Task DrainAsync(CancellationTokenSource cts)
     {

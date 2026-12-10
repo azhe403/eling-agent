@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Eling.Core.Codebase;
+using Eling.Core.Logging;
 using Eling.Core.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,7 @@ public sealed class CodebaseWatcherService : BackgroundService
     private readonly CodebaseIndexService _svc;
     private readonly IMemoryChangeNotifier _notifier;
     private readonly ILogger<CodebaseWatcherService>? _logger;
+    private readonly RepeatLogLimiter _repeatLogLimit;
     private readonly ConcurrentQueue<string> _queue = new();
     private GitignoreFilter? _ignores;
     private FileSystemWatcher? _watcher;
@@ -46,11 +48,36 @@ public sealed class CodebaseWatcherService : BackgroundService
     public CodebaseWatcherService(
         CodebaseIndexService svc,
         ILogger<CodebaseWatcherService>? logger = null,
-        IMemoryChangeNotifier? notifier = null)
+        IMemoryChangeNotifier? notifier = null,
+        TimeProvider? time = null)
     {
         _svc = svc;
         _logger = logger;
         _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _repeatLogLimit = new RepeatLogLimiter(time);
+    }
+
+    /// <summary>
+    /// An overflow means events were lost, so a full incremental rescan is
+    /// always requested. The warning is rate-limited: a storm repeats one
+    /// identical record and would drown out unrelated signals.
+    /// </summary>
+    internal static void HandleWatcherOverflow(
+        ILogger? logger,
+        RepeatLogLimiter limit,
+        ref int rescanRequested,
+        Exception exception)
+    {
+        if (limit.ShouldWarn("codebase"))
+        {
+            logger?.LogWarning(exception, "Codebase watcher buffer overflow; triggering full incremental rescan.");
+        }
+        else
+        {
+            logger?.LogDebug(exception, "Codebase watcher buffer overflow (repeat suppressed); a full incremental rescan is already queued.");
+        }
+
+        Interlocked.Exchange(ref rescanRequested, 1);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -72,12 +99,8 @@ public sealed class CodebaseWatcherService : BackgroundService
                 Enqueue(e.OldFullPath, "renamed-from");
                 Enqueue(e.FullPath, "renamed-to");
             };
-            _watcher.Error += (_, e) =>
-            {
-                _logger?.LogWarning(e.GetException(),
-                    "Codebase watcher buffer overflow; triggering full incremental rescan.");
-                Interlocked.Exchange(ref _fullRescanRequested, 1);
-            };
+            _watcher.Error += (_, e) => HandleWatcherOverflow(
+                _logger, _repeatLogLimit, ref _fullRescanRequested, e.GetException());
             _watcher.EnableRaisingEvents = true;
             _isActive = true;
             _logger?.LogInformation("Codebase watcher active on {Root}.", root);
