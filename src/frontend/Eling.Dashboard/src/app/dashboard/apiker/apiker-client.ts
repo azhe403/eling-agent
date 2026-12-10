@@ -129,6 +129,19 @@ export const apikerApi = {
     apiFetch<{ deleted: string }>(`/api/apiker/requests/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteScratchEntry: (id: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/scratchpad/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Replaces the stored path; refused server-side for URL-sourced spec items. */
+  updateRequestPath: (id: string, pathOrUrl: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/path`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pathOrUrl }),
+    }),
+  updateScratchPath: (id: string, pathOrUrl: string) =>
+    apiFetch<ApikerScratchEntry>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/path`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pathOrUrl }),
+    }),
   moduleDetail: (id: string) =>
     apiFetch<{
       module: ApikerModule

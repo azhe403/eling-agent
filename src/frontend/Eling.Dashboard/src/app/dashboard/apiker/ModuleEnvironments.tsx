@@ -115,7 +115,7 @@ export function ModuleEnvironments({
       <div className="flex flex-col gap-4 @lg:flex-row">
         <nav
           aria-label="Environments"
-          className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto border-b pb-3 @lg:max-h-96 @lg:w-40 @lg:border-r @lg:border-b-0 @lg:pr-3 @lg:pb-0"
+          className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto border-b pb-3 @lg:max-h-96 @lg:w-56 @lg:border-r @lg:border-b-0 @lg:pr-3 @lg:pb-0"
         >
             {environments.map((env) => (
               <Button

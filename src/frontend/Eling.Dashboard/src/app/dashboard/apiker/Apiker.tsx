@@ -104,6 +104,10 @@ export function Apiker() {
   const [closingTabId, setClosingTabId] = useState<string | null>(null)
   // The request or Playground entry waiting for the delete confirmation.
   const [deleting, setDeleting] = useState<{ kind: "request" | "entry"; id: string; name: string } | null>(null)
+  // A copy of a URL-sourced spec item leaves the sync; duplicating it asks
+  // first and offers a preset instead, which keeps the request synced.
+  const [confirmingDuplicate, setConfirmingDuplicate] = useState(false)
+  const [presetName, setPresetName] = useState("")
   const [approvals, setApprovals] = useState<ApikerApproval[]>([])
   const [windows, setWindows] = useState<ApikerAutoAllow[]>([])
   const [approvalsOpen, setApprovalsOpen] = useState(false)
@@ -563,6 +567,20 @@ export function Apiker() {
   const activeStep = rootTab?.moduleId
     ? requestsByModule[rootTab.moduleId]?.find((r) => r.id === rootTab.id)?.steps[0]
     : scratchpad.find((e) => e.id === rootTab?.id)?.steps[0]
+  const activeRequest = rootTab?.moduleId
+    ? requestsByModule[rootTab.moduleId]?.find((r) => r.id === rootTab.id)
+    : undefined
+  // A URL-sourced spec refreshes on a schedule and would overwrite a hand
+  // edit, so only manual requests, file-sourced spec items and Playground
+  // entries may edit their stored path. The server enforces the same rule.
+  const pathEditable = !rootTab?.moduleId
+    || (activeRequest !== undefined && (activeRequest.source !== "openapi" || specByModule[activeRequest.moduleId]?.kind === "file"))
+  // Duplicating a generated item always detaches the copy, but only a
+  // URL-sourced spec would have kept updating the original unattended -- that
+  // is the loss the confirmation names.
+  const duplicateNeedsConfirm = activeRequest !== undefined
+    && activeRequest.source === "openapi"
+    && specByModule[activeRequest.moduleId]?.kind === "url"
   const activeInputs = activeTab && activeStep
     ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
     : null
@@ -575,6 +593,32 @@ export function Apiker() {
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to duplicate request")
+    }
+  }
+
+  const requestDuplicate = () => {
+    if (duplicateNeedsConfirm) {
+      setPresetName("")
+      setConfirmingDuplicate(true)
+    } else void duplicateRequest()
+  }
+
+  const createPresetInstead = () => {
+    const name = presetName.trim()
+    if (!name || !rootTab) return
+    setConfirmingDuplicate(false)
+    setPresetName("")
+    void savePreset(rootTab.id, name)
+  }
+
+  const saveRequestPath = async (pathOrUrl: string) => {
+    if (!rootTab) return
+    try {
+      if (rootTab.moduleId === null) await apikerApi.updateScratchPath(rootTab.id, pathOrUrl)
+      else await apikerApi.updateRequestPath(rootTab.id, pathOrUrl)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save the path")
     }
   }
   const send = async () => {
@@ -864,10 +908,11 @@ export function Apiker() {
                     step={activeStep}
                     environment={rootTab.moduleId ? runEnvironment?.environment : undefined}
                     inputs={activeInputs}
-                    onDuplicate={() => void duplicateRequest()}
+                    onDuplicate={() => requestDuplicate()}
                     sending={sendingTabs.has(activeTab.id)}
                     onChange={(next) => setInputsByTab((prev) => ({ ...prev, [activeTab.id]: next }))}
                     onSend={() => void send()}
+                    onPathSave={pathEditable ? (path) => void saveRequestPath(path) : undefined}
                   />
                 ) : (
                   <p className="text-sm text-muted-foreground">Loading this endpoint.</p>
@@ -973,6 +1018,55 @@ export function Apiker() {
               }}
             >
               Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={confirmingDuplicate}
+        onOpenChange={(open) => { if (!open) setConfirmingDuplicate(false) }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Duplicate {rootTab?.name}?</AlertDialogTitle>
+            <AlertDialogDescription className="text-foreground">
+              <span className="font-medium">Create preset</span> (recommended): stays a child
+              of this request, keeps it in sync with the spec, and saves the current inputs.
+            </AlertDialogDescription>
+            <p className="text-sm text-foreground">
+              <span className="font-medium">Duplicate</span>: makes a separate
+              manual request that reimports and scheduled refreshes never update.
+            </p>
+          </AlertDialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="apiker-duplicate-preset-name" className="text-xs font-normal text-muted-foreground">
+              Preset name
+            </Label>
+            <Input
+              id="apiker-duplicate-preset-name"
+              value={presetName}
+              placeholder="Preset name"
+              onChange={(e) => setPresetName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); createPresetInstead() } }}
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              className="cursor-pointer"
+              onClick={() => { setConfirmingDuplicate(false); void duplicateRequest() }}
+            >
+              Duplicate
+            </Button>
+            <AlertDialogAction
+              className="cursor-pointer"
+              disabled={presetName.trim().length === 0}
+              onClick={createPresetInstead}
+            >
+              Create preset
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

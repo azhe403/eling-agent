@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { Copy, LoaderCircle, Play } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -89,13 +90,25 @@ type Props = {
   onSend: () => void
   /** Duplicate the stored request; absent when it cannot be. */
   onDuplicate?: () => void
+  /** Save a new stored path; absent when the path is locked to its spec. */
+  onPathSave?: (pathOrUrl: string) => void
 }
 
 /** One endpoint: its URL as it will be sent, and everything that can be filled in. */
-export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate }: Props) {
+export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate, onPathSave }: Props) {
   const { pathParams, queryParams } = parseTemplate(step.pathOrUrl)
   const url = requestUrl(previewUrl(step.pathOrUrl, inputs), environment)
   const missing = missingPathParams(step.pathOrUrl, inputs)
+  const [pathDraft, setPathDraft] = useState(step.pathOrUrl)
+  // A reimport or a save from another host changes the stored path under this
+  // panel; follow it instead of editing a stale draft.
+  const [draftFor, setDraftFor] = useState(step.pathOrUrl)
+  if (draftFor !== step.pathOrUrl) {
+    setDraftFor(step.pathOrUrl)
+    setPathDraft(step.pathOrUrl)
+  }
+  const pathDirty = onPathSave !== undefined && pathDraft.trim().length > 0 && pathDraft.trim() !== step.pathOrUrl
+  const savePath = () => { if (pathDirty) onPathSave(pathDraft.trim()) }
 
   return (
     <Card>
@@ -106,7 +119,23 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex min-w-0 flex-1 basis-64 items-baseline gap-2 rounded-lg border bg-muted/30 px-3 py-1.5">
                 <MethodName method={step.method} />
-                <p className="min-w-0 font-mono text-xs wrap-anywhere">{url ?? previewUrl(step.pathOrUrl, inputs)}</p>
+                {onPathSave !== undefined ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Input
+                      id="apiker-path-editor"
+                      value={pathDraft}
+                      onChange={(e) => setPathDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); savePath() } }}
+                      className="min-w-0 flex-1 font-mono text-xs"
+                      aria-label="Stored path"
+                    />
+                    <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" disabled={!pathDirty} onClick={savePath}>
+                      Save path
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="min-w-0 font-mono text-xs wrap-anywhere">{url ?? previewUrl(step.pathOrUrl, inputs)}</p>
+                )}
               </div>
               {onDuplicate !== undefined && (
                 <Button type="button" variant="outline" className="cursor-pointer gap-1.5" onClick={onDuplicate} title="Save a copy as a separate request">
@@ -130,6 +159,11 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
               </p>
             ) : missing.length > 0 && (
               <p className="text-xs text-muted-foreground">Fill {missing.join(", ")} to send.</p>
+            )}
+            {onPathSave !== undefined && (
+              <p className="text-xs text-muted-foreground">
+                The stored path is editable. Enter or Save stores it on the server; reimporting a spec file resets it.
+              </p>
             )}
           </div>
 
