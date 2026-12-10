@@ -12,37 +12,100 @@
         x:DataType="vm:MainViewModel"
         Icon="/Assets/eling.ico"
         Title="Eling"
-        Width="1050" Height="720">
+        Width="1280" Height="800">
 
     <Grid>
         <!-- Main Application Layout -->
-        <Grid ColumnDefinitions="*,96" RowDefinitions="Auto,*,Auto">
+        <Grid ColumnDefinitions="Auto,*">
 
-            <!-- Top Bar -->
-            <Border Grid.Row="0" Grid.ColumnSpan="2" Background="#1a1a1a" Padding="16,12" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1">
-                <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12">
-                        <TextBlock Text="🧠 Eling" FontSize="20" FontWeight="Bold"
-                                   VerticalAlignment="Center"/>
-                        <Border Background="#242424" BorderBrush="#333333" BorderThickness="1"
-                                CornerRadius="12" Padding="10,4" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Ellipse Width="8" Height="8" VerticalAlignment="Center">
-                                    <Ellipse.Fill>
-                                        <SolidColorBrush Color="{Binding SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
-                                    </Ellipse.Fill>
-                                </Ellipse>
-                                <TextBlock Text="{Binding SseStatus}" FontSize="11" Foreground="#9ca3af"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
+            <!-- Left sidebar: dashboard-style navigation -->
+            <Border Grid.Column="0" Background="#141416" BorderBrush="#252528" BorderThickness="0,0,1,0">
+                <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,*,Auto">
+
+                    <!-- Brand -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="14,16,10,14">
+                        <Border Width="32" Height="32" CornerRadius="8" Background="#2563eb" VerticalAlignment="Center">
+                            <TextBlock Text="🧠" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        <StackPanel Spacing="0" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}">
+                            <TextBlock Text="Eling" FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock Text="Memory Platform" FontSize="11" Foreground="#9ca3af"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Nav -->
+                    <StackPanel Grid.Row="1" Spacing="2" Margin="8,0">
+                        <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="💬" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Chat" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarWorkspaces_Click" Classes="nav" Classes.active="{Binding IsWorkspacesActive}" ToolTip.Tip="Workspaces">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="📁" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Workspaces" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🧠" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Memories" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Footer: connection status text -->
+                    <StackPanel Grid.Row="2" Spacing="8" Margin="10,8,10,12">
+                        <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="#6b7280"
+                                   TextWrapping="Wrap" MaxLines="2"
+                                   ToolTip.Tip="{Binding ConnectionDetails}"
+                                   IsVisible="{Binding !IsSidebarCollapsed}"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
             <!-- Content -->
-            <Grid Grid.Row="1" Grid.Column="0" Margin="6">
-                <Grid>
+            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+
+                <!-- Page header: dashboard-style (trigger, breadcrumb, live status) -->
+                <Border Grid.Row="0" Background="#121214" BorderBrush="#252528" BorderThickness="0,0,0,1" Padding="16,0" Height="52">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                        <Button Grid.Column="0" Command="{Binding ToggleSidebarCommand}" Classes="subtle"
+                                VerticalAlignment="Center" Padding="6"
+                                ToolTip.Tip="{Binding SidebarToggleLabel}">
+                            <TextBlock Text="{Binding SidebarToggleGlyph}" FontSize="13" Foreground="#9ca3af"/>
+                        </Button>
+                        <Border Grid.Column="1" Width="1" Height="16" Background="#333333"
+                                Margin="8,0,12,0" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="Eling" FontSize="12" Foreground="#6b7280"/>
+                            <TextBlock Text="/" FontSize="12" Foreground="#6b7280"/>
+                            <TextBlock Text="{Binding ActiveSectionTitle}" FontSize="13" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="#242424" BorderBrush="#333333" BorderThickness="1"
+                                CornerRadius="12" Padding="10,3" VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding ConnectionDetails}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Width="7" Height="7" VerticalAlignment="Center">
+                                    <Ellipse.Fill>
+                                        <SolidColorBrush Color="{Binding SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                                <TextBlock Text="{Binding SseStatus}" FontSize="10" Foreground="#9ca3af"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="6">
                     <views:ChatView x:Name="ChatPanel" DataContext="{x:Null}" />
                     <views:FoldersView x:Name="WorkspacesPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False">
@@ -377,55 +440,6 @@
                     <views:SettingsView x:Name="SettingsPanel" IsVisible="False" DataContext="{x:Null}" />
                 </Grid>
             </Grid>
-
-            <!-- Right rail: floating island panel, matches left sidebar style -->
-            <Border Grid.Row="1" Grid.Column="1" Background="#141416" BorderBrush="#252528" BorderThickness="1" CornerRadius="6" Padding="4,12,4,12" Margin="0,6,6,6">
-                <StackPanel Spacing="6">
-                    <Button Click="SidebarChat_Click" MinHeight="76" HorizontalAlignment="Stretch" Background="#262626" BorderThickness="0" CornerRadius="8" Padding="4">
-                        <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="💬" FontSize="22" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Chat" FontSize="11" HorizontalAlignment="Center" Foreground="#e5e7eb"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Click="SidebarWorkspaces_Click" MinHeight="76" HorizontalAlignment="Stretch" Background="#262626" BorderThickness="0" CornerRadius="8" Padding="4">
-                        <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="📁" FontSize="22" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Workspaces" FontSize="11" HorizontalAlignment="Center" Foreground="#e5e7eb"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Click="SidebarMemory_Click" MinHeight="76" HorizontalAlignment="Stretch" Background="#262626" BorderThickness="0" CornerRadius="8" Padding="4">
-                        <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="🧠" FontSize="22" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Memory" FontSize="11" HorizontalAlignment="Center" Foreground="#e5e7eb"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Click="SidebarSettings_Click" MinHeight="76" HorizontalAlignment="Stretch" Background="#262626" BorderThickness="0" CornerRadius="8" Padding="4">
-                        <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="⚙" FontSize="22" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" Foreground="#e5e7eb"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-            </Border>
-
-            <!-- Bottom Status Bar -->
-            <Border Grid.Row="2" Grid.ColumnSpan="2" Background="#161616" Padding="16,8" BorderBrush="#2a2a2a" BorderThickness="0,1,0,0">
-                <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                        <Ellipse Width="8" Height="8" VerticalAlignment="Center">
-                            <Ellipse.Fill>
-                                <SolidColorBrush Color="{Binding SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
-                            </Ellipse.Fill>
-                        </Ellipse>
-                        <TextBlock Text="{Binding ConnectionDetails}" FontSize="11" Foreground="#9ca3af" VerticalAlignment="Center"/>
-                        <TextBlock Text="|" FontSize="11" Foreground="#4b5563" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#6b7280" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
-                        <TextBlock Text="{Binding MemoryCountStatus}" FontSize="11" Foreground="#9ca3af" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
 
         </Grid>
 

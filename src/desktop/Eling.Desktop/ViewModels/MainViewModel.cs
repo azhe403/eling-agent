@@ -35,6 +35,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     private string _tier = "all";
     private bool _globalIncluded = false;
     private string _sseStatus = "connecting";
+    private bool _isSidebarCollapsed;
+    private string _activeSection = "chat";
     private string _errorMessage = "";
     private bool _hasLoadedOnce = false;
     private int _totalInScope = 0;
@@ -74,6 +76,53 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsLoading { get => _isLoading; set => this.RaiseAndSetIfChanged(ref _isLoading, value); }
     public bool IsConnected { get => _isConnected; set => this.RaiseAndSetIfChanged(ref _isConnected, value); }
     public string SseStatus { get => _sseStatus; set => this.RaiseAndSetIfChanged(ref _sseStatus, value); }
+
+    public bool IsSidebarCollapsed
+    {
+        get => _isSidebarCollapsed;
+        set
+        {
+            if (_isSidebarCollapsed == value) return;
+            this.RaiseAndSetIfChanged(ref _isSidebarCollapsed, value);
+            this.RaisePropertyChanged(nameof(SidebarWidth));
+            this.RaisePropertyChanged(nameof(SidebarToggleGlyph));
+            this.RaisePropertyChanged(nameof(SidebarToggleLabel));
+            _settingsStore?.SetSidebarCollapsed(value);
+        }
+    }
+
+    public double SidebarWidth => IsSidebarCollapsed ? 64 : 304;
+    public string SidebarToggleGlyph => IsSidebarCollapsed ? "»" : "«";
+    public string SidebarToggleLabel => IsSidebarCollapsed ? "Expand" : "Collapse";
+
+    public string ActiveSection
+    {
+        get => _activeSection;
+        set
+        {
+            if (_activeSection == value) return;
+            this.RaiseAndSetIfChanged(ref _activeSection, value);
+            this.RaisePropertyChanged(nameof(IsChatActive));
+            this.RaisePropertyChanged(nameof(IsWorkspacesActive));
+            this.RaisePropertyChanged(nameof(IsMemoryActive));
+            this.RaisePropertyChanged(nameof(IsSettingsActive));
+            this.RaisePropertyChanged(nameof(ActiveSectionTitle));
+        }
+    }
+
+    public string ActiveSectionTitle => ActiveSection switch
+    {
+        "chat" => "Chat",
+        "workspaces" => "Workspaces",
+        "memories" => "Memories",
+        "settings" => "Settings",
+        _ => "Eling",
+    };
+
+    public bool IsChatActive => ActiveSection == "chat";
+    public bool IsWorkspacesActive => ActiveSection == "workspaces";
+    public bool IsMemoryActive => ActiveSection == "memories";
+    public bool IsSettingsActive => ActiveSection == "settings";
 
     public string SearchQuery
     {
@@ -232,6 +281,7 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     // Commands
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ToggleSidebarCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ClearSearchCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SelectTypeCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> TierCommand { get; }
@@ -275,8 +325,10 @@ public class MainViewModel : ViewModelBase, IDisposable
         _loggerFactory = loggerFactory;
         _settingsStore = settingsStore;
         _workspaceGroupMode = (int)(_settingsStore?.GetWorkspaceGroupMode() ?? Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
+        _isSidebarCollapsed = _settingsStore?.GetSidebarCollapsed() ?? false;
 
         RefreshCommand = ReactiveCommand.CreateFromTask(() => LoadMemoriesAsync());
+        ToggleSidebarCommand = ReactiveCommand.Create(() => { IsSidebarCollapsed = !IsSidebarCollapsed; });
         ClearSearchCommand = ReactiveCommand.Create(() => { SearchQuery = ""; });
         SelectTypeCommand = ReactiveCommand.Create<string>(type => { SelectedType = type ?? "All"; });
         TierCommand = ReactiveCommand.Create<string>(tier => { Tier = tier ?? "all"; });

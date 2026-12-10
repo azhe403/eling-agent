@@ -175,4 +175,25 @@
         <Setter Property="BorderBrush" Value="#7f1d1d"/>
     </Style>
 
+    <!-- Shell nav: dashboard-style sidebar items -->
+    <Style Selector="Button.nav">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="Foreground" Value="#d1d5db"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#1f1f22"/>
+    </Style>
+    <Style Selector="Button.nav.active">
+        <Setter Property="Background" Value="#26262a"/>
+    </Style>
+    <Style Selector="Button.nav.active /template/ ContentPresenter">
+        <Setter Property="Background" Value="#26262a"/>
+    </Style>
+
 </Styles>

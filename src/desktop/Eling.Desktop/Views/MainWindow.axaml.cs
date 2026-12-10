@@ -64,6 +64,15 @@ public partial class MainWindow : Window
                 control.IsVisible = control == panel;
         }
 
+        if (_viewModel is not null)
+        {
+            _viewModel.ActiveSection =
+                panel == this.FindControl<Control>("ChatPanel") ? "chat"
+                : panel == this.FindControl<Control>("WorkspacesPanel") ? "workspaces"
+                : panel == this.FindControl<Control>("MemoryPanel") ? "memories"
+                : "settings";
+        }
+
         if (panel == this.FindControl<Control>("ChatPanel"))
         {
             if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel chatVm)

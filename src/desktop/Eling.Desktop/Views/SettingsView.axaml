@@ -9,7 +9,6 @@
 
     <ScrollViewer Padding="24">
         <StackPanel Spacing="12" MaxWidth="560" HorizontalAlignment="Left">
-            <TextBlock Text="Settings" FontSize="20" FontWeight="Bold"/>
 
             <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
                 <StackPanel Spacing="8">

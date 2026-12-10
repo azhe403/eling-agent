@@ -67,6 +67,32 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    public bool GetSidebarCollapsed()
+    {
+        try
+        {
+            return ReadDocument()?.SidebarCollapsed ?? false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read sidebar state");
+            return false;
+        }
+    }
+
+    public void SetSidebarCollapsed(bool collapsed)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { SidebarCollapsed = collapsed });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save sidebar state");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -147,7 +173,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     private sealed record SettingsDocument(
         string? BackendUrl,
         WindowBounds? Window,
-        WorkspaceGroupMode? WorkspaceGroupMode = null);
+        WorkspaceGroupMode? WorkspaceGroupMode = null,
+        bool? SidebarCollapsed = null);
 
     public sealed record WindowBounds(
         double X,
