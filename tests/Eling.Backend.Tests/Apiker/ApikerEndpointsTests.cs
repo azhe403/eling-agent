@@ -222,6 +222,82 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ImportPostman_File_CreatesSpecAndRequests()
+    {
+        var module = await CreateModule("PostmanModule", null);
+        const string json = """
+            {
+              "info": { "name": "Upload Files", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+              "item": [
+                { "name": "Files", "item": [
+                  { "name": "Upload", "request": { "method": "POST", "url": "http://localhost:3010/upload",
+                      "body": { "mode": "raw", "raw": "{\"a\":1}" } } }
+                ] }
+              ]
+            }
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("postman-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "collection.json");
+
+        var response = await _client!.PostAsync($"/api/apiker/modules/{module.Id}/import/openapi", form);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var spec = await response.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson);
+        Assert.Equal(1, spec!.OperationCount);
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var requests = detail.GetProperty("requests");
+        Assert.Equal(1, requests.GetArrayLength());
+        Assert.Equal("Upload", requests[0].GetProperty("name").GetString());
+        Assert.Equal("Files", requests[0].GetProperty("folder").GetString());
+    }
+
+    [Fact]
+    public async Task DeleteRequest_RemovesItAndItsPresets()
+    {
+        var module = await CreateModule("DeleteModule", null);
+        const string json = """
+            { "openapi": "3.0.3", "paths": { "/ping": { "get": { "operationId": "ping" } } } }
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("delete-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "openapi.json");
+        var import = await _client!.PostAsync($"/api/apiker/modules/{module.Id}/import/openapi", form);
+        import.EnsureSuccessStatusCode();
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var requestId = detail.GetProperty("requests")[0].GetProperty("id").GetString()!;
+        (await _client.PostAsJsonAsync("/api/apiker/presets",
+            new ApikerPresetRequest("prod", requestId, "{}"), WebJson)).EnsureSuccessStatusCode();
+
+        var response = await _client.DeleteAsync($"/api/apiker/requests/{requestId}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        Assert.Equal(0, detail.GetProperty("requests").GetArrayLength());
+        var presets = await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets", WebJson);
+        Assert.Empty(presets!);
+    }
+
+    [Fact]
+    public async Task DeleteScratchEntry_RemovesItsPresets()
+    {
+        var entry = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("pad-one", "curl https://example.test/x"), WebJson)).Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+        (await _client.PostAsJsonAsync("/api/apiker/presets",
+            new ApikerPresetRequest("prod", entry!.Id, "{}"), WebJson)).EnsureSuccessStatusCode();
+
+        var response = await _client.DeleteAsync($"/api/apiker/scratchpad/{entry.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var presets = await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets", WebJson);
+        Assert.Empty(presets!);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",

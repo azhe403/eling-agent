@@ -368,6 +368,18 @@ public static class ApikerEndpoints
             return Results.Ok(copy);
         });
 
+        // Removing a request also removes the presets saved for it.
+        group.MapDelete("/requests/{id}", (string id, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Requests.All(r => r.Id != id)) return Results.NotFound("request not found");
+            store.Update(current => current with
+            {
+                Requests = current.Requests.Where(r => r.Id != id).ToList(),
+            });
+            ApikerPresetsStore.DeleteForRequest(store.StorageDirectory, id);
+            return Results.Ok(new { deleted = id });
+        });
+
         // Named presets for one request's inputs, in <apiker>/presets.json.
         group.MapGet("/presets", (string? requestId, JsonApikerStore store) =>
             Results.Ok(ApikerPresetsStore.All(store.StorageDirectory)
@@ -433,6 +445,8 @@ public static class ApikerEndpoints
             {
                 ScratchEntries = current.ScratchEntries.Where(e => e.Id != id).ToList(),
             });
+            // A preset only means something under its request.
+            ApikerPresetsStore.DeleteForRequest(store.StorageDirectory, id);
             return Results.Ok(new { deleted = id });
         });
 

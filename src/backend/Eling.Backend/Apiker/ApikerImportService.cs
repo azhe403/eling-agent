@@ -16,7 +16,7 @@ public static class ApikerImportService
     /// <summary>Binds the module to <paramref name="spec"/>, replacing any earlier binding.</summary>
     public static ApikerSpecSource Bind(ApikerSpecSource spec, string json, JsonApikerStore store)
     {
-        var imported = ApikerOpenApiImporter.Import(json);
+        var imported = ApikerSpecImporter.Import(json);
         ApikerSpecSource? bound = null;
         store.Update(current =>
         {
@@ -57,7 +57,7 @@ public static class ApikerImportService
         {
             if (spec.Url is null) return Fail(spec, store, "the binding has no URL");
             var json = await FetchAsync(spec.Url, policy, client, ct);
-            var imported = ApikerOpenApiImporter.Import(json);
+            var imported = ApikerSpecImporter.Import(json);
 
             ApikerSpecSource? applied = null;
             store.Update(current =>
