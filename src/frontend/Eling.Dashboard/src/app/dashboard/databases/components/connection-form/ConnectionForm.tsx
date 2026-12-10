@@ -40,7 +40,9 @@ export interface ConnectionFormProps {
   allowRedisDelete?: boolean
   /** The name the form shows; the create dialog fills it from the fields. */
   name: string
+  group: string
   onNameChange: (value: string) => void
+  onGroupChange: (value: string) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -89,7 +91,9 @@ export const ConnectionForm = ({
   allowRedisExpire,
   allowRedisDelete,
   name,
+  group,
   onNameChange,
+  onGroupChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -169,6 +173,13 @@ export const ConnectionForm = ({
             <SelectItem value="ReadOnly">ReadOnly</SelectItem>
           </SelectContent>
         </Select>
+
+        <Input
+          placeholder="group (optional, e.g. work)"
+          value={group}
+          onChange={(e) => onGroupChange(e.target.value)}
+          aria-label="Connection group"
+        />
 
         {showMutationOptions ? (
           <div className="flex flex-wrap gap-x-6 gap-y-1">

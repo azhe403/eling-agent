@@ -22,6 +22,7 @@ export type DbConn = {
   details?: DbConnDetails | null
   /** True when the connection name reaches every database on the server. */
   isServerLevel?: boolean
+  group?: string | null
 }
 
 export type DbConnDetails = {

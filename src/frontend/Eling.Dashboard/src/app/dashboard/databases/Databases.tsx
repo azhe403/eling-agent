@@ -11,6 +11,7 @@ import { fetchEsIndices } from "./es-client"
 import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
 import { ddlFromQueryResult, ddlFromSchema, ddlSqlFor } from "./utils/ddl"
+import { DEFAULT_CONN_GROUP, parseConnGroup, type ConnGroupMode } from "./utils/conn-grouping"
 import { toggleSortColumn, type BrowseFilter, type BrowseSort } from "./filter-model"
 import { RedisDbInfo, fetchRedisDatabases, pickRedisDb, parseRedisDb } from "./redis-browser"
 import {
@@ -49,6 +50,19 @@ import { NotificationStack } from "./components/notifications/NotificationToast"
 import { TreeContextMenu, type TreeContextMenuState } from "./components/context-menus/TreeContextMenu"
 import { TabContextMenu, type TabContextMenuState } from "./components/context-menus/TabContextMenu"
 import { CellContextMenu, type CellContextMenuState } from "./components/context-menus/CellContextMenu"
+
+/** The grouping the first paint should use: the URL, then the remembered mode, then flat. */
+function initialConnGroup(): ConnGroupMode {
+  if (typeof window === "undefined") return DEFAULT_CONN_GROUP
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const raw = localStorage.getItem("db.explorer.state")
+    const st = raw ? JSON.parse(raw) : null
+    return parseConnGroup(params.get("group") ?? st?.group)
+  } catch {
+    return DEFAULT_CONN_GROUP
+  }
+}
 
 /** The pair the first fetch should ask for: the URL, then the remembered pair, then the default. */
 function initialConnSort(): { sort: ConnSortKey; order: ConnSortOrder } {
@@ -89,6 +103,9 @@ export function Databases() {
   // and then visibly reorder the list on every reload.
   const [connSort, setConnSort] = useState<ConnSortKey>(() => initialConnSort().sort)
   const [connOrder, setConnOrder] = useState<ConnSortOrder>(() => initialConnSort().order)
+  // How those rows are sectioned. Same persistence chain as the sort pair,
+  // and it changes nothing about the order the server sent.
+  const [connGroup, setConnGroup] = useState<ConnGroupMode>(() => initialConnGroup())
 
   // The list fades out, the new order is painted into it, and it fades back
   // in. Everything else (an error, a refresh, the initial load) goes through
@@ -901,6 +918,7 @@ export function Databases() {
           openTabs: openTabs.map(persistableTab),
           sort: connSort,
           order: connOrder,
+          group: connGroup,
         })
       )
       const params = new URLSearchParams()
@@ -924,6 +942,9 @@ export function Databases() {
         params.set("sort", connSort)
         params.set("order", connOrder)
       }
+      // Like the sort pair: a non-default grouping travels in the URL so a
+      // shared link opens the same arrangement.
+      if (connGroup !== DEFAULT_CONN_GROUP) params.set("group", connGroup)
       // The Redis panel's db selection is part of the view, so it belongs in
       // the URL: without it a refresh dropped back to db0 while the tree above
       // still showed the keys of the db that was actually selected.
@@ -933,7 +954,7 @@ export function Databases() {
     } catch {
       // ignore
     }
-  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder])
+  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder, connGroup])
 
   /* ------------------------------------------------------------- connection */
 
@@ -1347,6 +1368,8 @@ export function Databases() {
           onDdlRetry={() => setDdlNonce((n) => n + 1)}
           connSort={connSort}
           connOrder={connOrder}
+          connGroup={connGroup}
+          onConnGroupChange={setConnGroup}
           loading={loading}
           isFading={isListFading}
           schemaConnId={schemaConnId}
@@ -1551,9 +1574,11 @@ export function Databases() {
                 testing={createTesting}
                 testResult={createTestResult}
                 name={createEffectiveName}
+                group={create.group}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
+                onGroupChange={(value) => setCreate((prev) => ({ ...prev, group: value }))}
                 onEnvironmentChange={(value) => setCreate((prev) => ({ ...prev, environment: value }))}
                 onProviderChange={changeCreateProvider}
                 onModeChange={(mode) => setCreate((prev) => ({ ...prev, mode }))}
@@ -1605,7 +1630,9 @@ export function Databases() {
                 allowRedisExpire={edit.allowRedisExpire}
                 allowRedisDelete={edit.allowRedisDelete}
                 name={edit.name}
+                group={edit.group}
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
+                onGroupChange={(value) => setEdit((prev) => (prev ? { ...prev, group: value } : prev))}
                 onEnvironmentChange={(value) =>
                   setEdit((prev) => (prev ? { ...prev, environment: value } : prev))
                 }

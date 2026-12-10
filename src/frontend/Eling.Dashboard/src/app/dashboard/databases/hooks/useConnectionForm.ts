@@ -19,6 +19,7 @@ export type CreateFormState = {
   password: string
   filePath: string
   environment: string
+  group: string
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -34,6 +35,7 @@ const emptyCreate = (): CreateFormState => ({
   password: "",
   filePath: "",
   environment: "ReadOnly",
+  group: "",
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -56,6 +58,7 @@ export type EditFormState = {
   allowRedisSet: boolean
   allowRedisExpire: boolean
   allowRedisDelete: boolean
+  group: string
 }
 
 /**
@@ -101,6 +104,7 @@ export function useConnectionForm() {
       allowAgentMutations: false,
       requireApprovalForMutations: true,
     }
+    if (create.group.trim()) body.group = create.group.trim()
     if (create.mode === "raw") {
       body.connectionString = create.connStr
     } else {
@@ -128,6 +132,7 @@ export function useConnectionForm() {
       allowRedisSet: edit.allowRedisSet,
       allowRedisExpire: edit.allowRedisExpire,
       allowRedisDelete: edit.allowRedisDelete,
+      group: edit.group.trim(),
     }
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
@@ -185,6 +190,7 @@ export function useConnectionForm() {
       allowRedisSet: conn.allowRedisSet ?? false,
       allowRedisExpire: conn.allowRedisExpire ?? false,
       allowRedisDelete: conn.allowRedisDelete ?? false,
+      group: conn.group ?? "",
     })
   }, [])
 

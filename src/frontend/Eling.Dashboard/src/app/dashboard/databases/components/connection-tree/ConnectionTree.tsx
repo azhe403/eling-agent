@@ -5,6 +5,12 @@ import { isRedisTab, isElasticsearchIndexTab } from "@/app/dashboard/databases/d
 import { CONN_SORT_KEYS, CONN_SORT_COPY, type ConnSortKey, type ConnSortOrder } from "@/app/dashboard/databases/conn-sorting"
 import { dbRowLabel, dbRowCount, dbRowAsOf, visibleRedisDbs } from "@/app/dashboard/databases/redis-browser"
 import { esIndexDocs, esIndexLabel, visibleIndices } from "@/app/dashboard/databases/es-browser"
+import {
+  CONN_GROUP_COPY,
+  CONN_GROUP_MODES,
+  groupConnections,
+  type ConnGroupMode,
+} from "@/app/dashboard/databases/utils/conn-grouping"
 
 export interface ConnectionTreeProps {
   conns: DbConn[]
@@ -19,6 +25,8 @@ export interface ConnectionTreeProps {
   activeTable: DbTab | null
   connSort: ConnSortKey
   connOrder: ConnSortOrder
+  connGroup: ConnGroupMode
+  onConnGroupChange: (mode: ConnGroupMode) => void
   loading: boolean
   isFading: boolean
   /** The countdown a schema read shows while it retries, or null. */
@@ -51,6 +59,8 @@ export const ConnectionTree = ({
   activeTable,
   connSort,
   connOrder,
+  connGroup,
+  onConnGroupChange,
   loading,
   isFading,
   retryLabel,
@@ -70,6 +80,9 @@ export const ConnectionTree = ({
 }: ConnectionTreeProps) => {
   const isActiveRedis = isRedisTab(activeTable)
   const isActiveEsIndex = isElasticsearchIndexTab(activeTable)
+  // Sections over the list the server already sorted: a group never
+  // reorders rows, it only wraps them under a label.
+  const groups = groupConnections(conns, connGroup)
 
   return (
     <Card className="flex h-full min-h-0 flex-col">
@@ -123,6 +136,30 @@ export const ConnectionTree = ({
             {connOrder === "asc" ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
           </button>
         </div>
+
+        <div
+          role="group"
+          aria-label="Group connections"
+          className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1"
+        >
+          {CONN_GROUP_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={connGroup === mode}
+              title={CONN_GROUP_COPY[mode].title}
+              onClick={() => onConnGroupChange(mode)}
+              className={
+                "cursor-pointer rounded-md border px-2 py-1 text-xs font-medium " +
+                (connGroup === mode
+                  ? "border-border/60 bg-background text-foreground shadow-sm"
+                  : "border-border/40 bg-background/40 text-muted-foreground hover:bg-background hover:text-foreground")
+              }
+            >
+              {CONN_GROUP_COPY[mode].label}
+            </button>
+          ))}
+        </div>
       </CardHeader>
 
       <CardContent
@@ -133,7 +170,15 @@ export const ConnectionTree = ({
             (db rows) and 28px (connection rows) so a deep tree stays readable.
             The sort control above is the one exception: it is one segmented
             group, the same shape as the filter groups on the Docs list. */}
-        {conns.map((c) => (
+        {groups.map((g) => (
+          <div key={g.key} className="space-y-1">
+            {g.label ? (
+              <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="truncate">{g.label}</span>
+                <span className="shrink-0 tabular-nums">{g.conns.length}</span>
+              </div>
+            ) : null}
+            {g.conns.map((c) => (
           <div key={c.id} className="space-y-1">
             <button
               className="flex w-full items-center gap-1 rounded px-1 py-1 text-left text-sm hover:bg-accent"
@@ -297,6 +342,8 @@ export const ConnectionTree = ({
                 )}
               </div>
             ) : null}
+          </div>
+            ))}
           </div>
         ))}
         {conns.length === 0 && !loading ? <p className="text-sm text-muted-foreground">No connections.</p> : null}

@@ -45,6 +45,8 @@ export interface ExplorerPanelsProps {
   onDdlRetry: () => void
   connSort: import("@/app/dashboard/databases/conn-sorting").ConnSortKey
   connOrder: import("@/app/dashboard/databases/conn-sorting").ConnSortOrder
+  connGroup: import("@/app/dashboard/databases/utils/conn-grouping").ConnGroupMode
+  onConnGroupChange: (mode: import("@/app/dashboard/databases/utils/conn-grouping").ConnGroupMode) => void
   loading: boolean
   isFading: boolean
   schemaConnId: string | null
@@ -196,6 +198,8 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
       activeTable={activeTable}
       connSort={connSort}
       connOrder={connOrder}
+      connGroup={props.connGroup}
+      onConnGroupChange={props.onConnGroupChange}
       loading={loading}
       isFading={isFading}
       retryLabel={retryLabel}
