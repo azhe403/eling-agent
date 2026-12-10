@@ -102,6 +102,68 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_refuses_sourced_external_skills()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        Directory.CreateDirectory(Path.Combine(agentRoot, "helper"));
+        await File.WriteAllTextAsync(
+            Path.Combine(agentRoot, "helper", "SKILL.md"),
+            "---\nname: helper\ndescription: supplied elsewhere\n---\n# helper\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("helper", "supplied elsewhere", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            agentRoot);
+
+        var service = NewService(index);
+
+        await Assert.ThrowsAsync<SkillReadOnlyException>(() => service.DeleteAsync("helper"));
+        Assert.NotNull(await index.GetByNameAsync("helper"));
+    }
+
+    [Fact]
+    public async Task Adopt_refuses_store_provenance()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("store-skill", "d", "b", source: new SkillSource("store:official", true)),
+            "skills/store-skill/SKILL.md",
+            Path.Combine(_root, "store-cache"));
+
+        var service = NewService(index);
+
+        await Assert.ThrowsAsync<SkillReadOnlyException>(() => service.AdoptAsync("store-skill"));
+    }
+
+    [Fact]
+    public async Task Adopt_copies_local_sourced_skill_into_catalog_and_keeps_original()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        var sourceFolder = Path.Combine(agentRoot, "helper");
+        Directory.CreateDirectory(sourceFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceFolder, "SKILL.md"),
+            "---\nname: helper\ndescription: from opencode\n---\n# helper\n\nsteps\n");
+        await File.WriteAllTextAsync(Path.Combine(sourceFolder, "notes.txt"), "sibling payload\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("helper", "from opencode", "# helper\n\nsteps", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            agentRoot);
+
+        var service = NewService(index);
+        var adopted = await service.AdoptAsync("helper");
+
+        Assert.Equal(SkillOrigin.Eling, adopted.Origin);
+        Assert.True(File.Exists(SkillFile("helper")));
+        Assert.True(File.Exists(Path.Combine(SkillFolder("helper"), "notes.txt")));
+        Assert.True(File.Exists(Path.Combine(sourceFolder, "SKILL.md")));   // original untouched
+        var row = await index.GetByNameAsync("helper");
+        Assert.Equal(SkillOrigin.Eling, row!.Origin);
+        Assert.Equal("opencode", row.Source?.Upstream);                    // provenance kept
+    }
+
+    [Fact]
     public async Task Save_rejects_kebab_invalid_name()
     {
         var service = NewService();

@@ -260,6 +260,14 @@ public sealed class SkillService : ISkillService
             throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         }
 
+        if (row.Source is { Upstream.Length: > 0 } provenance)
+        {
+            // A sourced skill lives in another tool's folder; moving it to the
+            // trash would remove the original. Delete is never offered.
+            throw new SkillReadOnlyException(
+                $"Skill '{name}' is sourced from '{provenance.Upstream}' and is read-only: Eling never deletes it.");
+        }
+
         // Mark the row trashed BEFORE moving the folder: an in-flight catalog
         // rescan must never observe an active row whose folder just vanished —
         // it would drop the row as "missing" and the next restore would find
@@ -314,6 +322,19 @@ public sealed class SkillService : ISkillService
         {
             throw new SkillConflictException(
                 $"Skill '{name}' is already Eling-managed; there is nothing to adopt.");
+        }
+
+        if (row?.Source is { Upstream.Length: > 0 } provenance)
+        {
+            if (provenance.Upstream.StartsWith("store:", StringComparison.Ordinal))
+            {
+                // Store skills are installed copies; their ownership stays with
+                // the outside repository, so they are never adopted.
+                throw new SkillReadOnlyException(
+                    $"Skill '{name}' comes from the skill store ({provenance.Upstream}) and is installed, never adopted.");
+            }
+
+            return await AdoptSourcedAsync(row, provenance, ct);
         }
 
         // Read and parse BEFORE anything is written; any failure here leaves
@@ -410,6 +431,122 @@ public sealed class SkillService : ISkillService
             _storage.FilePath(adopted.Name),
             adopted.Origin,
             WasExternal: true);
+    }
+
+    /// <summary>
+    /// Adoption for a skill owned by a local agentic source: the original is
+    /// never rewritten. The folder is copied into the catalog as an
+    /// Eling-managed skill (source provenance preserved) and the index row is
+    /// reused, so one editable skill exists while the source stays untouched.
+    /// </summary>
+    private async Task<AdoptResult> AdoptSourcedAsync(Skill row, SkillSource provenance, CancellationToken ct)
+    {
+        var paths = await _index.ListPathsAsync();
+        if (!paths.TryGetValue(row.Name, out var pathInfo))
+        {
+            throw new SkillValidationException(
+                $"Skill '{row.Name}' has no stored path; rescan the skill sources first.");
+        }
+
+        var markdown = SkillPathResolver.Resolve(pathInfo.SourceUpstream, pathInfo.SourceRoot, pathInfo.BodyPath);
+        if (markdown is null)
+        {
+            throw new SkillValidationException(
+                $"Skill '{row.Name}' has no resolvable source root; rescan the skill sources first.");
+        }
+
+        var sourceFolder = Path.GetDirectoryName(markdown)!;
+        string raw;
+        try
+        {
+            raw = await File.ReadAllTextAsync(markdown, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw new SkillValidationException($"Skill '{row.Name}' could not be read for adoption: {ex.Message}", ex);
+        }
+
+        // The file on disk is keyed by its real folder name, not by the
+        // namespaced index name, so try the plausible expected names in order.
+        AdoptionRead? parsed = null;
+        SkillFrontMatterException? firstError = null;
+        foreach (var candidate in new[] { row.Name, BaseSourceName(row.Name, provenance.Upstream!), Path.GetFileName(sourceFolder) }
+                     .Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                parsed = SkillFileFormat.ParseForAdoption(raw, candidate);
+                break;
+            }
+            catch (SkillFrontMatterException ex)
+            {
+                firstError ??= ex;
+            }
+        }
+
+        if (parsed is null)
+        {
+            throw new SkillValidationException(
+                $"Skill '{row.Name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then adopt again.",
+                firstError);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var now = DateTimeOffset.UtcNow;
+        Skill adopted;
+        try
+        {
+            adopted = new Skill(
+                row.Name,
+                parsed.Description,
+                parsed.Body,
+                parsed.Tags,
+                relatedMemories: null,
+                relatedSnippets: null,
+                source: provenance,
+                id: row.Id,
+                origin: SkillOrigin.Eling,
+                createdAt: now,
+                updatedAt: now);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new SkillValidationException(ex.Message, ex);
+        }
+
+        var siblings = new List<SkillSiblingFile>();
+        foreach (var file in Directory.EnumerateFiles(sourceFolder, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceFolder, file).Replace('\\', '/');
+            if (string.Equals(relative, FileSystemSkillStorage.SkillFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            siblings.Add(new SkillSiblingFile(relative, await File.ReadAllBytesAsync(file, ct)));
+        }
+
+        await _storage.SaveAsync(adopted, siblings);
+        await _index.IndexAsync(adopted);
+        await _index.MarkTrashedAsync(adopted.Name, trashed: false);
+        await NotifyAsync("adopted");
+        return new AdoptResult(adopted.Id, adopted.Name, _storage.FilePath(adopted.Name), adopted.Origin, WasExternal: true);
+    }
+
+    /// <summary>Strips the <c>-{sourceKey}</c> and optional <c>-N</c> namespace suffix.</summary>
+    private static string BaseSourceName(string name, string sourceKey)
+    {
+        var marker = "-" + sourceKey;
+        var index = name.LastIndexOf(marker, StringComparison.Ordinal);
+        if (index <= 0)
+        {
+            return name;
+        }
+
+        var tail = name[(index + marker.Length)..];
+        return tail.Length == 0 || (tail.StartsWith('-') && tail[1..].All(char.IsAsciiDigit))
+            ? name[..index]
+            : name;
     }
 
     public async Task RestoreAsync(string name)
