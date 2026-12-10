@@ -624,11 +624,14 @@ public class MemoryMaintenanceServiceTests
 
         public Task MarkTrashedAsync(string name, bool trashed) => Task.CompletedTask;
 
-        public Task AdoptExternalScanResultAsync(Eling.Core.Skill.Skill skill, string? bodyPath = null)
+        public Task AdoptExternalScanResultAsync(Eling.Core.Skill.Skill skill, string? bodyPath = null, string? sourceRoot = null)
             => Task.CompletedTask;
 
-        public Task<IReadOnlyDictionary<string, string>> ListPathsAsync()
-            => Task.FromResult<IReadOnlyDictionary<string, string>>(_items.ToDictionary(k => k.Key, v => $"skills/{v.Value.Name}/SKILL.md"));
+        public Task<IReadOnlyDictionary<string, Eling.Core.Skill.Storage.SkillRowPath>> ListPathsAsync()
+            => Task.FromResult<IReadOnlyDictionary<string, Eling.Core.Skill.Storage.SkillRowPath>>(
+                _items.ToDictionary(
+                    k => k.Key,
+                    v => new Eling.Core.Skill.Storage.SkillRowPath($"skills/{v.Value.Name}/SKILL.md", string.Empty, null)));
 
         public Task<bool> IsNameTakenAsync(string name)
             => Task.FromResult(_items.ContainsKey(name));

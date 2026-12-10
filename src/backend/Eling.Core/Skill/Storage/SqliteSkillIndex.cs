@@ -28,7 +28,10 @@ public sealed class SqliteSkillIndex : ISkillIndex
             origin TEXT NOT NULL DEFAULT 'eling' CHECK (origin IN ('eling','external')),
             trashed_at TEXT NULL,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL);
+            updated_at TEXT NOT NULL,
+            source_upstream TEXT NOT NULL DEFAULT '',
+            source_tracked INTEGER NOT NULL DEFAULT 0,
+            source_root TEXT NULL);
         """;
 
     private const string CreateTagsSql = """
@@ -99,10 +102,10 @@ public sealed class SqliteSkillIndex : ISkillIndex
         await UpsertAsync(skill, origin: SkillOrigin.Eling);
     }
 
-    public Task AdoptExternalScanResultAsync(Skill skill, string? bodyPath = null)
+    public Task AdoptExternalScanResultAsync(Skill skill, string? bodyPath = null, string? sourceRoot = null)
     {
         ArgumentNullException.ThrowIfNull(skill);
-        return UpsertAsync(skill, origin: SkillOrigin.External, bodyPath);
+        return UpsertAsync(skill, origin: SkillOrigin.External, bodyPath, sourceRoot);
     }
 
     public async Task RemoveAsync(string name)
@@ -184,7 +187,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
                     origin: row.Skill.Origin,
                     createdAt: row.Skill.CreatedAt,
                     trashedAt: row.TrashedAt,
-                    bodyPath: row.BodyPath);
+                    bodyPath: row.BodyPath,
+                    sourceRoot: row.SourceRoot);
             }
         }
 
@@ -200,7 +204,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT id, name, description, body, origin, created_at, updated_at
+                SELECT id, name, description, body, origin, created_at, updated_at, source_upstream, source_tracked, source_root
                 FROM skills WHERE name = $name;
                 """;
             AddParameter(command, "$name", name);
@@ -275,7 +279,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = $"""
-                SELECT id, name, description, body, origin, created_at, updated_at
+                SELECT id, name, description, body, origin, created_at, updated_at, source_upstream, source_tracked, source_root
                 FROM skills{whereClause} ORDER BY {orderBy};
                 """;
             if (originWire is not null)
@@ -340,23 +344,26 @@ public sealed class SqliteSkillIndex : ISkillIndex
         return (long)(await command.ExecuteScalarAsync())! > 0;
     }
 
-    public async Task<IReadOnlyDictionary<string, string>> ListPathsAsync()
+    public async Task<IReadOnlyDictionary<string, SkillRowPath>> ListPathsAsync()
     {
         await using var connection = await OpenConnectionAsync();
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT name, body_path FROM skills;";
+        command.CommandText = "SELECT name, body_path, source_upstream, source_root FROM skills;";
 
-        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        var paths = new Dictionary<string, SkillRowPath>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            paths[reader.GetString(0)] = reader.GetString(1);
+            paths[reader.GetString(0)] = new SkillRowPath(
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3));
         }
 
         return paths;
     }
 
-    private async Task UpsertAsync(Skill skill, SkillOrigin origin, string? bodyPath = null)
+    private async Task UpsertAsync(Skill skill, SkillOrigin origin, string? bodyPath = null, string? sourceRoot = null)
     {
         await using var connection = await OpenConnectionAsync();
         await using SqliteTransaction transaction = (SqliteTransaction)await connection.BeginTransactionAsync();
@@ -393,7 +400,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
             await command.ExecuteNonQueryAsync();
         }
 
-        await InsertSkillAsync(connection, transaction, skill, origin, createdAt, trashedAt, bodyPath);
+        await InsertSkillAsync(connection, transaction, skill, origin, createdAt, trashedAt, bodyPath, sourceRoot);
         await transaction.CommitAsync();
     }
 
@@ -404,15 +411,16 @@ public sealed class SqliteSkillIndex : ISkillIndex
         SkillOrigin origin,
         DateTimeOffset? createdAt,
         string? trashedAt,
-        string? bodyPath = null)
+        string? bodyPath = null,
+        string? sourceRoot = null)
     {
         bodyPath ??= $"skills/{skill.Name}/SKILL.md";
         await using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO skills (id, name, description, body, body_path, origin, trashed_at, created_at, updated_at)
-                VALUES ($id, $name, $description, $body, $bodyPath, $origin, $trashedAt, $createdAt, $updatedAt);
+                INSERT INTO skills (id, name, description, body, body_path, origin, trashed_at, created_at, updated_at, source_upstream, source_tracked, source_root)
+                VALUES ($id, $name, $description, $body, $bodyPath, $origin, $trashedAt, $createdAt, $updatedAt, $sourceUpstream, $sourceTracked, $sourceRoot);
                 """;
             AddParameter(command, "$id", skill.Id.Value);
             AddParameter(command, "$name", skill.Name);
@@ -423,6 +431,9 @@ public sealed class SqliteSkillIndex : ISkillIndex
             AddParameter(command, "$trashedAt", trashedAt);
             AddParameter(command, "$createdAt", (createdAt ?? skill.CreatedAt).ToString("O"));
             AddParameter(command, "$updatedAt", skill.UpdatedAt.ToString("O"));
+            AddParameter(command, "$sourceUpstream", skill.Source?.Upstream ?? string.Empty);
+            AddParameter(command, "$sourceTracked", skill.Source?.Tracked == true ? 1 : 0);
+            AddParameter(command, "$sourceRoot", sourceRoot);
             await command.ExecuteNonQueryAsync();
         }
 
@@ -581,7 +592,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         await using var connection = await OpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            SELECT s.id, bm25(skills_fts) AS rank, s.origin, s.body_path, s.updated_at, s.name, s.description
+            SELECT s.id, bm25(skills_fts) AS rank, s.origin, s.body_path, s.updated_at, s.name, s.description, s.source_upstream, s.source_root
             FROM skills_fts
             JOIN skills s ON s.rowid = skills_fts.rowid
             WHERE {string.Join(" AND ", where)}
@@ -608,11 +619,14 @@ public sealed class SqliteSkillIndex : ISkillIndex
             // BM25 returns negative ranks; more-negative = better. Invert so higher = better.
             var rank = -reader.GetDouble(1);
             var origin = reader.GetString(2) == SkillOrigin.External.WireName ? SkillOrigin.External : SkillOrigin.Eling;
+            var bodyPath = reader.GetString(3);
+            var sourceUpstream = reader.GetString(7);
+            var sourceRoot = reader.IsDBNull(8) ? null : reader.GetString(8);
             results.Add(new SkillSearchResult(
                 new SkillId(reader.GetString(0)),
                 rank,
                 origin,
-                ToAbsolutePath(reader.GetString(3)),
+                SkillPathResolver.Resolve(sourceUpstream, sourceRoot, bodyPath) ?? bodyPath,
                 DateTimeOffset.Parse(reader.GetString(4)),
                 reader.GetString(5),
                 reader.GetString(6)));
@@ -620,11 +634,6 @@ public sealed class SqliteSkillIndex : ISkillIndex
 
         return results;
     }
-
-    private static string ToAbsolutePath(string bodyPath) =>
-        Path.GetFullPath(Path.Combine(
-            SkillCatalogPaths.CatalogDirectory,
-            bodyPath.Replace('/', Path.DirectorySeparatorChar)));
 
     private static string[] ExtractTokens(string query) =>
         query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
@@ -663,7 +672,9 @@ public sealed class SqliteSkillIndex : ISkillIndex
 
     private static SkillRow ReadSkillRow(DbDataReader reader) =>
         new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-            reader.GetString(4), reader.GetString(5), reader.GetString(6));
+            reader.GetString(4), reader.GetString(5), reader.GetString(6),
+            reader.GetString(7), reader.GetInt64(8) != 0,
+            reader.IsDBNull(9) ? null : reader.GetString(9));
 
     private async Task<Skill> HydrateAsync(
         DbConnection connection,
@@ -713,7 +724,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
             tags,
             relatedMemories,
             relatedSnippets,
-            source: null,
+            source: string.IsNullOrEmpty(row.SourceUpstream) ? null : new SkillSource(row.SourceUpstream, row.SourceTracked),
             id: new SkillId(row.Id),
             origin: origin,
             createdAt: DateTimeOffset.Parse(row.CreatedAt),
@@ -776,6 +787,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             await command.ExecuteNonQueryAsync();
         }
 
+        await EnsureSourceColumnsAsync(connection);
+
         // Self-heal: if the relational table has rows but the FTS index is empty
         // (e.g. the FTS table was dropped/recreated out of band), rebuild it.
         var ftsRows = await CountRowsAsync(connection, "skills_fts");
@@ -784,6 +797,44 @@ public sealed class SqliteSkillIndex : ISkillIndex
         {
             await using var command = connection.CreateCommand();
             command.CommandText = "INSERT INTO skills_fts(skills_fts) VALUES('rebuild');";
+            await command.ExecuteNonQueryAsync();
+        }
+    }
+
+    /// <summary>
+    /// Forward-only, idempotent migration for databases created before the
+    /// source columns existed: PRAGMA table_info decides which columns are
+    /// missing, then each is added with ALTER TABLE. The defaults keep every
+    /// legacy row readable as "no provenance".
+    /// </summary>
+    private static async Task EnsureSourceColumnsAsync(DbConnection connection)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "PRAGMA table_info(skills);";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                existing.Add(reader.GetString(1));
+            }
+        }
+
+        var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["source_upstream"] = "TEXT NOT NULL DEFAULT ''",
+            ["source_tracked"] = "INTEGER NOT NULL DEFAULT 0",
+            ["source_root"] = "TEXT NULL",
+        };
+        foreach (var column in columns)
+        {
+            if (existing.Contains(column.Key))
+            {
+                continue;
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"ALTER TABLE skills ADD COLUMN {column.Key} {column.Value};";
             await command.ExecuteNonQueryAsync();
         }
     }
@@ -807,12 +858,14 @@ public sealed class SqliteSkillIndex : ISkillIndex
     private sealed record TrashRow(
         Skill Skill,
         string? BodyPath,
-        string? TrashedAt);
+        string? TrashedAt,
+        string? SourceRoot);
 
     private sealed record TrashCandidate(
         SkillRow Row,
         string? BodyPath,
-        string? TrashedAt);
+        string? TrashedAt,
+        string? SourceRoot);
 
     private static TrashCandidate ReadCarryRow(DbDataReader reader)
         => new(new SkillRow(
@@ -822,9 +875,13 @@ public sealed class SqliteSkillIndex : ISkillIndex
             reader.GetString(3),
             reader.GetString(4),
             reader.GetString(5),
-            reader.GetString(6)),
+            reader.GetString(6),
+            reader.GetString(9),
+            reader.GetInt64(10) != 0,
+            reader.IsDBNull(11) ? null : reader.GetString(11)),
             reader.IsDBNull(7) ? null : reader.GetString(7),
-            reader.IsDBNull(8) ? null : reader.GetString(8));
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.IsDBNull(11) ? null : reader.GetString(11));
 
     private async Task<IReadOnlyList<TrashRow>> ReadCarryRowsAsync(
         DbConnection connection,
@@ -834,7 +891,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         // Relaxed external rows (non-kebab folder names) are reachable only
         // via body_path, which the rebuild cannot re-derive from the display
         // name; carry the caller-verified set verbatim.
-        var sql = "SELECT id, name, description, body, origin, created_at, updated_at, body_path, trashed_at FROM skills WHERE trashed_at IS NOT NULL";
+        var sql = "SELECT id, name, description, body, origin, created_at, updated_at, body_path, trashed_at, source_upstream, source_tracked, source_root FROM skills WHERE (trashed_at IS NOT NULL OR source_upstream <> '')";
         if (carryExternalNames is { Count: > 0 })
         {
             var list = string.Join(",", carryExternalNames.Select(n => "'" + n.Replace("'", "''") + "'"));
@@ -862,7 +919,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             results.Add(new TrashRow(
                 await HydrateAsync(connection, candidate.Row),
                 candidate.BodyPath,
-                candidate.TrashedAt));
+                candidate.TrashedAt,
+                candidate.SourceRoot));
         }
 
         return results;
@@ -875,7 +933,10 @@ public sealed class SqliteSkillIndex : ISkillIndex
         string Body,
         string Origin,
         string CreatedAt,
-        string UpdatedAt);
+        string UpdatedAt,
+        string SourceUpstream,
+        bool SourceTracked,
+        string? SourceRoot);
 
     private readonly record struct ExistingRow(
         long RowId,

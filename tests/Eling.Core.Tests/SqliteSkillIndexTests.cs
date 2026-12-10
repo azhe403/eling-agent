@@ -278,6 +278,59 @@ public sealed class SqliteSkillIndexTests : IDisposable
         Assert.Equal("wal", (string)(await pragma.ExecuteScalarAsync())!);
     }
 
+    [Fact]
+    public async Task AdoptExternal_round_trips_source_and_root()
+    {
+        var index = NewIndex();
+        var root = Path.Combine(Path.GetTempPath(), "agent-root-" + Guid.NewGuid().ToString("N"));
+        var skill = new Skill.Skill("demo-sourced", "d", "b", source: new SkillSource("opencode", true));
+
+        await index.AdoptExternalScanResultAsync(skill, "skills/demo-sourced/SKILL.md", root);
+
+        var row = await index.GetByNameAsync("demo-sourced");
+        Assert.NotNull(row);
+        Assert.Equal("opencode", row!.Source!.Upstream);
+        Assert.True(row.Source.Tracked);
+        var paths = await index.ListPathsAsync();
+        Assert.Equal("opencode", paths["demo-sourced"].SourceUpstream);
+        Assert.Equal(root, paths["demo-sourced"].SourceRoot);
+    }
+
+    [Fact]
+    public async Task Legacy_database_gains_source_columns_without_data_loss()
+    {
+        await using (var connection = new SqliteConnection($"Data Source={_dbPath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE skills (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    description TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    body_path TEXT NOT NULL,
+                    origin TEXT NOT NULL DEFAULT 'eling' CHECK (origin IN ('eling','external')),
+                    trashed_at TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL);
+                INSERT INTO skills VALUES ('01m6k2a9ypy6a0e1ht76rd8zv2', 'legacy', 'd', 'b', 'skills/legacy/SKILL.md', 'external', NULL, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var index = NewIndex();
+        var legacy = await index.GetByNameAsync("legacy");
+        Assert.NotNull(legacy);
+        Assert.Null(legacy!.Source);
+
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("fresh", "d", "b", source: new SkillSource("claude", true)),
+            "skills/fresh/SKILL.md",
+            "C:/root");
+        Assert.Equal("claude", (await index.GetByNameAsync("fresh"))!.Source!.Upstream);
+    }
+
     public void Dispose()
     {
         foreach (var suffix in new[] { string.Empty, "-wal", "-shm", "-journal" })

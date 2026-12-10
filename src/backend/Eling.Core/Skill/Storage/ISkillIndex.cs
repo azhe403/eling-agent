@@ -64,11 +64,16 @@ public interface ISkillIndex
     /// Used by the catalog scanner; never writes to the file.
     /// <paramref name="bodyPath"/> defaults to <c>skills/{skill.Name}/SKILL.md</c>;
     /// the scanner passes the real folder path for folders whose name is not valid kebab-case.
+    /// <paramref name="sourceRoot"/> is the absolute root the path resolves against
+    /// (null = the Eling catalog); it is stored so the row resolves after a restart.
     /// </summary>
-    Task AdoptExternalScanResultAsync(Skill skill, string? bodyPath = null);
+    Task AdoptExternalScanResultAsync(Skill skill, string? bodyPath = null, string? sourceRoot = null);
 
-    /// <summary>Maps every row name → its stored <c>body_path</c> (e.g. <c>skills/tdd/SKILL.md</c>).</summary>
-    Task<IReadOnlyDictionary<string, string>> ListPathsAsync();
+    /// <summary>
+    /// Maps every row name → its stored path info: <c>body_path</c> plus the
+    /// source upstream and root it belongs to (<see cref="SkillRowPath"/>).
+    /// </summary>
+    Task<IReadOnlyDictionary<string, SkillRowPath>> ListPathsAsync();
 
     /// <summary>True when any row (including trashed) holds <paramref name="name"/>.</summary>
     Task<bool> IsNameTakenAsync(string name);

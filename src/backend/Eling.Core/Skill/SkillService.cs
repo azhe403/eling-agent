@@ -500,10 +500,10 @@ public sealed class SkillService : ISkillService
             }
 
             if (row.Origin == SkillOrigin.External
-                && paths.TryGetValue(row.Name, out var bodyPath))
+                && paths.TryGetValue(row.Name, out var pathInfo))
             {
                 var absolute = Path.GetFullPath(
-                    Path.Combine(root, bodyPath.Replace('/', Path.DirectorySeparatorChar)));
+                    Path.Combine(root, pathInfo.BodyPath.Replace('/', Path.DirectorySeparatorChar)));
                 if (File.Exists(absolute))
                 {
                     carryExternal.Add(row.Name);

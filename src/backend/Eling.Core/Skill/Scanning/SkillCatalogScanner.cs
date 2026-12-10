@@ -230,10 +230,10 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     continue;
                 }
 
-                if (paths.TryGetValue(row.Name, out var bodyPath))
+                if (paths.TryGetValue(row.Name, out var pathInfo))
                 {
                     var absolute = Path.GetFullPath(
-                        Path.Combine(catalogRootAbs, bodyPath.Replace('/', Path.DirectorySeparatorChar)));
+                        Path.Combine(catalogRootAbs, pathInfo.BodyPath.Replace('/', Path.DirectorySeparatorChar)));
                     if (File.Exists(absolute))
                     {
                         continue;
