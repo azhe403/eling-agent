@@ -26,6 +26,9 @@ public sealed class SkillListItemDto
     [JsonPropertyName("origin")]
     public string Origin { get; set; } = "";
 
+    [JsonPropertyName("source")]
+    public SkillSourceDto? Source { get; set; }
+
     [JsonPropertyName("tags")]
     public IReadOnlyCollection<string> Tags { get; set; } = [];
 
@@ -39,6 +42,7 @@ public sealed class SkillListItemDto
         Description = skill.Description,
         Path = path,
         Origin = skill.Origin.WireName,
+        Source = SkillSourceDto.From(skill.Source),
         Tags = skill.Tags,
         UpdatedAt = skill.UpdatedAt
     };

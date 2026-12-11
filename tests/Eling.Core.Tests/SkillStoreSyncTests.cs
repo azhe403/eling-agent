@@ -1,4 +1,5 @@
-using System.Diagnostics;
+using CliWrap;
+using CliWrap.Buffered;
 using Eling.Core.Skill.Store;
 
 using Xunit;
@@ -29,23 +30,14 @@ public sealed class SkillStoreSyncTests : IDisposable
 
     private static void RunGit(string workdir, params string[] arguments)
     {
-        var startInfo = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workdir,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(startInfo)!;
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, error);
+        BufferedCommandResult result = Cli.Wrap("git")
+            .WithArguments(arguments)
+            .WithWorkingDirectory(workdir)
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync()
+            .GetAwaiter()
+            .GetResult();
+        Assert.True(result.ExitCode == 0, result.StandardError);
     }
 
     [Fact]

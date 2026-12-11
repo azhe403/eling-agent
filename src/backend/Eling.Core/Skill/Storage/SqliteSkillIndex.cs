@@ -592,7 +592,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         await using var connection = await OpenConnectionAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
-            SELECT s.id, bm25(skills_fts) AS rank, s.origin, s.body_path, s.updated_at, s.name, s.description, s.source_upstream, s.source_root
+            SELECT s.id, bm25(skills_fts) AS rank, s.origin, s.body_path, s.updated_at, s.name, s.description, s.source_upstream, s.source_root, s.source_tracked
             FROM skills_fts
             JOIN skills s ON s.rowid = skills_fts.rowid
             WHERE {string.Join(" AND ", where)}
@@ -622,6 +622,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
             var bodyPath = reader.GetString(3);
             var sourceUpstream = reader.GetString(7);
             var sourceRoot = reader.IsDBNull(8) ? null : reader.GetString(8);
+            var source = sourceUpstream.Length == 0 ? null : new SkillSource(sourceUpstream, reader.GetInt64(9) != 0);
             results.Add(new SkillSearchResult(
                 new SkillId(reader.GetString(0)),
                 rank,
@@ -629,7 +630,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
                 SkillPathResolver.Resolve(sourceUpstream, sourceRoot, bodyPath) ?? bodyPath,
                 DateTimeOffset.Parse(reader.GetString(4)),
                 reader.GetString(5),
-                reader.GetString(6)));
+                reader.GetString(6),
+                source));
         }
 
         return results;

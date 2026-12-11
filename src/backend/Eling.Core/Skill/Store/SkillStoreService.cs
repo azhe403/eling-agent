@@ -1,4 +1,5 @@
-using System.Diagnostics;
+using CliWrap;
+using CliWrap.Buffered;
 
 namespace Eling.Core.Skill.Store;
 
@@ -71,44 +72,25 @@ public sealed class SkillStoreService : ISkillStoreService
 
     private async Task RunGitAsync(IReadOnlyList<string> arguments, CancellationToken ct)
     {
-        var startInfo = new ProcessStartInfo("git")
-        {
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(startInfo)
-            ?? throw new SkillStoreFetchException("Could not start git.");
-        var stderr = process.StandardError.ReadToEndAsync(ct);
-        var stdout = process.StandardOutput.ReadToEndAsync(ct);
-
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(_skillGitTimeout);
+
+        BufferedCommandResult result;
         try
         {
-            await process.WaitForExitAsync(timeout.Token);
+            result = await Cli.Wrap("git")
+                .WithArguments(arguments)
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteBufferedAsync(timeout.Token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-
             throw new SkillStoreFetchException($"git timed out after {_skillGitTimeout.TotalSeconds:0}s.");
         }
 
-        var error = await stderr;
-        _ = await stdout;
-        if (process.ExitCode != 0)
+        if (result.ExitCode != 0)
         {
-            var firstLine = error
+            var firstLine = result.StandardError
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .FirstOrDefault() ?? "git failed";
             throw new SkillStoreFetchException(firstLine);

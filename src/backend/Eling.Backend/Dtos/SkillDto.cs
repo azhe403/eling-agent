@@ -28,6 +28,9 @@ public sealed class SkillDto
     [JsonPropertyName("origin")]
     public string Origin { get; set; } = "";
 
+    [JsonPropertyName("source")]
+    public SkillSourceDto? Source { get; set; }
+
     [JsonPropertyName("tags")]
     public IReadOnlyCollection<string> Tags { get; set; } = [];
 
@@ -51,6 +54,7 @@ public sealed class SkillDto
         Body = skill.Body,
         Path = path,
         Origin = skill.Origin.WireName,
+        Source = SkillSourceDto.From(skill.Source),
         Tags = skill.Tags,
         RelatedMemories = skill.RelatedMemories
             .Select(r => new SkillRelatedReferenceDto { Id = r.Id, Scope = r.Scope, Relation = r.Relation })

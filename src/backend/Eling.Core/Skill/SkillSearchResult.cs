@@ -14,4 +14,5 @@ public readonly record struct SkillSearchResult(
     string Path,
     DateTimeOffset? MatchedAt = null,
     string Name = "",
-    string Description = "");
+    string Description = "",
+    SkillSource? Source = null);

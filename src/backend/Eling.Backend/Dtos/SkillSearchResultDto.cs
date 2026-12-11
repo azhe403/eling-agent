@@ -28,6 +28,9 @@ public sealed class SkillSearchResultDto
     [JsonPropertyName("score")]
     public double Score { get; set; }
 
+    [JsonPropertyName("source")]
+    public SkillSourceDto? Source { get; set; }
+
     /// <summary>
     /// Builds the DTO straight from the index hit — no catalog hydration
     /// required. The hit carries id, name, description, absolute path, origin
@@ -40,6 +43,7 @@ public sealed class SkillSearchResultDto
         Description = hit.Description,
         Path = hit.Path,
         Origin = hit.Origin.WireName,
-        Score = hit.Rank
+        Score = hit.Rank,
+        Source = SkillSourceDto.From(hit.Source)
     };
 }
