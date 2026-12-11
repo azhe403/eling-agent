@@ -87,7 +87,10 @@ export function SkillDetailPanel({
   const canDelete = !createMode && !trashMode && (skill !== null || summary !== null)
   // Adopt is the one-way ownership flip open to external skills: permanent,
   // in place, content preserved. Only offered for external skills in view mode.
-  const canAdopt = !createMode && !trashMode && isExternal && (skill !== null || summary !== null)
+  // Store rows are external, but they are owned by the store: Adopt is
+  // refused by the backend, so it must not be offered here either.
+  const isStoreRow = (skill?.tags ?? summary?.tags ?? []).includes("skill-store")
+  const canAdopt = !createMode && !trashMode && isExternal && !isStoreRow && (skill !== null || summary !== null)
   const canRestore = !createMode && trashMode
 
   // Escape closes the panel in view mode only — in (create|edit) forms the
