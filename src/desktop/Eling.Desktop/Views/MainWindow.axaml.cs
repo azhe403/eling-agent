@@ -73,6 +73,18 @@ public partial class MainWindow : Window
                 : "settings";
         }
 
+        if (this.FindControl<Control>("WorkspacesPanel")?.DataContext is FoldersViewModel folders)
+        {
+            if (panel == this.FindControl<Control>("WorkspacesPanel"))
+            {
+                folders.StartLiveRefresh();
+            }
+            else
+            {
+                folders.StopLiveRefresh();
+            }
+        }
+
         if (panel == this.FindControl<Control>("ChatPanel"))
         {
             if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel chatVm)
@@ -100,6 +112,25 @@ public partial class MainWindow : Window
 
     private void SidebarSettings_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("SettingsPanel"));
+
+    private async void CopyMemoryId_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: MemoryDto memory }) return;
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                var data = new Avalonia.Input.DataTransfer();
+                data.Add(Avalonia.Input.DataTransferItem.CreateText(memory.Id));
+                await clipboard.SetDataAsync(data);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Copying the memory id failed");
+        }
+    }
 
     protected override async void OnLoaded(RoutedEventArgs e)
     {

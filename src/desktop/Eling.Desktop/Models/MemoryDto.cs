@@ -19,6 +19,7 @@ public record MemoryDto(
     public bool IsLocalScope => string.Equals(Scope, "project-local", StringComparison.OrdinalIgnoreCase);
     public bool IsSharedProjectScope => string.Equals(Scope, "project", StringComparison.OrdinalIgnoreCase);
     public bool IsProjectScope => !IsGlobalScope;
+    public bool IsNotActive => !string.Equals(Status, "Active", StringComparison.OrdinalIgnoreCase);
 
     public string ScopeDisplay => IsGlobalScope
         ? "🌐 Global"

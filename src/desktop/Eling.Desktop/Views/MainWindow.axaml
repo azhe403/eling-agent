@@ -330,7 +330,7 @@
                                 IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                             <TextBlock Text="{Binding ErrorMessage}" FontSize="12" Foreground="#ef4444" TextWrapping="Wrap"/>
                         </Border>
-                        <TextBlock Grid.Row="5" Text="No memories found." FontSize="13" Foreground="#6b7280"
+                        <TextBlock Grid.Row="5" Text="{Binding EmptyStateText}" FontSize="13" Foreground="#6b7280"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsEmpty}"/>
                         <ListBox Grid.Row="5"
                                  ItemsSource="{Binding FilteredMemories}"
@@ -358,6 +358,10 @@
                                                 <Border Classes="scope-badge" Background="#142e1f"
                                                         IsVisible="{Binding IsSharedProjectScope}">
                                                     <TextBlock Text="👥 Shared" FontSize="10" Foreground="#4ade80"/>
+                                                </Border>
+                                                <Border Classes="scope-badge" Background="#2a2013"
+                                                        IsVisible="{Binding IsNotActive}">
+                                                    <TextBlock Text="{Binding Status}" FontSize="10" Foreground="#f59e0b"/>
                                                 </Border>
                                             </StackPanel>
 
@@ -423,6 +427,9 @@
                                             <StackPanel Grid.Row="3" Grid.Column="0" Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
                                                 <TextBlock Text="{Binding Id, StringFormat='ID: {0}'}" FontSize="10"
                                                            Foreground="#6b7280" FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                                <Button Content="⧉" FontSize="10" Padding="4,0" Classes="subtle"
+                                                        ToolTip.Tip="Copy memory ID"
+                                                        Click="CopyMemoryId_Click"/>
                                                 <TextBlock Text="{Binding CreatedAt, StringFormat='Created: {0:yyyy-MM-dd HH:mm}'}"
                                                            FontSize="10" Foreground="#6b7280"/>
                                             </StackPanel>

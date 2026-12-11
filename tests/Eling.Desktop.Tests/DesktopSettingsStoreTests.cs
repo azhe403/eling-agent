@@ -1,3 +1,4 @@
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -84,6 +85,49 @@ public sealed class DesktopSettingsStoreTests : IDisposable
 
         // Assert
         Assert.Null(actual);
+    }
+
+    [Fact]
+    public void MemoryUiState_MissingFile_ReturnsNull()
+    {
+        // Act
+        var actual = Store().GetMemoryUiState();
+
+        // Assert
+        Assert.Null(actual);
+    }
+
+    [Fact]
+    public void MemoryUiState_RoundTrips()
+    {
+        // Arrange
+        Store().SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
+            false, ["C:\\a", "C:\\b"], "Note", "project-local", true));
+
+        // Act
+        var actual = Store().GetMemoryUiState();
+
+        // Assert
+        Assert.NotNull(actual);
+        Assert.False(actual.AllSelected);
+        Assert.Equal(["C:\\a", "C:\\b"], actual.SelectedRoots);
+        Assert.Equal("Note", actual.SelectedType);
+        Assert.Equal("project-local", actual.Tier);
+        Assert.True(actual.GlobalIncluded);
+    }
+
+    [Fact]
+    public void WorkspaceSort_RoundTrips()
+    {
+        // Arrange
+        Store().SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(WorkspaceSortKey.Memory, true));
+
+        // Act
+        var actual = Store().GetWorkspaceSort();
+
+        // Assert
+        Assert.Equal(WorkspaceSortKey.Memory, actual.Key);
+        Assert.True(actual.Flipped);
     }
 
     [Fact]

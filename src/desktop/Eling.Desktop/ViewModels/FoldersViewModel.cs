@@ -20,6 +20,7 @@ public class FoldersViewModel : ViewModelBase
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<FoldersViewModel> _logger;
     private readonly MainViewModel? _mainViewModel;
+    private readonly DesktopSettingsStore? _settingsStore;
 
     private string _selectedRoot = "";
     private string _statusText = "";
@@ -30,8 +31,12 @@ public class FoldersViewModel : ViewModelBase
     private string _searchQuery = "";
     private string _filterStatus = "all"; // "all" | "active" | "offline"
     private WorkspaceGroupMode _groupMode = WorkspaceGroupMode.Repo;
-    private WorkspaceTreesDto? _trees;
+    private WorkspaceSortKey _sortKey = WorkspaceSortKey.Name;
+    private bool _sortFlipped;
     private CancellationTokenSource? _filterCts;
+    private IReadOnlyList<ProjectCodebaseStatusDto> _lastStatuses = [];
+    private IReadOnlyList<string>? _lastAgentRoots;
+    private Avalonia.Threading.DispatcherTimer? _metricsTimer;
     private bool _isLoading;
     private int _registeredCount;
     private int _activeInstancesCount;
@@ -80,9 +85,26 @@ public class FoldersViewModel : ViewModelBase
     public string TotalDbSizeDisplay { get => _totalDbSizeDisplay; set => this.RaiseAndSetIfChanged(ref _totalDbSizeDisplay, value); }
     public WorkspaceItemDto? DeleteTarget { get => _deleteTarget; set => this.RaiseAndSetIfChanged(ref _deleteTarget, value); }
 
-    public bool DeleteRegistry { get => _deleteRegistry; set => this.RaiseAndSetIfChanged(ref _deleteRegistry, value); }
-    public bool DeleteCodebaseIndex { get => _deleteCodebaseIndex; set => this.RaiseAndSetIfChanged(ref _deleteCodebaseIndex, value); }
-    public bool DeleteDotEling { get => _deleteDotEling; set => this.RaiseAndSetIfChanged(ref _deleteDotEling, value); }
+    public bool DeleteRegistry
+    {
+        get => _deleteRegistry;
+        set { this.RaiseAndSetIfChanged(ref _deleteRegistry, value); this.RaisePropertyChanged(nameof(CanConfirmDelete)); }
+    }
+
+    public bool DeleteCodebaseIndex
+    {
+        get => _deleteCodebaseIndex;
+        set { this.RaiseAndSetIfChanged(ref _deleteCodebaseIndex, value); this.RaisePropertyChanged(nameof(CanConfirmDelete)); }
+    }
+
+    public bool DeleteDotEling
+    {
+        get => _deleteDotEling;
+        set { this.RaiseAndSetIfChanged(ref _deleteDotEling, value); this.RaisePropertyChanged(nameof(CanConfirmDelete)); }
+    }
+
+    /// <summary>A delete with every scope unchecked would remove nothing, so it is not offered.</summary>
+    public bool CanConfirmDelete => DeleteRegistry || DeleteCodebaseIndex || DeleteDotEling;
 
     // Keep Roots collection for regression test suites and chat picker interop
     public ObservableCollection<string> Roots { get; } = [];
@@ -90,7 +112,6 @@ public class FoldersViewModel : ViewModelBase
     // Rich workspaces list matching dashboard
     private readonly List<WorkspaceItemDto> _allWorkspaces = [];
     public ObservableCollection<WorkspaceItemDto> Workspaces { get; } = [];
-    public ObservableCollection<WorkspaceNode> GroupedNodes { get; } = [];
 
     public WorkspaceGroupMode GroupMode
     {
@@ -104,6 +125,43 @@ public class FoldersViewModel : ViewModelBase
         }
     }
 
+    public WorkspaceSortKey SortKey
+    {
+        get => _sortKey;
+        set
+        {
+            if (_sortKey == value) return;
+            this.RaiseAndSetIfChanged(ref _sortKey, value);
+            ApplySort();
+        }
+    }
+
+    public bool SortFlipped
+    {
+        get => _sortFlipped;
+        set
+        {
+            if (_sortFlipped == value) return;
+            this.RaiseAndSetIfChanged(ref _sortFlipped, value);
+            this.RaisePropertyChanged(nameof(SortDirectionGlyph));
+            ApplySort();
+        }
+    }
+
+    public string SortDirectionGlyph => SortFlipped ? "↓" : "↑";
+
+    /// <summary>
+    /// Re-orders the loaded rows in place and remembers the choice. The rows
+    /// are already in memory, so a sort change costs no request.
+    /// </summary>
+    private void ApplySort()
+    {
+        _settingsStore?.SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(SortKey, SortFlipped));
+        var sorted = WorkspaceSorter.Sort(Workspaces, SortKey, SortFlipped);
+        Workspaces.Clear();
+        foreach (var workspace in sorted) Workspaces.Add(workspace);
+    }
+
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddRootCommand { get; }
     public ReactiveCommand<string?, System.Reactive.Unit> RemoveRootCommand { get; }
@@ -112,6 +170,8 @@ public class FoldersViewModel : ViewModelBase
 
     public ReactiveCommand<string, System.Reactive.Unit> SetFilterCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetGroupModeCommand { get; }
+    public ReactiveCommand<string, System.Reactive.Unit> SetSortCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ToggleSortDirectionCommand { get; }
     public ReactiveCommand<WorkspaceItemDto, System.Reactive.Unit> ReindexCommand { get; }
     public ReactiveCommand<WorkspaceItemDto, System.Reactive.Unit> ViewCodebaseCommand { get; }
     public ReactiveCommand<WorkspaceItemDto, System.Reactive.Unit> ToggleProcessesCommand { get; }
@@ -122,11 +182,18 @@ public class FoldersViewModel : ViewModelBase
     public FoldersViewModel(
         ElingApiClient apiClient,
         ILogger<FoldersViewModel> logger,
-        MainViewModel? mainViewModel = null)
+        MainViewModel? mainViewModel = null,
+        DesktopSettingsStore? settingsStore = null)
     {
         _apiClient = apiClient;
         _logger = logger;
         _mainViewModel = mainViewModel;
+        _settingsStore = settingsStore;
+        if (settingsStore?.GetWorkspaceSort() is { } sort)
+        {
+            _sortKey = sort.Key;
+            _sortFlipped = sort.Flipped;
+        }
 
         LoadCommand = ReactiveCommand.CreateFromTask(() => LoadAsync());
         AddRootCommand = ReactiveCommand.CreateFromTask(() => AddRootAsync());
@@ -149,6 +216,12 @@ public class FoldersViewModel : ViewModelBase
             if (Enum.TryParse<WorkspaceGroupMode>(mode, true, out var m))
                 GroupMode = m;
         });
+        SetSortCommand = ReactiveCommand.Create<string>(key =>
+        {
+            if (Enum.TryParse<WorkspaceSortKey>(key, true, out var sort))
+                SortKey = sort;
+        });
+        ToggleSortDirectionCommand = ReactiveCommand.Create(() => { SortFlipped = !SortFlipped; });
         ReindexCommand = ReactiveCommand.CreateFromTask<WorkspaceItemDto>(ws => ReindexAsync(ws));
         ViewCodebaseCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws => OpenCodebaseInBrowser(ws));
         ToggleProcessesCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws => ws?.ToggleExpanded());
@@ -190,6 +263,8 @@ public class FoldersViewModel : ViewModelBase
 
             var runtimes = await runtimesTask;
             var statuses = await statusesTask;
+            _lastStatuses = statuses;
+            _lastAgentRoots = agentRoots;
 
             Roots.Clear();
             if (agentRoots != null)
@@ -227,6 +302,55 @@ public class FoldersViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Starts the 10-second metrics poll the dashboard also runs while its
+    /// workspaces page is open. Rows are updated in place, so the list keeps
+    /// its scroll position and expanded state.
+    /// </summary>
+    public void StartLiveRefresh()
+    {
+        _metricsTimer ??= CreateMetricsTimer();
+        _metricsTimer.Start();
+    }
+
+    public void StopLiveRefresh() => _metricsTimer?.Stop();
+
+    private Avalonia.Threading.DispatcherTimer CreateMetricsTimer()
+    {
+        var timer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(10)
+        };
+        timer.Tick += (_, _) => _ = RefreshMetricsAsync();
+        return timer;
+    }
+
+    private async Task RefreshMetricsAsync()
+    {
+        if (IsLoading) return;
+        try
+        {
+            var runtimes = await _apiClient.GetAllCoordinatorRuntimesAsync();
+            var agg = WorkspaceAggregator.Aggregate(runtimes, _lastStatuses, _lastAgentRoots);
+
+            var byRoot = _allWorkspaces.ToDictionary(ws => ws.Root, StringComparer.OrdinalIgnoreCase);
+            foreach (var fresh in agg.Workspaces)
+            {
+                if (byRoot.TryGetValue(fresh.Root, out var existing))
+                {
+                    existing.UpdateRuntime(fresh);
+                }
+            }
+
+            ActiveInstancesCount = agg.ActiveInstancesCount;
+            ActiveWorkspacesCount = agg.ActiveWorkspacesCount;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Live workspace metrics refresh failed");
+        }
+    }
+
     private async Task ApplyFilterAsync(bool debounce = true)
     {
         _filterCts?.Cancel();
@@ -247,8 +371,6 @@ public class FoldersViewModel : ViewModelBase
 
             var trees = await _apiClient.GetWorkspaceTreesAsync(group, status, q, cts.Token);
             if (cts.IsCancellationRequested || trees is null) return;
-
-            _trees = trees;
 
             var byRoot = _allWorkspaces.ToDictionary(ws => ws.Root, StringComparer.OrdinalIgnoreCase);
             var filteredWorkspaces = new List<WorkspaceItemDto>();
@@ -283,9 +405,7 @@ public class FoldersViewModel : ViewModelBase
             }
 
             Workspaces.Clear();
-            foreach (var ws in filteredWorkspaces) Workspaces.Add(ws);
-
-            RebuildGroupedNodes();
+            foreach (var ws in WorkspaceSorter.Sort(filteredWorkspaces, _sortKey, _sortFlipped)) Workspaces.Add(ws);
         }
         catch (OperationCanceledException)
         {
@@ -295,23 +415,6 @@ public class FoldersViewModel : ViewModelBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to apply workspace filter");
-        }
-    }
-
-    private WorkspaceItemDto? LookupWorkspace(string root)
-    {
-        return _allWorkspaces.FirstOrDefault(ws => string.Equals(ws.Root, root, StringComparison.OrdinalIgnoreCase))
-            ?? Workspaces.FirstOrDefault(ws => string.Equals(ws.Root, root, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private void RebuildGroupedNodes()
-    {
-        GroupedNodes.Clear();
-        if (_trees is null) return;
-
-        foreach (var node in WorkspaceTreeMapper.ToFolderNodes(_trees.Nodes, LookupWorkspace))
-        {
-            GroupedNodes.Add(node);
         }
     }
 
@@ -337,7 +440,7 @@ public class FoldersViewModel : ViewModelBase
         try
         {
             var targetParam = Uri.EscapeDataString(ws.Root);
-            var url = $"http://127.0.0.1:4427/dashboard/codebase?project={targetParam}";
+            var url = $"{_apiClient.BaseUrl.TrimEnd('/')}/dashboard/codebase/?project={targetParam}";
             Cli.Wrap("cmd")
                 .WithArguments($"/c start \"\" \"{url}\"")
                 .ExecuteAsync()

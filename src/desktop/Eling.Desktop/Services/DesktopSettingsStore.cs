@@ -4,6 +4,7 @@ using System.Text.Json;
 using Eling.Core.Scope;
 using Eling.Core.Serialization;
 using Eling.Core.Workspaces;
+using Eling.Desktop.Models;
 using Microsoft.Extensions.Logging;
 
 namespace Eling.Desktop.Services;
@@ -93,6 +94,58 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    public MemoryUiState? GetMemoryUiState()
+    {
+        try
+        {
+            return ReadDocument()?.MemoryUi;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read memory UI state");
+            return null;
+        }
+    }
+
+    public void SetMemoryUiState(MemoryUiState state)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { MemoryUi = state });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save memory UI state");
+        }
+    }
+
+    public WorkspaceSortState GetWorkspaceSort()
+    {
+        try
+        {
+            return ReadDocument()?.WorkspaceSort ?? new WorkspaceSortState(WorkspaceSortKey.Name, false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read workspace sort");
+            return new WorkspaceSortState(WorkspaceSortKey.Name, false);
+        }
+    }
+
+    public void SetWorkspaceSort(WorkspaceSortState state)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { WorkspaceSort = state });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save workspace sort");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -174,7 +227,9 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         string? BackendUrl,
         WindowBounds? Window,
         WorkspaceGroupMode? WorkspaceGroupMode = null,
-        bool? SidebarCollapsed = null);
+        bool? SidebarCollapsed = null,
+        MemoryUiState? MemoryUi = null,
+        WorkspaceSortState? WorkspaceSort = null);
 
     public sealed record WindowBounds(
         double X,
@@ -182,4 +237,15 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         double Width,
         double Height,
         bool IsMaximized);
+
+    public sealed record MemoryUiState(
+        bool AllSelected,
+        string[] SelectedRoots,
+        string SelectedType,
+        string Tier,
+        bool GlobalIncluded);
+
+    public sealed record WorkspaceSortState(
+        WorkspaceSortKey Key,
+        bool Flipped);
 }

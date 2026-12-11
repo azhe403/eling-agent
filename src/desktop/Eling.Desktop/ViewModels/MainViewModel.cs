@@ -41,6 +41,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private bool _hasLoadedOnce = false;
     private int _totalInScope = 0;
     private int _matchingCount = 0;
+    private HashSet<string>? _restoredWorkspaceRoots;
     private Avalonia.Threading.DispatcherTimer? _searchDebounceTimer;
     private Avalonia.Threading.DispatcherTimer? _errorDismissTimer;
 
@@ -130,6 +131,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         set
         {
             this.RaiseAndSetIfChanged(ref _searchQuery, value);
+            this.RaisePropertyChanged(nameof(EmptyStateText));
             ScheduleSearchDebounce();
         }
     }
@@ -155,6 +157,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         set
         {
             this.RaiseAndSetIfChanged(ref _selectedType, value);
+            this.RaisePropertyChanged(nameof(EmptyStateText));
+            PersistMemoryUiState();
             _ = LoadMemoriesAsync();
         }
     }
@@ -165,6 +169,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         set
         {
             this.RaiseAndSetIfChanged(ref _tier, value);
+            this.RaisePropertyChanged(nameof(EmptyStateText));
+            PersistMemoryUiState();
             if (TierApplies) _ = LoadMemoriesAsync();
         }
     }
@@ -177,6 +183,8 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaiseAndSetIfChanged(ref _globalIncluded, value);
             this.RaisePropertyChanged(nameof(GlobalToggleText));
             this.RaisePropertyChanged(nameof(ScopeDisplay));
+            this.RaisePropertyChanged(nameof(EmptyStateText));
+            PersistMemoryUiState();
             _ = LoadMemoriesAsync();
         }
     }
@@ -240,6 +248,17 @@ public class MainViewModel : ViewModelBase, IDisposable
             ? "Global"
             : string.Join(", ", SelectedWorkspaces.Select(w => w.Name)));
     public bool IsEmpty => HasLoadedOnce && !IsLoading && FilteredMemories.Count == 0;
+
+    public string EmptyStateText => HasActiveFilters
+        ? "No memories match this filter."
+        : "No memories found.";
+
+    private bool HasActiveFilters =>
+        !AllSelected ||
+        GlobalIncluded ||
+        !string.Equals(SelectedType, "All", StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(Tier, "all", StringComparison.OrdinalIgnoreCase) ||
+        !string.IsNullOrWhiteSpace(SearchQuery);
     public string GlobalToggleText => GlobalIncluded ? "✓ Global" : "🌐 Global";
     public string ConnectionDetails => IsConnected ? $"{_backendSupervisor.BaseUrl} (Port: {_backendSupervisor.ActivePort})" : "Disconnected";
 
@@ -326,6 +345,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _settingsStore = settingsStore;
         _workspaceGroupMode = (int)(_settingsStore?.GetWorkspaceGroupMode() ?? Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
         _isSidebarCollapsed = _settingsStore?.GetSidebarCollapsed() ?? false;
+        RestoreMemoryUiState();
 
         RefreshCommand = ReactiveCommand.CreateFromTask(() => LoadMemoriesAsync());
         ToggleSidebarCommand = ReactiveCommand.Create(() => { IsSidebarCollapsed = !IsSidebarCollapsed; });
@@ -532,6 +552,35 @@ public class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
+    /// Restores the last memory-page selection (scope, type, tier, global) so a
+    /// restart lands on the view the user left, like the dashboard's URL state.
+    /// The free-text search is deliberately not restored: a stale query would
+    /// silently hide memories on the next launch.
+    /// </summary>
+    private void RestoreMemoryUiState()
+    {
+        if (_settingsStore?.GetMemoryUiState() is not { } state) return;
+
+        _selectedType = string.IsNullOrWhiteSpace(state.SelectedType) ? "All" : state.SelectedType;
+        _tier = string.IsNullOrWhiteSpace(state.Tier) ? "all" : state.Tier;
+        _globalIncluded = state.GlobalIncluded;
+        _allSelected = state.AllSelected;
+        _restoredWorkspaceRoots = !state.AllSelected && state.SelectedRoots.Length > 0
+            ? new HashSet<string>(state.SelectedRoots, StringComparer.OrdinalIgnoreCase)
+            : null;
+    }
+
+    private void PersistMemoryUiState()
+    {
+        _settingsStore?.SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
+            AllSelected,
+            AllSelected ? [] : SelectedWorkspaces.Select(workspace => workspace.Root).ToArray(),
+            SelectedType,
+            Tier,
+            GlobalIncluded));
+    }
+
+    /// <summary>
     /// Loads the workspace list for the memory sidebar. Uses registered runtimes
     /// (live + remembered) so scopes stay listed after their process exits, and
     /// shapes them exactly like the dashboard: workspace root, skipping
@@ -576,7 +625,9 @@ public class MainViewModel : ViewModelBase, IDisposable
                     continue;
                 }
 
-                row.IsSelected = _allSelected;
+                row.IsSelected = _restoredWorkspaceRoots is null
+                    ? _allSelected
+                    : _restoredWorkspaceRoots.Contains(row.Root);
                 row.SelectionChanged += OnWorkspaceSelectionChanged;
                 Workspaces.Add(row);
                 present.Add(row.Root, row);
@@ -588,6 +639,9 @@ public class MainViewModel : ViewModelBase, IDisposable
             await LoadWorkspaceExpansionAsync();
 
             RebuildWorkspaceNodes();
+            // The saved selection was applied to the rows above; later reloads
+            // (SSE refreshes) must follow the live selection, not the saved one.
+            _restoredWorkspaceRoots = null;
         }
         catch (Exception ex)
         {
@@ -718,6 +772,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(TierApplies));
         this.RaisePropertyChanged(nameof(ScopeDisplay));
         this.RaisePropertyChanged(nameof(SelectedWorkspaceCount));
+        this.RaisePropertyChanged(nameof(EmptyStateText));
+        PersistMemoryUiState();
         MemoryWorkspaceTree.RefreshAggregates(_workspaceRoots);
         _ = LoadMemoriesAsync();
     }

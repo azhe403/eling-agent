@@ -25,6 +25,9 @@ public sealed class ElingApiClient
 
     public Func<HttpClient>? HttpClientFactory { get; set; }
 
+    /// <summary>The backend this client talks to - also the origin that serves the dashboard pages.</summary>
+    public string BaseUrl => _baseUrlProvider();
+
     public ElingApiClient(BackendSupervisor supervisor, ILogger<ElingApiClient> logger)
     {
         _supervisor = supervisor;
