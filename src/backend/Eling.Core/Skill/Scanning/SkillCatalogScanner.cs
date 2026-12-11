@@ -333,8 +333,13 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         continue;
                     }
 
+                    // A managed row always lives in the catalog, whatever
+                    // provenance it was adopted with.
                     var absolute = SkillPathResolver.Resolve(
-                        pathInfo.SourceUpstream, pathInfo.SourceRoot, pathInfo.BodyPath, catalogRootAbs);
+                        row.Origin == SkillOrigin.Eling ? null : pathInfo.SourceUpstream,
+                        pathInfo.SourceRoot,
+                        pathInfo.BodyPath,
+                        catalogRootAbs);
                     if (absolute is null || File.Exists(absolute))
                     {
                         continue;

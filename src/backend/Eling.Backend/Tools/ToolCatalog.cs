@@ -83,6 +83,8 @@ public static class ToolCatalog
         new("skill_delete", SkillsGroup, "Move a skill to the catalog trash (works for external skills too; restorable)."),
         new("skill_restore", SkillsGroup, "Restore a trashed skill back into the active catalog."),
         new("skill_adopt", SkillsGroup, "Adopt an externally-supplied skill in place, making it Eling-managed (explicit, permanent)."),
+        new("skill_store_sync", SkillsGroup, "Fetch the configured skill-store repositories and rescan the skill index."),
+        new("skill_install", SkillsGroup, "Install a skill from the skill store into the catalog as an external skill (never adopted)."),
         new("doc_search", DocsGroup, "Search documents using FTS5 with filters for workspace, kind, topic, pathPrefix."),
         new("doc_read", DocsGroup, "Read a document by ID with modes: full, section, map."),
         new("doc_list", DocsGroup, "List documents grouped by topic with filters."),

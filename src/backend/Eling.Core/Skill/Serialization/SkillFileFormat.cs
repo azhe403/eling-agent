@@ -99,6 +99,38 @@ internal static class SkillFileFormat
     }
 
     /// <summary>
+    /// Serializes an EXTERNALLY-owned copy (an installed store skill): only
+    /// name/description/tags/source - never the Eling-owned identity keys
+    /// (id/createdAt/updatedAt), so a later scan keeps classifying it external.
+    /// </summary>
+    public static string WriteExternalDocument(Skill skill)
+    {
+        ArgumentNullException.ThrowIfNull(skill);
+
+        var frontMatter = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["name"] = skill.Name,
+            ["description"] = skill.Description,
+        };
+        if (skill.Tags.Count > 0)
+        {
+            frontMatter["tags"] = skill.Tags.ToList();
+        }
+
+        if (skill.Source is not null)
+        {
+            frontMatter["source"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["upstream"] = skill.Source.Upstream,
+                ["tracked"] = skill.Source.Tracked,
+            };
+        }
+
+        var yaml = Serializer.Serialize(frontMatter).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        return $"{Delimiter}\n{yaml}\n{Delimiter}\n{skill.Body}";
+    }
+
+    /// <summary>
     /// Parses a SKILL.md document back into a <see cref="Skill"/>.
     /// <paramref name="expectedName"/> is the folder the document was read from;
     /// a frontmatter <c>name</c> that disagrees with it means the folder was

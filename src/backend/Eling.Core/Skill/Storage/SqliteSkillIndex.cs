@@ -216,7 +216,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
     }
 
     public async Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(
-        string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null)
+        string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null, string? source = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
         if (limit < 1)
@@ -226,6 +226,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
 
         var originWire = ParseOriginFilter(origin);
         var tagWire = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim().ToLowerInvariant();
+        var sourceWire = NormalizeSourceFilter(source);
         var tokens = ExtractTokens(query);
         if (tokens.Length == 0)
         {
@@ -235,7 +236,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         // Phase 1: AND on porter. Default precision.
         var andQuery = BuildPorterQuery(tokens, and: true);
         var hits = andQuery.Length > 0
-            ? await SearchPorterAsync(andQuery, originWire, limit, includeTrashed, tagWire)
+            ? await SearchPorterAsync(andQuery, originWire, limit, includeTrashed, tagWire, sourceWire)
             : Array.Empty<SkillSearchResult>();
         if (hits.Count >= AndToOrThreshold)
         {
@@ -247,13 +248,14 @@ public sealed class SqliteSkillIndex : ISkillIndex
         // skills lead.
         var orQuery = BuildPorterQuery(tokens, and: false);
         return orQuery.Length > 0
-            ? await SearchPorterAsync(orQuery, originWire, limit, includeTrashed, tagWire)
+            ? await SearchPorterAsync(orQuery, originWire, limit, includeTrashed, tagWire, sourceWire)
             : Array.Empty<SkillSearchResult>();
     }
 
-    public async Task<IReadOnlyList<Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name")
+    public async Task<IReadOnlyList<Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name", string? source = null)
     {
         var originWire = ParseOriginFilter(origin);
+        var sourceWire = NormalizeSourceFilter(source);
         var orderBy = sort switch
         {
             "name" => "name ASC",
@@ -272,6 +274,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             where.Add("origin = $origin");
         }
 
+        AppendSourceFilter(where, sourceWire, prefix: string.Empty);
+
         var whereClause = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : string.Empty;
 
         await using var connection = await OpenConnectionAsync();
@@ -286,6 +290,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             {
                 AddParameter(command, "$origin", originWire);
             }
+
+            AddSourceParameters(command, sourceWire);
 
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
@@ -569,7 +575,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
     }
 
     private async Task<IReadOnlyCollection<SkillSearchResult>> SearchPorterAsync(
-        string ftsQuery, string? originWire, int limit, bool includeTrashed, string? tagWire)
+        string ftsQuery, string? originWire, int limit, bool includeTrashed, string? tagWire, string? sourceWire)
     {
         var where = new List<string> { "skills_fts MATCH $query" };
         if (!includeTrashed)
@@ -588,6 +594,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             // hydrated rows), so LIMIT applies after filtering.
             where.Add("EXISTS (SELECT 1 FROM skill_tags t WHERE t.skill_id = s.id AND t.tag = $tag)");
         }
+
+        AppendSourceFilter(where, sourceWire, prefix: "s.");
 
         await using var connection = await OpenConnectionAsync();
         await using var command = connection.CreateCommand();
@@ -610,6 +618,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
             AddParameter(command, "$tag", tagWire);
         }
 
+        AddSourceParameters(command, sourceWire);
+
         AddParameter(command, "$limit", limit);
 
         var results = new List<SkillSearchResult>();
@@ -627,7 +637,8 @@ public sealed class SqliteSkillIndex : ISkillIndex
                 new SkillId(reader.GetString(0)),
                 rank,
                 origin,
-                SkillPathResolver.Resolve(sourceUpstream, sourceRoot, bodyPath) ?? bodyPath,
+                SkillPathResolver.Resolve(
+                    origin == SkillOrigin.Eling ? null : sourceUpstream, sourceRoot, bodyPath) ?? bodyPath,
                 DateTimeOffset.Parse(reader.GetString(4)),
                 reader.GetString(5),
                 reader.GetString(6),
@@ -655,6 +666,48 @@ public sealed class SqliteSkillIndex : ISkillIndex
         }
 
         return and ? string.Join(' ', phrases) : string.Join(" OR ", phrases);
+    }
+
+    /// <summary>Lower-cased filter value, or null for "all"/absent.</summary>
+    private static string? NormalizeSourceFilter(string? source)
+        => string.IsNullOrWhiteSpace(source) || source.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : source.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// Adds the source predicate: "managed" = the catalog, "store" = any store
+    /// repository, anything else matches that exact upstream or store:&lt;key&gt;.
+    /// Values are bound by <see cref="AddSourceParameters"/>, never inlined.
+    /// </summary>
+    private static void AppendSourceFilter(List<string> where, string? sourceWire, string prefix)
+    {
+        var column = prefix + "source_upstream";
+        switch (sourceWire)
+        {
+            case null:
+                return;
+            case "managed":
+                where.Add($"{column} = ''");
+                return;
+            case "store":
+                where.Add($"{column} LIKE 'store:%'");
+                return;
+            default:
+                where.Add($"({column} = $source OR {column} = $storeSource)");
+                return;
+        }
+    }
+
+    private static void AddSourceParameters(DbCommand command, string? sourceWire)
+    {
+        if (sourceWire is null or "managed" or "store")
+        {
+            return;
+        }
+
+        AddParameter(command, "$source", sourceWire);
+        AddParameter(command, "$storeSource",
+            sourceWire.StartsWith("store:", StringComparison.Ordinal) ? sourceWire : $"store:{sourceWire}");
     }
 
     private static string? ParseOriginFilter(string? origin)

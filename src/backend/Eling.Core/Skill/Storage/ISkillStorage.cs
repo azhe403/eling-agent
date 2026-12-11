@@ -19,6 +19,14 @@ public interface ISkillStorage
     /// </summary>
     Task SaveAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null);
 
+    /// <summary>
+    /// Installs an externally-owned copy (a store skill) as
+    /// <c>skills/{name}/SKILL.md</c> in the external document shape (no Eling
+    /// identity keys), with sibling files written verbatim. Refuses an
+    /// occupied name (active or trashed); never replaces an existing skill.
+    /// </summary>
+    Task InstallExternalAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null);
+
     /// <summary>Returns the skill stored under <paramref name="name"/>, or <c>null</c> when the folder/SKILL.md is missing. Throws <see cref="SkillFrontMatterException"/> when the file cannot be parsed.</summary>
     Task<Skill?> GetByNameAsync(string name);
 

@@ -67,6 +67,42 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
         }
     }
 
+    [Fact]
+    public async Task Store_repository_routes_crud_round_trip()
+    {
+        var client = _client!;
+        var create = await client.PostAsJsonAsync(
+            "/api/skills/store/repositories",
+            new { key = "official", url = "https://example.com/skills.git" });
+        Assert.Equal(HttpStatusCode.OK, create.StatusCode);
+
+        var listResponse = await client.GetAsync("/api/skills/store/repositories");
+        var items = await listResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.Equal(JsonValueKind.Array, items.ValueKind);
+        Assert.Equal(1, items.GetArrayLength());
+        Assert.Equal("official", items[0].GetProperty("key").GetString());
+
+        var update = await client.PutAsJsonAsync(
+            "/api/skills/store/repositories/official",
+            new { key = "official", url = "https://example.com/skills.git", enabled = false });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var delete = await client.DeleteAsync("/api/skills/store/repositories/official");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+    }
+
+    [Fact]
+    public async Task Install_rejects_a_non_store_skill()
+    {
+        var client = EnsureClient();
+        var created = await PostSkillAsync(client, new { name = "plain-skill", description = "d", body = "# plain" });
+        var id = created.GetProperty("id").GetString();
+
+        var response = await client.PostAsync($"/api/skills/{id}/install", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     public void Dispose()
     {
         TryDeleteDirectory(_tempDir);
@@ -106,6 +142,22 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
         var response = await client.PostAsJsonAsync("/api/skills", payload);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+    }
+
+    [Fact]
+    public async Task GetApiSkills_FiltersBySource()
+    {
+        var client = EnsureClient();
+        await PostSkillAsync(client, new { name = "managed-one", description = "d", body = "# one" });
+
+        var managedResponse = await client.GetAsync("/api/skills?source=managed");
+        Assert.Equal(HttpStatusCode.OK, managedResponse.StatusCode);
+        var managed = await managedResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.Equal(1, managed.GetProperty("items").GetArrayLength());
+
+        var otherResponse = await client.GetAsync("/api/skills?source=opencode");
+        var other = await otherResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.Equal(0, other.GetProperty("items").GetArrayLength());
     }
 
     [Fact]

@@ -71,7 +71,8 @@ public sealed class SkillReadTool
         [Description("The search query — keywords to match against skill name, description, and body. Multi-word queries are AND-combined with a broader OR fallback.")] string query,
         [Description("Optional tag filter; only skills carrying this tag are returned (case-insensitive), applied inside the index query.")] string? tag = null,
         [Description("Optional origin filter: 'eling' (Eling-managed) or 'external' (externally-supplied). Omit to search both.")] string? origin = null,
-        [Description("Maximum number of hits to return. Defaults to 10.")] int limit = 10)
+        [Description("Maximum number of hits to return. Defaults to 10.")] int limit = 10,
+        [Description("Optional source filter: 'managed' (the Eling catalog), 'store' (any skill-store repository), or a source key such as 'opencode', 'claude' or 'store-official'. Omit to search every source.")] string? source = null)
     {
         try
         {
@@ -95,7 +96,7 @@ public sealed class SkillReadTool
             // vanished out of band is retired by the next rescan/startup scan,
             // and index-only rows (externally adopted out of band) keep
             // surfacing exactly as before. No disk probes on the hot path.
-            var hits = await _skills.SearchAsync(query.Trim(), trimmedOrigin, limit, trimmedTag);
+            var hits = await _skills.SearchAsync(query.Trim(), trimmedOrigin, limit, trimmedTag, source);
             if (hits.Count == 0)
             {
                 return [];
@@ -138,7 +139,8 @@ public sealed class SkillReadTool
         [Description("Include skills currently in the trash. Defaults to false.")] bool includeTrashed = false,
         [Description("1-based page number. Defaults to 1.")] int page = 1,
         [Description("Page size (at least 1). Defaults to 20.")] int pageSize = 20,
-        [Description("Sort order: 'name' (default, ascending) or 'updated_at' (most recently updated first).")] string sort = "name")
+        [Description("Sort order: 'name' (default, ascending) or 'updated_at' (most recently updated first).")] string sort = "name",
+        [Description("Optional source filter: 'managed' (the Eling catalog), 'store' (any skill-store repository), or a source key such as 'opencode', 'claude' or 'store-official'. Omit to list every source.")] string? source = null)
     {
         try
         {
@@ -162,7 +164,7 @@ public sealed class SkillReadTool
             var trimmedTag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim().ToLowerInvariant();
 
             var everything = await _skills.ListAsync(
-                includeTrashed: includeTrashed, origin: trimmedOrigin, page: 1, pageSize: int.MaxValue, sort: sort);
+                includeTrashed: includeTrashed, origin: trimmedOrigin, page: 1, pageSize: int.MaxValue, sort: sort, source: source);
 
             IReadOnlyList<Skill> matching = everything.Items;
             if (trimmedTag is not null)

@@ -152,6 +152,33 @@ public sealed class SkillWriteTool
         }
     }
 
+    [McpServerTool(Name = "skill_install"), Description("Install a skill from the skill store into the machine-global catalog (~/.agents/skills/{name}). The skill is copied as an externally-owned skill - it is NOT adopted and its ownership stays with the store - tagged 'skill-store' and 'store-<repoKey>' so it stays identifiable after rescans. Run skill_store_sync first to refresh the store snapshot. Refuses a name that already exists in the catalog.")]
+    public async Task<SkillDto> InstallAsync(
+        [Description("The store skill's name, as returned by skill_search; its source must be 'store:<repoKey>'.")] string name)
+    {
+        try
+        {
+            var trimmedName = ValidateNameOrThrow(name);
+            var installed = await _skills.InstallFromStoreAsync(trimmedName);
+            _logger?.LogInformation("Installed store skill '{Name}' (id {Id}) as external", installed.Name, installed.Id);
+            return SkillDto.From(installed, SkillTools.MarkdownPath(_catalogRoot, installed.Name));
+        }
+        catch (Exception ex)
+        {
+            var mapped = SkillTools.MapException(ex);
+            if (ReferenceEquals(mapped, ex))
+            {
+                _logger?.LogError(ex, "skill_install threw an exception (name={Name})", name);
+            }
+            else
+            {
+                _logger?.LogWarning(ex, "skill_install rejected (name={Name}): {Message}", name, ex.Message);
+            }
+
+            throw mapped;
+        }
+    }
+
     [McpServerTool(Name = "skill_restore"), Description("Restore a skill from the catalog trash (~/.agents/.trash/skills/{name}) back into the active catalog (~/.agents/skills/{name}) and re-index it. Use when the user wants back a skill that was trashed with skill_delete. Works for both eling-managed and externally-supplied skills — an externally-supplied skill is moved back untouched and its index row is re-activated. Fails when no trashed folder exists for the name.")]
     public async Task<SkillDto> RestoreAsync(
         [Description("The name of the trashed skill to restore. Must be a lowercase kebab-case skill name.")] string name)

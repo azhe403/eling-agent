@@ -616,10 +616,10 @@ public class MemoryMaintenanceServiceTests
         public Task<Eling.Core.Skill.Skill?> GetByNameAsync(string name)
             => Task.FromResult(_items.GetValueOrDefault(name));
 
-        public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null)
+        public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null, string? source = null)
             => Task.FromResult<IReadOnlyCollection<SkillSearchResult>>([]);
 
-        public Task<IReadOnlyList<Eling.Core.Skill.Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name")
+        public Task<IReadOnlyList<Eling.Core.Skill.Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name", string? source = null)
             => Task.FromResult<IReadOnlyList<Eling.Core.Skill.Skill>>(_items.Values.ToList());
 
         public Task MarkTrashedAsync(string name, bool trashed) => Task.CompletedTask;

@@ -66,6 +66,21 @@ public sealed class SkillStoreConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task Source_provider_exposes_only_existing_enabled_caches()
+    {
+        var store = NewStore();
+        await store.AddAsync(new SkillStoreRepository("official", "https://example.com/skills.git"));
+        var provider = new SkillStoreSourceProvider(store);
+        Assert.Empty(provider.GetSources());
+
+        Directory.CreateDirectory(store.ResolveCachePath("official"));
+
+        var source = Assert.Single(provider.GetSources());
+        Assert.Equal("store-official", source.Key);
+        Assert.Equal(store.ResolveCachePath("official"), source.RootPath);
+    }
+
+    [Fact]
     public void Cache_root_is_a_sibling_of_the_config_file()
     {
         var store = NewStore();

@@ -50,10 +50,10 @@ public interface ISkillIndex
     /// after the filter. The tag is trimmed and lower-cased, matching the
     /// storage normalization.
     /// </summary>
-    Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null);
+    Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, bool includeTrashed = false, string? tag = null, string? source = null);
 
     /// <summary>Lists skills ordered by <paramref name="sort"/> ("name" or "updated_at"). Trashed rows are included only when <paramref name="includeTrashed"/>.</summary>
-    Task<IReadOnlyList<Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name");
+    Task<IReadOnlyList<Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name", string? source = null);
 
     /// <summary>Sets or clears the <c>trashed_at</c> marker. Throws when the name is not in the index.</summary>
     Task MarkTrashedAsync(string name, bool trashed);

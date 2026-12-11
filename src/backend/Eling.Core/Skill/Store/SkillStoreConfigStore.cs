@@ -131,14 +131,18 @@ public sealed class SkillStoreConfigStore
         !string.IsNullOrWhiteSpace(url)
         && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(url));
 
-    private async Task<IReadOnlyList<SkillStoreRepository>> ReadUnlockedAsync(CancellationToken ct)
-    {
-        if (!File.Exists(_configPath))
-        {
-            return [];
-        }
+    /// <summary>
+    /// Synchronous read for sync callers (the scanner's source provider needs
+    /// the roots without an async hop). The file is small.
+    /// </summary>
+    public IReadOnlyList<SkillStoreRepository> List()
+        => File.Exists(_configPath) ? Parse(File.ReadAllText(_configPath)) : [];
 
-        var json = await File.ReadAllTextAsync(_configPath, ct);
+    private async Task<IReadOnlyList<SkillStoreRepository>> ReadUnlockedAsync(CancellationToken ct)
+        => File.Exists(_configPath) ? Parse(await File.ReadAllTextAsync(_configPath, ct)) : [];
+
+    private IReadOnlyList<SkillStoreRepository> Parse(string json)
+    {
         if (string.IsNullOrWhiteSpace(json))
         {
             return [];

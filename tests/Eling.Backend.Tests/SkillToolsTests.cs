@@ -438,17 +438,18 @@ public sealed class SkillToolsTests : IDisposable
         public Task<Skill> RenameAsync(string oldName, string newName) => _inner.RenameAsync(oldName, newName);
         public Task<Skill?> GetByNameAsync(string name) => _inner.GetByNameAsync(name);
         public Task<Skill?> GetByIdAsync(SkillId id) => _inner.GetByIdAsync(id);
-        public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null) =>
-            _inner.SearchAsync(query, origin, limit, tag);
-        public Task<SkillListResult> ListAsync(bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name")
+        public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null) =>
+            _inner.SearchAsync(query, origin, limit, tag, source);
+        public Task<SkillListResult> ListAsync(bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name", string? source = null)
         {
             ListCalls++;
-            return _inner.ListAsync(includeTrashed, origin, page, pageSize, sort);
+            return _inner.ListAsync(includeTrashed, origin, page, pageSize, sort, source);
         }
         public Task DeleteAsync(string name) => _inner.DeleteAsync(name);
         public Task RestoreAsync(string name) => _inner.RestoreAsync(name);
         public Task RebuildIndexAsync() => _inner.RebuildIndexAsync();
         public Task<AdoptResult> AdoptAsync(string name, CancellationToken ct = default) => _inner.AdoptAsync(name, ct);
+        public Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default) => _inner.InstallFromStoreAsync(name, ct);
         public Task EnsureElingOwnedAsync(string name) => _inner.EnsureElingOwnedAsync(name);
     }
 

@@ -6,6 +6,7 @@ using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
 using Eling.Core.Skill.Storage;
+using Eling.Core.Skill.Store;
 
 namespace Eling.Backend.Endpoints;
 
@@ -50,8 +51,18 @@ public static class SkillEndpoints
         // POST /api/skills/{id}/adopt
         group.MapPost("/{id}/adopt", AdoptSkillAsync);
 
+        // POST /api/skills/{id}/install
+        group.MapPost("/{id}/install", InstallStoreSkillAsync);
+
         // POST /api/skills/rescan
         group.MapPost("/rescan", RescanCatalogAsync);
+
+        // Store: the user's remote skill repository list and its explicit refresh.
+        group.MapGet("/store/repositories", ListStoreRepositoriesAsync);
+        group.MapPost("/store/repositories", AddStoreRepositoryAsync);
+        group.MapPut("/store/repositories/{key}", UpdateStoreRepositoryAsync);
+        group.MapDelete("/store/repositories/{key}", RemoveStoreRepositoryAsync);
+        group.MapPost("/store/refresh", RefreshStoreAsync);
 
         return group;
     }
@@ -64,7 +75,8 @@ public static class SkillEndpoints
         int? page,
         int? pageSize,
         bool includeTrashed = false,
-        string? sort = null)
+        string? sort = null,
+        string? source = null)
     {
         if (page is < 1)
         {
@@ -113,7 +125,7 @@ public static class SkillEndpoints
         try
         {
             everything = await service.ListAsync(
-                includeTrashed, originWire, page: 1, pageSize: int.MaxValue, sort: serviceSort);
+                includeTrashed, originWire, page: 1, pageSize: int.MaxValue, sort: serviceSort, source: source);
         }
         catch (ArgumentException ex)
         {
@@ -391,6 +403,74 @@ public static class SkillEndpoints
                 .ToList(),
             failuresTruncated = failures.Count > failuresCap
         });
+    }
+
+    private static async Task<IResult> InstallStoreSkillAsync(
+        string id, ISkillService service, HttpContext httpContext)
+    {
+        var existing = await service.GetByIdAsync(new SkillId(id));
+        if (existing is null)
+        {
+            return NotFoundSkill(httpContext, $"No skill with id '{id}' exists.");
+        }
+
+        try
+        {
+            var installed = await service.InstallFromStoreAsync(existing.Name);
+            return TypedResults.Ok(SkillDto.From(installed, SkillPath(installed.Name)));
+        }
+        catch (Exception ex) when (IsMappedSkillException(ex))
+        {
+            return MapSkillException(httpContext, ex);
+        }
+    }
+
+    private static async Task<IResult> ListStoreRepositoriesAsync(SkillStoreConfigStore store)
+        => TypedResults.Ok(await store.ListAsync());
+
+    private static async Task<IResult> AddStoreRepositoryAsync(
+        SkillStoreRepository repository, SkillStoreConfigStore store)
+    {
+        try
+        {
+            return TypedResults.Ok(await store.AddAsync(repository));
+        }
+        catch (SkillConflictException ex)
+        {
+            return TypedResults.Conflict(ex.Message);
+        }
+        catch (SkillValidationException ex)
+        {
+            return TypedResults.BadRequest(ex.Message);
+        }
+    }
+
+    private static async Task<IResult> UpdateStoreRepositoryAsync(
+        string key, SkillStoreRepository repository, SkillStoreConfigStore store)
+    {
+        try
+        {
+            return TypedResults.Ok(await store.UpdateAsync(repository with { Key = key }));
+        }
+        catch (SkillNotFoundException ex)
+        {
+            return TypedResults.NotFound(ex.Message);
+        }
+        catch (SkillValidationException ex)
+        {
+            return TypedResults.BadRequest(ex.Message);
+        }
+    }
+
+    private static async Task<IResult> RemoveStoreRepositoryAsync(string key, SkillStoreConfigStore store)
+        => await store.RemoveAsync(key) ? TypedResults.NoContent() : TypedResults.NotFound();
+
+    private static async Task<IResult> RefreshStoreAsync(
+        ISkillStoreService store, ISkillCatalogScanner scanner, CancellationToken ct)
+    {
+        var report = await store.SyncAsync(ct);
+        await scanner.ScanAsync();
+        return TypedResults.Ok(report);
     }
 
     /// <summary>

@@ -141,6 +141,70 @@ public class FileSystemSkillStorage : ISkillStorage
         }
     }
 
+    /// <summary>
+    /// Installs an externally-owned copy (a store skill) into the catalog:
+    /// SKILL.md is written in the external shape (no Eling identity keys) and
+    /// sibling files are copied verbatim. Refuses an occupied name - active or
+    /// trashed - because an install is a creation, never a replace.
+    /// </summary>
+    public async Task InstallExternalAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null)
+    {
+        ArgumentNullException.ThrowIfNull(skill);
+        SkillGuards.ValidateNameOrThrow(skill.Name, nameof(skill));
+        ValidateSiblingFilesOrThrow(siblingFiles);
+
+        var destination = ActiveFolder(skill.Name);
+        if (File.Exists(Path.Combine(destination, SkillFileName)))
+        {
+            throw new SkillConflictException(
+                $"A skill named '{skill.Name}' already exists in the catalog; delete or rename it before installing.");
+        }
+
+        if (Directory.Exists(TrashFolder(skill.Name)))
+        {
+            throw new SkillConflictException(
+                $"A trashed skill named '{skill.Name}' occupies the name. Restore it or delete it permanently first.");
+        }
+
+        var temp = Path.Combine(_skillsDir, $"{TemporaryFolderPrefix}{skill.Name}-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(_skillsDir);
+            Directory.CreateDirectory(temp);
+            await File.WriteAllTextAsync(
+                Path.Combine(temp, SkillFileName), SkillFileFormat.WriteExternalDocument(skill));
+
+            if (siblingFiles is { Count: > 0 })
+            {
+                foreach (var sibling in siblingFiles)
+                {
+                    var target = ResolveSiblingPath(temp, sibling.RelativePath);
+                    var parent = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        Directory.CreateDirectory(parent);
+                    }
+
+                    await File.WriteAllBytesAsync(target, sibling.Content);
+                }
+            }
+
+            Directory.Move(temp, destination);
+            temp = string.Empty; // consumed
+        }
+        catch (Exception ex)
+        {
+            if (temp.Length > 0)
+            {
+                TryDeleteDirectory(temp, "temp folder after failed install");
+            }
+
+            throw ex is SkillConflictException or SkillStorageException or ArgumentException
+                ? ex
+                : new SkillStorageException($"Failed to install skill '{skill.Name}': {ex.Message}", ex);
+        }
+    }
+
     public async Task<Skill?> GetByNameAsync(string name)
     {
         SkillGuards.ValidateNameOrThrow(name, nameof(name));

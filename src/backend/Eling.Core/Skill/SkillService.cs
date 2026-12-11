@@ -192,7 +192,7 @@ public sealed class SkillService : ISkillService
         return active.FirstOrDefault(s => s.Id == id);
     }
 
-    public async Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null)
+    public async Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null)
     {
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -206,7 +206,7 @@ public sealed class SkillService : ISkillService
 
         try
         {
-            return await _index.SearchAsync(query, origin, limit, tag: tag);
+            return await _index.SearchAsync(query, origin, limit, tag: tag, source: source);
         }
         catch (ArgumentException ex)
         {
@@ -215,7 +215,7 @@ public sealed class SkillService : ISkillService
     }
 
     public async Task<SkillListResult> ListAsync(
-        bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name")
+        bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name", string? source = null)
     {
         if (page < 1)
         {
@@ -230,7 +230,7 @@ public sealed class SkillService : ISkillService
         IReadOnlyList<Skill> matching;
         try
         {
-            matching = await _index.ListAsync(includeTrashed, origin, sort);
+            matching = await _index.ListAsync(includeTrashed, origin, sort, source);
         }
         catch (ArgumentException ex)
         {
@@ -337,6 +337,14 @@ public sealed class SkillService : ISkillService
             return await AdoptSourcedAsync(row, provenance, ct);
         }
 
+        if (row is { Origin: SkillOrigin.External } && row.Tags.Contains("skill-store", StringComparer.OrdinalIgnoreCase))
+        {
+            // Installed store copies stay externally owned - the store tag is
+            // their marker, and adoption would take ownership of outside work.
+            throw new SkillReadOnlyException(
+                $"Skill '{name}' was installed from the skill store and stays externally owned; it is never adopted.");
+        }
+
         // Read and parse BEFORE anything is written; any failure here leaves
         // the file and the index exactly as they were.
         string? raw;
@@ -441,6 +449,121 @@ public sealed class SkillService : ISkillService
     /// </summary>
     private async Task<AdoptResult> AdoptSourcedAsync(Skill row, SkillSource provenance, CancellationToken ct)
     {
+        var read = await ReadSourcedSkillAsync(row, ct);
+
+        ct.ThrowIfCancellationRequested();
+        var now = DateTimeOffset.UtcNow;
+        Skill adopted;
+        try
+        {
+            adopted = new Skill(
+                row.Name,
+                read.Parsed.Description,
+                read.Parsed.Body,
+                read.Parsed.Tags,
+                relatedMemories: null,
+                relatedSnippets: null,
+                source: provenance,
+                id: row.Id,
+                origin: SkillOrigin.Eling,
+                createdAt: now,
+                updatedAt: now);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new SkillValidationException(ex.Message, ex);
+        }
+
+        var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
+        await _storage.SaveAsync(adopted, siblings);
+        await _index.IndexAsync(adopted);
+        await _index.MarkTrashedAsync(adopted.Name, trashed: false);
+        await NotifyAsync("adopted");
+        return new AdoptResult(adopted.Id, adopted.Name, _storage.FilePath(adopted.Name), adopted.Origin, WasExternal: true);
+    }
+
+    public async Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+
+        var row = await _index.GetByNameAsync(name)
+            ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
+        if (row.Source is not { Upstream: var upstream } || !upstream.StartsWith("store:", StringComparison.Ordinal))
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' does not come from the skill store; only store skills can be installed.");
+        }
+
+        if (await _storage.ExistsAsync(name))
+        {
+            throw new SkillConflictException(
+                $"A catalog skill named '{name}' already exists; delete or rename it before installing.");
+        }
+
+        var read = await ReadSourcedSkillAsync(row, ct);
+
+        const int maxFiles = 200;
+        const long maxBytes = 5 * 1024 * 1024;
+        var files = Directory.EnumerateFiles(read.Folder, "*", SearchOption.AllDirectories).ToList();
+        if (files.Count > maxFiles)
+        {
+            throw new SkillValidationException($"Skill '{name}' has {files.Count} files; the install limit is {maxFiles}.");
+        }
+
+        long totalBytes = 0;
+        foreach (var file in files)
+        {
+            totalBytes += new FileInfo(file).Length;
+        }
+
+        if (totalBytes > maxBytes)
+        {
+            throw new SkillValidationException($"Skill '{name}' is {totalBytes} bytes; the install limit is {maxBytes}.");
+        }
+
+        var repoKey = upstream["store:".Length..];
+        var tags = (read.Parsed.Tags ?? [])
+            .Concat(["skill-store", $"store-{repoKey}"])
+            .Select(t => t.Trim().ToLowerInvariant())
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var installed = new Skill(
+            name,
+            read.Parsed.Description,
+            read.Parsed.Body,
+            tags,
+            relatedMemories: null,
+            relatedSnippets: null,
+            source: row.Source,
+            origin: SkillOrigin.External,
+            createdAt: DateTimeOffset.UtcNow,
+            updatedAt: DateTimeOffset.UtcNow);
+
+        var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
+        await _storage.InstallExternalAsync(installed, siblings);
+
+        // The copy lives in the catalog, so its index row must carry no source
+        // upstream - otherwise path resolution would point back at the store
+        // cache. Its store identity lives in the tags and in the frontmatter.
+        installed.Source = null;
+        await _index.AdoptExternalScanResultAsync(installed, $"skills/{name}/SKILL.md");
+        await NotifyAsync("installed");
+        return installed;
+    }
+
+    private sealed record SourcedSkillRead(
+        string Folder,
+        AdoptionRead Parsed);
+
+    /// <summary>
+    /// Reads a sourced skill's SKILL.md from its real folder and parses it for
+    /// copying. The file is keyed by its folder name, not by the namespaced
+    /// index name, so the plausible expected names are tried in order.
+    /// </summary>
+    private async Task<SourcedSkillRead> ReadSourcedSkillAsync(Skill row, CancellationToken ct)
+    {
         var paths = await _index.ListPathsAsync();
         if (!paths.TryGetValue(row.Name, out var pathInfo))
         {
@@ -463,14 +586,12 @@ public sealed class SkillService : ISkillService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            throw new SkillValidationException($"Skill '{row.Name}' could not be read for adoption: {ex.Message}", ex);
+            throw new SkillValidationException($"Skill '{row.Name}' could not be read: {ex.Message}", ex);
         }
 
-        // The file on disk is keyed by its real folder name, not by the
-        // namespaced index name, so try the plausible expected names in order.
         AdoptionRead? parsed = null;
         SkillFrontMatterException? firstError = null;
-        foreach (var candidate in new[] { row.Name, BaseSourceName(row.Name, provenance.Upstream!), Path.GetFileName(sourceFolder) }
+        foreach (var candidate in new[] { row.Name, BaseSourceName(row.Name, row.Source?.Upstream ?? "external"), Path.GetFileName(sourceFolder) }
                      .Distinct(StringComparer.Ordinal))
         {
             try
@@ -487,33 +608,15 @@ public sealed class SkillService : ISkillService
         if (parsed is null)
         {
             throw new SkillValidationException(
-                $"Skill '{row.Name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then adopt again.",
+                $"Skill '{row.Name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then retry.",
                 firstError);
         }
 
-        ct.ThrowIfCancellationRequested();
-        var now = DateTimeOffset.UtcNow;
-        Skill adopted;
-        try
-        {
-            adopted = new Skill(
-                row.Name,
-                parsed.Description,
-                parsed.Body,
-                parsed.Tags,
-                relatedMemories: null,
-                relatedSnippets: null,
-                source: provenance,
-                id: row.Id,
-                origin: SkillOrigin.Eling,
-                createdAt: now,
-                updatedAt: now);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new SkillValidationException(ex.Message, ex);
-        }
+        return new SourcedSkillRead(sourceFolder, parsed);
+    }
 
+    private static async Task<List<SkillSiblingFile>> ReadSiblingFilesAsync(string sourceFolder, CancellationToken ct)
+    {
         var siblings = new List<SkillSiblingFile>();
         foreach (var file in Directory.EnumerateFiles(sourceFolder, "*", SearchOption.AllDirectories))
         {
@@ -526,11 +629,7 @@ public sealed class SkillService : ISkillService
             siblings.Add(new SkillSiblingFile(relative, await File.ReadAllBytesAsync(file, ct)));
         }
 
-        await _storage.SaveAsync(adopted, siblings);
-        await _index.IndexAsync(adopted);
-        await _index.MarkTrashedAsync(adopted.Name, trashed: false);
-        await NotifyAsync("adopted");
-        return new AdoptResult(adopted.Id, adopted.Name, _storage.FilePath(adopted.Name), adopted.Origin, WasExternal: true);
+        return siblings;
     }
 
     /// <summary>Strips the <c>-{sourceKey}</c> and optional <c>-N</c> namespace suffix.</summary>

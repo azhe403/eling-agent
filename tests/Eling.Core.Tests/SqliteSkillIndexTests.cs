@@ -279,6 +279,34 @@ public sealed class SqliteSkillIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task Search_filters_by_source_without_network()
+    {
+        var index = NewIndex();
+        var root = Path.Combine(Path.GetTempPath(), "agent-root-" + Guid.NewGuid().ToString("N"));
+        await index.IndexAsync(NewSkill("managed-helper", "helper one", "helper body"));
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("local-helper", "helper two", "helper body", source: new SkillSource("opencode", true)),
+            "local-helper/SKILL.md",
+            root);
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("store-helper", "helper three", "helper body", source: new SkillSource("store:official", true)),
+            "store-helper/SKILL.md",
+            root);
+
+        var store = await index.SearchAsync("helper", source: "store");
+        Assert.Equal("store-helper", Assert.Single(store).Name);
+
+        var managed = await index.SearchAsync("helper", source: "managed");
+        Assert.Equal("managed-helper", Assert.Single(managed).Name);
+
+        var opencode = await index.SearchAsync("helper", source: "opencode");
+        Assert.Equal("local-helper", Assert.Single(opencode).Name);
+
+        var all = await index.SearchAsync("helper");
+        Assert.Equal(3, all.Count);
+    }
+
+    [Fact]
     public async Task AdoptExternal_round_trips_source_and_root()
     {
         var index = NewIndex();

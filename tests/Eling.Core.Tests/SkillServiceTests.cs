@@ -102,6 +102,60 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Install_copies_store_skill_into_catalog_as_external_with_tag()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var storeRoot = Path.Combine(_root, "store-cache");
+        var storeFolder = Path.Combine(storeRoot, "demo");
+        Directory.CreateDirectory(storeFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(storeFolder, "SKILL.md"),
+            "---\nname: demo\ndescription: from the store\n---\n# demo\n\nsteps\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("demo", "from the store", "# demo\n\nsteps", source: new SkillSource("store:official", true)),
+            "demo/SKILL.md",
+            storeRoot);
+
+        var service = NewService(index);
+        var installed = await service.InstallFromStoreAsync("demo");
+
+        Assert.Equal(SkillOrigin.External, installed.Origin);
+        Assert.Contains("skill-store", installed.Tags);
+        Assert.Contains("store-official", installed.Tags);
+        var document = await File.ReadAllTextAsync(SkillFile("demo"));
+        Assert.Contains("skill-store", document);
+        Assert.Contains("store:official", document);
+        Assert.DoesNotContain("id:", document);                       // no Eling identity key
+
+        // The copy is a catalog row: store identity lives in tags, not in the
+        // source column (which would misresolve the path to the cache).
+        Assert.Null((await index.GetByNameAsync("demo"))!.Source);
+        await Assert.ThrowsAsync<SkillReadOnlyException>(() => service.AdoptAsync("demo"));
+    }
+
+    [Fact]
+    public async Task Install_refuses_an_occupied_catalog_name()
+    {
+        Directory.CreateDirectory(SkillFolder("demo"));
+        await File.WriteAllTextAsync(
+            SkillFile("demo"), "---\nname: demo\ndescription: d\n---\n# demo\n");
+
+        var index = new SqliteSkillIndex(_dbPath);
+        var storeRoot = Path.Combine(_root, "store-cache");
+        Directory.CreateDirectory(Path.Combine(storeRoot, "demo"));
+        await File.WriteAllTextAsync(
+            Path.Combine(storeRoot, "demo", "SKILL.md"),
+            "---\nname: demo\ndescription: from the store\n---\n# demo\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("demo", "from the store", "# demo", source: new SkillSource("store:official", true)),
+            "demo/SKILL.md",
+            storeRoot);
+
+        var service = NewService(index);
+        await Assert.ThrowsAsync<SkillConflictException>(() => service.InstallFromStoreAsync("demo"));
+    }
+
+    [Fact]
     public async Task Delete_refuses_sourced_external_skills()
     {
         var index = new SqliteSkillIndex(_dbPath);

@@ -70,7 +70,7 @@ public interface ISkillService
     /// by tag in the index query itself (trimmed, case-insensitive) rather
     /// than post-filtering hydrated rows.
     /// </summary>
-    Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null);
+    Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null);
 
     /// <summary>
     /// Lists skills ordered by <paramref name="sort"/> ("name" or
@@ -83,7 +83,7 @@ public interface ISkillService
     /// Total == Matching.
     /// </summary>
     Task<SkillListResult> ListAsync(
-        bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name");
+        bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name", string? source = null);
 
     /// <summary>
     /// Moves a skill to the catalog-local trash and marks the index row
@@ -138,6 +138,17 @@ public interface ISkillService
     /// inserted as <see cref="SkillOrigin.Eling"/>.
     /// </summary>
     Task<AdoptResult> AdoptAsync(string name, CancellationToken ct = default);
+
+    /// <summary>
+    /// Installs a skill from the skill store into the catalog as an
+    /// externally-owned copy (never adopted): the folder is copied under
+    /// <c>~/.agents/skills/{name}</c>, tagged <c>skill-store</c> and
+    /// <c>store-&lt;repoKey&gt;</c>, and the store provenance is written into its
+    /// frontmatter. Refuses a name that is not a store skill
+    /// (<see cref="SkillValidationException"/>), an occupied catalog name
+    /// (<see cref="Storage.SkillConflictException"/>), and oversized folders.
+    /// </summary>
+    Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default);
 
     /// <summary>
     /// Throws <see cref="SkillNotFoundException"/> when the name is absent from

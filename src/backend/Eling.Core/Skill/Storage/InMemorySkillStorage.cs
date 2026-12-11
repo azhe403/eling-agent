@@ -37,6 +37,28 @@ public class InMemorySkillStorage : ISkillStorage
         return Task.CompletedTask;
     }
 
+    public Task InstallExternalAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null)
+    {
+        ArgumentNullException.ThrowIfNull(skill);
+        SkillGuards.ValidateNameOrThrow(skill.Name, nameof(skill));
+
+        if (_active.ContainsKey(skill.Name))
+        {
+            throw new SkillConflictException(
+                $"A skill named '{skill.Name}' already exists in the catalog; delete or rename it before installing.");
+        }
+
+        if (_trash.ContainsKey(skill.Name))
+        {
+            throw new SkillConflictException(
+                $"A trashed skill named '{skill.Name}' occupies the name. Restore it or delete it permanently first.");
+        }
+
+        _active[skill.Name] = skill;
+        _siblings[skill.Name] = siblingFiles is null ? [] : [.. siblingFiles];
+        return Task.CompletedTask;
+    }
+
     public Task<Skill?> GetByNameAsync(string name)
     {
         SkillGuards.ValidateNameOrThrow(name, nameof(name));
