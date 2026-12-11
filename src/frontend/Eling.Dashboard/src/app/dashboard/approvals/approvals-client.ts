@@ -12,7 +12,7 @@ import { apiFetch } from "@/lib/api"
  */
 
 /** How the backend spells a connection's environment. */
-export type ApprovalEnvironment = "Development" | "Staging" | "Production" | "ReadOnly"
+export type ApprovalEnvironment = "Development" | "Staging" | "Production"
 
 /** One agent tool call waiting for a person. Mirrors `ToolApprovalRequest`. */
 export type ApprovalRequest = {

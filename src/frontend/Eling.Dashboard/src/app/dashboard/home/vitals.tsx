@@ -28,7 +28,7 @@ export function VitalsRow({ data }: { data: DashboardData }) {
   const lastIndexed = newestIndexDate(workspaces)
 
   const connections = data.connections.value ?? []
-  const readOnly = connections.filter((c) => c.environment === "ReadOnly").length
+  const readOnly = connections.filter((c) => c.readOnly === true).length
 
   const resources = resourceUse(workspaces)
 

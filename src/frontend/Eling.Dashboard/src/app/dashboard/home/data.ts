@@ -97,6 +97,7 @@ export type DatabaseConnection = {
   requireApprovalForMutations: boolean
   createdAt: string
   lastConnectedAt: string | null
+  readOnly?: boolean
 }
 
 export type ToolRow = {

@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -6,6 +8,11 @@ import { ConnectionFormFields } from "./ConnectionFormFields"
 
 /** The result of a connection test. */
 export type TestResult = { ok: boolean; message: string; latencyMs: number }
+
+// Select values for the rows that are not a stored group name. The NUL
+// prefix cannot collide with a real folder name.
+const NO_GROUP = "\u0000none"
+const NEW_GROUP = "\u0000new"
 
 export interface ConnectionFormProps {
   provider: Provider
@@ -41,8 +48,12 @@ export interface ConnectionFormProps {
   /** The name the form shows; the create dialog fills it from the fields. */
   name: string
   group: string
+  /** The group names already used by other connections, offered in the picker. */
+  groupOptions: string[]
+  readOnly: boolean
   onNameChange: (value: string) => void
   onGroupChange: (value: string) => void
+  onReadOnlyChange: (value: boolean) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -92,8 +103,11 @@ export const ConnectionForm = ({
   allowRedisDelete,
   name,
   group,
+  groupOptions,
+  readOnly,
   onNameChange,
   onGroupChange,
+  onReadOnlyChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -116,6 +130,16 @@ export const ConnectionForm = ({
   loadDatabases,
   serverKey,
 }: ConnectionFormProps) => {
+  const [creatingGroup, setCreatingGroup] = useState(false)
+  const [newGroup, setNewGroup] = useState("")
+
+  const commitNewGroup = () => {
+    const name = newGroup.trim()
+    if (name) onGroupChange(name)
+    setCreatingGroup(false)
+    setNewGroup("")
+  }
+
   return (
     <>
       <div className="mb-3 flex shrink-0 items-center justify-between">
@@ -170,16 +194,63 @@ export const ConnectionForm = ({
             <SelectItem value="Development">Development</SelectItem>
             <SelectItem value="Staging">Staging</SelectItem>
             <SelectItem value="Production">Production</SelectItem>
-            <SelectItem value="ReadOnly">ReadOnly</SelectItem>
           </SelectContent>
         </Select>
 
-        <Input
-          placeholder="group (optional, e.g. work)"
-          value={group}
-          onChange={(e) => onGroupChange(e.target.value)}
-          aria-label="Connection group"
-        />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={readOnly} onChange={(e) => onReadOnlyChange(e.target.checked)} />
+          Read-only database
+        </label>
+
+        <Select
+          value={creatingGroup ? NEW_GROUP : group || NO_GROUP}
+          onValueChange={(value) => {
+            if (!value) return
+            if (value === NEW_GROUP) {
+              setCreatingGroup(true)
+              return
+            }
+            setCreatingGroup(false)
+            onGroupChange(value === NO_GROUP ? "" : value)
+          }}
+        >
+          <SelectTrigger className="w-full" aria-label="Connection group">
+            <SelectValue placeholder="No group" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_GROUP}>No group</SelectItem>
+            {groupOptions.map((option) => (
+              <SelectItem key={option} value={option}>
+                {option}
+              </SelectItem>
+            ))}
+            {group && !groupOptions.includes(group) ? (
+              <SelectItem value={group}>{group}</SelectItem>
+            ) : null}
+            <SelectItem value={NEW_GROUP}>New group...</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {creatingGroup ? (
+          <Input
+            autoFocus
+            placeholder="new group name"
+            value={newGroup}
+            aria-label="New group name"
+            onChange={(e) => setNewGroup(e.target.value)}
+            onBlur={commitNewGroup}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                commitNewGroup()
+              }
+              if (e.key === "Escape") {
+                setCreatingGroup(false)
+                setNewGroup("")
+              }
+            }}
+          />
+        ) : null}
 
         {showMutationOptions ? (
           <div className="flex flex-wrap gap-x-6 gap-y-1">

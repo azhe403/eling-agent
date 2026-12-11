@@ -1,3 +1,5 @@
+import { useState } from "react"
+
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Loader2, ArrowUp, ArrowDown } from "lucide-react"
 import { DbConn, DbTab, SchemaInfo, RedisDbInfo, ElasticsearchIndexInfo, EsInspect } from "@/app/dashboard/databases/types"
@@ -8,6 +10,7 @@ import { esIndexDocs, esIndexLabel, visibleIndices } from "@/app/dashboard/datab
 import {
   CONN_GROUP_COPY,
   CONN_GROUP_MODES,
+  flattenGroups,
   groupConnections,
   type ConnGroupMode,
 } from "@/app/dashboard/databases/utils/conn-grouping"
@@ -81,8 +84,21 @@ export const ConnectionTree = ({
   const isActiveRedis = isRedisTab(activeTable)
   const isActiveEsIndex = isElasticsearchIndexTab(activeTable)
   // Sections over the list the server already sorted: a group never
-  // reorders rows, it only wraps them under a label.
+  // reorders rows, it only wraps them into folders. A folder folds, and a
+  // folder path such as "work/aws" nests.
   const groups = groupConnections(conns, connGroup)
+  const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set())
+
+  const toggleGroup = (key: string) => {
+    setClosedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const entries = flattenGroups(groups, (key) => closedGroups.has(key))
 
   return (
     <Card className="flex h-full min-h-0 flex-col">
@@ -170,16 +186,27 @@ export const ConnectionTree = ({
             (db rows) and 28px (connection rows) so a deep tree stays readable.
             The sort control above is the one exception: it is one segmented
             group, the same shape as the filter groups on the Docs list. */}
-        {groups.map((g) => (
-          <div key={g.key} className="space-y-1">
-            {g.label ? (
-              <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                <span className="truncate">{g.label}</span>
-                <span className="shrink-0 tabular-nums">{g.conns.length}</span>
-              </div>
-            ) : null}
-            {g.conns.map((c) => (
-          <div key={c.id} className="space-y-1">
+        {entries.map((entry) => {
+          if (entry.kind === "group") {
+            return (
+              <button
+                key={`g:${entry.node.key}`}
+                type="button"
+                aria-expanded={entry.open}
+                title={entry.node.key}
+                onClick={() => toggleGroup(entry.node.key)}
+                style={{ paddingLeft: entry.depth * 12 + 4 }}
+                className="flex w-full items-center gap-1 rounded py-0.5 pr-1 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <span className="text-xs">{entry.open ? "▾" : "▸"}</span>
+                <span className="truncate">{entry.node.label}</span>
+                <span className="ml-auto shrink-0 tabular-nums">{entry.node.count}</span>
+              </button>
+            )
+          }
+          const c = entry.conn
+          return (
+          <div key={c.id} className="space-y-1" style={{ marginLeft: entry.depth * 12 }}>
             <button
               className="flex w-full items-center gap-1 rounded px-1 py-1 text-left text-sm hover:bg-accent"
             title={c.name}
@@ -343,9 +370,8 @@ export const ConnectionTree = ({
               </div>
             ) : null}
           </div>
-            ))}
-          </div>
-        ))}
+          )
+        })}
         {conns.length === 0 && !loading ? <p className="text-sm text-muted-foreground">No connections.</p> : null}
       </CardContent>
     </Card>

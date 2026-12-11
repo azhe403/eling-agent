@@ -23,6 +23,8 @@ export type DbConn = {
   /** True when the connection name reaches every database on the server. */
   isServerLevel?: boolean
   group?: string | null
+  /** The database itself refuses writes; no mutation may run on it. */
+  readOnly?: boolean
 }
 
 export type DbConnDetails = {

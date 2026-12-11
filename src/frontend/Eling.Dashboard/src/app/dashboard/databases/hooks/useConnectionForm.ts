@@ -20,6 +20,7 @@ export type CreateFormState = {
   filePath: string
   environment: string
   group: string
+  readOnly: boolean
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -34,8 +35,11 @@ const emptyCreate = (): CreateFormState => ({
   username: "",
   password: "",
   filePath: "",
-  environment: "ReadOnly",
+  environment: "Development",
   group: "",
+  // The old form defaulted its environment to ReadOnly; the flag keeps that
+  // safe default, while the environment now says where the database lives.
+  readOnly: true,
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -59,6 +63,7 @@ export type EditFormState = {
   allowRedisExpire: boolean
   allowRedisDelete: boolean
   group: string
+  readOnly: boolean
 }
 
 /**
@@ -103,6 +108,7 @@ export function useConnectionForm() {
       environment: create.environment,
       allowAgentMutations: false,
       requireApprovalForMutations: true,
+      readOnly: create.readOnly,
     }
     if (create.group.trim()) body.group = create.group.trim()
     if (create.mode === "raw") {
@@ -133,6 +139,7 @@ export function useConnectionForm() {
       allowRedisExpire: edit.allowRedisExpire,
       allowRedisDelete: edit.allowRedisDelete,
       group: edit.group.trim(),
+      readOnly: edit.readOnly,
     }
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
@@ -191,6 +198,7 @@ export function useConnectionForm() {
       allowRedisExpire: conn.allowRedisExpire ?? false,
       allowRedisDelete: conn.allowRedisDelete ?? false,
       group: conn.group ?? "",
+      readOnly: conn.readOnly ?? false,
     })
   }, [])
 

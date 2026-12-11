@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { RefreshCw, Plus } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -106,6 +106,16 @@ export function Databases() {
   // How those rows are sectioned. Same persistence chain as the sort pair,
   // and it changes nothing about the order the server sent.
   const [connGroup, setConnGroup] = useState<ConnGroupMode>(() => initialConnGroup())
+
+  // Every folder already in use, for the picker in the connection form:
+  // choosing from it is what keeps a group name from being mistyped.
+  const groupOptions = useMemo(
+    () =>
+      Array.from(new Set(conns.map((c) => c.group?.trim()).filter((g): g is string => !!g))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [conns]
+  )
 
   // The list fades out, the new order is painted into it, and it fades back
   // in. Everything else (an error, a refresh, the initial load) goes through
@@ -374,7 +384,7 @@ export function Databases() {
   const [showImportConfirm, setShowImportConfirm] = useState(false)
 
   const selectedConn = conns.find((c) => c.id === selectedId)
-  const selectedIsReadOnly = selectedConn?.environment === "ReadOnly"
+  const selectedIsReadOnly = selectedConn?.readOnly === true
   const selectedIsRedis = selectedConn?.provider === "Redis"
 
   const isWide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
@@ -1575,6 +1585,9 @@ export function Databases() {
                 testResult={createTestResult}
                 name={createEffectiveName}
                 group={create.group}
+                groupOptions={groupOptions}
+                readOnly={create.readOnly}
+                onReadOnlyChange={(value) => setCreate((prev) => ({ ...prev, readOnly: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1631,6 +1644,9 @@ export function Databases() {
                 allowRedisDelete={edit.allowRedisDelete}
                 name={edit.name}
                 group={edit.group}
+                groupOptions={groupOptions}
+                readOnly={edit.readOnly}
+                onReadOnlyChange={(value) => setEdit((prev) => (prev ? { ...prev, readOnly: value } : prev))}
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
                 onGroupChange={(value) => setEdit((prev) => (prev ? { ...prev, group: value } : prev))}
                 onEnvironmentChange={(value) =>
