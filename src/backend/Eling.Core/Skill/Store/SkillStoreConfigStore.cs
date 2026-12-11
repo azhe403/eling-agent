@@ -1,0 +1,166 @@
+using System.Text.Json;
+using Eling.Core.Scope;
+using Eling.Core.Skill.Storage;
+
+namespace Eling.Core.Skill.Store;
+
+/// <summary>
+/// The user's skill-store repository list, persisted as JSON at
+/// <c>&lt;dataDir&gt;/skill-store.json</c>; fetched snapshots live under
+/// <c>&lt;dataDir&gt;/skill-store/&lt;key&gt;/</c>. Writes are serialized and
+/// atomic (temp file, then move). No credentials are ever stored here.
+/// </summary>
+public sealed class SkillStoreConfigStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _configPath;
+
+    public SkillStoreConfigStore(string? configPath = null)
+    {
+        _configPath = Path.GetFullPath(configPath
+            ?? Path.Combine(ElingPaths.ResolveDataDir(null, null, null), "skill-store.json"));
+    }
+
+    public string ConfigPath => _configPath;
+
+    public string CacheRoot => Path.Combine(Path.GetDirectoryName(_configPath)!, "skill-store");
+
+    public string ResolveCachePath(string key) => Path.Combine(CacheRoot, key);
+
+    public async Task<IReadOnlyList<SkillStoreRepository>> ListAsync(CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return await ReadUnlockedAsync(ct);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<SkillStoreRepository> AddAsync(SkillStoreRepository repository, CancellationToken ct = default)
+    {
+        Validate(repository);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var list = (await ReadUnlockedAsync(ct)).ToList();
+            if (list.Any(r => string.Equals(r.Key, repository.Key, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new SkillConflictException($"A store repository named '{repository.Key}' already exists.");
+            }
+
+            list.Add(repository);
+            await WriteUnlockedAsync(list, ct);
+            return repository;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<SkillStoreRepository> UpdateAsync(SkillStoreRepository repository, CancellationToken ct = default)
+    {
+        Validate(repository);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var list = (await ReadUnlockedAsync(ct)).ToList();
+            var index = list.FindIndex(r => string.Equals(r.Key, repository.Key, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                throw new SkillNotFoundException($"No store repository named '{repository.Key}' exists.");
+            }
+
+            list[index] = repository;
+            await WriteUnlockedAsync(list, ct);
+            return repository;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> RemoveAsync(string key, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var list = (await ReadUnlockedAsync(ct)).ToList();
+            var removed = list.RemoveAll(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0)
+            {
+                return false;
+            }
+
+            await WriteUnlockedAsync(list, ct);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void Validate(SkillStoreRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (!Skill.ValidateName(repository.Key))
+        {
+            throw new SkillValidationException("Store repository key must be lowercase kebab-case (^[a-z0-9]+(-[a-z0-9]+)*$).");
+        }
+
+        if (!IsAllowedUrl(repository.Url))
+        {
+            throw new SkillValidationException("Store repository URL must be an https:// URL or an absolute local path.");
+        }
+    }
+
+    private static bool IsAllowedUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || Path.IsPathRooted(url));
+
+    private async Task<IReadOnlyList<SkillStoreRepository>> ReadUnlockedAsync(CancellationToken ct)
+    {
+        if (!File.Exists(_configPath))
+        {
+            return [];
+        }
+
+        var json = await File.ReadAllTextAsync(_configPath, ct);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<SkillStoreRepository>>(json, JsonOptions) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new SkillValidationException(
+                $"The skill store configuration at '{_configPath}' is not valid JSON: {ex.Message}", ex);
+        }
+    }
+
+    private async Task WriteUnlockedAsync(List<SkillStoreRepository> list, CancellationToken ct)
+    {
+        var directory = Path.GetDirectoryName(_configPath)!;
+        Directory.CreateDirectory(directory);
+        var temp = _configPath + ".tmp";
+        await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(list, JsonOptions), ct);
+        File.Move(temp, _configPath, overwrite: true);
+    }
+}
