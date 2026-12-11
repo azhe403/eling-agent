@@ -183,6 +183,8 @@ public sealed class ApikerToolsTests : IDisposable
         foreach (var tool in ToolCatalog.MembersOf(ToolCatalog.ApikerGroup))
             Assert.Contains(tool, ServerInstructions.Default, StringComparison.Ordinal);
         Assert.Contains("`preset`", ServerInstructions.Default, StringComparison.Ordinal);
+        // Agents should reach for Apiker before hand-writing a request client.
+        Assert.Contains("temporary request client", ServerInstructions.Default, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

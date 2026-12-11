@@ -368,6 +368,49 @@ public static class ApikerEndpoints
             return Results.Ok(copy);
         });
 
+        // A stored path may be edited by hand only where no refresh can silently
+        // overwrite it: manual requests and those from a file-sourced spec
+        // (reimporting the file is a deliberate act and resets the edit, while
+        // the request id -- and its presets -- survive). A URL-sourced spec
+        // refreshes on a schedule, so its requests stay locked to the document.
+        group.MapPut("/requests/{id}/path", (string id, ApikerRequestPathRequest req, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var request = snapshot.Requests.FirstOrDefault(r => r.Id == id);
+            if (request is null) return Results.NotFound("request not found");
+            if (string.IsNullOrWhiteSpace(req.PathOrUrl)) return Results.BadRequest("path is required");
+            var editable = request.Source != "openapi"
+                || snapshot.SpecSources.FirstOrDefault(s => s.Id == request.SpecSourceId)?.Kind == "file";
+            if (!editable) return Results.BadRequest("a request from a URL-sourced spec cannot be edited");
+            var updated = request with
+            {
+                Steps = [.. request.Steps.Take(1).Select(step => step with { PathOrUrl = req.PathOrUrl.Trim() }), .. request.Steps.Skip(1)],
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            store.Update(current => current with
+            {
+                Requests = current.Requests.Select(r => r.Id == id ? updated : r).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
+        group.MapPut("/scratchpad/{id}/path", (string id, ApikerRequestPathRequest req, JsonApikerStore store) =>
+        {
+            var entry = store.GetSnapshot().ScratchEntries.FirstOrDefault(e => e.Id == id);
+            if (entry is null) return Results.NotFound("scratch entry not found");
+            if (string.IsNullOrWhiteSpace(req.PathOrUrl)) return Results.BadRequest("path is required");
+            var updated = entry with
+            {
+                Steps = [.. entry.Steps.Take(1).Select(step => step with { PathOrUrl = req.PathOrUrl.Trim() }), .. entry.Steps.Skip(1)],
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            store.Update(current => current with
+            {
+                ScratchEntries = current.ScratchEntries.Select(e => e.Id == id ? updated : e).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
         // Removing a request also removes the presets saved for it.
         group.MapDelete("/requests/{id}", (string id, JsonApikerStore store) =>
         {

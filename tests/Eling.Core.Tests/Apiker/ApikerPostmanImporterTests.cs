@@ -61,7 +61,7 @@ public class ApikerPostmanImporterTests
 
         var get = result.Requests.Single(r => r.Name == "Get user");
         Assert.Equal("GET", get.Step.Method);
-        Assert.Equal("http://api.example.com/users/{{id}}?verbose={{v}}", get.Step.PathOrUrl);
+        Assert.Equal("/users/{{id}}?verbose={{v}}", get.Step.PathOrUrl);
         var header = Assert.Single(get.Step.Headers);
         Assert.Equal("Accept", header.Name);
         Assert.Equal("application/json", header.Value);
@@ -80,7 +80,7 @@ public class ApikerPostmanImporterTests
     }
 
     [Fact]
-    public void UrlObject_AssemblesFromParts()
+    public void UrlObject_KeepsOnlyPathAndQuery()
     {
         const string spec = """
         { "info": { "name": "x", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
@@ -91,7 +91,49 @@ public class ApikerPostmanImporterTests
 
         var result = ApikerPostmanImporter.Import(spec);
 
-        Assert.Equal("https://api.example.com/v1/items/{{id}}?q={{term}}", Assert.Single(result.Requests).Step.PathOrUrl);
+        Assert.Equal("/v1/items/{{id}}?q={{term}}", Assert.Single(result.Requests).Step.PathOrUrl);
+    }
+
+    [Fact]
+    public void RawUrl_WithHostAndPort_KeepsOnlyPathAndQuery()
+    {
+        const string spec = """
+        { "info": { "name": "x" }, "item": [
+          { "name": "one", "request": { "method": "GET", "url": "http://localhost:3010/health?verbose=1" } } ] }
+        """;
+
+        var result = ApikerPostmanImporter.Import(spec);
+
+        Assert.Equal("/health?verbose=1", Assert.Single(result.Requests).Step.PathOrUrl);
+    }
+
+    [Fact]
+    public void LeadingBaseUrlVariable_IsDropped_LaterVariablesStay()
+    {
+        const string spec = """
+        { "info": { "name": "x" }, "item": [
+          { "name": "Root", "request": { "method": "GET", "url": "http://dev-x.internal/{{baseUrl}}/" } },
+          { "name": "Get", "request": { "method": "GET", "url": "{{baseUrl}}/users/{{id}}?v={{v}}" } } ] }
+        """;
+
+        var result = ApikerPostmanImporter.Import(spec);
+
+        Assert.Equal("/", result.Requests.Single(r => r.Name == "Root").Step.PathOrUrl);
+        Assert.Equal("/users/{{id}}?v={{v}}", result.Requests.Single(r => r.Name == "Get").Step.PathOrUrl);
+    }
+
+    [Fact]
+    public void UrlObject_LeadingVariableSegment_IsDropped()
+    {
+        const string spec = """
+        { "info": { "name": "x" }, "item": [
+          { "name": "one", "request": { "method": "GET", "url": {
+            "host": ["dev-x"], "path": ["{{baseUrl}}", "users"] } } } ] }
+        """;
+
+        var result = ApikerPostmanImporter.Import(spec);
+
+        Assert.Equal("/users", Assert.Single(result.Requests).Step.PathOrUrl);
     }
 
     [Fact]
@@ -126,7 +168,7 @@ public class ApikerPostmanImporterTests
 
         var first = Assert.Single(ApikerPostmanImporter.Import(before).Requests).OperationId;
         var again = ApikerPostmanImporter.Import(after).Requests
-            .Single(r => r.Step.PathOrUrl == "http://a/get").OperationId;
+            .Single(r => r.Folder == "Orders").OperationId;
 
         Assert.Equal(first, again);
     }

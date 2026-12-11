@@ -83,21 +83,67 @@ public static class ApikerPostmanImporter
         return string.IsNullOrWhiteSpace(method) ? "GET" : method.Trim().ToUpperInvariant();
     }
 
+    // Only the path is stored, like an OpenAPI import: the step keeps the
+    // relative path (plus query) and a run completes it with the chosen
+    // environment's base URL. The scheme and authority are Postman's target,
+    // not the request's identity, and a leading {{variable}} segment such as
+    // {{baseUrl}} is that same base in disguise, so both are dropped. Later
+    // variables stay: they are the placeholders the panel fills in.
     private static string Url(JsonNode? node)
     {
-        if (node is JsonValue value && value.TryGetValue<string>(out var raw)) return raw;
+        if (node is JsonValue value && value.TryGetValue<string>(out var raw)) return PathOnly(raw);
         if (node is not JsonObject url) return "";
         // A raw URL is authoritative; the pieces are only assembled when it is absent.
-        if (Text(url, "raw") is { Length: > 0 } given) return given;
+        if (Text(url, "raw") is { Length: > 0 } given) return PathOnly(given);
 
-        var scheme = Text(url, "protocol") is { Length: > 0 } protocol ? protocol : "http";
-        var host = Parts(url["host"], ".");
         var path = Parts(url["path"], "/");
         var query = QueryPairs(url["query"]);
-        var builder = new StringBuilder($"{scheme}://{host}");
-        if (path.Length > 0) builder.Append('/').Append(path);
-        if (query.Length > 0) builder.Append('?').Append(query);
-        return builder.ToString();
+        var relative = path.Length > 0 ? "/" + path : "/";
+        if (query.Length > 0) relative += "?" + query;
+        return PathOnly(relative);
+    }
+
+    private static string PathOnly(string url)
+    {
+        var text = url.Trim();
+        // Drop scheme and authority ("https://host:port") when present.
+        var schemeAt = text.IndexOf("://", StringComparison.Ordinal);
+        if (schemeAt >= 0) text = AfterAuthority(text, schemeAt + 3);
+        else if (text.StartsWith("//", StringComparison.Ordinal)) text = AfterAuthority(text, 2);
+
+        // The query (and fragment) ride along untouched; only the head drops
+        // leading variable segments.
+        var tailAt = text.IndexOfAny(['?', '#']);
+        var head = tailAt < 0 ? text : text[..tailAt];
+        var tail = tailAt < 0 ? "" : text[tailAt..];
+
+        var rest = head.TrimStart('/');
+        while (rest.Length > 0)
+        {
+            var slash = rest.IndexOf('/');
+            var segment = slash < 0 ? rest : rest[..slash];
+            if (!IsPureVariable(segment)) break;
+            rest = slash < 0 ? "" : rest[(slash + 1)..].TrimStart('/');
+        }
+        return "/" + rest + tail;
+    }
+
+    private static string AfterAuthority(string text, int from)
+    {
+        var slash = text.IndexOf('/', from);
+        var query = text.IndexOf('?', from);
+        if (slash >= 0 && (query < 0 || slash < query)) return text[slash..];
+        return query >= 0 ? "/" + text[query..] : "/";
+    }
+
+    private static bool IsPureVariable(string segment)
+    {
+        var trimmed = segment.Trim();
+        if (trimmed.Length <= 4
+            || !trimmed.StartsWith("{{", StringComparison.Ordinal)
+            || !trimmed.EndsWith("}}", StringComparison.Ordinal)) return false;
+        var inner = trimmed[2..^2];
+        return inner.Trim().Length > 0 && !inner.Contains('{') && !inner.Contains('}');
     }
 
     // Postman stores url parts as either one string or an array of segments.

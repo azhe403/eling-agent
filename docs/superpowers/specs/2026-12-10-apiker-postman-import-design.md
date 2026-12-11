@@ -25,8 +25,11 @@ dedicated importer, so the same file can be imported into a module and reimporte
 - Per draft: `Name` from `item.name` (unique, case-insensitive, `-2`, `-3` suffixes);
   `OperationId` from `<folder>/<name>` (or the name at the root), so reimports match by identity
   even when two folders reuse a name; method from `request.method` (default `GET`).
-- URL: `url.raw` when present, else assembled from `protocol://host/path` plus enabled `query`
-  entries as `key=value`. `{{variable}}` placeholders stay verbatim.
+- URL: only the relative path and query are stored, like an OpenAPI import: `url.raw` (or the
+  assembled `path` plus enabled `query` entries) is reduced to its path by dropping scheme and
+  authority and any leading `{{variable}}` segments (a `{{baseUrl}}` prefix is the base in
+  disguise); later `{{variable}}` placeholders stay verbatim for the panel to fill in. A run
+  completes the path with the environment's base URL. (Amended 2026-12-10, user request.)
 - Headers: enabled `request.header` entries become `ApikerHeader` values on the step.
 - Body by `body.mode`: `raw` is copied verbatim; `urlencoded` becomes `k=v&k2=v2`; `formdata`,
   `file` and `graphql` have no faithful HTTP-body equivalent here and leave the body empty (the
@@ -80,3 +83,4 @@ and an `ILogger?` parameter. Folders recurse with a prefix string. No external f
 - Backend: `ImportPostman_File_CreatesSpecAndRequests` imports a collection from a file - one request named `Upload` in folder `Files`, `OperationCount` 1. The whole Apiker filter is 95/95.
 - No browser check: no browser tool was available in this session at verification time.
 - Final review (2026-12-10, fresh reviewer): two Important findings fixed. Operation ids are now derived from the original item name with their own uniqueness set, so adding items elsewhere never renames an existing request (which could have lost it and orphaned its presets on reimport); two new tests pin stability and same-folder duplicates. The dashboard copy in `ModuleSource.tsx` now names OpenAPI 3.x, Swagger 2.0 and Postman Collection v2.x and the button reads `Import spec`. After the fixes: Core Apiker 88/88, Backend Apiker 95/95, dashboard `tsc`/`eslint` clean. Deferred minors are in the task ledger: object URLs lose port/hash, a string-valued `request` is skipped, missing tests for `urlencoded` and direct malformed JSON, `Source` still says `openapi`, stale OpenAPI-only wording in shared types and the route name, and duplicated importer boilerplate.
+- Path-only storage (2026-12-10, user request from a dashboard screenshot showing `http://dev-bbcore-.../{{baseUrl}}/` stored verbatim): Postman imports now keep only the relative path and query. Scheme and authority are dropped (the environment base URL supplies them at run time, matching OpenAPI imports), and leading `{{variable}}` path segments such as `{{baseUrl}}` are dropped; later variables stay as panel placeholders. Pinned by `RawUrl_WithHostAndPort_KeepsOnlyPathAndQuery`, `LeadingBaseUrlVariable_IsDropped_LaterVariablesStay` (the screenshot shape becomes `/`) and `UrlObject_LeadingVariableSegment_IsDropped`; importer tests 14/14, Core Apiker filter 91/91, Backend Apiker filter 97/97. Dropping the port is now by design; an object URL's `hash` is still ignored. Already-imported requests take the new shape on their next reimport.

@@ -54,3 +54,7 @@ public sealed record ApikerPresetRequest(
     string? RequestId = null,
     // The dashboard input shape as a JSON object; null leaves a stored preset unchanged.
     string? Inputs = null);
+
+/// <summary>Body for replacing a request's stored path.</summary>
+public sealed record ApikerRequestPathRequest(
+    string PathOrUrl);

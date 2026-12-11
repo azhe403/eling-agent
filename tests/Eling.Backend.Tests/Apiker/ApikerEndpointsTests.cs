@@ -298,6 +298,91 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task UpdatePath_FileSpecRequest_PersistsAndKeepsPresets()
+    {
+        var module = await CreateModule("EditableFile", null);
+        var requestId = await ImportPingFromFile(module.Id);
+        (await _client!.PostAsJsonAsync("/api/apiker/presets",
+            new ApikerPresetRequest("prod", requestId, "{}"), WebJson)).EnsureSuccessStatusCode();
+
+        var response = await _client.PutAsJsonAsync($"/api/apiker/requests/{requestId}/path",
+            new ApikerRequestPathRequest("/v2/ping"), WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal(requestId, updated!.Id);
+        Assert.Equal("/v2/ping", updated.Steps[0].PathOrUrl);
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        Assert.Equal("/v2/ping", detail.GetProperty("requests")[0].GetProperty("steps")[0].GetProperty("pathOrUrl").GetString());
+        var presets = await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets", WebJson);
+        Assert.Single(presets!);
+    }
+
+    [Fact]
+    public async Task UpdatePath_UrlSpecRequest_IsRefused()
+    {
+        var module = await CreateModule("EditableUrl", null);
+        var requestId = await ImportPingFromFile(module.Id);
+        // Turn the file binding into a URL binding: a scheduled refresh would
+        // silently overwrite a hand edit, so the path stays locked.
+        var store = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<JsonApikerStore>(_app!.Services);
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources.Select(s => s with
+            {
+                Kind = "url",
+                Url = "https://specs.example.com/openapi.json",
+            }).ToList(),
+        });
+
+        var response = await _client!.PutAsJsonAsync($"/api/apiker/requests/{requestId}/path",
+            new ApikerRequestPathRequest("/v2/ping"), WebJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdatePath_CopyRequest_Succeeds_BlankAndUnknownRefused()
+    {
+        var module = await CreateModule("EditableCopy", null);
+        var requestId = await ImportPingFromFile(module.Id);
+        var duplicate = await _client!.PostAsync($"/api/apiker/requests/{requestId}/duplicate", null);
+        duplicate.EnsureSuccessStatusCode();
+        var copy = await duplicate.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+
+        var blank = await _client.PutAsJsonAsync($"/api/apiker/requests/{copy!.Id}/path",
+            new ApikerRequestPathRequest("  "), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+
+        var edited = await _client.PutAsJsonAsync($"/api/apiker/requests/{copy.Id}/path",
+            new ApikerRequestPathRequest("/copy/ping"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/requests/nope/path",
+            new ApikerRequestPathRequest("/x"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateScratchPath_Persists()
+    {
+        var entry = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("pad-path", "curl https://example.test/old"), WebJson)).Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+
+        var response = await _client.PutAsJsonAsync($"/api/apiker/scratchpad/{entry!.Id}/path",
+            new ApikerRequestPathRequest("/new"), WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var read = await _client.GetFromJsonAsync<ApikerScratchEntry>($"/api/apiker/scratchpad/{entry.Id}", WebJson);
+        Assert.Equal("/new", read!.Steps[0].PathOrUrl);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/scratchpad/nope/path",
+            new ApikerRequestPathRequest("/x"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",
@@ -375,6 +460,22 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
             new ApikerModuleRequest(name, parentId), WebJson);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ApikerModule>(WebJson))!;
+    }
+
+    private async Task<string> ImportPingFromFile(string moduleId)
+    {
+        const string json = """
+            { "openapi": "3.0.3", "paths": { "/ping": { "get": { "operationId": "ping" } } } }
+            """;
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("ping-spec"), "name");
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        form.Add(file, "file", "openapi.json");
+        var import = await _client!.PostAsync($"/api/apiker/modules/{moduleId}/import/openapi", form);
+        import.EnsureSuccessStatusCode();
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{moduleId}", WebJson);
+        return detail.GetProperty("requests")[0].GetProperty("id").GetString()!;
     }
 
     public async Task DisposeAsync()
