@@ -48,6 +48,7 @@ import type {
 
 import { SkillCard } from "./SkillCard"
 import { SkillDetailPanel } from "./SkillDetailPanel"
+import { StorePanel } from "./StorePanel"
 
 const ORIGINS = ["all", "eling", "external"] as const
 type OriginFilter = (typeof ORIGINS)[number]
@@ -676,6 +677,8 @@ export function SkillsList() {
               </div>
             )}
           </div>
+
+          <StorePanel />
 
           <div className="relative min-w-0">
             <LoadingBar loading={loading} />

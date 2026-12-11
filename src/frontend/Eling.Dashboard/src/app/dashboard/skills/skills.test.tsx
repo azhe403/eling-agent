@@ -188,6 +188,13 @@ beforeEach(() => {
         return env({ trashed: true })
       }
 
+      if (url.includes("/api/skills/store/repositories")) {
+        return env([])
+      }
+      if (url.includes("/api/skills/store/refresh") && method === "POST") {
+        return env({ refreshed: 0, failed: 0, errors: [] })
+      }
+
       if (method === "GET" && url.includes("/api/skills")) {
         const parsed = new URL(url, "http://localhost")
         const originParam = parsed.searchParams.get("origin")
@@ -375,6 +382,13 @@ describe("SkillsList", () => {
     fireEvent.click(await screen.findByRole("button", { name: /restore/i }))
 
     await waitFor(() => expect(state.restoreCalls).toEqual([ELING_ID]))
+  })
+
+  it("renders the skill store section", async () => {
+    render(<SkillsList />)
+
+    expect(await screen.findByText("Skill store")).toBeTruthy()
+    expect(await screen.findByText(/no repositories configured/i)).toBeTruthy()
   })
 
   it("shows the source badge for a sourced external skill", () => {

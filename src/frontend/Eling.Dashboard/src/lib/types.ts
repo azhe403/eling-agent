@@ -75,6 +75,15 @@ export type SkillSource = {
   tracked: boolean
 }
 
+// A configured remote skill repository (the skill store).
+export type SkillStoreRepository = {
+  key: string
+  url: string
+  ref?: string | null
+  pathFilter?: string | null
+  enabled: boolean
+}
+
 export type SkillRelatedRef = {
   id: string
   scope?: string
