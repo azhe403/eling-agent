@@ -69,6 +69,12 @@ export const statusBadge: Record<string, string> = {
 // must not fail type-checking, only the badge lookup needs a fallback.
 export type SkillOrigin = "eling" | "external"
 
+// Provenance of a sourced-external skill (absent for the Eling catalog).
+export type SkillSource = {
+  upstream: string
+  tracked: boolean
+}
+
 export type SkillRelatedRef = {
   id: string
   scope?: string
@@ -81,6 +87,7 @@ export type SkillListItem = {
   description: string
   path: string
   origin: SkillOrigin | string
+  source?: SkillSource | null
   tags: string[]
   updatedAt: string
 }

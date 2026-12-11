@@ -43,6 +43,14 @@ export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAd
           >
             {skill.origin}
           </span>
+          {skill.source && (
+            <span
+              className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
+              title={`Sourced from ${skill.source.upstream}`}
+            >
+              {skill.source.upstream}
+            </span>
+          )}
           {trashMode && (
             <span
               className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-medium text-muted-foreground"

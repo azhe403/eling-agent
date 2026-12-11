@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 
+import { SkillCard } from "./SkillCard"
 import { SkillsList } from "./SkillsList"
 
 vi.mock("@/components/dashboard-header", () => ({
@@ -374,5 +375,18 @@ describe("SkillsList", () => {
     fireEvent.click(await screen.findByRole("button", { name: /restore/i }))
 
     await waitFor(() => expect(state.restoreCalls).toEqual([ELING_ID]))
+  })
+
+  it("shows the source badge for a sourced external skill", () => {
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "opencode", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+      />,
+    )
+
+    expect(screen.getByText("opencode")).toBeTruthy()
   })
 })
