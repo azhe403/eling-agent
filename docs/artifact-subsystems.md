@@ -79,7 +79,11 @@ Two levels appear in Eling, and they are not the same mechanism:
 
 - **Skill** — `SkillOrigin.Eling | External`, index-only, never written to front-matter. External
   skills are "permanently read-only to every mutating path". A catalog assembled from third-party
-  tooling.
+  tooling. Local agentic roots (OpenCode, Claude Code, any `~/<agent>/skills` or
+  `~/.config/<agent>/skills` holding `SKILL.md` folders) are discovered and indexed as external with
+  `source` provenance stored in `skill-index.db`. The skill store can fetch user-configured
+  repositories and install their skills into the catalog as external copies tagged `skill-store` —
+  installed, never adopted.
 - **Docs** — `DocOwnership.Managed | External`, same shape. `docs/` in a repository is **external**
   even though it sits in the workspace the user opened: location does not confer ownership.
 
