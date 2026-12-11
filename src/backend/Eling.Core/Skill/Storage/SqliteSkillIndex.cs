@@ -686,7 +686,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
         {
             case null:
                 return;
-            case "managed":
+            case "local" or "managed":
                 where.Add($"{column} = ''");
                 return;
             case "store":
@@ -700,7 +700,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
 
     private static void AddSourceParameters(DbCommand command, string? sourceWire)
     {
-        if (sourceWire is null or "managed" or "store")
+        if (sourceWire is null or "managed" or "local" or "store")
         {
             return;
         }

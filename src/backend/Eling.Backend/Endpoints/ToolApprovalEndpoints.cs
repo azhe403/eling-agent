@@ -81,6 +81,11 @@ public static class ToolApprovalEndpoints
 
             if (!approvals.Decide(id, approve: true, approval: "manual")) return DecisionLost(id);
 
+            // Decide also expires a stale request and reports that as a
+            // change: a grant must only follow an approval that actually
+            // won, never a request that just died in the race.
+            if (approvals.Find(id)?.Status != ToolApprovalStatus.Approved) return DecisionLost(id);
+
             if (grant is not null) approvals.SaveGrant(grant);
 
             await RecordAsync(audit, ApproveAction, id, request.Operation, ct);

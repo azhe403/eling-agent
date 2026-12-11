@@ -299,6 +299,10 @@ public sealed class SqliteSkillIndexTests : IDisposable
         var managed = await index.SearchAsync("helper", source: "managed");
         Assert.Equal("managed-helper", Assert.Single(managed).Name);
 
+        // The spec's wire name for the catalog is "local"; "managed" stays an alias.
+        var local = await index.SearchAsync("helper", source: "local");
+        Assert.Equal("managed-helper", Assert.Single(local).Name);
+
         var opencode = await index.SearchAsync("helper", source: "opencode");
         Assert.Equal("local-helper", Assert.Single(opencode).Name);
 
