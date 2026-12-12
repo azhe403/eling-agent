@@ -86,7 +86,7 @@ Below, "mutation" means any of the three tools and "operation" is `set`, `expire
 - Environment `ReadOnly` is refused, including during an auto-allow *(proposal)*.
 - The connection's flag for the requested operation is on.
 - The deployment is standalone; cluster and sentinel are refused with the existing policy message (`RedisRequirement.StandaloneOnly`).
-- Then approval: always, except `set`/`expire` covered by a grant.
+- Then approval: always, except any of `set`/`expire`/`delete` covered by a grant (a grant covers only the operations it names; `Production` connections never get one).
 - `Production` connections can be approved per request but cannot get an auto-allow *(proposal, mirroring the SQL design)*.
 
 **Approval queue** (shared with the SQL write tools)
