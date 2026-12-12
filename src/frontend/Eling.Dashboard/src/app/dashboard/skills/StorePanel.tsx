@@ -238,6 +238,7 @@ export function StoreRepositoriesPanel() {
             placeholder="https://github.com/org/skills.git"
             value={urlDraft}
             onChange={(e) => setUrlDraft(e.target.value)}
+            disabled={busy}
             className="h-8 min-w-0 flex-1 text-xs"
           />
           <Button
@@ -246,7 +247,11 @@ export function StoreRepositoriesPanel() {
             onClick={() => void addRepository()}
             disabled={busy || !urlDraft.trim()}
           >
-            <Plus className="size-4" />
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Plus className="size-4" />
+            )}
             Add repository
           </Button>
         </div>
