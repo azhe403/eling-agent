@@ -756,7 +756,7 @@ export function SkillsList() {
             </div>
 
             {availableTags.length > 0 && (
-              <div className="flex max-h-28 flex-wrap items-start gap-1.5 overflow-y-auto pr-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {availableTags.map((t) => (
                   <button
                     key={t}
@@ -766,9 +766,10 @@ export function SkillsList() {
                     }}
                     aria-pressed={tag === t}
                     className={
-                      tag === t
+                      (tag === t
                         ? "rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
-                        : "rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground hover:bg-secondary/80"
+                        : "rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground hover:bg-secondary/80") +
+                      " shrink-0 whitespace-nowrap"
                     }
                   >
                     #{t}
@@ -780,7 +781,7 @@ export function SkillsList() {
                       setLoading(true)
                       setTag(null)
                     }}
-                    className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                   >
                     clear tag
                   </button>
