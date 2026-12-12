@@ -243,7 +243,7 @@ export function StoreRepositoriesPanel() {
             setKeyEdited(true)
             setKeyDraft(e.target.value)
           }}
-          className="h-8 w-40 text-xs"
+          className="h-8 w-72 text-xs"
         />
         <Input
           aria-label="Repository URL"
