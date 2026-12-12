@@ -86,7 +86,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             return await RefuseAsync(connection, key, action, "ttlSeconds must be at least 1", ct);
 
         // --- eligibility of the snapshot the caller holds ---
-        if (ConnectionRefusal(connection, "set", connection.AllowRedisSet) is { } refusal)
+        if (ConnectionRefusal(connection, RedisMutationOperation.Set, connection.AllowRedisSet) is { } refusal)
             return await RefuseAsync(connection, key, action, refusal, ct);
 
         // --- a plain SET would replace a collection with a string ---
@@ -136,20 +136,15 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             Persist: false,
             reason);
 
-        var approval = await _gate.RequestAsync(request, ct);
-        if (!approval.Approved)
-        {
-            return approval.Expired
-                ? await ExpiredAsync(connection, key, action, ct)
-                : await DeniedAsync(connection, key, action, ct);
-        }
-        var mode = approval.Auto ? "auto" : "manual";
+        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
+        if (denial is not null)
+            return denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
         if (fresh is null)
             return await RefuseAsync(connection, key, action, $"connection '{connection.Id}' no longer exists", ct);
-        if (ConnectionRefusal(fresh, "set", fresh.AllowRedisSet) is { } changed)
+        if (ConnectionRefusal(fresh, RedisMutationOperation.Set, fresh.AllowRedisSet) is { } changed)
             return await RefuseAsync(connection, key, action, changed, ct);
 
         // --- the write: against the row just validated, not the snapshot ---
@@ -165,10 +160,18 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             _redisCache.RemoveKey(fresh.Id, database, key);
             return await UnknownAsync(connection, key, action, "SET", ct);
         }
-        catch (RedisConnectionException ex)
+        catch (RedisConnectionException ex) when (DefinitelyNotSent(ex))
         {
             _logger?.LogWarning(ex, "Redis SET could not reach the server for {Key} on {ConnectionId}", key, fresh.Id);
-            return await FailedAsync(connection, key, action, "the Redis connection failed before the SET was sent", ct);
+            return await FailedAsync(connection, key, action, "the Redis connection could not be established; the SET was not sent", ct);
+        }
+        catch (RedisConnectionException ex)
+        {
+            // The connection broke after the command may have been sent: the
+            // reply is lost, so claiming it did not run would be a guess.
+            _logger?.LogWarning(ex, "Redis SET lost its connection for {Key} on {ConnectionId}; the reply may be lost", key, fresh.Id);
+            _redisCache.RemoveKey(fresh.Id, database, key);
+            return await UnknownAsync(connection, key, action, "SET", ct);
         }
         catch (RedisException ex)
         {
@@ -217,7 +220,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             return await RefuseAsync(connection, key, action, "give exactly one of ttlSeconds or persist", ct);
 
         // --- eligibility of the snapshot the caller holds ---
-        if (ConnectionRefusal(connection, "expire", connection.AllowRedisExpire) is { } refusal)
+        if (ConnectionRefusal(connection, RedisMutationOperation.Expire, connection.AllowRedisExpire) is { } refusal)
             return await RefuseAsync(connection, key, action, refusal, ct);
 
         // --- the deployment is probed before anyone is asked ---
@@ -259,20 +262,15 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             persist,
             reason);
 
-        var approval = await _gate.RequestAsync(request, ct);
-        if (!approval.Approved)
-        {
-            return approval.Expired
-                ? await ExpiredAsync(connection, key, action, ct)
-                : await DeniedAsync(connection, key, action, ct);
-        }
-        var mode = approval.Auto ? "auto" : "manual";
+        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
+        if (denial is not null)
+            return denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
         if (fresh is null)
             return await RefuseAsync(connection, key, action, $"connection '{connection.Id}' no longer exists", ct);
-        if (ConnectionRefusal(fresh, "expire", fresh.AllowRedisExpire) is { } changed)
+        if (ConnectionRefusal(fresh, RedisMutationOperation.Expire, fresh.AllowRedisExpire) is { } changed)
             return await RefuseAsync(connection, key, action, changed, ct);
 
         // --- the command: against the row just validated, not the snapshot ---
@@ -291,10 +289,18 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             _redisCache.RemoveKey(fresh.Id, database, key);
             return await UnknownAsync(connection, key, action, command, ct);
         }
-        catch (RedisConnectionException ex)
+        catch (RedisConnectionException ex) when (DefinitelyNotSent(ex))
         {
             _logger?.LogWarning(ex, "Redis {Command} could not reach the server for {Key} on {ConnectionId}", command, key, fresh.Id);
-            return await FailedAsync(connection, key, action, $"the Redis connection failed before the {command} was sent", ct);
+            return await FailedAsync(connection, key, action, $"the Redis connection could not be established; the {command} was not sent", ct);
+        }
+        catch (RedisConnectionException ex)
+        {
+            // The connection broke after the command may have been sent: the
+            // reply is lost, so claiming it did not run would be a guess.
+            _logger?.LogWarning(ex, "Redis {Command} lost its connection for {Key} on {ConnectionId}; the reply may be lost", command, key, fresh.Id);
+            _redisCache.RemoveKey(fresh.Id, database, key);
+            return await UnknownAsync(connection, key, action, command, ct);
         }
         catch (RedisException ex)
         {
@@ -341,7 +347,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             return await RefuseAsync(connection, key, action, $"key must be at most {MaxKeyBytes} bytes of UTF-8", ct);
 
         // --- eligibility of the snapshot the caller holds ---
-        if (ConnectionRefusal(connection, "delete", connection.AllowRedisDelete) is { } refusal)
+        if (ConnectionRefusal(connection, RedisMutationOperation.Delete, connection.AllowRedisDelete) is { } refusal)
             return await RefuseAsync(connection, key, action, refusal, ct);
 
         // --- a missing key asks nobody: there is nothing to delete ---
@@ -442,20 +448,15 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             Persist: false,
             reason);
 
-        var approval = await _gate.RequestAsync(request, ct);
-        if (!approval.Approved)
-        {
-            return approval.Expired
-                ? await ExpiredAsync(connection, key, action, ct)
-                : await DeniedAsync(connection, key, action, ct);
-        }
-        var mode = approval.Auto ? "auto" : "manual";
+        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
+        if (denial is not null)
+            return denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
         if (fresh is null)
             return await RefuseAsync(connection, key, action, $"connection '{connection.Id}' no longer exists", ct);
-        if (ConnectionRefusal(fresh, "delete", fresh.AllowRedisDelete) is { } changed)
+        if (ConnectionRefusal(fresh, RedisMutationOperation.Delete, fresh.AllowRedisDelete) is { } changed)
             return await RefuseAsync(connection, key, action, changed, ct);
 
         // --- the command: against the row just validated, not the snapshot ---
@@ -472,10 +473,18 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             _redisCache.RemoveKey(fresh.Id, database, key);
             return await UnknownAsync(connection, key, action, "DEL", ct);
         }
-        catch (RedisConnectionException ex)
+        catch (RedisConnectionException ex) when (DefinitelyNotSent(ex))
         {
             _logger?.LogWarning(ex, "Redis DEL could not reach the server for {Key} on {ConnectionId}", key, fresh.Id);
-            return await FailedAsync(connection, key, action, "the Redis connection failed before the DEL was sent", ct);
+            return await FailedAsync(connection, key, action, "the Redis connection could not be established; the DEL was not sent", ct);
+        }
+        catch (RedisConnectionException ex)
+        {
+            // The connection broke after the command may have been sent: the
+            // reply is lost, so claiming it did not run would be a guess.
+            _logger?.LogWarning(ex, "Redis DEL lost its connection for {Key} on {ConnectionId}; the reply may be lost", key, fresh.Id);
+            _redisCache.RemoveKey(fresh.Id, database, key);
+            return await UnknownAsync(connection, key, action, "DEL", ct);
         }
         catch (RedisException ex)
         {
@@ -512,18 +521,45 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
     /// the connection may mutate. Run twice - on the request's snapshot and
     /// again after approval - so it stays a pure function of the row.
     /// </summary>
-    private static string? ConnectionRefusal(DatabaseConnection connection, string operation, bool allowed)
+    private static string? ConnectionRefusal(DatabaseConnection connection, RedisMutationOperation operation, bool allowed)
     {
         if (connection.Provider != DatabaseProvider.Redis)
             return RedisRequirement.NotRedis(connection, "key mutation");
-        if (connection.Environment == DatabaseEnvironment.ReadOnly)
+        if (connection.ReadOnly)
             return "mutations are not allowed on a read-only connection";
         if (!allowed)
-            return $"redis {operation} is not allowed on connection '{connection.Id}': enable the {operation} permission for this connection";
+        {
+            var name = OperationName(operation);
+            return $"redis {name} is not allowed on connection '{connection.Id}': enable the {name} permission for this connection";
+        }
         return null;
     }
 
+    /// <summary>The key mutation a refusal names, so its flag and its message share one spelling.</summary>
+    private enum RedisMutationOperation
+    {
+        Set,
+        Expire,
+        Delete,
+    }
+
+    private static string OperationName(RedisMutationOperation operation) => operation switch
+    {
+        RedisMutationOperation.Set => "set",
+        RedisMutationOperation.Expire => "expire",
+        RedisMutationOperation.Delete => "delete",
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "unknown redis mutation"),
+    };
+
     private static int ByteCount(string text) => Encoding.UTF8.GetByteCount(text);
+
+    /// <summary>
+    /// True only when the connection never existed, so the command could not
+    /// have been sent. Any other connection failure may have happened after
+    /// the send: the reply is lost and the honest answer is <c>unknown</c>.
+    /// </summary>
+    private static bool DefinitelyNotSent(RedisConnectionException ex) =>
+        ex.FailureType == ConnectionFailureType.UnableToConnect;
 
     /// <summary>
     /// The delete approval card's preview: what the key holds, how long it
@@ -572,6 +608,30 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
         }
 
         return text[..chars] + "…";
+    }
+
+    /// <summary>
+    /// Ask the gate and map its answer once for every mutation: a denied or
+    /// expired request becomes the refusal result, an approved one the
+    /// approval mode (<c>auto</c> for a standing grant, <c>manual</c> for a
+    /// click). The request stays with its operation - a set carries a value
+    /// preview, a delete its card, an expire its TTL.
+    /// </summary>
+    private async Task<(RedisMutationResult? Denial, string? Mode)> RequestApprovalAsync(
+        RedisApprovalRequest request,
+        DatabaseConnection connection,
+        string action,
+        CancellationToken ct)
+    {
+        var approval = await _gate.RequestAsync(request, ct);
+        if (!approval.Approved)
+        {
+            return (approval.Expired
+                ? await ExpiredAsync(connection, request.Key, action, ct)
+                : await DeniedAsync(connection, request.Key, action, ct), null);
+        }
+
+        return (null, approval.Auto ? "auto" : "manual");
     }
 
     private Task<RedisMutationResult> RefuseAsync(

@@ -22,7 +22,8 @@ public sealed class RedisKeyMutationServiceTests
         bool allowSet = true,
         bool allowExpire = false,
         bool allowDelete = false,
-        DatabaseProvider provider = DatabaseProvider.Redis) =>
+        DatabaseProvider provider = DatabaseProvider.Redis,
+        bool readOnly = false) =>
         new(
             Id: "c1",
             Name: "cache",
@@ -35,7 +36,8 @@ public sealed class RedisKeyMutationServiceTests
             LastConnectedAt: null,
             AllowRedisSet: allowSet,
             AllowRedisExpire: allowExpire,
-            AllowRedisDelete: allowDelete);
+            AllowRedisDelete: allowDelete,
+            ReadOnly: readOnly);
 
     private static RedisDatabaseIndex Database0()
     {
@@ -139,7 +141,7 @@ public sealed class RedisKeyMutationServiceTests
     [Fact]
     public async Task Set_Refuses_ReadOnly_Connection()
     {
-        var harness = NewHarness(Connection(environment: DatabaseEnvironment.ReadOnly));
+        var harness = NewHarness(Connection(readOnly: true));
 
         var result = await harness.Service.SetAsync(
             harness.Connection, Database0(), "k", "v", null, "debug");
@@ -160,7 +162,9 @@ public sealed class RedisKeyMutationServiceTests
             harness.Connection, Database0(), "k", "v", null, "debug");
 
         Assert.Equal(RedisMutationStatus.Refused, result.Status);
-        Assert.Contains("not allowed", result.Message);
+        Assert.Equal(
+            "redis set is not allowed on connection 'c1': enable the set permission for this connection",
+            result.Message);
         Assert.Empty(harness.Runner.Sets);
         Assert.Empty(harness.Gate.Requests);
     }
@@ -243,6 +247,19 @@ public sealed class RedisKeyMutationServiceTests
     }
 
     [Fact]
+    public async Task Set_Auto_Approval_Is_Reported_As_Auto()
+    {
+        var harness = NewHarness();
+        harness.Gate.Outcome = new RedisApprovalOutcome(Approved: true, Auto: true, Expired: false);
+
+        var result = await harness.Service.SetAsync(
+            harness.Connection, Database0(), "k", "v", null, "debug");
+
+        Assert.Equal(RedisMutationStatus.Executed, result.Status);
+        Assert.Equal("auto", result.Approval);
+    }
+
+    [Fact]
     public async Task Set_Flag_Turned_Off_During_Approval_Refuses_And_Never_Writes()
     {
         var harness = NewHarness(
@@ -290,6 +307,28 @@ public sealed class RedisKeyMutationServiceTests
             harness.Connection, Database0(), "k", "v", null, "debug");
 
         Assert.Equal(RedisMutationStatus.Failed, result.Status);
+    }
+
+    [Fact]
+    public async Task Set_Connection_Breaks_After_Send_Returns_Unknown()
+    {
+        var harness = NewHarness();
+        // A socket failure can happen after the command was written: the
+        // reply is lost, so the service must not claim nothing ran.
+        harness.Runner.SetError = new RedisConnectionException(
+            ConnectionFailureType.SocketFailure,
+            CommandFlags.None,
+            "socket broke",
+            new Exception("reset"),
+            CommandStatus.Unknown);
+
+        var result = await harness.Service.SetAsync(
+            harness.Connection, Database0(), "k", "v", null, "debug");
+
+        Assert.Equal(RedisMutationStatus.Unknown, result.Status);
+        Assert.Contains("redis_inspect", result.Message);
+        // The write may have landed: the cached inspection is evicted.
+        Assert.Equal(["k"], harness.Cache.RemovedKeys);
     }
 
     // --- audit ----------------------------------------------------------------
@@ -418,6 +457,51 @@ public sealed class RedisKeyMutationServiceTests
 
         Assert.Equal(RedisMutationStatus.Executed, result.Status);
         Assert.False(result.Applied);
+    }
+
+    [Fact]
+    public async Task Expire_Refuses_When_Expire_Flag_Off()
+    {
+        var harness = NewHarness();
+
+        var result = await harness.Service.ExpireAsync(
+            harness.Connection, Database0(), "k", 60, persist: false, "trim a stale key");
+
+        Assert.Equal(RedisMutationStatus.Refused, result.Status);
+        Assert.Equal(
+            "redis expire is not allowed on connection 'c1': enable the expire permission for this connection",
+            result.Message);
+        Assert.Empty(harness.Runner.Expires);
+        Assert.Empty(harness.Gate.Requests);
+    }
+
+    [Fact]
+    public async Task Expire_Denied_Never_Expires()
+    {
+        var harness = NewExpireHarness();
+        harness.Gate.Outcome = new RedisApprovalOutcome(Approved: false, Auto: false, Expired: false);
+
+        var result = await harness.Service.ExpireAsync(
+            harness.Connection, Database0(), "k", 60, persist: false, "trim a stale key");
+
+        Assert.Equal(RedisMutationStatus.Denied, result.Status);
+        Assert.Empty(harness.Runner.Expires);
+        Assert.Empty(harness.Runner.Persists);
+        Assert.Empty(harness.Cache.RemovedKeys);
+        Assert.Equal(AuditOutcome.Denied, Assert.Single(harness.Audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task Expire_Expired_Returns_Expired()
+    {
+        var harness = NewExpireHarness();
+        harness.Gate.Outcome = new RedisApprovalOutcome(Approved: false, Auto: false, Expired: true);
+
+        var result = await harness.Service.ExpireAsync(
+            harness.Connection, Database0(), "k", 60, persist: false, "trim a stale key");
+
+        Assert.Equal(RedisMutationStatus.Expired, result.Status);
+        Assert.Empty(harness.Runner.Expires);
     }
 
     [Fact]
@@ -557,7 +641,9 @@ public sealed class RedisKeyMutationServiceTests
             harness.Connection, Database0(), "k", "drop a stale key");
 
         Assert.Equal(RedisMutationStatus.Refused, result.Status);
-        Assert.Contains("not allowed", result.Message);
+        Assert.Equal(
+            "redis delete is not allowed on connection 'c1': enable the delete permission for this connection",
+            result.Message);
         Assert.Empty(harness.Gate.Requests);
         Assert.Empty(harness.Runner.Deletes);
     }
@@ -583,6 +669,35 @@ public sealed class RedisKeyMutationServiceTests
         Assert.True(System.Text.Encoding.UTF8.GetByteCount(request.ValuePreview!) <= 1024);
         Assert.EndsWith("…", request.ValuePreview);
         Assert.False(char.IsHighSurrogate(request.ValuePreview![^2]));
+    }
+
+    [Fact]
+    public async Task Delete_Denied_Never_Deletes()
+    {
+        var harness = NewDeleteHarness();
+        harness.Runner.Type = RedisType.String;
+        harness.Gate.Outcome = new RedisApprovalOutcome(Approved: false, Auto: false, Expired: false);
+
+        var result = await harness.Service.DeleteAsync(
+            harness.Connection, Database0(), "k", "drop a stale key");
+
+        Assert.Equal(RedisMutationStatus.Denied, result.Status);
+        Assert.Empty(harness.Runner.Deletes);
+        Assert.Empty(harness.Cache.RemovedKeys);
+    }
+
+    [Fact]
+    public async Task Delete_Expired_Returns_Expired()
+    {
+        var harness = NewDeleteHarness();
+        harness.Runner.Type = RedisType.String;
+        harness.Gate.Outcome = new RedisApprovalOutcome(Approved: false, Auto: false, Expired: true);
+
+        var result = await harness.Service.DeleteAsync(
+            harness.Connection, Database0(), "k", "drop a stale key");
+
+        Assert.Equal(RedisMutationStatus.Expired, result.Status);
+        Assert.Empty(harness.Runner.Deletes);
     }
 
     [Fact]
