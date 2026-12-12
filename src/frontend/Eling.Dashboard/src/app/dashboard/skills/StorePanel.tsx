@@ -56,10 +56,7 @@ export function StoreRepositoriesPanel() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [keyDraft, setKeyDraft] = useState("")
   const [urlDraft, setUrlDraft] = useState("")
-  // Once the user edits the key by hand, the URL no longer overwrites it.
-  const [keyEdited, setKeyEdited] = useState(false)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [editUrl, setEditUrl] = useState("")
 
@@ -104,8 +101,10 @@ export function StoreRepositoriesPanel() {
   }, [load])
 
   const addRepository = useCallback(async () => {
-    const key = keyDraft.trim()
     const url = urlDraft.trim()
+    // The key is never typed: it is derived from the URL, so two repositories
+    // with the same last segment but different hosts stay distinct.
+    const key = deriveRepositoryKey(url)
     if (!key || !url) {
       return
     }
@@ -117,16 +116,14 @@ export function StoreRepositoriesPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, url }),
       })
-      setKeyDraft("")
       setUrlDraft("")
-      setKeyEdited(false)
       await load()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed to add the repository.")
     } finally {
       setBusy(false)
     }
-  }, [keyDraft, urlDraft, load])
+  }, [urlDraft, load])
 
   const toggleRepository = useCallback(
     async (repository: SkillStoreRepository) => {
@@ -235,47 +232,29 @@ export function StoreRepositoriesPanel() {
       </div>
 
       <div className="mt-2 flex flex-col gap-1.5">
-        <Input
-          aria-label="Repository key"
-          placeholder={urlDraft.trim() ? "auto from URL" : "key (e.g. official)"}
-          value={keyDraft}
-          onChange={(e) => {
-            setKeyEdited(true)
-            setKeyDraft(e.target.value)
-          }}
-          className="h-8 w-full text-xs"
-        />
         <div className="flex items-center gap-1.5">
           <Input
             aria-label="Repository URL"
             placeholder="https://github.com/org/skills.git"
             value={urlDraft}
-            onChange={(e) => {
-              const value = e.target.value
-              setUrlDraft(value)
-              if (!keyEdited) {
-                setKeyDraft(deriveRepositoryKey(value))
-              }
-            }}
+            onChange={(e) => setUrlDraft(e.target.value)}
             className="h-8 min-w-0 flex-1 text-xs"
           />
           <Button
             size="sm"
             variant="outline"
             onClick={() => void addRepository()}
-            disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
+            disabled={busy || !urlDraft.trim()}
           >
             <Plus className="size-4" />
             Add repository
           </Button>
         </div>
-      </div>
-      {!keyEdited && (
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          The key is generated from the repository URL (github.com/org/anti-slop →
-          github-com-org-anti-slop) — edit it to override.
+        <p className="text-[11px] text-muted-foreground">
+          The repository key is generated from this URL (github.com/org/anti-slop →
+          github-com-org-anti-slop).
         </p>
-      )}
+      </div>
 
       {loading ? (
         <p className="mt-2 text-xs text-muted-foreground">Loading repositories…</p>

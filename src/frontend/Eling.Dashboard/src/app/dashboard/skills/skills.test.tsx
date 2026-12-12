@@ -496,7 +496,6 @@ describe("SkillsList", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
     await screen.findByText(/no repositories configured/i)
 
-    fireEvent.change(screen.getByLabelText("Repository key"), { target: { value: "official" } })
     fireEvent.change(screen.getByLabelText("Repository URL"), {
       target: { value: "https://example.com/skills.git" },
     })
@@ -504,7 +503,10 @@ describe("SkillsList", () => {
 
     await waitFor(() =>
       expect(state.storeWrites).toEqual([
-        { method: "POST", body: { key: "official", url: "https://example.com/skills.git" } },
+        {
+          method: "POST",
+          body: { key: "example-com-skills", url: "https://example.com/skills.git" },
+        },
       ]),
     )
   })
@@ -552,20 +554,20 @@ describe("SkillsList", () => {
     )
   })
 
-  it("fills the repository key from the URL", async () => {
+  it("derives the repository key from the URL", async () => {
     render(<SkillsList />)
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
-    fireEvent.change(await screen.findByLabelText("Repository URL"), {
+    // No key field at all: the user only pastes the URL.
+    expect(await screen.findByLabelText("Repository URL")).toBeTruthy()
+    expect(screen.queryByLabelText("Repository key")).toBeNull()
+    expect(screen.getByText(/the repository key is generated from this url/i)).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
       target: { value: "https://github.com/miqdadbadjuber/anti-slop.git" },
     })
-
-    expect((screen.getByLabelText("Repository key") as HTMLInputElement).value).toBe(
-      "github-com-miqdadbadjuber-anti-slop",
-    )
-    expect(screen.getByText(/the key is generated from the repository url/i)).toBeTruthy()
-
     fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
+
     await waitFor(() =>
       expect(state.storeWrites).toContainEqual({
         method: "POST",
