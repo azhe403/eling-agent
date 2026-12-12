@@ -532,6 +532,34 @@ describe("SkillsList", () => {
     await waitFor(() => expect(state.storeWrites).toContainEqual({ method: "DELETE", body: null }))
   })
 
+  it("summarizes the installed store list as up to date or with pending updates", async () => {
+    state.installed = [
+      {
+        name: "demo-skill",
+        repoKey: "official",
+        installedCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        currentCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        updateAvailable: false,
+      },
+    ]
+
+    const { unmount } = render(<SkillsList />)
+    expect(await screen.findByText("all up to date")).toBeTruthy()
+    unmount()
+
+    state.installed = [
+      {
+        name: "demo-skill",
+        repoKey: "official",
+        installedCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        currentCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        updateAvailable: true,
+      },
+    ]
+    render(<SkillsList />)
+    expect(await screen.findByText("1 update available")).toBeTruthy()
+  })
+
   it("toggles auto sync on a store repository", async () => {
     state.storeRepositories = [
       { key: "official", url: "https://example.com/skills.git", enabled: true, autoSync: false },

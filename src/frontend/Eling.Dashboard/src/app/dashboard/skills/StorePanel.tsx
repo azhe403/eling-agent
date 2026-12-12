@@ -439,11 +439,25 @@ export function StoreInstalledPanel() {
     [load],
   )
 
+  const updateCount = installed.filter((item) => item.updateAvailable).length
+  // Pending updates first: the tab is where you look for them, but every
+  // installed skill stays listed so it can still be uninstalled.
+  const ordered = [...installed].sort(
+    (a, b) => Number(b.updateAvailable) - Number(a.updateAvailable),
+  )
+
   return (
     <section className="rounded-xl border bg-card p-4" aria-label="Store updates">
-      <div className="flex items-center gap-2 text-sm font-medium">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
         <RefreshCcw className="size-4" />
         Installed from the store
+        {installed.length > 0 && (
+          <span className="text-[11px] font-normal text-muted-foreground">
+            {updateCount > 0
+              ? `${updateCount} update${updateCount === 1 ? "" : "s"} available`
+              : "all up to date"}
+          </span>
+        )}
       </div>
 
       {loading ? (
@@ -454,7 +468,7 @@ export function StoreInstalledPanel() {
         </p>
       ) : (
         <ul className="mt-2 grid gap-1.5">
-          {installed.map((item) => (
+          {ordered.map((item) => (
             <li
               key={item.name}
               className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs"
