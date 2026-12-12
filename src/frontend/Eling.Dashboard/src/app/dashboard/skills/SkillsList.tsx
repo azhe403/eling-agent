@@ -822,6 +822,7 @@ export function SkillsList() {
                     onDelete={(s) => setDeleteTarget(s)}
                     onAdopt={(s) => setAdoptTarget(s)}
                     onInstall={(s) => void handleInstall(s)}
+                    showProvenance={view !== "store"}
                   />
                 ))}
               </div>

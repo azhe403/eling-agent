@@ -16,6 +16,12 @@ export type SkillCardProps = {
   onAdopt?: (skill: SkillListItem) => void
   /** Quick action for store-sourced skills: install a copy into the catalog. */
   onInstall?: (skill: SkillListItem) => void
+  /**
+   * Origin and source badges. Off in views where they carry no information
+   * (the Store view: every row is external and from the store, and the name
+   * already contains the repository key).
+   */
+  showProvenance?: boolean
 }
 
 export function originBadgeClass(origin: string): string {
@@ -24,7 +30,16 @@ export function originBadgeClass(origin: string): string {
     : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
 }
 
-export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAdopt, onInstall }: SkillCardProps) {
+export function SkillCard({
+  skill,
+  selected,
+  trashMode,
+  onSelect,
+  onDelete,
+  onAdopt,
+  onInstall,
+  showProvenance = true,
+}: SkillCardProps) {
   return (
     <button
       type="button"
@@ -40,18 +55,22 @@ export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAd
       {/* Top row: origin badge + actions */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span
-            className={`rounded-md px-2 py-0.5 font-medium ${originBadgeClass(skill.origin)}`}
-          >
-            {skill.origin}
-          </span>
-          {skill.source && (
-            <span
-              className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
-              title={`Sourced from ${skill.source.upstream}`}
-            >
-              {skill.source.upstream}
-            </span>
+          {showProvenance && (
+            <>
+              <span
+                className={`rounded-md px-2 py-0.5 font-medium ${originBadgeClass(skill.origin)}`}
+              >
+                {skill.origin}
+              </span>
+              {skill.source && (
+                <span
+                  className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
+                  title={`Sourced from ${skill.source.upstream}`}
+                >
+                  {skill.source.upstream}
+                </span>
+              )}
+            </>
           )}
           {trashMode && (
             <span

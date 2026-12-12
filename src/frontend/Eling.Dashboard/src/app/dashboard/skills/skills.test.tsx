@@ -649,4 +649,19 @@ describe("SkillsList", () => {
 
     expect(screen.getByText("opencode")).toBeTruthy()
   })
+
+  it("hides provenance badges when the view makes them redundant", () => {
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:official", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        showProvenance={false}
+      />,
+    )
+
+    expect(screen.queryByText("external")).toBeNull()
+    expect(screen.queryByText("store:official")).toBeNull()
+  })
 })
