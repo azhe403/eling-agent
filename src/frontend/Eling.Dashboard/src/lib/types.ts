@@ -82,6 +82,7 @@ export type SkillStoreRepository = {
   ref?: string | null
   pathFilter?: string | null
   enabled: boolean
+  autoSync?: boolean
 }
 
 export type SkillRelatedRef = {

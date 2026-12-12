@@ -1,6 +1,6 @@
 "use client"
 
-import { PackageCheck, Trash2 } from "lucide-react"
+import { Download, PackageCheck, Trash2 } from "lucide-react"
 
 import { utcToLocal } from "@/lib/date-utils"
 import type { SkillListItem } from "@/lib/types"
@@ -14,6 +14,8 @@ export type SkillCardProps = {
   onDelete?: (skill: SkillListItem) => void
   /** Quick action shown for external skills only; opens the adopt confirm dialog. */
   onAdopt?: (skill: SkillListItem) => void
+  /** Quick action for store-sourced skills: install a copy into the catalog. */
+  onInstall?: (skill: SkillListItem) => void
 }
 
 export function originBadgeClass(origin: string): string {
@@ -22,7 +24,7 @@ export function originBadgeClass(origin: string): string {
     : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
 }
 
-export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAdopt }: SkillCardProps) {
+export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAdopt, onInstall }: SkillCardProps) {
   return (
     <button
       type="button"
@@ -62,7 +64,29 @@ export function SkillCard({ skill, selected, trashMode, onSelect, onDelete, onAd
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {!trashMode && onAdopt && skill.origin === "external" && (
+          {!trashMode && onInstall && skill.source?.upstream?.startsWith("store:") && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label={`Install ${skill.name}`}
+              title="Install into the catalog (stays externally owned)"
+              onClick={(e) => {
+                e.stopPropagation()
+                onInstall(skill)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onInstall(skill)
+                }
+              }}
+              className="rounded-md bg-emerald-500/10 p-2 text-emerald-600 transition-colors hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-emerald-400"
+            >
+              <Download className="size-5" />
+            </span>
+          )}
+          {!trashMode && onAdopt && skill.origin === "external" && !skill.source?.upstream?.startsWith("store:") && (
             <span
               role="button"
               tabIndex={0}

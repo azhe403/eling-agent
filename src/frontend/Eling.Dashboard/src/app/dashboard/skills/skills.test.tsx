@@ -83,8 +83,16 @@ const externalDetail = {
 }
 
 const state = {
+  listUrls: [] as string[],
   storeWrites: [] as Array<{ method: string; body: Record<string, unknown> | null }>,
-  storeRepositories: [] as Array<{ key: string; url: string; enabled: boolean }>,
+  storeRepositories: [] as Array<{ key: string; url: string; enabled: boolean; autoSync?: boolean }>,
+  installed: [] as Array<{
+    name: string
+    repoKey: string
+    installedCommit: string
+    currentCommit: string | null
+    updateAvailable: boolean
+  }>,
   trashed: new Set<string>(),
   adopted: new Set<string>(),
   putBodies: [] as Array<Record<string, unknown>>,
@@ -125,8 +133,10 @@ beforeEach(() => {
   // saved position > default). Tests must not leak a previously selected
   // skill into the next mount.
   localStorage.clear()
+  state.listUrls = []
   state.storeWrites = []
   state.storeRepositories = []
+  state.installed = []
   state.trashed = new Set()
   state.adopted = new Set()
   state.putBodies = []
@@ -192,6 +202,14 @@ beforeEach(() => {
         return env({ trashed: true })
       }
 
+      if (url.includes("/api/skills/store/installed")) {
+        if (method === "POST" || method === "DELETE") {
+          state.storeWrites.push({ method, body: null })
+          return method === "DELETE" ? new Response(null, { status: 204 }) : env({})
+        }
+        return env(state.installed)
+      }
+
       if (url.includes("/api/skills/store/repositories")) {
         if (method === "POST") {
           state.storeWrites.push({
@@ -200,9 +218,16 @@ beforeEach(() => {
           })
           return env({ key: "official", url: "https://example.com/skills.git", enabled: true })
         }
-        if (method === "PUT" || method === "DELETE") {
+        if (method === "PUT") {
+          state.storeWrites.push({
+            method,
+            body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+          })
+          return env({})
+        }
+        if (method === "DELETE") {
           state.storeWrites.push({ method, body: null })
-          return method === "DELETE" ? new Response(null, { status: 204 }) : env({})
+          return new Response(null, { status: 204 })
         }
         return env(state.storeRepositories)
       }
@@ -211,6 +236,7 @@ beforeEach(() => {
       }
 
       if (method === "GET" && url.includes("/api/skills")) {
+        state.listUrls.push(url)
         const parsed = new URL(url, "http://localhost")
         const originParam = parsed.searchParams.get("origin")
         const includeTrashed = parsed.searchParams.get("includeTrashed") === "true"
@@ -401,13 +427,22 @@ describe("SkillsList", () => {
 
   it("renders the skill store section", async () => {
     render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
 
     expect(await screen.findByText("Skill store")).toBeTruthy()
     expect(await screen.findByText(/no repositories configured/i)).toBeTruthy()
   })
 
+  it("the Store view asks for store-sourced skills only", async () => {
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Store" }))
+
+    await waitFor(() => expect(state.listUrls.some((u) => u.includes("source=store"))).toBe(true))
+  })
+
   it("adds a store repository from the panel", async () => {
     render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
     await screen.findByText(/no repositories configured/i)
 
     fireEvent.change(screen.getByLabelText("Repository key"), { target: { value: "official" } })
@@ -421,6 +456,65 @@ describe("SkillsList", () => {
         { method: "POST", body: { key: "official", url: "https://example.com/skills.git" } },
       ]),
     )
+  })
+
+  it("updates and uninstalls an installed store skill", async () => {
+    state.installed = [
+      {
+        name: "demo-skill",
+        repoKey: "official",
+        installedCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        currentCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        updateAvailable: true,
+      },
+    ]
+
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Updates" }))
+
+    fireEvent.click(await screen.findByRole("button", { name: /update demo-skill/i }))
+    await waitFor(() => expect(state.storeWrites).toContainEqual({ method: "POST", body: null }))
+
+    fireEvent.click(screen.getByRole("button", { name: /uninstall demo-skill/i }))
+    await waitFor(() => expect(state.storeWrites).toContainEqual({ method: "DELETE", body: null }))
+  })
+
+  it("toggles auto sync on a store repository", async () => {
+    state.storeRepositories = [
+      { key: "official", url: "https://example.com/skills.git", enabled: true, autoSync: false },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+
+    fireEvent.click(await screen.findByRole("button", { name: /toggle auto sync for official/i }))
+
+    await waitFor(() =>
+      expect(state.storeWrites).toContainEqual({
+        method: "PUT",
+        body: {
+          key: "official",
+          url: "https://example.com/skills.git",
+          enabled: true,
+          autoSync: true,
+        },
+      }),
+    )
+  })
+
+  it("offers install on a store-sourced card", () => {
+    const onInstall = vi.fn()
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:official", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        onInstall={onInstall}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /install fixture-external-skill/i }))
+    expect(onInstall).toHaveBeenCalledTimes(1)
   })
 
   it("shows the source badge for a sourced external skill", () => {

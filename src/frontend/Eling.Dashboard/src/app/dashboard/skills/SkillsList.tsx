@@ -48,10 +48,20 @@ import type {
 
 import { SkillCard } from "./SkillCard"
 import { SkillDetailPanel } from "./SkillDetailPanel"
-import { StorePanel } from "./StorePanel"
+import { StoreInstalledPanel, StoreRepositoriesPanel } from "./StorePanel"
 
 const ORIGINS = ["all", "eling", "external"] as const
 type OriginFilter = (typeof ORIGINS)[number]
+
+const VIEWS = ["local", "store", "updates", "repositories"] as const
+type ViewFilter = (typeof VIEWS)[number]
+
+const VIEW_LABELS: Record<ViewFilter, string> = {
+  local: "Local",
+  store: "Store",
+  updates: "Updates",
+  repositories: "Repositories",
+}
 
 /** One folder the catalog scan could not index (REST rescan payload). */
 type SkillRescanFailure = { path: string; reason: string }
@@ -91,6 +101,12 @@ export function SkillsList() {
     defaultValue: "all",
     allowed: ORIGINS,
   })
+  const [view, setView] = usePersistedState<ViewFilter>({
+    page: "skills",
+    param: "view",
+    defaultValue: "local",
+    allowed: VIEWS,
+  })
   const [sort, setSort] = usePersistedState<"name" | "updated">({
     page: "skills",
     param: "sort",
@@ -121,6 +137,7 @@ export function SkillsList() {
   })
   useResumePageParams("skills", [
     { param: "q", defaultValue: "" },
+    { param: "view", defaultValue: "local" },
     { param: "origin", defaultValue: "all" },
     { param: "sort", defaultValue: "name" },
     { param: "trash", defaultValue: "0" },
@@ -181,6 +198,7 @@ export function SkillsList() {
       if (query.trim()) params.set("q", query.trim())
       if (tag) params.set("tag", tag)
       if (origin !== "all") params.set("origin", origin)
+      if (view === "store") params.set("source", "store")
       if (trashMode) params.set("includeTrashed", "true")
       // The list shows everything that matches: /api/skills caps pageSize at
       // 100, so fetch every page until the backend's `matching` is reached.
@@ -220,7 +238,7 @@ export function SkillsList() {
     } finally {
       setLoading(false)
     }
-  }, [query, origin, tag, trashMode, sort])
+  }, [query, origin, tag, trashMode, sort, view])
 
   // Every revalidation goes through one local async runner (the Memories page
   // pattern): the effect body itself touches no setState synchronously.
@@ -401,6 +419,19 @@ export function SkillsList() {
     }
   }, [adoptTarget, load])
 
+  const handleInstall = useCallback(
+    async (target: SkillListItem) => {
+      try {
+        await apiFetch<Skill>(`/api/skills/${encodeURIComponent(target.id)}/install`, { method: "POST" })
+        setNotice(`"${target.name}" was installed from the store.`)
+        await load()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Install failed")
+      }
+    },
+    [load],
+  )
+
   const handleRescan = useCallback(async () => {
     setRescanning(true)
     setError(null)
@@ -564,8 +595,37 @@ export function SkillsList() {
             </div>
           )}
 
-          {/* Toolbar: search + origin filter + trash toggle */}
-          <div className="sticky top-0 z-10 flex flex-col gap-2 bg-background pb-2 pt-4">
+          {/* View switcher: the local catalog, the store, its updates and its repositories. */}
+          <div
+            className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1"
+            role="group"
+            aria-label="Skills view"
+          >
+            {VIEWS.map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                aria-pressed={view === v}
+                className={
+                  view === v
+                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
+                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                }
+              >
+                {VIEW_LABELS[v]}
+              </button>
+            ))}
+          </div>
+
+          {/* Toolbar: search + origin filter + trash toggle. It belongs to the
+              list views only - the store panels have their own controls. */}
+          <div
+            className={
+              view === "updates" || view === "repositories"
+                ? "hidden"
+                : "sticky top-0 z-10 flex flex-col gap-2 bg-background pb-2 pt-4"
+            }
+          >
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 placeholder="Search name, description or body..."
@@ -678,9 +738,10 @@ export function SkillsList() {
             )}
           </div>
 
-          <StorePanel />
+          {view === "updates" && <StoreInstalledPanel />}
+          {view === "repositories" && <StoreRepositoriesPanel />}
 
-          <div className="relative min-w-0">
+          <div className={view === "updates" || view === "repositories" ? "hidden" : "relative min-w-0"}>
             <LoadingBar loading={loading} />
             {skills.length === 0 && !loading ? (
               <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground">
@@ -702,6 +763,7 @@ export function SkillsList() {
                     onSelect={handleSelect}
                     onDelete={(s) => setDeleteTarget(s)}
                     onAdopt={(s) => setAdoptTarget(s)}
+                    onInstall={(s) => void handleInstall(s)}
                   />
                 ))}
               </div>
