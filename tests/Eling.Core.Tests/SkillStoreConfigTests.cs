@@ -77,6 +77,7 @@ public sealed class SkillStoreConfigTests : IDisposable
 
         var source = Assert.Single(provider.GetSources());
         Assert.Equal("store-official", source.Key);
+        Assert.Equal("store:official", source.Upstream);
         Assert.Equal(store.ResolveCachePath("official"), source.RootPath);
     }
 

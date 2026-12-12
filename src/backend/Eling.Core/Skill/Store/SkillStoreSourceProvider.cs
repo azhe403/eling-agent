@@ -29,7 +29,9 @@ public sealed class SkillStoreSourceProvider : ISkillSourceProvider
             var cache = _skillStoreConfig.ResolveCachePath(repository.Key);
             if (Directory.Exists(cache))
             {
-                sources.Add(new SkillSourceDescriptor($"store-{repository.Key}", cache));
+                // The key names the row (store-official); the upstream is the
+                // identity every consumer checks (store:official).
+                sources.Add(new SkillSourceDescriptor($"store-{repository.Key}", cache, $"store:{repository.Key}"));
             }
         }
 

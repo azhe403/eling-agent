@@ -179,8 +179,19 @@ public sealed class SkillService : ISkillService
             }
         }
 
-        // External: the file is not ours to parse — serve the index mirror
-        // while the folder still exists; a vanished folder reads as absent.
+        // External: the file is not ours to parse - serve the index mirror
+        // while the file still exists at its resolved location. A sourced row
+        // lives outside the catalog, so the catalog check only applies to
+        // unsourced external rows.
+        if (row.Source is { Upstream.Length: > 0 })
+        {
+            var paths = await _index.ListPathsAsync();
+            var absolute = paths.TryGetValue(name, out var pathInfo)
+                ? SkillPathResolver.Resolve(pathInfo.SourceUpstream, pathInfo.SourceRoot, pathInfo.BodyPath)
+                : null;
+            return absolute is not null && File.Exists(absolute) ? row : null;
+        }
+
         return await _storage.ExistsAsync(name) ? row : null;
     }
 
@@ -488,7 +499,8 @@ public sealed class SkillService : ISkillService
 
         var row = await _index.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
-        if (row.Source is not { Upstream: var upstream } || !upstream.StartsWith("store:", StringComparison.Ordinal))
+        if (row.Source is not { Upstream: { Length: > 0 } upstream }
+            || !upstream.StartsWith("store:", StringComparison.Ordinal))
         {
             throw new SkillValidationException(
                 $"Skill '{name}' does not come from the skill store; only store skills can be installed.");

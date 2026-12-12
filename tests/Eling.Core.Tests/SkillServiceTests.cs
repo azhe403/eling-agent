@@ -156,6 +156,38 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetByName_serves_a_sourced_skill_from_its_root()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        var folder = Path.Combine(agentRoot, "helper");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(
+            Path.Combine(folder, "SKILL.md"),
+            "---\nname: helper\ndescription: supplied elsewhere\n---\n# helper\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill("helper", "supplied elsewhere", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            agentRoot);
+
+        var direct = await index.GetByNameAsync("helper");
+        Assert.NotNull(direct);
+        Assert.Equal("opencode", direct!.Source?.Upstream);
+        Assert.Equal(SkillOrigin.External, direct.Origin);
+
+        var paths = await index.ListPathsAsync();
+        var resolved = SkillPathResolver.Resolve(
+            paths["helper"].SourceUpstream, paths["helper"].SourceRoot, paths["helper"].BodyPath);
+        Assert.True(File.Exists(resolved), $"resolved={resolved}, root={paths["helper"].SourceRoot}");
+
+        var service = NewService(index);
+
+        var fetched = await service.GetByNameAsync("helper");
+        Assert.NotNull(fetched);
+        Assert.Equal("opencode", fetched!.Source?.Upstream);
+    }
+
+    [Fact]
     public async Task Delete_refuses_sourced_external_skills()
     {
         var index = new SqliteSkillIndex(_dbPath);

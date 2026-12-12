@@ -330,6 +330,45 @@ public sealed class SkillCatalogScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task Source_upstream_override_is_stored_on_the_row()
+    {
+        var agentRoot = Path.Combine(_root, "agent-skills");
+        Directory.CreateDirectory(Path.Combine(agentRoot, "helper"));
+        await File.WriteAllTextAsync(Path.Combine(agentRoot, "helper", "SKILL.md"), ExternalDoc("helper"));
+
+        var index = NewIndex();
+        var scanner = new SkillCatalogScanner(
+            index, new FixedSources(new SkillSourceDescriptor("store-official", agentRoot, "store:official")));
+        await scanner.ScanAsync();
+
+        Assert.Equal("store:official", (await index.GetByNameAsync("helper"))!.Source!.Upstream);
+    }
+
+    [Fact]
+    public async Task Two_roots_with_the_same_folder_name_stay_distinct_across_rescans()
+    {
+        var rootA = Path.Combine(_root, "agent-a");
+        var rootB = Path.Combine(_root, "agent-b");
+        foreach (var root in new[] { rootA, rootB })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "collide"));
+            await File.WriteAllTextAsync(Path.Combine(root, "collide", "SKILL.md"), ExternalDoc("collide"));
+        }
+
+        var index = NewIndex();
+        var scanner = new SkillCatalogScanner(
+            index,
+            new FixedSources(
+                new SkillSourceDescriptor("opencode", rootA),
+                new SkillSourceDescriptor("claude", rootB)));
+        await scanner.ScanAsync();
+        await scanner.ScanAsync();
+
+        Assert.NotNull(await index.GetByNameAsync("collide"));
+        Assert.NotNull(await index.GetByNameAsync("collide-claude"));
+    }
+
+    [Fact]
     public async Task Absent_source_root_does_not_remove_indexed_rows()
     {
         var agentRoot = Path.Combine(_root, "agent-skills");

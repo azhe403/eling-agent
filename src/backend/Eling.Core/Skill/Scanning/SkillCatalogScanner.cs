@@ -99,15 +99,17 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
             claimed.Add(row.Name);
         }
 
-        // Existing sourced rows keyed by stored body path, so a rescan reuses
-        // the namespaced name a row already has instead of adding a suffix on
-        // every scan.
+        // Existing sourced rows keyed by root + stored body path, so a rescan
+        // reuses the namespaced name a row already has instead of adding a
+        // suffix on every scan - and two roots with the same relative path
+        // never reuse each other's name.
         var existingByBodyPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var catalogRootForKey = Path.GetFullPath(CatalogRoot);
         foreach (var pair in await _index.ListPathsAsync())
         {
             if (!string.IsNullOrEmpty(pair.Value.SourceUpstream))
             {
-                existingByBodyPath[pair.Value.BodyPath] = pair.Key;
+                existingByBodyPath[SourcePathKey(pair.Value.SourceRoot ?? catalogRootForKey, pair.Value.BodyPath)] = pair.Key;
             }
         }
 
@@ -146,7 +148,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 }
 
                 var relativeBodyPath = $"{relPrefix}{folderName}/SKILL.md";
-                existingByBodyPath.TryGetValue(relativeBodyPath, out var existingName);
+                existingByBodyPath.TryGetValue(SourcePathKey(root.RootPath, relativeBodyPath), out var existingName);
 
                 // The display name is the name the index and the UI use. For
                 // kebab-valid folders it starts as the folder name; a sourced
@@ -213,7 +215,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         byName,
                         elingOccupied,
                         parseError: null,
-                        source: new SkillSource(root.Key!, true),
+                        source: new SkillSource(root.Upstream ?? root.Key!, true),
                         allowElingIdentity: true);
                     switch (foreign)
                     {
@@ -546,9 +548,19 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 
         foreach (var source in _skillSourceProvider.GetSources())
         {
-            yield return new ScanRoot(source.Key, Path.GetFullPath(source.RootPath), IsCatalog: false);
+            yield return new ScanRoot(
+                source.Key, Path.GetFullPath(source.RootPath), IsCatalog: false, source.Upstream);
         }
     }
+
+    /// <summary>
+    /// Identity of a stored row for rescan name reuse: its root plus relative
+    /// path. Two rows with the same relative path in different roots are
+    /// different skills and must never reuse each other's name.
+    /// </summary>
+    private static string SourcePathKey(string root, string bodyPath)
+        => Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + "|" + bodyPath.Replace('\\', '/');
 
     /// <summary>
     /// First free name: the base itself, then <c>{base}-{sourceKey}</c>,
@@ -575,7 +587,8 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
     private sealed record ScanRoot(
         string? Key,
         string RootPath,
-        bool IsCatalog);
+        bool IsCatalog,
+        string? Upstream = null);
 
     private static string? FirstNonEmptyLine(string text)
     {
