@@ -427,7 +427,7 @@ describe("SkillsList", () => {
 
   it("renders the skill store section", async () => {
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     expect(await screen.findByText("Skill store")).toBeTruthy()
     expect(await screen.findByText(/no repositories configured/i)).toBeTruthy()
@@ -435,14 +435,14 @@ describe("SkillsList", () => {
 
   it("the Store view asks for store-sourced skills only", async () => {
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Store" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Store" }))
 
     await waitFor(() => expect(state.listUrls.some((u) => u.includes("source=store"))).toBe(true))
   })
 
   it("adds a store repository from the panel", async () => {
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
     await screen.findByText(/no repositories configured/i)
 
     fireEvent.change(screen.getByLabelText("Repository key"), { target: { value: "official" } })
@@ -470,7 +470,7 @@ describe("SkillsList", () => {
     ]
 
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Updates" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Updates" }))
 
     fireEvent.click(await screen.findByRole("button", { name: /update demo-skill/i }))
     await waitFor(() => expect(state.storeWrites).toContainEqual({ method: "POST", body: null }))
@@ -484,7 +484,7 @@ describe("SkillsList", () => {
       { key: "official", url: "https://example.com/skills.git", enabled: true, autoSync: false },
     ]
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     fireEvent.click(await screen.findByRole("button", { name: /toggle auto sync for official/i }))
 
@@ -503,20 +503,25 @@ describe("SkillsList", () => {
 
   it("fills the repository key from the URL", async () => {
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     fireEvent.change(await screen.findByLabelText("Repository URL"), {
       target: { value: "https://github.com/miqdadbadjuber/anti-slop.git" },
     })
 
-    expect((screen.getByLabelText("Repository key") as HTMLInputElement).value).toBe("anti-slop")
-    expect(screen.getByText(/the key is filled from the repository url/i)).toBeTruthy()
+    expect((screen.getByLabelText("Repository key") as HTMLInputElement).value).toBe(
+      "github-com-miqdadbadjuber-anti-slop",
+    )
+    expect(screen.getByText(/the key is generated from the repository url/i)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
     await waitFor(() =>
       expect(state.storeWrites).toContainEqual({
         method: "POST",
-        body: { key: "anti-slop", url: "https://github.com/miqdadbadjuber/anti-slop.git" },
+        body: {
+          key: "github-com-miqdadbadjuber-anti-slop",
+          url: "https://github.com/miqdadbadjuber/anti-slop.git",
+        },
       }),
     )
   })
@@ -526,7 +531,7 @@ describe("SkillsList", () => {
       { key: "official", url: "https://example.com/skills.git", enabled: true },
     ]
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     fireEvent.click(await screen.findByRole("switch", { name: /enable official/i }))
 
@@ -543,7 +548,7 @@ describe("SkillsList", () => {
       { key: "official", url: "https://example.com/old.git", enabled: true },
     ]
     render(<SkillsList />)
-    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     fireEvent.click(await screen.findByRole("button", { name: /edit official/i }))
     fireEvent.change(screen.getByLabelText(/repository url for official/i), {

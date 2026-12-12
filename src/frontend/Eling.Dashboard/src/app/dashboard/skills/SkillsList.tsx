@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingBar } from "@/components/ui/loading-bar"
 import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { usePersistedState, useResumePageParams } from "@/lib/persisted-state"
@@ -596,26 +597,15 @@ export function SkillsList() {
           )}
 
           {/* View switcher: the local catalog, the store, its updates and its repositories. */}
-          <div
-            className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1"
-            role="group"
-            aria-label="Skills view"
-          >
-            {VIEWS.map((v) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                aria-pressed={view === v}
-                className={
-                  view === v
-                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
-                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                }
-              >
-                {VIEW_LABELS[v]}
-              </button>
-            ))}
-          </div>
+          <Tabs value={view} onValueChange={(value) => setView(value as ViewFilter)}>
+            <TabsList aria-label="Skills view">
+              {VIEWS.map((v) => (
+                <TabsTrigger key={v} value={v}>
+                  {VIEW_LABELS[v]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           {/* Toolbar: search + origin filter + trash toggle. It belongs to the
               list views only - the store panels have their own controls. */}

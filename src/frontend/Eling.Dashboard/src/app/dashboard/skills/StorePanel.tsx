@@ -24,8 +24,10 @@ type InstalledStoreSkill = {
 }
 
 /**
- * The key suggested for a repository URL: the last path segment, minus
- * ".git", kebab-cased (https://github.com/org/anti-slop.git -> anti-slop).
+ * The key suggested for a repository URL: hostname plus path, scheme
+ * stripped, minus ".git", kebab-cased
+ * (https://github.com/org/anti-slop.git -> github-com-org-anti-slop).
+ * Keeping the host makes same-named repos on different hosts distinct.
  */
 function deriveRepositoryKey(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "")
@@ -33,9 +35,8 @@ function deriveRepositoryKey(url: string): string {
     return ""
   }
 
-  const segments = trimmed.split(/[/\\:]+/).filter(Boolean)
-  const last = segments.at(-1) ?? ""
-  return last
+  return trimmed
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
     .replace(/\.git$/i, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -267,9 +268,10 @@ export function StoreRepositoriesPanel() {
           Add repository
         </Button>
       </div>
-      {!keyEdited && urlDraft.trim() !== "" && (
+      {!keyEdited && (
         <p className="mt-1 text-[11px] text-muted-foreground">
-          The key is filled from the repository URL — edit it to override.
+          The key is generated from the repository URL (github.com/org/anti-slop →
+          github-com-org-anti-slop) — edit it to override.
         </p>
       )}
 
