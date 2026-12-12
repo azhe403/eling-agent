@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 
 import { SkillCard } from "./SkillCard"
+import { SkillDetailPanel } from "./SkillDetailPanel"
 import { SkillsList } from "./SkillsList"
 
 vi.mock("@/components/dashboard-header", () => ({
@@ -317,6 +318,29 @@ describe("SkillsList", () => {
     expect(screen.getByRole("button", { name: /delete skill/i })).toHaveProperty("disabled", false)
   })
 
+  it("store-installed skills explain why Edit is unavailable", async () => {
+    render(
+      <SkillDetailPanel
+        summary={{ ...externalSummary, tags: ["skill-store"] }}
+        detail={null}
+        detailLoading={false}
+        detailError={null}
+        createMode={false}
+        trashMode={false}
+        onClose={() => {}}
+        onSaveEdit={async () => {}}
+        onCreate={async () => {}}
+        onDelete={() => {}}
+        onRestore={() => {}}
+        onAdopt={() => {}}
+      />,
+    )
+
+    const edit = screen.getByRole("button", { name: /^edit$/i })
+    expect(edit).toHaveProperty("disabled", true)
+    expect(screen.getByTitle(/installed from the skill store/i)).toBeTruthy()
+  })
+
   it("external skill shows Adopt; confirming adopts in place and enables Edit", async () => {
     render(<SkillsList />)
     fireEvent.click(await screen.findByText("fixture-external-skill"))
@@ -533,7 +557,11 @@ describe("SkillsList", () => {
     render(<SkillsList />)
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
-    fireEvent.click(await screen.findByRole("switch", { name: /enable official/i }))
+    expect(
+      (await screen.findByRole("link", { name: "https://example.com/skills.git" })).getAttribute("href"),
+    ).toBe("https://example.com/skills.git")
+
+    fireEvent.click(screen.getByRole("switch", { name: /enable official/i }))
 
     await waitFor(() =>
       expect(state.storeWrites).toContainEqual({

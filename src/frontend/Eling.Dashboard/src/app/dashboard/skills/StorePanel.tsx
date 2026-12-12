@@ -321,9 +321,21 @@ export function StoreRepositoriesPanel() {
                     >
                       {repo.key}
                     </span>
-                    <span className="truncate text-muted-foreground" title={repo.url}>
-                      {repo.url}
-                    </span>
+                    {/^https?:\/\//i.test(repo.url) ? (
+                      <a
+                        href={repo.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-muted-foreground hover:text-foreground hover:underline"
+                        title={repo.url}
+                      >
+                        {repo.url}
+                      </a>
+                    ) : (
+                      <span className="truncate text-muted-foreground" title={repo.url}>
+                        {repo.url}
+                      </span>
+                    )}
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     <button

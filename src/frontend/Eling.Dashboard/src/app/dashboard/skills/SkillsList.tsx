@@ -199,7 +199,9 @@ export function SkillsList() {
       if (query.trim()) params.set("q", query.trim())
       if (tag) params.set("tag", tag)
       if (origin !== "all") params.set("origin", origin)
-      if (view === "store") params.set("source", "store")
+      // Local means "everything that is not a store snapshot"; the Store view
+      // is the store rows only.
+      params.set("source", view === "store" ? "store" : "not-store")
       if (trashMode) params.set("includeTrashed", "true")
       // The list shows everything that matches: /api/skills caps pageSize at
       // 100, so fetch every page until the backend's `matching` is reached.
@@ -597,25 +599,24 @@ export function SkillsList() {
           )}
 
           {/* View switcher: the local catalog, the store, its updates and its repositories. */}
-          <Tabs value={view} onValueChange={(value) => setView(value as ViewFilter)}>
-            <TabsList aria-label="Skills view">
-              {VIEWS.map((v) => (
-                <TabsTrigger key={v} value={v}>
-                  {VIEW_LABELS[v]}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <div className="sticky top-0 z-10 flex flex-col gap-2 bg-background pb-2 pt-4">
+            <Tabs value={view} onValueChange={(value) => setView(value as ViewFilter)}>
+              <TabsList aria-label="Skills view">
+                {VIEWS.map((v) => (
+                  <TabsTrigger key={v} value={v}>
+                    {VIEW_LABELS[v]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
 
           {/* Toolbar: search + origin filter + trash toggle. It belongs to the
               list views only - the store panels have their own controls. */}
-          <div
-            className={
-              view === "updates" || view === "repositories"
-                ? "hidden"
-                : "sticky top-0 z-10 flex flex-col gap-2 bg-background pb-2 pt-4"
-            }
-          >
+            <div
+              className={
+                view === "updates" || view === "repositories" ? "hidden" : "flex flex-col gap-2"
+              }
+            >
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 placeholder="Search name, description or body..."
@@ -695,7 +696,7 @@ export function SkillsList() {
             </div>
 
             {availableTags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex max-h-28 flex-wrap items-start gap-1.5 overflow-y-auto pr-1">
                 {availableTags.map((t) => (
                   <button
                     key={t}
@@ -726,6 +727,7 @@ export function SkillsList() {
                 )}
               </div>
             )}
+            </div>
           </div>
 
           {/* Kept mounted and only hidden: switching views must not drop the

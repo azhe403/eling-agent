@@ -266,21 +266,31 @@ export function SkillDetailPanel({
                 <Trash2 className="size-4" />
               Delete
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 gap-2 px-3 text-xs"
-                onClick={enterEdit}
-                disabled={!canEdit}
+              {/* A disabled button swallows pointer events, so the tooltip
+                  lives on the wrapper where it still shows. */}
+              <span
+                className="inline-flex"
                 title={
-                  isExternal
-                    ? "External skills are read-only for Eling — adopt them first"
-                    : "Edit this skill"
+                  canEdit
+                    ? "Edit this skill"
+                    : isStoreRow
+                      ? "Installed from the skill store — the store manages it, so it cannot be edited here"
+                      : isExternal
+                        ? "External skills are read-only for Eling — adopt them first"
+                        : "Edit this skill"
                 }
               >
-                <Pencil className="size-4" />
-                Edit
-              </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 gap-2 px-3 text-xs"
+                  onClick={enterEdit}
+                  disabled={!canEdit}
+                >
+                  <Pencil className="size-4" />
+                  Edit
+                </Button>
+              </span>
             </>
           )}
           </div>
