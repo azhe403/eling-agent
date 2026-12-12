@@ -234,7 +234,7 @@ export function StoreRepositoriesPanel() {
         </Button>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2 flex flex-col gap-1.5">
         <Input
           aria-label="Repository key"
           placeholder={urlDraft.trim() ? "auto from URL" : "key (e.g. official)"}
@@ -243,30 +243,32 @@ export function StoreRepositoriesPanel() {
             setKeyEdited(true)
             setKeyDraft(e.target.value)
           }}
-          className="h-8 w-72 text-xs"
+          className="h-8 w-full text-xs"
         />
-        <Input
-          aria-label="Repository URL"
-          placeholder="https://github.com/org/skills.git"
-          value={urlDraft}
-          onChange={(e) => {
-            const value = e.target.value
-            setUrlDraft(value)
-            if (!keyEdited) {
-              setKeyDraft(deriveRepositoryKey(value))
-            }
-          }}
-          className="h-8 min-w-48 flex-1 text-xs"
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void addRepository()}
-          disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
-        >
-          <Plus className="size-4" />
-          Add repository
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Input
+            aria-label="Repository URL"
+            placeholder="https://github.com/org/skills.git"
+            value={urlDraft}
+            onChange={(e) => {
+              const value = e.target.value
+              setUrlDraft(value)
+              if (!keyEdited) {
+                setKeyDraft(deriveRepositoryKey(value))
+              }
+            }}
+            className="h-8 min-w-0 flex-1 text-xs"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void addRepository()}
+            disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
+          >
+            <Plus className="size-4" />
+            Add repository
+          </Button>
+        </div>
       </div>
       {!keyEdited && (
         <p className="mt-1 text-[11px] text-muted-foreground">
