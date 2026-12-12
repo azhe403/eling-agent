@@ -501,6 +501,44 @@ describe("SkillsList", () => {
     )
   })
 
+  it("enables or disables a store repository from the switch", async () => {
+    state.storeRepositories = [
+      { key: "official", url: "https://example.com/skills.git", enabled: true },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+
+    fireEvent.click(await screen.findByRole("switch", { name: /enable official/i }))
+
+    await waitFor(() =>
+      expect(state.storeWrites).toContainEqual({
+        method: "PUT",
+        body: { key: "official", url: "https://example.com/skills.git", enabled: false },
+      }),
+    )
+  })
+
+  it("edits a store repository URL", async () => {
+    state.storeRepositories = [
+      { key: "official", url: "https://example.com/old.git", enabled: true },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+
+    fireEvent.click(await screen.findByRole("button", { name: /edit official/i }))
+    fireEvent.change(screen.getByLabelText(/repository url for official/i), {
+      target: { value: "https://example.com/new.git" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() =>
+      expect(state.storeWrites).toContainEqual({
+        method: "PUT",
+        body: { key: "official", url: "https://example.com/new.git", enabled: true },
+      }),
+    )
+  })
+
   it("offers install on a store-sourced card", () => {
     const onInstall = vi.fn()
     render(

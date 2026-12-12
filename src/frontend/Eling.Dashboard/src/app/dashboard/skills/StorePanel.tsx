@@ -1,10 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Loader2, Plus, RefreshCcw, Store, Trash2 } from "lucide-react"
+import { Copy, Loader2, Pencil, Plus, RefreshCcw, Store, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { apiFetch, ApiError } from "@/lib/api"
 import type { SkillStoreRepository } from "@/lib/types"
 
@@ -36,6 +37,8 @@ export function StoreRepositoriesPanel() {
   const [notice, setNotice] = useState<string | null>(null)
   const [keyDraft, setKeyDraft] = useState("")
   const [urlDraft, setUrlDraft] = useState("")
+  const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [editUrl, setEditUrl] = useState("")
 
   const load = useCallback(async () => {
     try {
@@ -139,6 +142,42 @@ export function StoreRepositoriesPanel() {
     [load],
   )
 
+  const startEdit = (repository: SkillStoreRepository) => {
+    setEditingKey(repository.key)
+    setEditUrl(repository.url)
+  }
+
+  const saveEdit = useCallback(async () => {
+    const current = repositories.find((r) => r.key === editingKey)
+    if (!current) {
+      return
+    }
+
+    try {
+      await apiFetch<SkillStoreRepository>(
+        `/api/skills/store/repositories/${encodeURIComponent(current.key)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...current, url: editUrl.trim() }),
+        },
+      )
+      setEditingKey(null)
+      await load()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Failed to update the repository.")
+    }
+  }, [repositories, editingKey, editUrl, load])
+
+  const copyUrl = useCallback(async (repository: SkillStoreRepository) => {
+    try {
+      await navigator.clipboard.writeText(repository.url)
+      setNotice(`Copied ${repository.key}'s URL.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not copy to the clipboard.")
+    }
+  }, [])
+
   const removeRepository = useCallback(
     async (repositoryKey: string) => {
       try {
@@ -182,44 +221,87 @@ export function StoreRepositoriesPanel() {
           {repositories.map((repo) => (
             <li
               key={repo.key}
-              className="flex items-center justify-between gap-2 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground"
             >
-              <button
-                type="button"
-                onClick={() => void toggleRepository(repo)}
-                aria-pressed={repo.enabled}
-                aria-label={`Toggle ${repo.key}`}
-                className="flex items-center gap-1.5 text-left"
-              >
-                <span className={repo.enabled ? "" : "text-muted-foreground line-through"}>
-                  {repo.key}
+              {editingKey === repo.key ? (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Input
+                    aria-label={`Repository URL for ${repo.key}`}
+                    value={editUrl}
+                    onChange={(e) => setEditUrl(e.target.value)}
+                    className="h-7 flex-1 text-xs"
+                  />
+                  <Button size="sm" variant="outline" onClick={() => void saveEdit()}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>
+                    Cancel
+                  </Button>
                 </span>
-                {!repo.enabled && <span className="text-muted-foreground">(disabled)</span>}
-              </button>
-              <span className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void toggleAutoSync(repo)}
-                  aria-pressed={repo.autoSync === true}
-                  aria-label={`Toggle auto sync for ${repo.key}`}
-                  title="Auto sync: fetch this repository periodically in the background"
-                  className={
-                    repo.autoSync
-                      ? "rounded bg-emerald-500/10 px-1 text-emerald-600 dark:text-emerald-400"
-                      : "rounded px-1 text-muted-foreground hover:text-foreground"
-                  }
-                >
-                  auto
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void removeRepository(repo.key)}
-                  aria-label={`Remove ${repo.key}`}
-                  className="text-muted-foreground hover:text-destructive"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </span>
+              ) : (
+                <>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Switch
+                      size="sm"
+                      checked={repo.enabled}
+                      onCheckedChange={() => void toggleRepository(repo)}
+                      aria-label={`Enable ${repo.key}`}
+                    />
+                    <span
+                      className={
+                        repo.enabled
+                          ? "shrink-0"
+                          : "shrink-0 text-muted-foreground line-through"
+                      }
+                    >
+                      {repo.key}
+                    </span>
+                    <span className="truncate text-muted-foreground" title={repo.url}>
+                      {repo.url}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void toggleAutoSync(repo)}
+                      aria-pressed={repo.autoSync === true}
+                      aria-label={`Toggle auto sync for ${repo.key}`}
+                      title="Auto sync: fetch this repository periodically in the background"
+                      className={
+                        repo.autoSync
+                          ? "rounded bg-emerald-500/10 px-1 text-emerald-600 dark:text-emerald-400"
+                          : "rounded px-1 text-muted-foreground hover:text-foreground"
+                      }
+                    >
+                      auto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startEdit(repo)}
+                      aria-label={`Edit ${repo.key}`}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyUrl(repo)}
+                      aria-label={`Copy ${repo.key} URL`}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <Copy className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeRepository(repo.key)}
+                      aria-label={`Remove ${repo.key}`}
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </span>
+                </>
+              )}
             </li>
           ))}
         </ul>
