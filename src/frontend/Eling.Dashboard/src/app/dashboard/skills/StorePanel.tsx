@@ -24,6 +24,26 @@ type InstalledStoreSkill = {
 }
 
 /**
+ * The key suggested for a repository URL: the last path segment, minus
+ * ".git", kebab-cased (https://github.com/org/anti-slop.git -> anti-slop).
+ */
+function deriveRepositoryKey(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "")
+  if (!trimmed) {
+    return ""
+  }
+
+  const segments = trimmed.split(/[/\\:]+/).filter(Boolean)
+  const last = segments.at(-1) ?? ""
+  return last
+    .replace(/\.git$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 128)
+}
+
+/**
  * Repository management: the configured remote skill repositories (add,
  * remove, enable) and the explicit sync that fetches them. Search never
  * triggers network access; sync does.
@@ -37,6 +57,8 @@ export function StoreRepositoriesPanel() {
   const [notice, setNotice] = useState<string | null>(null)
   const [keyDraft, setKeyDraft] = useState("")
   const [urlDraft, setUrlDraft] = useState("")
+  // Once the user edits the key by hand, the URL no longer overwrites it.
+  const [keyEdited, setKeyEdited] = useState(false)
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const [editUrl, setEditUrl] = useState("")
 
@@ -96,6 +118,7 @@ export function StoreRepositoriesPanel() {
       })
       setKeyDraft("")
       setUrlDraft("")
+      setKeyEdited(false)
       await load()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Failed to add the repository.")
@@ -210,6 +233,46 @@ export function StoreRepositoriesPanel() {
         </Button>
       </div>
 
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Input
+          aria-label="Repository key"
+          placeholder={urlDraft.trim() ? "auto from URL" : "key (e.g. official)"}
+          value={keyDraft}
+          onChange={(e) => {
+            setKeyEdited(true)
+            setKeyDraft(e.target.value)
+          }}
+          className="h-8 w-40 text-xs"
+        />
+        <Input
+          aria-label="Repository URL"
+          placeholder="https://github.com/org/skills.git"
+          value={urlDraft}
+          onChange={(e) => {
+            const value = e.target.value
+            setUrlDraft(value)
+            if (!keyEdited) {
+              setKeyDraft(deriveRepositoryKey(value))
+            }
+          }}
+          className="h-8 min-w-48 flex-1 text-xs"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void addRepository()}
+          disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
+        >
+          <Plus className="size-4" />
+          Add repository
+        </Button>
+      </div>
+      {!keyEdited && urlDraft.trim() !== "" && (
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          The key is filled from the repository URL — edit it to override.
+        </p>
+      )}
+
       {loading ? (
         <p className="mt-2 text-xs text-muted-foreground">Loading repositories…</p>
       ) : repositories.length === 0 ? (
@@ -306,32 +369,6 @@ export function StoreRepositoriesPanel() {
           ))}
         </ul>
       )}
-
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Input
-          aria-label="Repository key"
-          placeholder="key (e.g. official)"
-          value={keyDraft}
-          onChange={(e) => setKeyDraft(e.target.value)}
-          className="h-8 w-40 text-xs"
-        />
-        <Input
-          aria-label="Repository URL"
-          placeholder="https://github.com/org/skills.git"
-          value={urlDraft}
-          onChange={(e) => setUrlDraft(e.target.value)}
-          className="h-8 min-w-48 flex-1 text-xs"
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void addRepository()}
-          disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
-        >
-          <Plus className="size-4" />
-          Add repository
-        </Button>
-      </div>
 
       {notice && <p className="mt-2 text-xs text-emerald-600 dark:text-emerald-400">{notice}</p>}
       {error && <p className="mt-2 whitespace-pre-line text-xs text-destructive">{error}</p>}

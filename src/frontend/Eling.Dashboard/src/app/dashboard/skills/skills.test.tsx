@@ -501,6 +501,26 @@ describe("SkillsList", () => {
     )
   })
 
+  it("fills the repository key from the URL", async () => {
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("button", { name: "Repositories" }))
+
+    fireEvent.change(await screen.findByLabelText("Repository URL"), {
+      target: { value: "https://github.com/miqdadbadjuber/anti-slop.git" },
+    })
+
+    expect((screen.getByLabelText("Repository key") as HTMLInputElement).value).toBe("anti-slop")
+    expect(screen.getByText(/the key is filled from the repository url/i)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
+    await waitFor(() =>
+      expect(state.storeWrites).toContainEqual({
+        method: "POST",
+        body: { key: "anti-slop", url: "https://github.com/miqdadbadjuber/anti-slop.git" },
+      }),
+    )
+  })
+
   it("enables or disables a store repository from the switch", async () => {
     state.storeRepositories = [
       { key: "official", url: "https://example.com/skills.git", enabled: true },
