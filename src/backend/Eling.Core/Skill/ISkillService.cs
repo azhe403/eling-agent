@@ -151,6 +151,16 @@ public interface ISkillService
     Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default);
 
     /// <summary>
+    /// Updates an installed store skill from its repository snapshot: when the
+    /// repository's HEAD differs from the commit recorded at install time, the
+    /// catalog copy is replaced atomically and the marker is refreshed. Returns
+    /// the current copy unchanged when it is already up to date. Throws
+    /// <see cref="SkillValidationException"/> when the skill is not an installed
+    /// store skill or the repository has no local snapshot.
+    /// </summary>
+    Task<Skill> UpdateFromStoreAsync(string name, CancellationToken ct = default);
+
+    /// <summary>
     /// Throws <see cref="SkillNotFoundException"/> when the name is absent from
     /// the index, <see cref="SkillReadOnlyException"/> when it is owned by an
     /// external tool, and returns normally for Eling-managed skills. Called

@@ -250,6 +250,11 @@ public static class DashboardServices
                 ],
                 logger: sp.GetService<ILogger<SkillCatalogDirWatcher>>()));
 
+            // Periodic store refresh: fetches only the repositories that opted
+            // into auto-sync, rescans the index and broadcasts the skills topic.
+            // ELING_SKILL_STORE_AUTOSYNC_MINUTES tunes the interval (0 disables).
+            services.AddHostedService<SkillStoreAutoSyncService>();
+
             // The machine-global lease file is also a change signal: a peer
             // may relay its mutation to a different dashboard port, leaving
             // this owner's SSE stream silent. Watch the shared file so every

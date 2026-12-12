@@ -129,15 +129,11 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 continue;
             }
 
-            // Catalog rows are stored relative to the catalog root
-            // ("skills/<folder>/SKILL.md"); a sourced row is relative to its
-            // own source root ("<folder>/SKILL.md").
-            var relPrefix = root.IsCatalog ? SkillCatalogPaths.SkillsSubdir + "/" : string.Empty;
             var occupiedForRelax = root.IsCatalog ? elingOccupied : NoOccupiedNames;
 
             // Deterministic order: alphabetical scan, so name claims are stable
             // across runs.
-            foreach (var folder in Directory.EnumerateDirectories(skillsDir).OrderBy(d => d, StringComparer.Ordinal))
+            foreach (var folder in EnumerateSkillFolders(root, skillsDir))
             {
                 var folderName = Path.GetFileName(folder);
 
@@ -147,7 +143,15 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     continue;
                 }
 
-                var relativeBodyPath = $"{relPrefix}{folderName}/SKILL.md";
+                // Catalog rows are stored relative to the catalog root
+                // ("skills/<folder>/SKILL.md"); a sourced row is relative to
+                // its own source root (e.g. "skills/demo/SKILL.md" inside a
+                // repository or "helper/SKILL.md" in an agent root).
+                var relativeFolder = root.IsCatalog
+                    ? $"{SkillCatalogPaths.SkillsSubdir}/{folderName}"
+                    : Path.GetRelativePath(root.RootPath, folder).Replace('\\', '/');
+                var relativeBodyPath = relativeFolder + "/SKILL.md";
+                var relPrefix = relativeFolder[..^folderName.Length];
                 existingByBodyPath.TryGetValue(SourcePathKey(root.RootPath, relativeBodyPath), out var existingName);
 
                 // The display name is the name the index and the UI use. For
@@ -537,6 +541,52 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         return new ExternalAdoption(skill, IsNew: reuse is null);
     }
 
+    /// <summary>
+    /// The folders to scan under one root, alphabetically: immediate children
+    /// for the catalog and agent roots, every SKILL.md folder (depth-limited,
+    /// skipping hidden/build dirs) for a repository root.
+    /// </summary>
+    private static IEnumerable<string> EnumerateSkillFolders(ScanRoot root, string skillsDir)
+    {
+        if (!root.Recursive)
+        {
+            return Directory.EnumerateDirectories(skillsDir).OrderBy(d => d, StringComparer.Ordinal);
+        }
+
+        return EnumerateRecursive(root.RootPath, depth: 0).OrderBy(d => d, StringComparer.Ordinal);
+
+        static IEnumerable<string> EnumerateRecursive(string directory, int depth)
+        {
+            if (depth > 4)
+            {
+                yield break;
+            }
+
+            foreach (var child in Directory.EnumerateDirectories(directory))
+            {
+                var name = Path.GetFileName(child);
+                if (name.StartsWith('.')
+                    || string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "node_modules", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (File.Exists(Path.Combine(child, FileSystemSkillStorage.SkillFileName)))
+                {
+                    yield return child;
+                    continue; // a skill folder is not descended into
+                }
+
+                foreach (var nested in EnumerateRecursive(child, depth + 1))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
     /// <summary>The catalog first, then every agentic source; the catalog always wins name claims.</summary>
     private IEnumerable<ScanRoot> ScanRoots()
     {
@@ -549,7 +599,11 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         foreach (var source in _skillSourceProvider.GetSources())
         {
             yield return new ScanRoot(
-                source.Key, Path.GetFullPath(source.RootPath), IsCatalog: false, source.Upstream);
+                source.Key,
+                Path.GetFullPath(source.RootPath),
+                IsCatalog: false,
+                source.Upstream,
+                source.Recursive);
         }
     }
 
@@ -588,7 +642,8 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         string? Key,
         string RootPath,
         bool IsCatalog,
-        string? Upstream = null);
+        string? Upstream = null,
+        bool Recursive = false);
 
     private static string? FirstNonEmptyLine(string text)
     {

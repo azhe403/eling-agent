@@ -11,4 +11,5 @@ namespace Eling.Core.Scope;
 public sealed record SkillSourceDescriptor(
     string Key,
     string RootPath,
-    string? Upstream = null);
+    string? Upstream = null,
+    bool Recursive = false);

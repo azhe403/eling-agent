@@ -31,7 +31,10 @@ public sealed class SkillStoreSourceProvider : ISkillSourceProvider
             {
                 // The key names the row (store-official); the upstream is the
                 // identity every consumer checks (store:official).
-                sources.Add(new SkillSourceDescriptor($"store-{repository.Key}", cache, $"store:{repository.Key}"));
+                // A repository keeps its skills in subfolders, so store roots
+                // are scanned recursively (a local agent root is not).
+                sources.Add(new SkillSourceDescriptor(
+                    $"store-{repository.Key}", cache, $"store:{repository.Key}", Recursive: true));
             }
         }
 

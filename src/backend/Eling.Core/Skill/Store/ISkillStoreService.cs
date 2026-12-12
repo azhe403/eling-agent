@@ -7,4 +7,23 @@ namespace Eling.Core.Skill.Store;
 public interface ISkillStoreService
 {
     Task<SkillStoreSyncReport> SyncAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Fetches only the enabled repositories that opted into auto-sync. Run by
+    /// the dashboard owner on a timer; a manual sync still covers all enabled
+    /// repositories.
+    /// </summary>
+    Task<SkillStoreSyncReport> SyncAutoAsync(CancellationToken ct = default);
+
+    /// <summary>The cached repository's current HEAD commit, or null when it has no snapshot.</summary>
+    Task<string?> GetHeadCommitAsync(string repoKey, CancellationToken ct = default);
+
+    /// <summary>
+    /// Installed store skills under the catalog, with update availability.
+    /// <paramref name="skillsDirectory"/> overrides the machine catalog (tests).
+    /// </summary>
+    Task<IReadOnlyList<InstalledStoreSkill>> ListInstalledAsync(string? skillsDirectory = null, CancellationToken ct = default);
+
+    /// <summary>Absolute cache folder of one store repository's snapshot.</summary>
+    string ResolveCachePath(string repoKey);
 }

@@ -147,14 +147,14 @@ public class FileSystemSkillStorage : ISkillStorage
     /// sibling files are copied verbatim. Refuses an occupied name - active or
     /// trashed - because an install is a creation, never a replace.
     /// </summary>
-    public async Task InstallExternalAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null)
+    public async Task InstallExternalAsync(Skill skill, IReadOnlyList<SkillSiblingFile>? siblingFiles = null, bool overwrite = false)
     {
         ArgumentNullException.ThrowIfNull(skill);
         SkillGuards.ValidateNameOrThrow(skill.Name, nameof(skill));
         ValidateSiblingFilesOrThrow(siblingFiles);
 
         var destination = ActiveFolder(skill.Name);
-        if (File.Exists(Path.Combine(destination, SkillFileName)))
+        if (!overwrite && File.Exists(Path.Combine(destination, SkillFileName)))
         {
             throw new SkillConflictException(
                 $"A skill named '{skill.Name}' already exists in the catalog; delete or rename it before installing.");
@@ -167,6 +167,7 @@ public class FileSystemSkillStorage : ISkillStorage
         }
 
         var temp = Path.Combine(_skillsDir, $"{TemporaryFolderPrefix}{skill.Name}-{Guid.NewGuid():N}");
+        string? backup = null;
         try
         {
             Directory.CreateDirectory(_skillsDir);
@@ -189,16 +190,23 @@ public class FileSystemSkillStorage : ISkillStorage
                 }
             }
 
+            if (Directory.Exists(destination))
+            {
+                backup = Path.Combine(_skillsDir, $"{BackupFolderPrefix}{skill.Name}-{Guid.NewGuid():N}");
+                Directory.Move(destination, backup);
+            }
+
             Directory.Move(temp, destination);
             temp = string.Empty; // consumed
+            if (backup is not null)
+            {
+                TryDeleteDirectory(backup, "backup folder after install replace");
+                backup = null;
+            }
         }
         catch (Exception ex)
         {
-            if (temp.Length > 0)
-            {
-                TryDeleteDirectory(temp, "temp folder after failed install");
-            }
-
+            RollbackSave(temp, destination, backup, ex);
             throw ex is SkillConflictException or SkillStorageException or ArgumentException
                 ? ex
                 : new SkillStorageException($"Failed to install skill '{skill.Name}': {ex.Message}", ex);

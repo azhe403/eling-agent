@@ -63,6 +63,9 @@ public static class SkillEndpoints
         group.MapPut("/store/repositories/{key}", UpdateStoreRepositoryAsync);
         group.MapDelete("/store/repositories/{key}", RemoveStoreRepositoryAsync);
         group.MapPost("/store/refresh", RefreshStoreAsync);
+        group.MapGet("/store/installed", ListInstalledStoreSkillsAsync);
+        group.MapPost("/store/installed/{name}/update", UpdateStoreSkillAsync);
+        group.MapDelete("/store/installed/{name}", UninstallStoreSkillAsync);
 
         return group;
     }
@@ -403,6 +406,43 @@ public static class SkillEndpoints
                 .ToList(),
             failuresTruncated = failures.Count > failuresCap
         });
+    }
+
+    private static async Task<IResult> ListInstalledStoreSkillsAsync(ISkillStoreService store, CancellationToken ct)
+        => TypedResults.Ok(await store.ListInstalledAsync(ct: ct));
+
+    private static async Task<IResult> UpdateStoreSkillAsync(
+        string name, ISkillService service, HttpContext httpContext)
+    {
+        try
+        {
+            var updated = await service.UpdateFromStoreAsync(name);
+            return TypedResults.Ok(SkillDto.From(updated, SkillPath(updated.Name)));
+        }
+        catch (Exception ex) when (IsMappedSkillException(ex))
+        {
+            return MapSkillException(httpContext, ex);
+        }
+    }
+
+    private static async Task<IResult> UninstallStoreSkillAsync(
+        string name, ISkillService service, HttpContext httpContext)
+    {
+        if (SkillStoreMarkerFile.Read(Path.Combine(SkillCatalogPaths.SkillsDirectory, name)) is null)
+        {
+            return TypedResults.BadRequest($"Skill '{name}' is not an installed store skill.");
+        }
+
+        try
+        {
+            // Restorable: the copy moves to the catalog trash.
+            await service.DeleteAsync(name);
+            return TypedResults.NoContent();
+        }
+        catch (Exception ex) when (IsMappedSkillException(ex))
+        {
+            return MapSkillException(httpContext, ex);
+        }
     }
 
     private static async Task<IResult> InstallStoreSkillAsync(

@@ -1,5 +1,6 @@
 using Eling.Core.Skill.Serialization;
 using Eling.Core.Skill.Storage;
+using Eling.Core.Skill.Store;
 using Microsoft.Extensions.Logging;
 
 namespace Eling.Core.Skill;
@@ -26,14 +27,21 @@ public sealed class SkillService : ISkillService
     private readonly ISkillStorage _storage;
     private readonly ISkillIndex _index;
     private readonly ISkillChangeNotifier _notifier;
+    private readonly ISkillStoreService? _skillStore;
     private readonly ILogger<SkillService>? _logger;
 
-    public SkillService(ISkillStorage storage, ISkillIndex index, ISkillChangeNotifier? notifier = null, ILogger<SkillService>? logger = null)
+    public SkillService(
+        ISkillStorage storage,
+        ISkillIndex index,
+        ISkillChangeNotifier? notifier = null,
+        ILogger<SkillService>? logger = null,
+        ISkillStoreService? skillStore = null)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _index = index ?? throw new ArgumentNullException(nameof(index));
         _notifier = notifier ?? NullSkillChangeNotifier.Instance;
         _logger = logger;
+        _skillStore = skillStore;
     }
 
     public async Task<SkillSaveResult> SaveAsync(SkillSaveInput input)
@@ -555,6 +563,7 @@ public sealed class SkillService : ISkillService
 
         var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
         await _storage.InstallExternalAsync(installed, siblings);
+        await WriteStoreMarkerAsync(name, repoKey, read.SourceRoot, read.Folder, ct);
 
         // The copy lives in the catalog, so its index row must carry no source
         // upstream - otherwise path resolution would point back at the store
@@ -565,9 +574,88 @@ public sealed class SkillService : ISkillService
         return installed;
     }
 
+    public async Task<Skill> UpdateFromStoreAsync(string name, CancellationToken ct = default)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+        if (_skillStore is null)
+        {
+            throw new SkillValidationException("The skill store is not available in this host.");
+        }
+
+        var folder = Path.GetDirectoryName(_storage.FilePath(name))!;
+        var marker = SkillStoreMarkerFile.Read(folder)
+            ?? throw new SkillValidationException($"Skill '{name}' is not an installed store skill.");
+        var head = await _skillStore.GetHeadCommitAsync(marker.RepoKey, ct)
+            ?? throw new SkillValidationException(
+                $"Store repository '{marker.RepoKey}' has no local snapshot; run skill_store_sync first.");
+        if (string.Equals(head, marker.Commit, StringComparison.Ordinal))
+        {
+            return await GetByNameAsync(name)
+                ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
+        }
+
+        var sourceFolder = Path.GetFullPath(
+            Path.Combine(_skillStore.ResolveCachePath(marker.RepoKey), marker.SourcePath));
+        var raw = await File.ReadAllTextAsync(Path.Combine(sourceFolder, FileSystemSkillStorage.SkillFileName), ct);
+        var parsed = ParseExternalDocument(name, marker.RepoKey, Path.GetFileName(sourceFolder), raw);
+
+        var tags = (parsed.Tags ?? [])
+            .Concat(["skill-store", $"store-{marker.RepoKey}"])
+            .Select(t => t.Trim().ToLowerInvariant())
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var now = DateTimeOffset.UtcNow;
+        var updated = new Skill(
+            name,
+            parsed.Description,
+            parsed.Body,
+            tags,
+            relatedMemories: null,
+            relatedSnippets: null,
+            source: new SkillSource($"store:{marker.RepoKey}", true),
+            origin: SkillOrigin.External,
+            createdAt: now,
+            updatedAt: now);
+
+        var siblings = await ReadSiblingFilesAsync(sourceFolder, ct);
+        await _storage.InstallExternalAsync(updated, siblings, overwrite: true);
+        // The replace consumed the old marker file; write the new commit after.
+        SkillStoreMarkerFile.Write(folder, marker with { Commit = head, InstalledAt = now });
+
+        updated.Source = null;
+        await _index.AdoptExternalScanResultAsync(updated, $"skills/{name}/SKILL.md");
+        await NotifyAsync("updated");
+        return updated;
+    }
+
+    private async Task WriteStoreMarkerAsync(
+        string name, string repoKey, string? sourceRoot, string sourceFolder, CancellationToken ct)
+    {
+        if (_skillStore is null || sourceRoot is null)
+        {
+            return;
+        }
+
+        var commit = await _skillStore.GetHeadCommitAsync(repoKey, ct);
+        if (commit is null)
+        {
+            return;
+        }
+
+        SkillStoreMarkerFile.Write(
+            Path.GetDirectoryName(_storage.FilePath(name))!,
+            new SkillStoreMarker(
+                repoKey,
+                Path.GetRelativePath(sourceRoot, sourceFolder).Replace('\\', '/'),
+                commit,
+                DateTimeOffset.UtcNow));
+    }
+
     private sealed record SourcedSkillRead(
         string Folder,
-        AdoptionRead Parsed);
+        AdoptionRead Parsed,
+        string? SourceRoot);
 
     /// <summary>
     /// Reads a sourced skill's SKILL.md from its real folder and parses it for
@@ -601,9 +689,18 @@ public sealed class SkillService : ISkillService
             throw new SkillValidationException($"Skill '{row.Name}' could not be read: {ex.Message}", ex);
         }
 
+        var parsed = ParseExternalDocument(
+            row.Name, row.Source?.Upstream ?? "external", Path.GetFileName(sourceFolder), raw);
+
+        return new SourcedSkillRead(sourceFolder, parsed, pathInfo.SourceRoot);
+    }
+
+    /// <summary>Parses a foreign SKILL.md for copying, trying the plausible expected names.</summary>
+    private static AdoptionRead ParseExternalDocument(string name, string sourceKey, string folderName, string raw)
+    {
         AdoptionRead? parsed = null;
         SkillFrontMatterException? firstError = null;
-        foreach (var candidate in new[] { row.Name, BaseSourceName(row.Name, row.Source?.Upstream ?? "external"), Path.GetFileName(sourceFolder) }
+        foreach (var candidate in new[] { name, BaseSourceName(name, sourceKey), folderName }
                      .Distinct(StringComparer.Ordinal))
         {
             try
@@ -620,11 +717,11 @@ public sealed class SkillService : ISkillService
         if (parsed is null)
         {
             throw new SkillValidationException(
-                $"Skill '{row.Name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then retry.",
+                $"Skill '{name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then retry.",
                 firstError);
         }
 
-        return new SourcedSkillRead(sourceFolder, parsed);
+        return parsed;
     }
 
     private static async Task<List<SkillSiblingFile>> ReadSiblingFilesAsync(string sourceFolder, CancellationToken ct)

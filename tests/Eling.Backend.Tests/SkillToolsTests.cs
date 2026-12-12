@@ -450,6 +450,7 @@ public sealed class SkillToolsTests : IDisposable
         public Task RebuildIndexAsync() => _inner.RebuildIndexAsync();
         public Task<AdoptResult> AdoptAsync(string name, CancellationToken ct = default) => _inner.AdoptAsync(name, ct);
         public Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default) => _inner.InstallFromStoreAsync(name, ct);
+        public Task<Skill> UpdateFromStoreAsync(string name, CancellationToken ct = default) => _inner.UpdateFromStoreAsync(name, ct);
         public Task EnsureElingOwnedAsync(string name) => _inner.EnsureElingOwnedAsync(name);
     }
 

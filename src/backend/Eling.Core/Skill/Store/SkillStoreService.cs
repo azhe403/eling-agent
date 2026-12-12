@@ -1,6 +1,8 @@
 using CliWrap;
 using CliWrap.Buffered;
 
+using Eling.Core.Scope;
+
 namespace Eling.Core.Skill.Store;
 
 /// <summary>
@@ -20,12 +22,19 @@ public sealed class SkillStoreService : ISkillStoreService
         _skillGitTimeout = gitTimeout ?? TimeSpan.FromMinutes(2);
     }
 
-    public async Task<SkillStoreSyncReport> SyncAsync(CancellationToken ct = default)
+    public Task<SkillStoreSyncReport> SyncAsync(CancellationToken ct = default)
+        => SyncCoreAsync(repository => repository.Enabled, ct);
+
+    public Task<SkillStoreSyncReport> SyncAutoAsync(CancellationToken ct = default)
+        => SyncCoreAsync(repository => repository.Enabled && repository.AutoSync, ct);
+
+    private async Task<SkillStoreSyncReport> SyncCoreAsync(
+        Func<SkillStoreRepository, bool> shouldSync, CancellationToken ct)
     {
         var repositories = await _skillStoreConfig.ListAsync(ct);
         var refreshed = 0;
         var errors = new List<string>();
-        foreach (var repository in repositories.Where(r => r.Enabled))
+        foreach (var repository in repositories.Where(shouldSync))
         {
             var cache = _skillStoreConfig.ResolveCachePath(repository.Key);
             try
@@ -40,6 +49,72 @@ public sealed class SkillStoreService : ISkillStoreService
         }
 
         return new SkillStoreSyncReport(refreshed, errors.Count, errors);
+    }
+
+    public string ResolveCachePath(string repoKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repoKey);
+        return _skillStoreConfig.ResolveCachePath(repoKey);
+    }
+
+    public async Task<string?> GetHeadCommitAsync(string repoKey, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repoKey);
+        var cache = _skillStoreConfig.ResolveCachePath(repoKey);
+        if (!Directory.Exists(Path.Combine(cache, ".git")))
+        {
+            return null;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_skillGitTimeout);
+        try
+        {
+            var result = await Cli.Wrap("git")
+                .WithArguments(new[] { "-C", cache, "rev-parse", "HEAD" })
+                .WithValidation(CommandResultValidation.None)
+                .ExecuteBufferedAsync(timeout.Token);
+            return result.ExitCode == 0 ? result.StandardOutput.Trim() : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    public async Task<IReadOnlyList<InstalledStoreSkill>> ListInstalledAsync(string? skillsDirectory = null, CancellationToken ct = default)
+    {
+        var root = skillsDirectory ?? SkillCatalogPaths.SkillsDirectory;
+        if (!Directory.Exists(root))
+        {
+            return [];
+        }
+
+        var heads = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var installed = new List<InstalledStoreSkill>();
+        foreach (var folder in Directory.EnumerateDirectories(root).OrderBy(d => d, StringComparer.Ordinal))
+        {
+            var marker = SkillStoreMarkerFile.Read(folder);
+            if (marker is null)
+            {
+                continue;
+            }
+
+            if (!heads.TryGetValue(marker.RepoKey, out var head))
+            {
+                head = await GetHeadCommitAsync(marker.RepoKey, ct);
+                heads[marker.RepoKey] = head;
+            }
+
+            installed.Add(new InstalledStoreSkill(
+                Path.GetFileName(folder),
+                marker.RepoKey,
+                marker.Commit,
+                head,
+                head is not null && !string.Equals(head, marker.Commit, StringComparison.Ordinal)));
+        }
+
+        return installed;
     }
 
     private async Task FetchAsync(SkillStoreRepository repository, string cache, CancellationToken ct)
