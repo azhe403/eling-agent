@@ -738,8 +738,14 @@ export function SkillsList() {
             )}
           </div>
 
-          {view === "updates" && <StoreInstalledPanel />}
-          {view === "repositories" && <StoreRepositoriesPanel />}
+          {/* Kept mounted and only hidden: switching views must not drop the
+              panels' loaded state (a remount looked like an empty tab). */}
+          <div className={view === "updates" ? "" : "hidden"}>
+            <StoreInstalledPanel />
+          </div>
+          <div className={view === "repositories" ? "" : "hidden"}>
+            <StoreRepositoriesPanel />
+          </div>
 
           <div className={view === "updates" || view === "repositories" ? "hidden" : "relative min-w-0"}>
             <LoadingBar loading={loading} />
