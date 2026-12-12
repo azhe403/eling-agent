@@ -1,6 +1,6 @@
 # RCA: Semantic Judge Provider Returns HTTP 530
 
-**Period:** 2026-11-17 (first recorded, in memory notes) → 2026-12-09 (recurring, falling)
+**Period:** 2026-11-17 (first recorded, in memory notes) → 2026-12-12 (recurring)
 **Severity:** Low–Medium — no request fails, but memory-save dedup judging and recall digests silently degrade to heuristics
 **Status:** Open
 **Scope:** Every backend process that calls the configured OpenAI-compatible judge provider (Development and Production). Identifiers reduced to correlation ids.
@@ -28,6 +28,12 @@ Status: 530 (<none>)
 | 2026-12-07, full day | 13 |
 | 2026-12-08, full day so far | 20 |
 | 2026-12-09, to ~16:20 | **10** (clustered at 15:47–15:49 across several Production backends; both `Judge` and `Recall summary`) |
+| 2026-12-09, full day | **29** |
+| 2026-12-10, to ~16:20 | **4** (a new inner shape: `Polly.Timeout.TimeoutRejectedException` after a 23 s budget, wrapping a `SocketException (995)` on a stalled TLS read; the provider stopped answering entirely, not just 530) |
+| 2026-12-10, full day | **11** |
+| 2026-12-11, to ~16:20 | **7** (a third shape: `ClientResultException` HTTP 502 Bad Gateway from the provider edge) |
+| 2026-12-11, full day | **18** |
+| 2026-12-12, to ~16:36 | **1** |
 
 Elapsed times range from under 0.5 s (fast refusal) to ~27 s (refusal after the escalated retry timeout).
 

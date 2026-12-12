@@ -1,6 +1,6 @@
 # RCA: MCP subscriptions/listen Handler Cancelled After Long Wait
 
-**Date:** 2026-11-28 → 2026-12-08 (ongoing)
+**Date:** 2026-11-28 → 2026-12-12 (ongoing)
 **Severity:** Low — noisy framework WARN, no confirmed user-facing failure
 **Status:** Open; recurring on each log day
 **Scope:** This workspace (Production). No client-workspace identifiers recorded.

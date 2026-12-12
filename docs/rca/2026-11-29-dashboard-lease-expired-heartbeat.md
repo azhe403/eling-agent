@@ -1,6 +1,6 @@
 # RCA: Dashboard Owner Lease Heartbeat Expired While Owner Alive
 
-**Date:** 2026-11-29 → 2026-12-09 (quiet from 12-09)
+**Date:** 2026-11-29 → 2026-12-10 (quiet on 12-09 and 12-10)
 **Severity:** Medium–High — a transient file error drops dashboard ownership; top WARN family on 2026-12-01
 **Status:** Open; heartbeat failure cause identified on 2026-12-01, not fixed
 **Scope:** This workspace (Development) and the shared Production log. Client-workspace identifiers are omitted.

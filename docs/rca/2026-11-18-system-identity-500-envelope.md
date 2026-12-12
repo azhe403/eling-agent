@@ -1,8 +1,8 @@
 # RCA: System Identity Endpoint Returns 500 Envelope On Cancelled Git Read
 
-**Date:** 2026-11-18 (first recorded) → 2026-12-09 (recurring)
+**Date:** 2026-11-18 (first recorded) → 2026-12-12 (recurring)
 **Severity:** Low — one identity lookup fails; no confirmed effect on other endpoints
-**Status:** Open; **55** full-day on 2026-12-01, **9** on 12-02, **14** on 12-03, **10** on 12-04, **~16** on 12-05, **43** of 49 `Unhandled exception` on 12-07 (full day), **0** on 12-08 by ~14:00, **19** on 12-09 by ~16:20
+**Status:** Open; **55** full-day on 2026-12-01, **9** on 12-02, **14** on 12-03, **10** on 12-04, **~16** on 12-05, **43** of 49 `Unhandled exception` on 12-07 (full day), **0** on 12-08 by ~14:00, **19** on 12-09 by ~16:20, **65** on 12-09 (full day), **0** on 12-10 (full day), **0** on 12-11 by ~16:20
 **Scope:** Shared production log; this workspace and one client workspace on the first day. Client identifiers are omitted.
 
 **Identifier policy:** local filesystem paths, hosts and client workspace names are redacted. Evidence uses the HTTP route, method names, process IDs and exception text only.

@@ -1,6 +1,6 @@
 # RCA: Database Connectivity Failures — Cached Fallback & Schema Refresh
 
-**Period:** 2026-11-18 → 2026-12-09 (recurred strongly on 12-08 evening and 12-09)
+**Period:** 2026-11-18 → 2026-12-12 (recurring; near zero since 2026-12-10)
 **Severity:** Medium–High — stale schema/query results served, schema endpoint failures
 **Status:** Open — **1,115** cached-schema fallbacks on 2026-12-01 (full day), 139 on 2026-12-02, **1** on 2026-12-03 by the morning snapshot
 **Scope:** This workspace and some client workspaces. Client identifiers are omitted; connection and correlation IDs retained.
@@ -32,6 +32,12 @@ Database endpoints are unreachable or slow, producing several WARN signatures th
 | 2026-12-08, to ~14:00 | 0 | **0** | 0 |
 | 2026-12-08, full day | 0 | **161** | 0 |
 | 2026-12-09, to ~16:20 | 0 | **639** | 0 |
+| 2026-12-09, full day | **492** | **1,278** | 0 |
+| 2026-12-10, full day | 1 | 2 | 0 |
+| 2026-12-11, to ~16:20 | 3 | 0 | 0 |
+
+The 12-09 flood did not persist: 12-10 has 3 records total and 12-11 has 3 (all `Schema failed` from cancelled reads). The one WARN each on 12-10/12-11 is the failure of a single schema read, not a connectivity outage.
+| 2026-12-10, to ~16:20 | 1 | 1 | 0 |
 
 **New on 12-09:** `Schema failed for {Id}` (**246**) is the same `DatabaseUnavailableException` / MySQL `Connect Timeout expired` from `MySqlDatabaseAdapter.GetSchemaAsync`, but thrown from the `/api/databases/{id}/schema` endpoint instead of the cached fallback path. One `Mutate failed for {Id}` on the `/mutate` endpoint shares the same cause. The family total on 12-09 is therefore ~886 WARN at ~16:20, the largest group by far. The 12-08 revival starts in the evening (the 23:34 record is the last of 161 for that day).
 

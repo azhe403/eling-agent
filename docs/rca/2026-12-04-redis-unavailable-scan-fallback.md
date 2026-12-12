@@ -1,6 +1,6 @@
 # RCA: Redis Unreachable — Scan Failures and Cached Fallback
 
-**Period:** 2026-12-04 (first recorded) → 2026-12-06 (ongoing)
+**Period:** 2026-12-04 (first recorded) → 2026-12-10 (ongoing)
 **Severity:** Medium–High — keyspace reads fail or serve stale cache; one shared Redis makes every dashboard instance degrade at once
 **Status:** Open
 **Scope:** Shared log; several workspaces on one machine against the same Redis connection. Identifiers reduced to a connection id.
@@ -23,6 +23,10 @@
 | 2026-12-07, full day | **0** | 0 |
 | 2026-12-08, full day | **0** | 0 |
 | 2026-12-09, to ~16:20 | **0** | **~3** |
+| 2026-12-09, full day | **0** | **6** |
+| 2026-12-10, to ~16:20 | **0** | 0 |
+
+The 12-09 full day confirms the deployment evidence: six cached-fallback WARNs with **zero** `Scan failed` WARNs, i.e. the inner record is DEBUG as `6b0eeb3` intended. Redis was intermittently unreachable; no scan failed outright.
 
 **Deployment evidence (2026-12-09):** the fixed source is now running. `Scan failed` is absent from WARN while `Redis unavailable; serving cached scan page` appears a few times with the same `RedisConnectionException` / `ConnectTimeout` shape. That combination is exactly what `6b0eeb3` produces: the inner log at DEBUG and one WARN for the cached fallback. Redis is still intermittently unreachable; only the double-WARN and hard-failure behavior are gone.
 

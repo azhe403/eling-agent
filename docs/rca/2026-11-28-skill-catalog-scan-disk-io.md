@@ -1,6 +1,6 @@
 # RCA: Skill Catalog Scan Failed With SQLite Disk I/O Error
 
-**Date:** 2026-11-28 (first seen 09:00:12 UTC+7) → 2026-12-01 (recurring)
+**Date:** 2026-11-28 (first seen 09:00:12 UTC+7) → 2026-12-12 (recurring)
 **Severity:** Medium — skill catalog stale after failed startup scan
 **Status:** Open; two observed occurrences on separate log days
 **Scope:** This workspace (Production). No client-workspace identifiers recorded.
@@ -51,3 +51,21 @@ The SQLite file backing the skill catalog could not be read at scan time. `SQLit
 ## Related Issues
 
 - Docs index `SQLite Error 5: 'database is locked'` (2026-11-27) — a different SQLite failure in a different subsystem, but both point to shared storage pressure and concurrency.
+
+## Update 2026-12-11: rows removed for vanished folders
+
+A second scanner signature dominates 2026-12-11:
+
+```
+Skill '{Name}' folder vanished; removing its row from the active index.
+   at Eling.Core.Skill.Scanning.SkillCatalogScanner
+```
+
+| Log day | `folder vanished` | `Skipping skill folder ... SKILL.md is missing` |
+|---------|-------------------|--------------------------------------------------|
+| 2026-12-10, full day | 0 | — |
+| 2026-12-11, to ~16:20 | **640** | 7 |
+| 2026-12-11, full day | **1,464** | (not recounted) |
+| 2026-12-12, to ~16:36 | **528** | (not recounted) |
+
+All 640 records on 12-11 come from three Production/Development processes in the same workspace, then stop. The likely shape is a catalog rescan racing a skill-store sync that renames or replaces folders, so rows are removed for folders that are being rewritten underneath the scan. The sample name is reduced to a skill name only. Whether the rows are re-added by a later scan was not verified in this triage; if they are, the user-visible effect is catalog churn rather than permanent loss. No code was changed.

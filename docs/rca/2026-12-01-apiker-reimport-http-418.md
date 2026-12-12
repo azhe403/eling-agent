@@ -1,6 +1,6 @@
 # RCA: Apiker Scheduled Reimport Fails With HTTP 418
 
-**Period:** 2026-12-01 (first recorded) → 2026-12-08 (recurring)
+**Period:** 2026-12-01 (first recorded) → 2026-12-12 (recurring)
 **Severity:** Medium — the scheduled reimport never succeeds, so imported modules are never refreshed
 **Status:** Open
 **Scope:** Every backend process on this machine that loads the Apiker scheduler, across several workspaces. Identifiers are reduced to a spec-source id.
@@ -30,6 +30,11 @@ System.InvalidOperationException: fetch failed with HTTP 418
 | 2026-12-07, full day | 24 |
 | 2026-12-08, full day so far | 11 (2 × HTTP 418, the rest a new shape, below) |
 | 2026-12-09, to ~16:20 | **11** (all `HttpRequestException` / `SocketException (10061)` connection refused against the same loopback spec source `spec-aeab90706f8e`; no 418 on this day) |
+| 2026-12-09, full day | **28** |
+| 2026-12-10, full day | **34** (a second spec source now answers HTTP 404; the loopback source is still refused) |
+| 2026-12-11, to ~16:20 | **20** (connection refused + HTTP 404, both spec sources) |
+| 2026-12-11, full day | **49** |
+| 2026-12-12, to ~16:36 | **31** (a new shape: a remote spec host times out on connect, `SocketException (10060)`, instead of refusing) |
 
 ### 2026-12-07 / 12-08 update
 
