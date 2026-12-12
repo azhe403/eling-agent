@@ -83,6 +83,8 @@ const externalDetail = {
 }
 
 const state = {
+  storeWrites: [] as Array<{ method: string; body: Record<string, unknown> | null }>,
+  storeRepositories: [] as Array<{ key: string; url: string; enabled: boolean }>,
   trashed: new Set<string>(),
   adopted: new Set<string>(),
   putBodies: [] as Array<Record<string, unknown>>,
@@ -123,6 +125,8 @@ beforeEach(() => {
   // saved position > default). Tests must not leak a previously selected
   // skill into the next mount.
   localStorage.clear()
+  state.storeWrites = []
+  state.storeRepositories = []
   state.trashed = new Set()
   state.adopted = new Set()
   state.putBodies = []
@@ -189,7 +193,18 @@ beforeEach(() => {
       }
 
       if (url.includes("/api/skills/store/repositories")) {
-        return env([])
+        if (method === "POST") {
+          state.storeWrites.push({
+            method,
+            body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+          })
+          return env({ key: "official", url: "https://example.com/skills.git", enabled: true })
+        }
+        if (method === "PUT" || method === "DELETE") {
+          state.storeWrites.push({ method, body: null })
+          return method === "DELETE" ? new Response(null, { status: 204 }) : env({})
+        }
+        return env(state.storeRepositories)
       }
       if (url.includes("/api/skills/store/refresh") && method === "POST") {
         return env({ refreshed: 0, failed: 0, errors: [] })
@@ -389,6 +404,23 @@ describe("SkillsList", () => {
 
     expect(await screen.findByText("Skill store")).toBeTruthy()
     expect(await screen.findByText(/no repositories configured/i)).toBeTruthy()
+  })
+
+  it("adds a store repository from the panel", async () => {
+    render(<SkillsList />)
+    await screen.findByText(/no repositories configured/i)
+
+    fireEvent.change(screen.getByLabelText("Repository key"), { target: { value: "official" } })
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://example.com/skills.git" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
+
+    await waitFor(() =>
+      expect(state.storeWrites).toEqual([
+        { method: "POST", body: { key: "official", url: "https://example.com/skills.git" } },
+      ]),
+    )
   })
 
   it("shows the source badge for a sourced external skill", () => {

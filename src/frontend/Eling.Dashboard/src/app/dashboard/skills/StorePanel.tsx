@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Loader2, RefreshCcw, Store } from "lucide-react"
+import { Loader2, Plus, RefreshCcw, Store, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { apiFetch, ApiError } from "@/lib/api"
 import type { SkillStoreRepository } from "@/lib/types"
 
@@ -14,15 +15,19 @@ type StoreSyncReport = {
 }
 
 /**
- * The skill store: the configured remote repositories and the explicit sync
- * that fetches them. Search never triggers network access; sync does.
+ * The skill store: the configured remote repositories (add, remove, enable)
+ * and the explicit sync that fetches them. Search never triggers network
+ * access; sync does.
  */
 export function StorePanel() {
   const [repositories, setRepositories] = useState<SkillStoreRepository[]>([])
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [keyDraft, setKeyDraft] = useState("")
+  const [urlDraft, setUrlDraft] = useState("")
 
   const load = useCallback(async () => {
     try {
@@ -64,6 +69,63 @@ export function StorePanel() {
     }
   }, [load])
 
+  const addRepository = useCallback(async () => {
+    const key = keyDraft.trim()
+    const url = urlDraft.trim()
+    if (!key || !url) {
+      return
+    }
+
+    setBusy(true)
+    try {
+      await apiFetch<SkillStoreRepository>("/api/skills/store/repositories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, url }),
+      })
+      setKeyDraft("")
+      setUrlDraft("")
+      await load()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Failed to add the repository.")
+    } finally {
+      setBusy(false)
+    }
+  }, [keyDraft, urlDraft, load])
+
+  const toggleRepository = useCallback(
+    async (repository: SkillStoreRepository) => {
+      try {
+        await apiFetch<SkillStoreRepository>(
+          `/api/skills/store/repositories/${encodeURIComponent(repository.key)}`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...repository, enabled: !repository.enabled }),
+          },
+        )
+        await load()
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "Failed to update the repository.")
+      }
+    },
+    [load],
+  )
+
+  const removeRepository = useCallback(
+    async (repositoryKey: string) => {
+      try {
+        await apiFetch<void>(`/api/skills/store/repositories/${encodeURIComponent(repositoryKey)}`, {
+          method: "DELETE",
+        })
+        await load()
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "Failed to remove the repository.")
+      }
+    },
+    [load],
+  )
+
   return (
     <section className="rounded-xl border bg-card p-4" aria-label="Skill store">
       <div className="flex items-center justify-between gap-2">
@@ -86,22 +148,65 @@ export function StorePanel() {
         <p className="mt-2 text-xs text-muted-foreground">Loading repositories…</p>
       ) : repositories.length === 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          No repositories configured. Add one in the dashboard’s store settings to search skills from
-          the repository.
+          No repositories configured. Add one below to search skills from the repository.
         </p>
       ) : (
-        <ul className="mt-2 flex flex-wrap gap-1.5">
+        <ul className="mt-2 grid gap-1.5">
           {repositories.map((repo) => (
             <li
               key={repo.key}
-              className="rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground"
+              className="flex items-center justify-between gap-2 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground"
             >
-              {repo.key}
-              {!repo.enabled && <span className="ml-1 text-muted-foreground">(disabled)</span>}
+              <button
+                type="button"
+                onClick={() => void toggleRepository(repo)}
+                aria-pressed={repo.enabled}
+                aria-label={`Toggle ${repo.key}`}
+                className="flex items-center gap-1.5 text-left"
+              >
+                <span className={repo.enabled ? "" : "text-muted-foreground line-through"}>
+                  {repo.key}
+                </span>
+                {!repo.enabled && <span className="text-muted-foreground">(disabled)</span>}
+              </button>
+              <button
+                type="button"
+                onClick={() => void removeRepository(repo.key)}
+                aria-label={`Remove ${repo.key}`}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
             </li>
           ))}
         </ul>
       )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Input
+          aria-label="Repository key"
+          placeholder="key (e.g. official)"
+          value={keyDraft}
+          onChange={(e) => setKeyDraft(e.target.value)}
+          className="h-8 w-40 text-xs"
+        />
+        <Input
+          aria-label="Repository URL"
+          placeholder="https://github.com/org/skills.git"
+          value={urlDraft}
+          onChange={(e) => setUrlDraft(e.target.value)}
+          className="h-8 min-w-48 flex-1 text-xs"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void addRepository()}
+          disabled={busy || !keyDraft.trim() || !urlDraft.trim()}
+        >
+          <Plus className="size-4" />
+          Add repository
+        </Button>
+      </div>
 
       {notice && <p className="mt-2 text-xs text-emerald-600 dark:text-emerald-400">{notice}</p>}
       {error && <p className="mt-2 whitespace-pre-line text-xs text-destructive">{error}</p>}
