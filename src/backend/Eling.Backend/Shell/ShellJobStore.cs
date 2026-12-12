@@ -128,6 +128,41 @@ public sealed class ShellJobStore
     }
 
     /// <summary>
+    /// The environment a job was started with, kept as a sidecar next to its log
+    /// so a restart reruns it with the same values. It is deliberately absent
+    /// from <see cref="ShellJobRecord"/>: every answer that returns a record
+    /// would otherwise carry values that may be secrets.
+    /// </summary>
+    public void SaveEnvironment(string id, IReadOnlyDictionary<string, string> environment)
+    {
+        var document = new Dictionary<string, string>(environment, StringComparer.OrdinalIgnoreCase);
+        File.WriteAllText(EnvironmentPath(id), JsonSerializer.Serialize(document, JsonOptions));
+    }
+
+    /// <summary>The stored environment, or an empty map for jobs started without one.</summary>
+    public IReadOnlyDictionary<string, string> ReadEnvironment(string id)
+    {
+        var path = EnvironmentPath(id);
+        if (!File.Exists(path))
+        {
+            return new Dictionary<string, string>();
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(ReadTextShared(path), JsonOptions)
+                ?? new Dictionary<string, string>();
+        }
+        catch (JsonException ex)
+        {
+            _shellLogger?.LogWarning(ex, "Shell job {JobId} has an unreadable environment file; restarting without it", id);
+            return new Dictionary<string, string>();
+        }
+    }
+
+    private string EnvironmentPath(string id) => Path.Combine(_shellRoot, $"{id}.env.json");
+
+    /// <summary>
     /// The writing shell holds the log open for the life of the job, so the
     /// reader must explicitly allow sharing rather than using File.ReadAllLines.
     /// </summary>
@@ -339,6 +374,7 @@ public sealed class ShellJobStore
         TryDelete(Path.Combine(jobDirectory, $"{record.Id}.sh"));
         TryDelete(Path.Combine(jobDirectory, $"{record.Id}.stdout"));
         TryDelete(Path.Combine(jobDirectory, $"{record.Id}.stderr"));
+        TryDelete(Path.Combine(jobDirectory, $"{record.Id}.env.json"));
     }
 
     private void TryDelete(string path)

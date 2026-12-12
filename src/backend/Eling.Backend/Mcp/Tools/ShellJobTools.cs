@@ -44,10 +44,12 @@ public sealed class ShellJobTools
         _shellLogger = logger;
     }
 
-    [McpServerTool(Name = "shell_job_start"), Description("Start a long-running detached shell job and return its jobId and pid. The same security gates as shell_execute apply. Use shell_job_log to read its output and shell_job_stop to terminate it. Disabled by default with shell_execute.")]
+    [McpServerTool(Name = "shell_job_start"), Description("Start a long-running detached shell job and return its jobId and pid. The same security gates as shell_execute apply. environment is merged over the inherited environment and kept for a restart. Use shell_job_log to read its output and shell_job_stop to terminate it. Disabled by default with shell_execute.")]
     public Task<string> StartAsync(
         [Description("Command line to run, with pipes and redirection supported.")] string command,
-        [Description("Directory to run in, relative to the launched workspace or absolute. Defaults to '.'.")] string workingDirectory = ".")
+        [Description("One sentence on what the job is for.")] string description,
+        [Description("Directory to run in, relative to the launched workspace or absolute. Defaults to '.'.")] string workingDirectory = ".",
+        [Description("Environment variables for the job, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back. Kept for a restart.")] IReadOnlyDictionary<string, string>? environment = null)
     {
         var validation = _shellGuard.Validate(command, workingDirectory);
         if (!validation.Ok)
@@ -55,11 +57,21 @@ public sealed class ShellJobTools
             return Task.FromResult(ShellGuard.ErrorEnvelope(validation.Error, validation.Code));
         }
 
-        var record = _shellLauncher.Start(command, validation.Directory);
+        var environmentCheck = ShellEnvironment.Validate(environment);
+        if (!environmentCheck.Ok)
+        {
+            return Task.FromResult(ShellGuard.ErrorEnvelope(environmentCheck.Error, "invalid_argument"));
+        }
+
+        var record = _shellLauncher.Start(command, validation.Directory, environmentCheck.Variables);
         if (record.Status == ShellJobStatus.Lost)
         {
             return Task.FromResult(ShellGuard.ErrorEnvelope("Could not launch the background job.", "internal_error"));
         }
+
+        _shellLogger?.LogInformation(
+            "shell_job_start {Description}: {Command} in {Directory} (job {JobId}, pid {Pid})",
+            description, command, validation.Directory, record.Id, record.Pid);
 
         return Task.FromResult(WithOk(record));
     }

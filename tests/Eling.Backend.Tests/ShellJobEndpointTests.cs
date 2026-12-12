@@ -428,6 +428,51 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Restart_ReusesTheStoredEnvironment_AndTheAnswerDoesNotEchoIt()
+    {
+        EnableShell();
+        var command = OperatingSystem.IsWindows() ? "echo %ELING_RESTART_ENV%" : "echo $ELING_RESTART_ENV";
+        Seed("with-env", ShellJobStatus.Stopped, workingDirectory: WorkspaceRoot(), command: command);
+        _store!.SaveEnvironment("with-env", new Dictionary<string, string> { ["ELING_RESTART_ENV"] = "restart-env-9" });
+
+        var response = await _client!.PostAsync("/api/shell/jobs/with-env/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("restart-env-9", body);
+        var newId = Parse(body).GetProperty("id").GetString()!;
+
+        var logPath = Path.Combine(_store.JobDirectory, $"{newId}.log");
+        var text = "";
+        for (var attempt = 0; attempt < 50 && !text.Contains("restart-env-9"); attempt++)
+        {
+            await Task.Delay(100);
+            if (File.Exists(logPath))
+            {
+                using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                text = await reader.ReadToEndAsync();
+            }
+        }
+
+        Assert.Contains("restart-env-9", text);
+    }
+
+    [Fact]
+    public async Task Forget_RemovesTheStoredEnvironmentFile()
+    {
+        Seed("env-gone", ShellJobStatus.Stopped);
+        _store!.SaveEnvironment("env-gone", new Dictionary<string, string> { ["ELING_RESTART_ENV"] = "gone" });
+        var path = Path.Combine(_store.JobDirectory, "env-gone.env.json");
+        Assert.True(File.Exists(path));
+
+        var response = await _client!.DeleteAsync("/api/shell/jobs/env-gone");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public async Task Restart_InvalidArgument_Is400_NoNewRecord()
     {
         EnableShell();

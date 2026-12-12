@@ -167,7 +167,10 @@ public static class ShellEndpoints
                     return Refusal(validation, context);
                 }
 
-                var launched = launcher.Start(current.Command, validation.Directory ?? current.WorkingDirectory);
+                var launched = launcher.Start(
+                    current.Command,
+                    validation.Directory ?? current.WorkingDirectory,
+                    store.ReadEnvironment(id));
                 if (launched.Status == ShellJobStatus.Lost)
                 {
                     context.Items[ApiEnvelopeMiddleware.ErrorCodeItem] = "internal_error";

@@ -28,8 +28,12 @@ public sealed class ShellJobLauncher
         _shellLogger = logger;
     }
 
-    public ShellJobRecord Start(string command, string directory)
+    public ShellJobRecord Start(
+        string command,
+        string directory,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
+        var variables = environment ?? new Dictionary<string, string>();
         var id = Guid.NewGuid().ToString("N");
         var record = new ShellJobRecord
         {
@@ -51,9 +55,15 @@ public sealed class ShellJobLauncher
             var invocation = WriteScript(id, command, record.LogPath, record.ExitCodePath);
             var pidSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var task = Cli.Wrap(invocation.Shell)
+            var cli = Cli.Wrap(invocation.Shell)
                 .WithArguments(invocation.Arguments)
-                .WithWorkingDirectory(directory)
+                .WithWorkingDirectory(directory);
+            if (variables.Count > 0)
+            {
+                cli = cli.WithEnvironmentVariables(variables.ToDictionary(pair => pair.Key, pair => (string?)pair.Value));
+            }
+
+            var task = cli
                 .WithStandardOutputPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stdout")))
                 .WithStandardErrorPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stderr")))
                 .WithValidation(CommandResultValidation.None)
@@ -89,6 +99,14 @@ public sealed class ShellJobLauncher
             // Keeping the task alive prevents a finalizer from disposing the
             // child handle while the job is still running. This is not a job
             // registry: the file-backed store remains authoritative.
+            // The environment is launch input, not metadata: it is kept beside the
+            // log so a restart reruns the job with the same values, and it never
+            // travels in an API answer.
+            if (variables.Count > 0)
+            {
+                _shellStore.SaveEnvironment(id, variables);
+            }
+
             ShellTasks[id] = task;
             _ = task.Task.ContinueWith(
                 completed => ShellTasks.TryRemove(id, out _),

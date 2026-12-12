@@ -75,9 +75,11 @@ public sealed class ShellTools
     [McpServerTool(Name = "shell_execute"), Description("Run a shell command line (cmd.exe /c on Windows, /bin/sh -c elsewhere) and return exitCode, standardOutput, standardError, truncated, timedOut and durationMs. Pipes and redirection work. Disabled by default; the user enables it in shell-config.json. Refused with a code before anything runs when: the command is empty (invalid_argument), the tool is disabled (shell_disabled), the command targets a system root or disk volume (guardrail_violation), a user-blocked pattern matches (command_blocked), or the working directory is missing (not_found) or outside the sandbox (sandbox_violation). A non-zero exitCode is a normal result, not an error. Use the dedicated file tools for reading and writing files.")]
     public async Task<string> ExecuteAsync(
         [Description("Command line to run, e.g. 'git status'. Passing the whole line to the shell means pipes and redirection behave as the user expects.")] string command,
+        [Description("One sentence on what the command is for.")] string description,
         [Description("Directory to run in. A relative path resolves against the launched workspace (the same directory the hosting agent session opened), not necessarily the filesystem memory-scope root. Absolute paths are used as given. Defaults to '.'.")] string workingDirectory = DefaultWorkingDirectory,
         [Description("Kill the entire process tree after this many milliseconds, clamped to [1000, 600000]. Omit to use the default timeout from the user's configuration.")] int? timeoutMs = null,
         [Description("Per-stream output cap in bytes, clamped to [1024, 1048576]. Omit to use the default from the user's configuration.")] int? maxOutputBytes = null,
+        [Description("Environment variables for the command, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back.")] IReadOnlyDictionary<string, string>? environment = null,
         CancellationToken cancellationToken = default,
         McpServer? server = null,
         RequestContext<CallToolRequestParams>? context = null)
@@ -97,9 +99,15 @@ public sealed class ShellTools
             return ShellGuard.ErrorEnvelope(validation.Error, validation.Code);
         }
 
+        var environmentCheck = ShellEnvironment.Validate(environment);
+        if (!environmentCheck.Ok)
+        {
+            return ShellGuard.ErrorEnvelope(environmentCheck.Error, "invalid_argument");
+        }
+
         var directory = validation.Directory;
         var progress = new ProgressReporter(server, context?.Params?.ProgressToken, _logger);
-        return await RunAsync(command, directory, effectiveTimeoutMs, effectiveMaxBytes, cancellationToken, progress);
+        return await RunAsync(command, description, directory, effectiveTimeoutMs, effectiveMaxBytes, environmentCheck.Variables, cancellationToken, progress);
     }
 
     /// <summary>
@@ -111,9 +119,11 @@ public sealed class ShellTools
     /// </summary>
     private async Task<string> RunAsync(
         string command,
+        string description,
         string directory,
         int timeoutMs,
         int maxOutputBytes,
+        IReadOnlyDictionary<string, string> environment,
         CancellationToken cancellationToken,
         ProgressReporter? progress = null)
     {
@@ -133,9 +143,15 @@ public sealed class ShellTools
         {
             // CliWrap kills the whole process tree when the token fires, so a
             // shell that spawned a child cannot survive its own timeout.
-            var result = await Cli.Wrap(ShellExecutable)
+            var cli = Cli.Wrap(ShellExecutable)
                 .WithArguments([ShellCommandSwitch, command])
-                .WithWorkingDirectory(directory)
+                .WithWorkingDirectory(directory);
+            if (environment.Count > 0)
+            {
+                cli = cli.WithEnvironmentVariables(environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value));
+            }
+
+            var result = await cli
                 .WithStandardOutputPipe(PipeTarget.ToDelegate(line => { AppendLine(standardOutput, line); progress?.Report(line); }))
                 .WithStandardErrorPipe(PipeTarget.ToDelegate(line => { AppendLine(standardError, line); progress?.Report(line); }))
                 .WithValidation(CommandResultValidation.None)
@@ -174,8 +190,8 @@ public sealed class ShellTools
         }
 
         _logger?.LogInformation(
-            "shell_execute ran {Command} in {Directory} (exit {ExitCode}, {DurationMs} ms, timedOut: {TimedOut})",
-            command, directory, exitCode, stopwatch.ElapsedMilliseconds, timedOut);
+            "shell_execute ran {Command} in {Directory} (exit {ExitCode}, {DurationMs} ms, timedOut: {TimedOut}): {Description}",
+            command, directory, exitCode, stopwatch.ElapsedMilliseconds, timedOut, description);
 
         return JsonSerializer.Serialize(new
         {

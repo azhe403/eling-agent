@@ -52,7 +52,7 @@ public sealed class ShellJobToolTests : IDisposable
     {
         Enable();
 
-        var result = Parse(await _tools.StartAsync(LongRunningCommand, "."));
+        var result = Parse(await _tools.StartAsync(LongRunningCommand, "A long-running job.", "."));
 
         Assert.True(result.GetProperty("ok").GetBoolean());
         Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("jobId").GetString()));
@@ -116,7 +116,7 @@ public sealed class ShellJobToolTests : IDisposable
     public async Task Stop_TreeTerminatedAndRecordStopped()
     {
         Enable();
-        var started = Parse(await _tools.StartAsync(LongRunningCommand, "."));
+        var started = Parse(await _tools.StartAsync(LongRunningCommand, "A long-running job.", "."));
         var id = started.GetProperty("jobId").GetString()!;
         var pid = started.GetProperty("pid").GetInt32();
         _probe.States[pid] = ShellProcessState.Live;
@@ -211,6 +211,57 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_WithEnvironment_RunsWithIt_AndTheAnswerDoesNotEchoIt()
+    {
+        Enable();
+        var command = OperatingSystem.IsWindows() ? "echo %ELING_JOB_ENV%" : "echo $ELING_JOB_ENV";
+
+        var started = Parse(await _tools.StartAsync(
+            command,
+            "Echo the environment.",
+            ".",
+            new Dictionary<string, string> { ["ELING_JOB_ENV"] = "job-env-7" }));
+        var id = started.GetProperty("jobId").GetString()!;
+
+        Assert.DoesNotContain("job-env-7", started.GetRawText());
+        Assert.DoesNotContain("job-env-7", await _tools.ListAsync());
+        Assert.Equal("job-env-7", _jobStore.ReadEnvironment(id)["ELING_JOB_ENV"]);
+
+        var lines = "";
+        for (var attempt = 0; attempt < 50 && !lines.Contains("job-env-7"); attempt++)
+        {
+            await Task.Delay(100);
+            lines = string.Join("\n", Parse(await _tools.LogAsync(id)).GetProperty("lines").EnumerateArray().Select(line => line.GetString()));
+        }
+
+        Assert.Contains("job-env-7", lines);
+    }
+
+    [Fact]
+    public async Task Start_InvalidEnvironmentName_ReturnsInvalidArgument()
+    {
+        Enable();
+
+        var result = await _tools.StartAsync("echo hi", "Echo.", ".", new Dictionary<string, string> { ["BAD-NAME"] = "x" });
+
+        Assert.Equal("invalid_argument", Code(result));
+    }
+
+    [Fact]
+    public void Forget_DeletesTheStoredEnvironment()
+    {
+        var record = NewRecord("env-gone", DateTimeOffset.UtcNow.AddMinutes(-5));
+        _jobStore.Add(record);
+        _jobStore.SaveEnvironment(record.Id, new Dictionary<string, string> { ["ELING_JOB_ENV"] = "gone" });
+        var path = Path.Combine(_jobStore.JobDirectory, $"{record.Id}.env.json");
+        Assert.True(File.Exists(path));
+
+        _jobStore.Forget(record.Id);
+
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public void Catalog_ContainsTheFourNewTools()
     {
         Assert.True(ToolCatalog.Exists("shell_job_start"));
@@ -230,8 +281,8 @@ public sealed class ShellJobToolTests : IDisposable
             Status = ShellJobStatus.Stopped,
             StartedAt = started,
             FinishedAt = started,
-            LogPath = Path.Combine(_root, $"{id}.log"),
-            ExitCodePath = Path.Combine(_root, $"{id}.exit")
+            LogPath = Path.Combine(_jobStore.JobDirectory, $"{id}.log"),
+            ExitCodePath = Path.Combine(_jobStore.JobDirectory, $"{id}.exit")
         };
 
     public void Dispose()

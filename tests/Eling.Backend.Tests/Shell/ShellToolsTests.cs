@@ -57,6 +57,8 @@ public sealed class ShellToolsTests : IDisposable
     /// <summary>Writes the configuration the way the dashboard would, through the store.</summary>
     private void Configure(Func<ShellConfig, ShellConfig> mutate) => _store.Update(mutate);
 
+    private const string TestDescription = "Run a test command.";
+
     private async Task<JsonElement> RunAsync(
         string command,
         string workingDirectory = ".",
@@ -64,7 +66,7 @@ public sealed class ShellToolsTests : IDisposable
         int maxOutputBytes = 65_536,
         CancellationToken ct = default)
     {
-        var json = await _tools.ExecuteAsync(command, workingDirectory, timeoutMs, maxOutputBytes, ct);
+        var json = await _tools.ExecuteAsync(command, TestDescription, workingDirectory, timeoutMs, maxOutputBytes, cancellationToken: ct);
         return JsonDocument.Parse(json).RootElement.Clone();
     }
 
@@ -113,6 +115,35 @@ public sealed class ShellToolsTests : IDisposable
         Assert.False(result.GetProperty("timedOut").GetBoolean());
         Assert.False(result.GetProperty("truncated").GetBoolean());
         Assert.True(result.GetProperty("durationMs").GetInt64() > 0);
+    }
+
+    [Fact]
+    public async Task Execute_Environment_ReachesTheChildProcess()
+    {
+        Configure(c => c with { Enabled = true });
+        var print = OperatingSystem.IsWindows() ? "echo %ELING_TEST_ENV%" : "echo $ELING_TEST_ENV";
+
+        var json = await _tools.ExecuteAsync(
+            print,
+            TestDescription,
+            environment: new Dictionary<string, string> { ["ELING_TEST_ENV"] = "env-value-42" });
+        var result = JsonDocument.Parse(json).RootElement.Clone();
+
+        Assert.Equal(0, result.GetProperty("exitCode").GetInt32());
+        Assert.Contains("env-value-42", Out(result));
+    }
+
+    [Fact]
+    public async Task Execute_InvalidEnvironmentName_ReturnsInvalidArgument()
+    {
+        Configure(c => c with { Enabled = true });
+
+        var json = await _tools.ExecuteAsync(
+            "echo hi",
+            TestDescription,
+            environment: new Dictionary<string, string> { ["BAD-NAME"] = "x" });
+
+        Assert.Equal("invalid_argument", Code(JsonDocument.Parse(json).RootElement.Clone()));
     }
 
     [Fact]
@@ -293,7 +324,7 @@ public sealed class ShellToolsTests : IDisposable
         // able to run there even when the sandbox root is another folder.
         var tools = new ShellTools(_store, NullLogger<ShellTools>.Instance, new ShellSessionRoot(_session));
 
-        var json = await tools.ExecuteAsync(PrintWorkingDirectory);
+        var json = await tools.ExecuteAsync(PrintWorkingDirectory, TestDescription);
         var result = JsonDocument.Parse(json).RootElement.Clone();
 
         Assert.Equal(0, result.GetProperty("exitCode").GetInt32());
@@ -331,7 +362,7 @@ public sealed class ShellToolsTests : IDisposable
             : "sleep 3";
 
         // Call ExecuteAsync directly with timeoutMs omitted so it passes the parameter default.
-        var json = await _tools.ExecuteAsync(command);
+        var json = await _tools.ExecuteAsync(command, TestDescription);
         var result = JsonDocument.Parse(json).RootElement.Clone();
 
         Assert.True(result.GetProperty("timedOut").GetBoolean());
