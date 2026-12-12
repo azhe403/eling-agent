@@ -464,6 +464,33 @@ describe("SkillsList", () => {
     await waitFor(() => expect(state.listUrls.some((u) => u.includes("source=store"))).toBe(true))
   })
 
+  it("filters the Store view by installation status", async () => {
+    const card = (name: string) => screen.queryByRole("button", { name: `View skill ${name}` })
+    state.installed = [
+      {
+        name: "fixture-external-skill",
+        repoKey: "official",
+        installedCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        currentCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        updateAvailable: false,
+      },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("tab", { name: "Store" }))
+
+    // All: every snapshot row.
+    expect(await screen.findByRole("button", { name: "View skill fixture-eling-skill" })).toBeTruthy()
+    expect(card("fixture-external-skill")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }))
+    await waitFor(() => expect(card("fixture-eling-skill")).toBeNull())
+    expect(card("fixture-external-skill")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("tab", { name: "Not installed" }))
+    await waitFor(() => expect(card("fixture-external-skill")).toBeNull())
+    expect(card("fixture-eling-skill")).toBeTruthy()
+  })
+
   it("adds a store repository from the panel", async () => {
     render(<SkillsList />)
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))

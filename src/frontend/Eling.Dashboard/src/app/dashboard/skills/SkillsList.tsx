@@ -49,7 +49,7 @@ import type {
 
 import { SkillCard } from "./SkillCard"
 import { SkillDetailPanel } from "./SkillDetailPanel"
-import { StoreInstalledPanel, StoreRepositoriesPanel } from "./StorePanel"
+import { StoreInstalledPanel, StoreRepositoriesPanel, type InstalledStoreSkill } from "./StorePanel"
 
 const ORIGINS = ["all", "eling", "external"] as const
 type OriginFilter = (typeof ORIGINS)[number]
@@ -63,6 +63,9 @@ const VIEW_LABELS: Record<ViewFilter, string> = {
   updates: "Updates",
   repositories: "Repositories",
 }
+
+const STORE_FILTERS = ["all", "installed", "not-installed"] as const
+type StoreFilter = (typeof STORE_FILTERS)[number]
 
 /** One folder the catalog scan could not index (REST rescan payload). */
 type SkillRescanFailure = { path: string; reason: string }
@@ -108,6 +111,15 @@ export function SkillsList() {
     defaultValue: "local",
     allowed: VIEWS,
   })
+  const [storeFilter, setStoreFilter] = usePersistedState<StoreFilter>({
+    page: "skills",
+    param: "store",
+    defaultValue: "all",
+    allowed: STORE_FILTERS,
+  })
+  // Names of store skills already installed into the catalog; the Store
+  // sub-tabs filter the snapshot rows by membership.
+  const [installedNames, setInstalledNames] = useState<Set<string>>(new Set())
   const [sort, setSort] = usePersistedState<"name" | "updated">({
     page: "skills",
     param: "sort",
@@ -139,6 +151,7 @@ export function SkillsList() {
   useResumePageParams("skills", [
     { param: "q", defaultValue: "" },
     { param: "view", defaultValue: "local" },
+    { param: "store", defaultValue: "all" },
     { param: "origin", defaultValue: "all" },
     { param: "sort", defaultValue: "name" },
     { param: "trash", defaultValue: "0" },
@@ -255,6 +268,41 @@ export function SkillsList() {
       isMounted = false
     }
   }, [load])
+
+  // The Store sub-tabs need to know which store skills are installed. The
+  // Updates panel owns its own fetch; this one only feeds the filter and
+  // refreshes whenever the list reloads (install/uninstall broadcasts an SSE
+  // frame that reloads it). A failure degrades to "nothing installed" rather
+  // than failing the page - the Updates panel surfaces the real error.
+  useEffect(() => {
+    if (view !== "store") return
+    let cancelled = false
+    const run = async () => {
+      try {
+        const installed = await apiFetch<InstalledStoreSkill[]>("/api/skills/store/installed")
+        if (!cancelled) setInstalledNames(new Set(installed.map((item) => item.name)))
+      } catch {
+        if (!cancelled) setInstalledNames(new Set())
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+    // `skills` is the refresh trigger, not an input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, skills])
+
+  // The Store sub-tabs filter the snapshot rows by whether a catalog copy of
+  // the same name is installed; every other view shows the list untouched.
+  const visibleSkills = useMemo(() => {
+    if (view !== "store" || storeFilter === "all") return skills
+    return skills.filter((skill) =>
+      storeFilter === "installed"
+        ? installedNames.has(skill.name)
+        : !installedNames.has(skill.name),
+    )
+  }, [view, storeFilter, skills, installedNames])
 
   // Detail fetch: the list is compact (no body, no related refs), so the panel
   // always reads the full record. A 404 here means the skill is in the trash —
@@ -609,6 +657,18 @@ export function SkillsList() {
                 ))}
               </TabsList>
             </Tabs>
+            {view === "store" && (
+              <Tabs
+                value={storeFilter}
+                onValueChange={(value) => setStoreFilter(value as StoreFilter)}
+              >
+                <TabsList variant="line" aria-label="Store filter">
+                  <TabsTrigger value="all">All</TabsTrigger>
+                  <TabsTrigger value="installed">Installed</TabsTrigger>
+                  <TabsTrigger value="not-installed">Not installed</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            )}
 
           {/* Toolbar: search + origin filter + trash toggle. It belongs to the
               list views only - the store panels have their own controls. */}
@@ -741,7 +801,7 @@ export function SkillsList() {
 
           <div className={view === "updates" || view === "repositories" ? "hidden" : "relative min-w-0"}>
             <LoadingBar loading={loading} />
-            {skills.length === 0 && !loading ? (
+            {visibleSkills.length === 0 && !loading ? (
               <div className="flex min-h-[200px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground">
                 <SearchX className="size-6 opacity-60" />
                 {total > 0
@@ -750,9 +810,9 @@ export function SkillsList() {
                     ? "No skills found (trash included)."
                     : "No skills found."}
               </div>
-            ) : skills.length > 0 ? (
+            ) : visibleSkills.length > 0 ? (
               <div className={panelOpen ? "grid grid-cols-1 gap-2.5" : "grid grid-cols-1 gap-2.5 lg:grid-cols-2"}>
-                {skills.map((skill) => (
+                {visibleSkills.map((skill) => (
                   <SkillCard
                     key={skill.id}
                     skill={skill}

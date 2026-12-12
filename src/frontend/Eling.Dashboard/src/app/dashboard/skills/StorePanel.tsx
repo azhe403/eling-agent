@@ -15,7 +15,7 @@ type StoreSyncReport = {
   errors: string[]
 }
 
-type InstalledStoreSkill = {
+export type InstalledStoreSkill = {
   name: string
   repoKey: string
   installedCommit: string
