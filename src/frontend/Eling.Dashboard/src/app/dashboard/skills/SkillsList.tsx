@@ -755,7 +755,7 @@ export function SkillsList() {
               </label>
             </div>
 
-            {availableTags.length > 0 && (
+            {view !== "store" && availableTags.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {availableTags.map((t) => (
                   <button

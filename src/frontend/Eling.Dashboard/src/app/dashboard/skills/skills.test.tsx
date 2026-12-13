@@ -459,9 +459,13 @@ describe("SkillsList", () => {
 
   it("the Store view asks for store-sourced skills only", async () => {
     render(<SkillsList />)
+    expect(await screen.findByRole("button", { name: "#alpha" })).toBeTruthy()
+
     fireEvent.click(screen.getByRole("tab", { name: "Store" }))
 
     await waitFor(() => expect(state.listUrls.some((u) => u.includes("source=store"))).toBe(true))
+    // Store has its own sub-tabs; the tag strip belongs to the list views.
+    expect(screen.queryByRole("button", { name: "#alpha" })).toBeNull()
   })
 
   it("filters the Store view by installation status", async () => {
@@ -545,6 +549,8 @@ describe("SkillsList", () => {
 
     const { unmount } = render(<SkillsList />)
     expect(await screen.findByText("all up to date")).toBeTruthy()
+    // Up-to-date copies are not listed in the Updates view.
+    expect(screen.queryByRole("button", { name: /uninstall demo-skill/i })).toBeNull()
     unmount()
 
     state.installed = [
