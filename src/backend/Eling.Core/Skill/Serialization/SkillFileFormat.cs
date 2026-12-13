@@ -202,7 +202,7 @@ internal static class SkillFileFormat
     /// else in the pipeline).
     /// </summary>
     /// <exception cref="SkillFrontMatterException">Anything unreadable, inconsistent or vocabulary-violating.</exception>
-    public static AdoptionRead ParseForAdoption(string raw, string expectedName)
+    public static AdoptionRead ParseForAdoption(string raw, string expectedName, bool truncateDescription = false)
     {
         ArgumentNullException.ThrowIfNull(raw);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedName);
@@ -226,10 +226,20 @@ internal static class SkillFileFormat
             throw new SkillFrontMatterException("Frontmatter 'description' is missing or empty.");
         }
 
-        if (frontMatter.Description.Length > Skill.MaxDescriptionLength)
+        var description = frontMatter.Description;
+        if (description.Length > Skill.MaxDescriptionLength)
         {
-            throw new SkillFrontMatterException(
-                $"Frontmatter 'description' is {frontMatter.Description.Length} characters; the maximum is {Skill.MaxDescriptionLength}.");
+            if (!truncateDescription)
+            {
+                throw new SkillFrontMatterException(
+                    $"Frontmatter 'description' is {description.Length} characters; the maximum is {Skill.MaxDescriptionLength}.");
+            }
+
+            // A foreign SKILL.md can carry a long description; the copy is an
+            // externally-owned install, so it is cut to Eling's limit instead
+            // of being refused outright.
+            description = string.Concat(
+                description.AsSpan(0, Skill.MaxDescriptionLength - 3).TrimEnd(), "...");
         }
 
         if (string.IsNullOrWhiteSpace(document.Body))
@@ -241,7 +251,7 @@ internal static class SkillFileFormat
 
         return new AdoptionRead(
             name,
-            frontMatter.Description,
+            description,
             document.Body,
             frontMatter.Tags,
             references.RelatedMemories,

@@ -191,6 +191,48 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Move_from_source_removes_the_original_and_cuts_a_long_description()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        // Outside the catalog root, like a real source root - the move guard
+        // refuses to delete anything under the Eling catalog.
+        var sourceRoot = Path.Combine(
+            Path.GetTempPath(), "eling-skill-source-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var sourceFolder = Path.Combine(sourceRoot, "mover");
+            Directory.CreateDirectory(sourceFolder);
+            var longDescription = new string('x', Skill.Skill.MaxDescriptionLength + 100);
+            await File.WriteAllTextAsync(
+                Path.Combine(sourceFolder, "SKILL.md"),
+                $"---\nname: mover\ndescription: {longDescription}\n---\n# mover\n");
+            await index.AdoptExternalScanResultAsync(
+                new Skill.Skill(
+                    "mover-opencode", "from opencode", "# mover", source: new SkillSource("opencode", true)),
+                "mover/SKILL.md",
+                sourceRoot);
+
+            var service = NewService(index);
+            var moved = await service.CopyToCatalogAsync("mover-opencode", removeSource: true);
+
+            // The copy is in the catalog, the original folder is gone.
+            Assert.True(File.Exists(SkillFile("mover-opencode")));
+            Assert.False(Directory.Exists(sourceFolder));
+
+            // A foreign description over Eling's limit is cut, not refused.
+            Assert.True(moved.Description.Length <= Skill.Skill.MaxDescriptionLength);
+            Assert.EndsWith("...", moved.Description);
+        }
+        finally
+        {
+            if (Directory.Exists(sourceRoot))
+            {
+                Directory.Delete(sourceRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Install_refuses_an_occupied_catalog_name()
     {
         Directory.CreateDirectory(SkillFolder("demo"));

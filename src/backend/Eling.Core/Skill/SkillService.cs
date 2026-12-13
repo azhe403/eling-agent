@@ -636,7 +636,7 @@ public sealed class SkillService : ISkillService
         return updated;
     }
 
-    public async Task<Skill> CopyToCatalogAsync(string name, CancellationToken ct = default)
+    public async Task<Skill> CopyToCatalogAsync(string name, bool removeSource = false, CancellationToken ct = default)
     {
         ValidateNameOrThrow(name, nameof(name));
 
@@ -685,7 +685,33 @@ public sealed class SkillService : ISkillService
         // other tool's root). Provenance stays in the frontmatter.
         copy.Source = null;
         await _index.AdoptExternalScanResultAsync(copy, $"skills/{name}/SKILL.md");
-        await NotifyAsync("copied");
+
+        if (removeSource)
+        {
+            // Move: the catalog copy is written and indexed, so the original
+            // can go. Guard against a source path that is really the catalog
+            // (a bad index row must never delete our own copy).
+            var sourceFolder = Path.GetFullPath(read.Folder);
+            var catalogPrefix = Path.GetFullPath(_storage.CatalogRoot) + Path.DirectorySeparatorChar;
+            if (sourceFolder.StartsWith(catalogPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SkillValidationException(
+                    $"Refusing to remove '{read.Folder}': it is inside the Eling catalog.");
+            }
+
+            try
+            {
+                Directory.Delete(sourceFolder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new SkillValidationException(
+                    $"The copy is in the catalog, but the source folder '{read.Folder}' could not be removed: {ex.Message} Delete it manually.",
+                    ex);
+            }
+        }
+
+        await NotifyAsync(removeSource ? "moved" : "copied");
         return copy;
     }
 
@@ -787,26 +813,30 @@ public sealed class SkillService : ISkillService
     private static AdoptionRead ParseExternalDocument(string name, string sourceKey, string folderName, string raw)
     {
         AdoptionRead? parsed = null;
-        SkillFrontMatterException? firstError = null;
+        SkillFrontMatterException? lastError = null;
         foreach (var candidate in new[] { name, BaseSourceName(name, sourceKey), folderName }
                      .Distinct(StringComparer.Ordinal))
         {
             try
             {
-                parsed = SkillFileFormat.ParseForAdoption(raw, candidate);
+                // The copy is externally owned: a description over Eling's
+                // limit is cut, not refused.
+                parsed = SkillFileFormat.ParseForAdoption(raw, candidate, truncateDescription: true);
                 break;
             }
             catch (SkillFrontMatterException ex)
             {
-                firstError ??= ex;
+                // The folder name is the most authoritative candidate, so its
+                // error is the most honest one to report.
+                lastError = ex;
             }
         }
 
         if (parsed is null)
         {
             throw new SkillValidationException(
-                $"Skill '{name}' has unparseable frontmatter: {firstError!.Message} Fix the frontmatter YAML first, then retry.",
-                firstError);
+                $"Skill '{name}' has unparseable frontmatter: {lastError!.Message} Fix the frontmatter YAML first, then retry.",
+                lastError);
         }
 
         return parsed;

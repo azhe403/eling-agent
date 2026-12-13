@@ -474,7 +474,7 @@ public static class SkillEndpoints
     }
 
     private static async Task<IResult> CopySkillToCatalogAsync(
-        string id, ISkillService service, HttpContext httpContext)
+        string id, ISkillService service, HttpContext httpContext, bool move = false)
     {
         if (!SkillId.TryParse(id, out var skillId))
         {
@@ -489,7 +489,7 @@ public static class SkillEndpoints
 
         try
         {
-            var copied = await service.CopyToCatalogAsync(existing.Name);
+            var copied = await service.CopyToCatalogAsync(existing.Name, removeSource: move);
             return TypedResults.Ok(SkillDto.From(copied, await service.GetMarkdownPathAsync(copied.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))

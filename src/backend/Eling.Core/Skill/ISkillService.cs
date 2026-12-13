@@ -173,12 +173,15 @@ public interface ISkillService
     /// externally-owned skill (never adopted): the folder is written under
     /// <c>~/.agents/skills/{name}</c> with the source provenance in its
     /// frontmatter, and the index row points at the catalog copy. The original
-    /// folder is never written or deleted. Refuses a name that is not sourced
-    /// (<see cref="SkillValidationException"/>), a store skill (install it from
-    /// the Store view instead), an occupied catalog name
-    /// (<see cref="Storage.SkillConflictException"/>), and oversized folders.
+    /// folder is never written. With <paramref name="removeSource"/> (a move)
+    /// the original folder is deleted after the copy is safely indexed; the
+    /// caller must have confirmed that the other tool may lose it. Refuses a
+    /// name that is not sourced (<see cref="SkillValidationException"/>), a
+    /// store skill (install it from the Store view instead), an occupied
+    /// catalog name (<see cref="Storage.SkillConflictException"/>), and
+    /// oversized folders.
     /// </summary>
-    Task<Skill> CopyToCatalogAsync(string name, CancellationToken ct = default);
+    Task<Skill> CopyToCatalogAsync(string name, bool removeSource = false, CancellationToken ct = default);
 
     /// <summary>
     /// Throws <see cref="SkillNotFoundException"/> when the name is absent from
