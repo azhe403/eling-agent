@@ -85,8 +85,9 @@ export function SkillDetailPanel({
   const skill: Skill | null = detail
   const isExternal = (skill?.origin ?? summary?.origin) === "external"
   const canEdit = !createMode && !trashMode && !isExternal && skill !== null
-  // Delete is the one mutation open to external skills: the folder moves to
-  // trash untouched and can be restored — never edited.
+  // A sourced row is another tool's file: deleting it moves that folder into
+  // the Eling trash (restorable), it is never purged from the dashboard.
+  const hasSource = summary?.source != null
   const canDelete = !createMode && !trashMode && (skill !== null || summary !== null)
   // Adopt is the one-way ownership flip open to external skills: permanent,
   // in place, content preserved. Only offered for external skills in view mode.
@@ -96,7 +97,6 @@ export function SkillDetailPanel({
   const canAdopt = !createMode && !trashMode && isExternal && !isStoreRow && (skill !== null || summary !== null)
   // Copy is the non-owning variant of adopt, for sourced skills only: it
   // duplicates the skill into the catalog but keeps it externally owned.
-  const hasSource = summary?.source != null
   const canCopy = canAdopt && hasSource
   const canRestore = !createMode && trashMode
 

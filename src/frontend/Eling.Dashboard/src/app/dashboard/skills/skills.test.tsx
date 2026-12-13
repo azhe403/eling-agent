@@ -63,9 +63,21 @@ const externalSummary = {
   description: "Fixture skill owned by other tooling",
   path: "/catalog/skills/fixture-external-skill/SKILL.md",
   origin: "external",
-  source: { upstream: "opencode", tracked: true },
   tags: ["beta"],
   updatedAt: "2026-11-09T08:00:00Z",
+}
+
+const SOURCED_ID = "01jfixturesourcedskill0000001"
+
+const sourcedSummary = {
+  id: SOURCED_ID,
+  name: "fixture-sourced-skill",
+  description: "Fixture skill sourced from another tool",
+  path: "/source/skills/fixture-sourced-skill/SKILL.md",
+  origin: "external",
+  source: { upstream: "opencode", tracked: true },
+  tags: ["gamma"],
+  updatedAt: "2026-11-08T08:00:00Z",
 }
 
 const elingDetail = {
@@ -82,6 +94,14 @@ const externalDetail = {
   relatedMemories: [],
   relatedSnippets: [{ id: "01jfixturesnippet000000001", relation: "references" }],
   createdAt: "2026-10-02T08:00:00Z",
+}
+
+const sourcedDetail = {
+  ...sourcedSummary,
+  body: "# fixture-sourced-skill\n\nFixture body for the sourced skill.",
+  relatedMemories: [],
+  relatedSnippets: [],
+  createdAt: "2026-10-03T08:00:00Z",
 }
 
 const state = {
@@ -122,12 +142,12 @@ function detailFor<T extends { id: string; origin: string }>(base: T) {
 }
 
 function listEnvelope(originParam: string | null, includeTrashed: boolean) {
-  let items = [summaryFor(elingSummary), summaryFor(externalSummary)]
+  let items = [summaryFor(elingSummary), summaryFor(externalSummary), summaryFor(sourcedSummary)]
   if (originParam) items = items.filter((s) => s.origin === originParam)
   if (!includeTrashed) items = items.filter((s) => !state.trashed.has(s.id))
   return {
     items,
-    metadata: { total: 2, matching: items.length, limit: 100, offset: 0 },
+    metadata: { total: 3, matching: items.length, limit: 100, offset: 0 },
   }
 }
 
@@ -197,6 +217,7 @@ beforeEach(() => {
         }
         if (id === ELING_ID) return env(elingDetail)
         if (id === EXTERNAL_ID) return env(detailFor(externalDetail))
+        if (id === SOURCED_ID) return env(detailFor(sourcedDetail))
         return errEnv(404, "skill_not_found", "No skill with that id exists.")
       }
       if (idMatch && method === "PUT") {
@@ -712,9 +733,9 @@ describe("SkillsList", () => {
 
   it("copies or moves a sourced skill from the confirm dialog", async () => {
     render(<SkillsList />)
-    fireEvent.click(await screen.findByRole("button", { name: /copy fixture-external-skill/i }))
+    fireEvent.click(await screen.findByRole("button", { name: /copy fixture-sourced-skill/i }))
 
-    expect(await screen.findByText(/copy or move fixture-external-skill/i)).toBeTruthy()
+    expect(await screen.findByText(/copy or move fixture-sourced-skill/i)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /^move$/i }))
 
     await waitFor(() =>

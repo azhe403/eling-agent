@@ -439,12 +439,10 @@ export function StoreInstalledPanel() {
     [load],
   )
 
-  const updateCount = installed.filter((item) => item.updateAvailable).length
-  // Pending updates first: the tab is where you look for them, but every
-  // installed skill stays listed so it can still be uninstalled.
-  const ordered = [...installed].sort(
-    (a, b) => Number(b.updateAvailable) - Number(a.updateAvailable),
-  )
+  // Only pending updates are listed: an up-to-date copy has nothing to do
+  // here (it is still visible and uninstallable from the Local view). The
+  // header keeps the count so an empty list reads as "all good".
+  const pending = installed.filter((item) => item.updateAvailable)
 
   return (
     <section className="rounded-xl border bg-card p-4" aria-label="Store updates">
@@ -453,8 +451,8 @@ export function StoreInstalledPanel() {
         Installed from the store
         {installed.length > 0 && (
           <span className="text-[11px] font-normal text-muted-foreground">
-            {updateCount > 0
-              ? `${updateCount} update${updateCount === 1 ? "" : "s"} available`
+            {pending.length > 0
+              ? `${pending.length} update${pending.length === 1 ? "" : "s"} available`
               : "all up to date"}
           </span>
         )}
@@ -466,9 +464,13 @@ export function StoreInstalledPanel() {
         <p className="mt-2 text-xs text-muted-foreground">
           Nothing installed yet. Install a skill from the Store view.
         </p>
+      ) : pending.length === 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Every installed store skill is up to date. Manage copies from the Local view.
+        </p>
       ) : (
         <ul className="mt-2 grid gap-1.5">
-          {ordered.map((item) => (
+          {pending.map((item) => (
             <li
               key={item.name}
               className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs"
@@ -478,23 +480,19 @@ export function StoreInstalledPanel() {
                 <span className="text-muted-foreground">
                   {item.repoKey}@{item.installedCommit.slice(0, 7)}
                 </span>
-                {item.updateAvailable && (
-                  <span className="rounded bg-amber-500/10 px-1 text-amber-600 dark:text-amber-400">
-                    update
-                  </span>
-                )}
+                <span className="rounded bg-amber-500/10 px-1 text-amber-600 dark:text-amber-400">
+                  update
+                </span>
               </span>
               <span className="flex items-center gap-1.5">
-                {item.updateAvailable && (
-                  <button
-                    type="button"
-                    onClick={() => void updateSkill(item.name)}
-                    aria-label={`Update ${item.name}`}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <RefreshCcw className="size-3.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void updateSkill(item.name)}
+                  aria-label={`Update ${item.name}`}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <RefreshCcw className="size-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => void uninstallSkill(item.name)}
