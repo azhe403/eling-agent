@@ -56,6 +56,7 @@ const jobs = [
     logPath: "/tmp/a.log",
     exitCodePath: "/tmp/a.exit",
     stopReason: null,
+    tag: null as string | null,
   },
 ]
 
@@ -258,6 +259,19 @@ describe("ShellJobsCard", () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a", expect.objectContaining({ method: "DELETE" }))
+  })
+
+  it("shows a job's tag and finds the job by it", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, tag: "nightly" }))
+    render(<ShellJobsCard />)
+    await flush()
+    const search = screen.getByRole("searchbox", { name: "Search jobs" })
+
+    expect(screen.getByText("nightly")).toBeDefined()
+    fireEvent.change(search, { target: { value: "nightly" } })
+    expect(screen.getByText("npm run dev")).toBeDefined()
+    fireEvent.change(search, { target: { value: "cargo" } })
+    expect(screen.queryByText("npm run dev")).toBeNull()
   })
 
   it("filters the job list by command, PID or status", async () => {

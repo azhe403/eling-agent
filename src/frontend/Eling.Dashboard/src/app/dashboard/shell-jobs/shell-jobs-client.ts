@@ -13,6 +13,7 @@ export interface ShellJobRecord {
   logPath: string
   exitCodePath: string
   stopReason: string | null
+  tag: string | null
 }
 
 export interface ShellJobLogTail {

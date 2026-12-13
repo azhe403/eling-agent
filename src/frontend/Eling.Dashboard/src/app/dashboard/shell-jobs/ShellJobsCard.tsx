@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { ButtonGroup } from "@/components/ui/button-group"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -108,7 +109,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // The rows keep the server's order; the scope and the search only drop rows.
   const scopedJobs = jobs.filter((job) => jobInWorkspace(job, workspaceSelection))
   const visibleJobs = scopedJobs.filter((job) =>
-    `${job.command} ${job.pid} ${job.status} ${workspaceName(job.workingDirectory)}`.toLowerCase().includes(jobNeedle),
+    `${job.command} ${job.pid} ${job.status} ${job.tag ?? ""} ${workspaceName(job.workingDirectory)}`.toLowerCase().includes(jobNeedle),
   )
   // Not trimmed: leading or trailing spaces can be part of what is searched for.
   const logNeedle = logQuery.toLowerCase()
@@ -330,6 +331,9 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                   <div className="truncate font-mono text-[11px]">{job.command}</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <span className={statusTone[job.status]}>{job.status}</span>
+                    {job.tag ? (
+                      <span className="rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80">{job.tag}</span>
+                    ) : null}
                     <span className="tabular-nums">PID {job.pid || "—"}</span>
                     <span>{utcToLocal(job.startedAt) || job.startedAt}</span>
                   </div>
@@ -389,18 +393,20 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 Pause
                 <Switch checked={paused} onCheckedChange={setPaused} aria-label="Pause" />
               </label>
-              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("start")}>
-                Start
-              </Button>
-              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => void stop()}>
-                Stop
-              </Button>
-              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("restart")}>
-                Restart
-              </Button>
-              <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => void forget()}>
-                Forget
-              </Button>
+              <ButtonGroup>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("start")}>
+                  Start
+                </Button>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => void stop()}>
+                  Stop
+                </Button>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("restart")}>
+                  Restart
+                </Button>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => void forget()}>
+                  Forget
+                </Button>
+              </ButtonGroup>
             </div>
             <div className="min-h-0 min-w-0 flex-1">
               <LogEditor lines={visibleRawLines} onScroll={setAutoScroll} autoScroll={autoScroll} wordWrap={wordWrap} />
