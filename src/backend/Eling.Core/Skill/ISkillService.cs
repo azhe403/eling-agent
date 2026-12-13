@@ -169,6 +169,18 @@ public interface ISkillService
     Task<Skill> UpdateFromStoreAsync(string name, CancellationToken ct = default);
 
     /// <summary>
+    /// Copies a skill sourced from another agentic tool into the catalog as an
+    /// externally-owned skill (never adopted): the folder is written under
+    /// <c>~/.agents/skills/{name}</c> with the source provenance in its
+    /// frontmatter, and the index row points at the catalog copy. The original
+    /// folder is never written or deleted. Refuses a name that is not sourced
+    /// (<see cref="SkillValidationException"/>), a store skill (install it from
+    /// the Store view instead), an occupied catalog name
+    /// (<see cref="Storage.SkillConflictException"/>), and oversized folders.
+    /// </summary>
+    Task<Skill> CopyToCatalogAsync(string name, CancellationToken ct = default);
+
+    /// <summary>
     /// Throws <see cref="SkillNotFoundException"/> when the name is absent from
     /// the index, <see cref="SkillReadOnlyException"/> when it is owned by an
     /// external tool, and returns normally for Eling-managed skills. Called

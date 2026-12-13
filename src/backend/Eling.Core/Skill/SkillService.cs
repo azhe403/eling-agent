@@ -546,24 +546,7 @@ public sealed class SkillService : ISkillService
 
         var read = await ReadSourcedSkillAsync(row, ct);
 
-        const int maxFiles = 200;
-        const long maxBytes = 5 * 1024 * 1024;
-        var files = Directory.EnumerateFiles(read.Folder, "*", SearchOption.AllDirectories).ToList();
-        if (files.Count > maxFiles)
-        {
-            throw new SkillValidationException($"Skill '{name}' has {files.Count} files; the install limit is {maxFiles}.");
-        }
-
-        long totalBytes = 0;
-        foreach (var file in files)
-        {
-            totalBytes += new FileInfo(file).Length;
-        }
-
-        if (totalBytes > maxBytes)
-        {
-            throw new SkillValidationException($"Skill '{name}' is {totalBytes} bytes; the install limit is {maxBytes}.");
-        }
+        EnsureCopyFits(read.Folder, name);
 
         var repoKey = upstream["store:".Length..];
         var tags = (read.Parsed.Tags ?? [])
@@ -651,6 +634,87 @@ public sealed class SkillService : ISkillService
         await _index.AdoptExternalScanResultAsync(updated, $"skills/{name}/SKILL.md");
         await NotifyAsync("updated");
         return updated;
+    }
+
+    public async Task<Skill> CopyToCatalogAsync(string name, CancellationToken ct = default)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+
+        if (await _storage.ExistsAsync(name))
+        {
+            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_storage.FilePath(name))!);
+            throw new SkillConflictException(marker is null
+                ? $"A catalog skill named '{name}' already exists; delete or rename it before copying."
+                : $"'{name}' is already installed from the store '{marker.RepoKey}'; update or uninstall it from the Updates view.");
+        }
+
+        var row = await _index.GetByNameAsync(name)
+            ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
+        if (row.Source is not { Upstream: { Length: > 0 } upstream })
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' is not sourced from another tool; there is nothing to copy into the catalog.");
+        }
+
+        if (upstream.StartsWith("store:", StringComparison.Ordinal))
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' comes from the skill store; install it from the Store view instead.");
+        }
+
+        var read = await ReadSourcedSkillAsync(row, ct);
+        EnsureCopyFits(read.Folder, name);
+
+        var copy = new Skill(
+            name,
+            read.Parsed.Description,
+            read.Parsed.Body,
+            read.Parsed.Tags ?? [],
+            relatedMemories: null,
+            relatedSnippets: null,
+            source: row.Source,
+            origin: SkillOrigin.External,
+            createdAt: DateTimeOffset.UtcNow,
+            updatedAt: DateTimeOffset.UtcNow);
+
+        var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
+        await _storage.InstallExternalAsync(copy, siblings);
+
+        // Like a store install: the copy lives in the catalog, so its index row
+        // carries no source upstream (that would resolve the path back to the
+        // other tool's root). Provenance stays in the frontmatter.
+        copy.Source = null;
+        await _index.AdoptExternalScanResultAsync(copy, $"skills/{name}/SKILL.md");
+        await NotifyAsync("copied");
+        return copy;
+    }
+
+    /// <summary>
+    /// The size guard shared by every sourced copy (store install, local
+    /// source copy): a skill is a small document plus optional assets.
+    /// </summary>
+    private static void EnsureCopyFits(string folder, string name)
+    {
+        const int maxFiles = 200;
+        const long maxBytes = 5 * 1024 * 1024;
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToList();
+        if (files.Count > maxFiles)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has {files.Count} files; the catalog copy limit is {maxFiles}.");
+        }
+
+        long totalBytes = 0;
+        foreach (var file in files)
+        {
+            totalBytes += new FileInfo(file).Length;
+        }
+
+        if (totalBytes > maxBytes)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' is {totalBytes} bytes; the catalog copy limit is {maxBytes}.");
+        }
     }
 
     private async Task WriteStoreMarkerAsync(

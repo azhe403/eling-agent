@@ -53,6 +53,7 @@ public static class SkillEndpoints
 
         // POST /api/skills/{id}/install
         group.MapPost("/{id}/install", InstallStoreSkillAsync);
+        group.MapPost("/{id}/copy", CopySkillToCatalogAsync);
 
         // POST /api/skills/rescan
         group.MapPost("/rescan", RescanCatalogAsync);
@@ -450,7 +451,12 @@ public static class SkillEndpoints
     private static async Task<IResult> InstallStoreSkillAsync(
         string id, ISkillService service, HttpContext httpContext)
     {
-        var existing = await service.GetByIdAsync(new SkillId(id));
+        if (!SkillId.TryParse(id, out var skillId))
+        {
+            return NotFoundSkill(httpContext, $"Skill id '{id}' is not valid.");
+        }
+
+        var existing = await service.GetByIdAsync(skillId);
         if (existing is null)
         {
             return NotFoundSkill(httpContext, $"No skill with id '{id}' exists.");
@@ -460,6 +466,31 @@ public static class SkillEndpoints
         {
             var installed = await service.InstallFromStoreAsync(existing.Name);
             return TypedResults.Ok(SkillDto.From(installed, await service.GetMarkdownPathAsync(installed.Name)));
+        }
+        catch (Exception ex) when (IsMappedSkillException(ex))
+        {
+            return MapSkillException(httpContext, ex);
+        }
+    }
+
+    private static async Task<IResult> CopySkillToCatalogAsync(
+        string id, ISkillService service, HttpContext httpContext)
+    {
+        if (!SkillId.TryParse(id, out var skillId))
+        {
+            return NotFoundSkill(httpContext, $"Skill id '{id}' is not valid.");
+        }
+
+        var existing = await service.GetByIdAsync(skillId);
+        if (existing is null)
+        {
+            return NotFoundSkill(httpContext, $"No skill with id '{id}' exists.");
+        }
+
+        try
+        {
+            var copied = await service.CopyToCatalogAsync(existing.Name);
+            return TypedResults.Ok(SkillDto.From(copied, await service.GetMarkdownPathAsync(copied.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {

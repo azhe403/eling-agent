@@ -158,6 +158,39 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Copy_from_source_keeps_it_external_and_leaves_the_original()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var sourceRoot = Path.Combine(_root, "opencode-skills");
+        var sourceFolder = Path.Combine(sourceRoot, "helper");
+        Directory.CreateDirectory(sourceFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceFolder, "SKILL.md"),
+            "---\nname: helper\ndescription: from opencode\n---\n# helper\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill(
+                "helper-opencode", "from opencode", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            sourceRoot);
+
+        var service = NewService(index);
+        var copied = await service.CopyToCatalogAsync("helper-opencode");
+
+        // The copy sits in the catalog but stays externally owned - never an
+        // Eling identity, just the provenance in the frontmatter.
+        Assert.Equal(SkillOrigin.External, copied.Origin);
+        var document = await File.ReadAllTextAsync(SkillFile("helper-opencode"));
+        Assert.Contains("opencode", document);
+        Assert.DoesNotContain("id:", document);
+        Assert.Null((await index.GetByNameAsync("helper-opencode"))!.Source);
+
+        // The source folder is untouched, and a second copy is refused.
+        Assert.True(File.Exists(Path.Combine(sourceFolder, "SKILL.md")));
+        await Assert.ThrowsAsync<SkillConflictException>(
+            () => service.CopyToCatalogAsync("helper-opencode"));
+    }
+
+    [Fact]
     public async Task Install_refuses_an_occupied_catalog_name()
     {
         Directory.CreateDirectory(SkillFolder("demo"));
