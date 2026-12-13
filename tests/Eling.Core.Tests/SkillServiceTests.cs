@@ -233,6 +233,49 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_of_a_sourced_skill_trashes_it_and_restore_returns_it()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var sourceRoot = Path.Combine(
+            Path.GetTempPath(), "eling-sourced-delete-" + Guid.NewGuid().ToString("N"));
+        var sourceFolder = Path.Combine(sourceRoot, "helper");
+        Directory.CreateDirectory(sourceFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceFolder, "SKILL.md"),
+            "---\nname: helper\ndescription: from opencode\n---\n# helper\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill(
+                "helper-opencode", "from opencode", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            sourceRoot);
+
+        var service = NewService(index);
+        try
+        {
+            await service.DeleteAsync("helper-opencode");
+
+            // The original folder moves into the catalog trash, never purged.
+            Assert.False(Directory.Exists(sourceFolder));
+            var trash = Path.Combine(_root, ".trash", "skills", "helper-opencode");
+            Assert.True(Directory.Exists(trash));
+
+            await service.RestoreAsync("helper-opencode");
+
+            // Restore returns it to the source root, not into the catalog.
+            Assert.True(Directory.Exists(sourceFolder));
+            Assert.False(Directory.Exists(trash));
+            Assert.False(Directory.Exists(SkillFolder("helper-opencode")));
+        }
+        finally
+        {
+            if (Directory.Exists(sourceRoot))
+            {
+                Directory.Delete(sourceRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Install_refuses_an_occupied_catalog_name()
     {
         Directory.CreateDirectory(SkillFolder("demo"));
@@ -287,7 +330,7 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_refuses_sourced_external_skills()
+    public async Task Delete_of_a_sourced_external_skill_trashes_the_original()
     {
         var index = new SqliteSkillIndex(_dbPath);
         var agentRoot = Path.Combine(_root, "agent-skills");
@@ -302,8 +345,14 @@ public sealed class SkillServiceTests : IDisposable
 
         var service = NewService(index);
 
-        await Assert.ThrowsAsync<SkillReadOnlyException>(() => service.DeleteAsync("helper"));
+        await service.DeleteAsync("helper");
+
+        // The source folder is moved into the catalog trash (never purged),
+        // and the row stays in the index, marked trashed.
+        Assert.False(Directory.Exists(Path.Combine(agentRoot, "helper")));
+        Assert.True(Directory.Exists(Path.Combine(_root, ".trash", "skills", "helper")));
         Assert.NotNull(await index.GetByNameAsync("helper"));
+        Assert.DoesNotContain(await index.ListAsync(includeTrashed: false, origin: null), s => s.Name == "helper");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Eling.Core.Scope;
 using Eling.Core.Skill.Serialization;
 using Eling.Core.Skill.Storage;
 using Eling.Core.Skill.Store;
@@ -24,6 +25,9 @@ namespace Eling.Core.Skill;
 /// </remarks>
 public sealed class SkillService : ISkillService
 {
+    /// <summary>Marker in a trashed sourced folder recording where it came from.</summary>
+    private const string ReturnMarkerName = ".eling-return.txt";
+
     private readonly ISkillStorage _storage;
     private readonly ISkillIndex _index;
     private readonly ISkillChangeNotifier _notifier;
@@ -301,10 +305,11 @@ public sealed class SkillService : ISkillService
 
         if (row.Source is { Upstream.Length: > 0 } provenance)
         {
-            // A sourced skill lives in another tool's folder; moving it to the
-            // trash would remove the original. Delete is never offered.
-            throw new SkillReadOnlyException(
-                $"Skill '{name}' is sourced from '{provenance.Upstream}' and is read-only: Eling never deletes it.");
+            // A sourced skill lives in another tool's folder. Delete moves
+            // that folder into the Eling trash (restorable) - it never purges
+            // it, and Restore puts it back where the source tool expects it.
+            await TrashSourcedAsync(name, provenance);
+            return;
         }
 
         // Mark the row trashed BEFORE moving the folder: an in-flight catalog
@@ -335,6 +340,56 @@ public sealed class SkillService : ISkillService
         // exclude it by default until restored. (The marker was applied before
         // the move so concurrent rescans never see an active row with a
         // vanished folder.)
+        await NotifyAsync("deleted");
+    }
+
+    /// <summary>
+    /// Trash for a sourced skill: the folder belongs to another tool, so it is
+    /// moved into the catalog trash with a return marker recording where it
+    /// came from; <see cref="RestoreAsync"/> reads that marker and puts it back
+    /// instead of restoring it into the catalog.
+    /// </summary>
+    private async Task TrashSourcedAsync(string name, SkillSource provenance)
+    {
+        var paths = await _index.ListPathsAsync();
+        if (!paths.TryGetValue(name, out var info)
+            || SkillPathResolver.Resolve(
+                provenance.Upstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has no resolvable source path; rescan the skill sources first.");
+        }
+
+        var folder = Path.GetDirectoryName(markdown)!;
+        if (!Directory.Exists(folder))
+        {
+            throw new SkillNotFoundException($"Skill '{name}' folder '{folder}' no longer exists.");
+        }
+
+        var trashFolder = Path.Combine(
+            _storage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
+        if (Directory.Exists(trashFolder))
+        {
+            throw new SkillConflictException(
+                $"The catalog trash already holds a skill named '{name}'; restore or purge it first.");
+        }
+
+        // Same ordering rule as the catalog path: mark first, so a concurrent
+        // rescan never sees an active row whose folder just vanished.
+        await _index.MarkTrashedAsync(name, trashed: true);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(trashFolder)!);
+            await File.WriteAllTextAsync(Path.Combine(folder, ReturnMarkerName), folder);
+            Directory.Move(folder, trashFolder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await _index.MarkTrashedAsync(name, trashed: false);
+            throw new SkillStorageException(
+                $"Failed to move '{folder}' into the catalog trash: {ex.Message}", ex);
+        }
+
         await NotifyAsync("deleted");
     }
 
@@ -880,6 +935,47 @@ public sealed class SkillService : ISkillService
         ValidateNameOrThrow(name, nameof(name));
 
         var row = await _index.GetByNameAsync(name);
+
+        // A sourced skill trashed from another tool's folder goes back to that
+        // folder; the return marker is the only record of where it came from.
+        var trashFolder = Path.Combine(
+            _storage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
+        var returnMarker = Path.Combine(trashFolder, ReturnMarkerName);
+        if (File.Exists(returnMarker))
+        {
+            var original = (await File.ReadAllTextAsync(returnMarker)).Trim();
+            if (original.Length > 0 && Directory.Exists(Path.GetDirectoryName(original)))
+            {
+                if (Directory.Exists(original))
+                {
+                    throw new SkillConflictException(
+                        $"The original folder '{original}' exists again; refusing to overwrite it.");
+                }
+
+                try
+                {
+                    File.Delete(returnMarker);
+                    Directory.Move(trashFolder, original);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new SkillStorageException(
+                        $"Failed to move '{trashFolder}' back to '{original}': {ex.Message}", ex);
+                }
+
+                if (row is not null)
+                {
+                    await _index.MarkTrashedAsync(name, trashed: false);
+                }
+
+                await NotifyAsync("restored");
+                return;
+            }
+
+            // The source root is gone: fall back to restoring into the catalog
+            // so the content is not lost.
+            File.Delete(returnMarker);
+        }
 
         try
         {
