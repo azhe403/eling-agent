@@ -134,6 +134,30 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Markdown_path_resolves_a_sourced_row_to_its_source_root()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var sourceRoot = Path.Combine(_root, "opencode-skills");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill(
+                "helper-opencode", "from opencode", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            sourceRoot);
+
+        var service = NewService(index);
+
+        // A sourced row must never be reported at a catalog path it does not
+        // occupy: body_path resolves against the recorded source root.
+        Assert.Equal(
+            Path.Combine(sourceRoot, "helper", "SKILL.md"),
+            await service.GetMarkdownPathAsync("helper-opencode"));
+
+        // Catalog rows keep resolving under the catalog.
+        await service.SaveAsync(NewInput("mine"));
+        Assert.Equal(SkillFile("mine"), await service.GetMarkdownPathAsync("mine"));
+    }
+
+    [Fact]
     public async Task Install_refuses_an_occupied_catalog_name()
     {
         Directory.CreateDirectory(SkillFolder("demo"));

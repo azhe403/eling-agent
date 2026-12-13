@@ -438,6 +438,7 @@ public sealed class SkillToolsTests : IDisposable
         public Task<Skill> RenameAsync(string oldName, string newName) => _inner.RenameAsync(oldName, newName);
         public Task<Skill?> GetByNameAsync(string name) => _inner.GetByNameAsync(name);
         public Task<Skill?> GetByIdAsync(SkillId id) => _inner.GetByIdAsync(id);
+        public Task<string> GetMarkdownPathAsync(string name) => _inner.GetMarkdownPathAsync(name);
         public Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null) =>
             _inner.SearchAsync(query, origin, limit, tag, source);
         public Task<SkillListResult> ListAsync(bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name", string? source = null)

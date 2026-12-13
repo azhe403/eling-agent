@@ -35,6 +35,9 @@ public sealed class SkillStoreAutoSyncServiceTests
             => Task.FromResult<IReadOnlyList<InstalledStoreSkill>>([]);
 
         public string ResolveCachePath(string repoKey) => repoKey;
+
+        public Task<int> ProbeAsync(SkillStoreRepository repository, CancellationToken ct = default)
+            => Task.FromResult(0);
     }
 
     private sealed class CountingScanner : ISkillCatalogScanner

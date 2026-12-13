@@ -211,6 +211,26 @@ public sealed class SkillService : ISkillService
         return active.FirstOrDefault(s => s.Id == id);
     }
 
+    public async Task<string> GetMarkdownPathAsync(string name)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+
+        // The index stores where each row really lives: sourced rows point at
+        // another tool's folder, everything else at the catalog.
+        var paths = await _index.ListPathsAsync();
+        if (paths.TryGetValue(name, out var info))
+        {
+            var resolved = SkillPathResolver.Resolve(
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _storage.CatalogRoot);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        return _storage.FilePath(name);
+    }
+
     public async Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -505,6 +525,16 @@ public sealed class SkillService : ISkillService
     {
         ValidateNameOrThrow(name, nameof(name));
 
+        // Check the disk first: a failed earlier attempt can leave the copy
+        // behind, and the source check below would then mislabel the retry.
+        if (await _storage.ExistsAsync(name))
+        {
+            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_storage.FilePath(name))!);
+            throw new SkillConflictException(marker is null
+                ? $"A catalog skill named '{name}' already exists; delete or rename it before installing."
+                : $"'{name}' is already installed from the store '{marker.RepoKey}'; update or uninstall it from the Updates view.");
+        }
+
         var row = await _index.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         if (row.Source is not { Upstream: { Length: > 0 } upstream }
@@ -512,12 +542,6 @@ public sealed class SkillService : ISkillService
         {
             throw new SkillValidationException(
                 $"Skill '{name}' does not come from the skill store; only store skills can be installed.");
-        }
-
-        if (await _storage.ExistsAsync(name))
-        {
-            throw new SkillConflictException(
-                $"A catalog skill named '{name}' already exists; delete or rename it before installing.");
         }
 
         var read = await ReadSourcedSkillAsync(row, ct);

@@ -104,6 +104,12 @@ public sealed class SkillStoreSyncTests : IDisposable
         Assert.Equal("official", marker!.RepoKey);
         Assert.False(Assert.Single(await store.ListInstalledAsync(catalogSkills)).UpdateAvailable);
 
+        // A second install of the same copy points at the store management,
+        // not at a misleading "not from the store" validation error.
+        var retry = await Assert.ThrowsAsync<SkillConflictException>(
+            () => service.InstallFromStoreAsync("demo"));
+        Assert.Contains("Updates view", retry.Message);
+
         // A new commit in the repository makes an update available, and
         // updating replaces the catalog copy.
         await File.WriteAllTextAsync(
@@ -119,6 +125,18 @@ public sealed class SkillStoreSyncTests : IDisposable
         var document = await File.ReadAllTextAsync(Path.Combine(catalogSkills, "demo", "SKILL.md"));
         Assert.Contains("demo updated", document);
         Assert.False(Assert.Single(await store.ListInstalledAsync(catalogSkills)).UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task Probe_counts_a_repo_skills_and_rejects_an_unreachable_one()
+    {
+        var repo = CreateRepoWithSkill("demo");
+        var service = new SkillStoreService(NewConfig());
+
+        Assert.Equal(1, await service.ProbeAsync(new SkillStoreRepository("probe", repo)));
+
+        await Assert.ThrowsAsync<SkillStoreFetchException>(() =>
+            service.ProbeAsync(new SkillStoreRepository("missing", Path.Combine(_root, "does-not-exist"))));
     }
 
     [Fact]

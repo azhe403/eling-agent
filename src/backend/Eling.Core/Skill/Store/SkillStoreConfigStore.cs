@@ -58,6 +58,8 @@ public sealed class SkillStoreConfigStore
                 throw new SkillConflictException($"A store repository named '{repository.Key}' already exists.");
             }
 
+            EnsureUrlIsUnique(list, repository, excludingIndex: -1);
+
             list.Add(repository);
             await WriteUnlockedAsync(list, ct);
             return repository;
@@ -80,6 +82,8 @@ public sealed class SkillStoreConfigStore
             {
                 throw new SkillNotFoundException($"No store repository named '{repository.Key}' exists.");
             }
+
+            EnsureUrlIsUnique(list, repository, excludingIndex: index);
 
             list[index] = repository;
             await WriteUnlockedAsync(list, ct);
@@ -113,8 +117,43 @@ public sealed class SkillStoreConfigStore
         }
     }
 
-    private static void Validate(SkillStoreRepository repository)
+    /// <summary>
+    /// Refuses a second repository entry pointing at the same URL. Two keys
+    /// for one repository produce duplicate store snapshots and duplicated
+    /// installs, so URL is the identity here, not the key.
+    /// </summary>
+    private static void EnsureUrlIsUnique(
+        IReadOnlyList<SkillStoreRepository> list, SkillStoreRepository repository, int excludingIndex)
     {
+        var normalized = NormalizeUrl(repository.Url);
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (i == excludingIndex)
+            {
+                continue;
+            }
+
+            if (string.Equals(NormalizeUrl(list[i].Url), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SkillConflictException(
+                    $"The repository '{list[i].Url}' is already configured as '{list[i].Key}'.");
+            }
+        }
+    }
+
+    /// <summary>Trimmed URL without a trailing ".git" or slashes, for identity comparison.</summary>
+    private static string NormalizeUrl(string url)
+    {
+        var trimmed = url.Trim().TrimEnd('/');
+        if (trimmed.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^4];
+        }
+
+        return trimmed.TrimEnd('/');
+    }
+
+    private static void Validate(SkillStoreRepository repository)    {
         ArgumentNullException.ThrowIfNull(repository);
         if (!Skill.ValidateName(repository.Key))
         {

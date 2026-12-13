@@ -64,6 +64,14 @@ public interface ISkillService
     Task<Skill?> GetByIdAsync(SkillId id);
 
     /// <summary>
+    /// Absolute SKILL.md path for <paramref name="name"/>: the stored source
+    /// root and body path for a sourced external row, the catalog folder
+    /// otherwise. Callers must not assume every indexed name lives under the
+    /// catalog.
+    /// </summary>
+    Task<string> GetMarkdownPathAsync(string name);
+
+    /// <summary>
     /// BM25 search over name/description/body (both origins). Trashed rows are
     /// always excluded. <paramref name="origin"/> filters by wire name
     /// ("eling"/"external", case-insensitive). <paramref name="tag"/> filters

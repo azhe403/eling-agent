@@ -153,11 +153,13 @@ public static class SkillEndpoints
 
         var materialized = filtered.ToList();
         var offset = (int)Math.Min((long)(pageNumber - 1) * size, int.MaxValue);
-        var items = materialized
-            .Skip(offset)
-            .Take(size)
-            .Select(s => SkillListItemDto.From(s, SkillPath(s.Name)))
-            .ToList();
+        var items = new List<SkillListItemDto>();
+        foreach (var skill in materialized.Skip(offset).Take(size))
+        {
+            // The indexed name is not always the folder name (sourced rows live
+            // in another tool's root), so the service resolves the real path.
+            items.Add(SkillListItemDto.From(skill, await service.GetMarkdownPathAsync(skill.Name)));
+        }
 
         return TypedResults.Ok(new SkillListDto
         {
@@ -177,7 +179,7 @@ public static class SkillEndpoints
         var skill = await service.GetByIdAsync(skillId);
         return skill is null
             ? NotFoundSkill(httpContext, $"No skill with id '{id}' exists.")
-            : TypedResults.Ok(SkillDto.From(skill, SkillPath(skill.Name)));
+            : TypedResults.Ok(SkillDto.From(skill, await service.GetMarkdownPathAsync(skill.Name)));
     }
 
     private static async Task<IResult> CreateSkillAsync(
@@ -226,7 +228,7 @@ public static class SkillEndpoints
                 siblingFiles);
 
             var saved = await service.SaveAsync(input);
-            return TypedResults.Created($"/api/skills/{saved.Skill.Id}", SkillDto.From(saved.Skill, SkillPath(saved.Skill.Name)));
+            return TypedResults.Created($"/api/skills/{saved.Skill.Id}", SkillDto.From(saved.Skill, await service.GetMarkdownPathAsync(saved.Skill.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {
@@ -288,7 +290,7 @@ public static class SkillEndpoints
                 current = (await service.SaveAsync(input)).Skill;
             }
 
-            return TypedResults.Ok(SkillDto.From(current, SkillPath(current.Name)));
+            return TypedResults.Ok(SkillDto.From(current, await service.GetMarkdownPathAsync(current.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {
@@ -349,7 +351,7 @@ public static class SkillEndpoints
         var restored = await service.GetByIdAsync(skillId);
         return restored is null
             ? NotFoundSkill(httpContext, $"Skill with id '{id}' vanished after restore.")
-            : TypedResults.Ok(SkillDto.From(restored, SkillPath(restored.Name)));
+            : TypedResults.Ok(SkillDto.From(restored, await service.GetMarkdownPathAsync(restored.Name)));
     }
 
     private static async Task<IResult> AdoptSkillAsync(
@@ -377,7 +379,7 @@ public static class SkillEndpoints
             var adopted = await service.AdoptAsync(existing.Name);
             var current = await service.GetByNameAsync(adopted.Name)
                 ?? throw new SkillNotFoundException($"Skill '{adopted.Name}' vanished after adoption.");
-            return TypedResults.Ok(SkillDto.From(current, SkillPath(current.Name)));
+            return TypedResults.Ok(SkillDto.From(current, await service.GetMarkdownPathAsync(current.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {
@@ -417,7 +419,7 @@ public static class SkillEndpoints
         try
         {
             var updated = await service.UpdateFromStoreAsync(name);
-            return TypedResults.Ok(SkillDto.From(updated, SkillPath(updated.Name)));
+            return TypedResults.Ok(SkillDto.From(updated, await service.GetMarkdownPathAsync(updated.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {
@@ -457,7 +459,7 @@ public static class SkillEndpoints
         try
         {
             var installed = await service.InstallFromStoreAsync(existing.Name);
-            return TypedResults.Ok(SkillDto.From(installed, SkillPath(installed.Name)));
+            return TypedResults.Ok(SkillDto.From(installed, await service.GetMarkdownPathAsync(installed.Name)));
         }
         catch (Exception ex) when (IsMappedSkillException(ex))
         {
@@ -469,11 +471,39 @@ public static class SkillEndpoints
         => TypedResults.Ok(await store.ListAsync());
 
     private static async Task<IResult> AddStoreRepositoryAsync(
-        SkillStoreRepository repository, SkillStoreConfigStore store)
+        SkillStoreRepository repository,
+        SkillStoreConfigStore store,
+        ISkillStoreService skillStore,
+        ISkillCatalogScanner scanner,
+        ILoggerFactory loggerFactory,
+        CancellationToken ct)
     {
         try
         {
-            return TypedResults.Ok(await store.AddAsync(repository));
+            // Prove the repository first: reachable, and holding at least one
+            // SKILL.md. Nothing is persisted for a repository that fails that.
+            var skillCount = await skillStore.ProbeAsync(repository, ct);
+            if (skillCount == 0)
+            {
+                return TypedResults.BadRequest(
+                    $"No SKILL.md found in '{repository.Url}'; the repository was not saved.");
+            }
+
+            var saved = await store.AddAsync(repository, ct);
+            try
+            {
+                await scanner.ScanAsync();
+            }
+            catch (Exception ex)
+            {
+                // The repository is already saved. A failed scan must not turn
+                // the request into a 500 - the retry would then read as
+                // "already exists". The next rescan or sync indexes it.
+                loggerFactory.CreateLogger("SkillEndpoints").LogWarning(
+                    ex, "Store repository {Key} was saved but the catalog scan failed.", saved.Key);
+            }
+
+            return TypedResults.Ok(saved);
         }
         catch (SkillConflictException ex)
         {
@@ -482,6 +512,10 @@ public static class SkillEndpoints
         catch (SkillValidationException ex)
         {
             return TypedResults.BadRequest(ex.Message);
+        }
+        catch (SkillStoreFetchException ex)
+        {
+            return TypedResults.BadRequest($"Could not fetch the repository: {ex.Message}");
         }
     }
 
@@ -523,9 +557,6 @@ public static class SkillEndpoints
             includeTrashed: true, origin: null, page: 1, pageSize: int.MaxValue, sort: "name");
         return all.Items.FirstOrDefault(s => s.Id == id);
     }
-
-    private static string SkillPath(string name) => Path.GetFullPath(
-        Path.Combine(SkillCatalogPaths.SkillsDirectory, name, "SKILL.md"));
 
     private static bool IsMappedSkillException(Exception ex) => ex is
         SkillReadOnlyException or

@@ -306,6 +306,10 @@ public sealed class SqliteSkillIndexTests : IDisposable
         var opencode = await index.SearchAsync("helper", source: "opencode");
         Assert.Equal("local-helper", Assert.Single(opencode).Name);
 
+        var notStore = await index.SearchAsync("helper", source: "not-store");
+        Assert.DoesNotContain(notStore, h => h.Name == "store-helper");
+        Assert.Contains(notStore, h => h.Name == "local-helper");
+
         var all = await index.SearchAsync("helper");
         Assert.Equal(3, all.Count);
     }

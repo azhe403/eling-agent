@@ -27,6 +27,10 @@ public sealed class SkillStoreConfigTests : IDisposable
 
         await Assert.ThrowsAsync<Eling.Core.Skill.Storage.SkillConflictException>(() =>
             store.AddAsync(new SkillStoreRepository("official", "https://example.com/other.git")));
+
+        // The same URL under another key is the same repository - refused.
+        await Assert.ThrowsAsync<Eling.Core.Skill.Storage.SkillConflictException>(() =>
+            store.AddAsync(new SkillStoreRepository("mirror", "https://example.com/skills.git/")));
     }
 
     [Fact]

@@ -689,6 +689,9 @@ public sealed class SqliteSkillIndex : ISkillIndex
             case "local" or "managed":
                 where.Add($"{column} = ''");
                 return;
+            case "not-store":
+                where.Add($"{column} NOT LIKE 'store:%'");
+                return;
             case "store":
                 where.Add($"{column} LIKE 'store:%'");
                 return;
@@ -700,7 +703,7 @@ public sealed class SqliteSkillIndex : ISkillIndex
 
     private static void AddSourceParameters(DbCommand command, string? sourceWire)
     {
-        if (sourceWire is null or "managed" or "local" or "store")
+        if (sourceWire is null or "managed" or "local" or "not-store" or "store")
         {
             return;
         }

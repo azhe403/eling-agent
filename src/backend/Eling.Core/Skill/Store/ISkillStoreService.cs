@@ -26,4 +26,12 @@ public interface ISkillStoreService
 
     /// <summary>Absolute cache folder of one store repository's snapshot.</summary>
     string ResolveCachePath(string repoKey);
+
+    /// <summary>
+    /// Fetches a repository into its cache and counts its SKILL.md folders,
+    /// so a repository is only saved once it is proven reachable and
+    /// skill-shaped. Throws <see cref="SkillStoreFetchException"/> when it
+    /// cannot be fetched.
+    /// </summary>
+    Task<int> ProbeAsync(SkillStoreRepository repository, CancellationToken ct = default);
 }

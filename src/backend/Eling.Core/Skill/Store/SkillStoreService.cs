@@ -57,6 +57,14 @@ public sealed class SkillStoreService : ISkillStoreService
         return _skillStoreConfig.ResolveCachePath(repoKey);
     }
 
+    public async Task<int> ProbeAsync(SkillStoreRepository repository, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var cache = _skillStoreConfig.ResolveCachePath(repository.Key);
+        await FetchAsync(repository, cache, ct);
+        return Directory.EnumerateFiles(cache, "SKILL.md", SearchOption.AllDirectories).Count();
+    }
+
     public async Task<string?> GetHeadCommitAsync(string repoKey, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repoKey);

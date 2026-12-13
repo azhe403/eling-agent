@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CliWrap.Buffered;
 using Eling.Backend.Bootstrap;
 using Eling.Core.Scope;
 using Microsoft.AspNetCore.Builder;
@@ -67,13 +68,40 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
         }
     }
 
+    private static void RunGit(string workdir, params string[] arguments)
+    {
+        var result = CliWrap.Cli.Wrap("git")
+            .WithArguments(arguments)
+            .WithWorkingDirectory(workdir)
+            .WithValidation(CliWrap.CommandResultValidation.None)
+            .ExecuteBufferedAsync()
+            .GetAwaiter()
+            .GetResult();
+        Assert.True(result.ExitCode == 0, result.StandardError);
+    }
+
     [Fact]
     public async Task Store_repository_routes_crud_round_trip()
     {
         var client = _client!;
+        var repoDir = Path.Combine(_tempDir, "store-repo");
+        Directory.CreateDirectory(Path.Combine(repoDir, "skills", "demo"));
+        await File.WriteAllTextAsync(
+            Path.Combine(repoDir, "skills", "demo", "SKILL.md"),
+            "---\nname: demo\ndescription: d\n---\n# demo\n");
+        RunGit(repoDir, "init", "-q");
+        RunGit(repoDir, "add", ".");
+        RunGit(repoDir, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "-m", "init");
+
+        // An unreachable repository is refused and never saved.
+        var invalid = await client.PostAsJsonAsync(
+            "/api/skills/store/repositories",
+            new { key = "broken", url = Path.Combine(_tempDir, "missing-repo") });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
         var create = await client.PostAsJsonAsync(
             "/api/skills/store/repositories",
-            new { key = "official", url = "https://example.com/skills.git" });
+            new { key = "official", url = repoDir });
         Assert.Equal(HttpStatusCode.OK, create.StatusCode);
 
         var listResponse = await client.GetAsync("/api/skills/store/repositories");
@@ -100,7 +128,9 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
 
         var response = await client.PostAsync($"/api/skills/{id}/install", content: null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        // The skill exists in the catalog, so the occupancy check answers first
+        // with a conflict; the "not from the store" validation is the second refusal.
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     public void Dispose()
@@ -127,10 +157,17 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
         {
             try
             {
+                // Git objects are read-only on Windows; clear the attribute or
+                // the recursive delete is denied.
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
                 Directory.Delete(path, recursive: true);
                 return;
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Thread.Sleep(delayMs);
             }
