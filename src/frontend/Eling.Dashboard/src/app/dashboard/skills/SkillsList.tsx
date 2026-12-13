@@ -483,6 +483,19 @@ export function SkillsList() {
     [load],
   )
 
+  const handleCopy = useCallback(
+    async (target: SkillListItem) => {
+      try {
+        await apiFetch<Skill>(`/api/skills/${encodeURIComponent(target.id)}/copy`, { method: "POST" })
+        setNotice(`"${target.name}" was copied into the catalog (still externally owned).`)
+        await load()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Copy failed")
+      }
+    },
+    [load],
+  )
+
   const handleRescan = useCallback(async () => {
     setRescanning(true)
     setError(null)
@@ -539,6 +552,10 @@ export function SkillsList() {
       onAdopt={(id) => {
         const target = skills.find((s) => s.id === id) ?? null
         setAdoptTarget(target)
+      }}
+      onCopy={(id) => {
+        const target = skills.find((s) => s.id === id)
+        if (target) void handleCopy(target)
       }}
       onRestore={(id) => void handleRestore(id)}
     />
@@ -828,6 +845,7 @@ export function SkillsList() {
                     onDelete={(s) => setDeleteTarget(s)}
                     onAdopt={(s) => setAdoptTarget(s)}
                     onInstall={(s) => void handleInstall(s)}
+                    onCopy={(s) => void handleCopy(s)}
                     showProvenance={view !== "store"}
                     showTags={view !== "store"}
                   />

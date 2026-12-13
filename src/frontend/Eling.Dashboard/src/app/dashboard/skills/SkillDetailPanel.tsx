@@ -43,6 +43,8 @@ export type SkillDetailPanelProps = {
   onDelete: (id: string) => void
   onRestore: (id: string) => void
   onAdopt: (id: string) => void
+  /** Copies a sourced external skill into the catalog, keeping it externally owned. */
+  onCopy: (id: string) => void
 }
 
 function parseTags(input: string): string[] {
@@ -66,6 +68,7 @@ export function SkillDetailPanel({
   onDelete,
   onRestore,
   onAdopt,
+  onCopy,
 }: SkillDetailPanelProps) {
   // The parent keys this panel on (createMode | skill id), so entering
   // create mode or switching skills remounts with fresh form state — no
@@ -91,6 +94,10 @@ export function SkillDetailPanel({
   // refused by the backend, so it must not be offered here either.
   const isStoreRow = (skill?.tags ?? summary?.tags ?? []).includes("skill-store")
   const canAdopt = !createMode && !trashMode && isExternal && !isStoreRow && (skill !== null || summary !== null)
+  // Copy is the non-owning variant of adopt, for sourced skills only: it
+  // duplicates the skill into the catalog but keeps it externally owned.
+  const hasSource = summary?.source != null
+  const canCopy = canAdopt && hasSource
   const canRestore = !createMode && trashMode
 
   // Escape closes the panel in view mode only — in (create|edit) forms the
@@ -235,6 +242,19 @@ export function SkillDetailPanel({
             </>
           ) : (
             <>
+              {canCopy && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => summary && onCopy(summary.id)}
+                  aria-label="Copy skill to catalog"
+                  title="Copy into the Eling catalog as an external skill (the original stays)"
+                  className="h-9 gap-2 px-3 text-xs"
+                >
+                  <Copy className="size-4" />
+                  Copy
+                </Button>
+              )}
               {canAdopt && (
                 <Button
                   variant="default"

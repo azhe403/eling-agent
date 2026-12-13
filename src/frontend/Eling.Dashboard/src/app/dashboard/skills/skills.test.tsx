@@ -333,6 +333,7 @@ describe("SkillsList", () => {
         onDelete={() => {}}
         onRestore={() => {}}
         onAdopt={() => {}}
+        onCopy={() => {}}
       />,
     )
 
@@ -669,6 +670,35 @@ describe("SkillsList", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /install fixture-external-skill/i }))
     expect(onInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers copy on a sourced external card but not on a store card", () => {
+    const onCopy = vi.fn()
+    const { unmount } = render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "opencode", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        onCopy={onCopy}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /copy fixture-external-skill/i }))
+    expect(onCopy).toHaveBeenCalledTimes(1)
+    unmount()
+
+    // Store rows install through the store, they are never copied.
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:official", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        onCopy={onCopy}
+      />,
+    )
+    expect(screen.queryByRole("button", { name: /copy fixture-external-skill/i })).toBeNull()
   })
 
   it("shows the source badge for a sourced external skill", () => {

@@ -1,6 +1,6 @@
 "use client"
 
-import { Download, PackageCheck, Trash2 } from "lucide-react"
+import { Copy, Download, PackageCheck, Trash2 } from "lucide-react"
 
 import { utcToLocal } from "@/lib/date-utils"
 import type { SkillListItem } from "@/lib/types"
@@ -16,6 +16,11 @@ export type SkillCardProps = {
   onAdopt?: (skill: SkillListItem) => void
   /** Quick action for store-sourced skills: install a copy into the catalog. */
   onInstall?: (skill: SkillListItem) => void
+  /**
+   * Quick action for skills sourced from another tool: copy into the catalog
+   * while keeping it externally owned (the original stays untouched).
+   */
+  onCopy?: (skill: SkillListItem) => void
   /**
    * Origin and source badges. Off in views where they carry no information
    * (the Store view: every row is external and from the store, and the name
@@ -40,6 +45,7 @@ export function SkillCard({
   onDelete,
   onAdopt,
   onInstall,
+  onCopy,
   showProvenance = true,
   showTags = true,
 }: SkillCardProps) {
@@ -106,6 +112,29 @@ export function SkillCard({
               className="rounded-md bg-emerald-500/10 p-2 text-emerald-600 transition-colors hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-emerald-400"
             >
               <Download className="size-5" />
+            </span>
+          )}
+          {!trashMode && onCopy && skill.origin === "external" && skill.source &&
+            !skill.source.upstream.startsWith("store:") && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label={`Copy ${skill.name}`}
+              title="Copy into the Eling catalog (stays externally owned; the original is untouched)"
+              onClick={(e) => {
+                e.stopPropagation()
+                onCopy(skill)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  onCopy(skill)
+                }
+              }}
+              className="rounded-md bg-secondary p-2 text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Copy className="size-5" />
             </span>
           )}
           {!trashMode && onAdopt && skill.origin === "external" && !skill.source?.upstream?.startsWith("store:") && (
