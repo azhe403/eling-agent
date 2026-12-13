@@ -271,6 +271,9 @@ beforeEach(() => {
         const parsed = new URL(url, "http://localhost")
         const originParam = parsed.searchParams.get("origin")
         const includeTrashed = parsed.searchParams.get("includeTrashed") === "true"
+        if (parsed.searchParams.get("tag") === "gamma") {
+          return env({ items: [], metadata: { total: 3, matching: 0, limit: 100, offset: 0 } })
+        }
         return env(listEnvelope(originParam, includeTrashed))
       }
 
@@ -336,6 +339,16 @@ describe("SkillsList", () => {
     fireEvent.click(screen.getByRole("button", { name: "External" }))
     await waitFor(() => expect(screen.queryByText("fixture-eling-skill")).toBeNull())
     expect(screen.getByText("fixture-external-skill")).toBeTruthy()
+  })
+
+  it("offers to clear filters when the list is empty", async () => {
+    render(<SkillsList />)
+    fireEvent.click(await screen.findByRole("button", { name: "#gamma" }))
+
+    expect(await screen.findByText("No skills match this filter.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /clear filters/i }))
+
+    expect(await screen.findByText("fixture-eling-skill")).toBeTruthy()
   })
 
   it("opens the detail panel on card click; external skills allow delete but not edit", async () => {

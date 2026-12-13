@@ -845,6 +845,23 @@ export function SkillsList() {
                   : trashMode
                     ? "No skills found (trash included)."
                     : "No skills found."}
+                {(query.trim() !== "" || tag !== null || origin !== "all") && (
+                  // Deleting the last skill of a filtered view leaves it empty
+                  // with the filter still applied - offer the way out.
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setLoading(true)
+                      setQuery("")
+                      setDraftQuery("")
+                      setTag(null)
+                      setOrigin("all")
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
               </div>
             ) : visibleSkills.length > 0 ? (
               <div className={panelOpen ? "grid grid-cols-1 gap-2.5" : "grid grid-cols-1 gap-2.5 lg:grid-cols-2"}>
