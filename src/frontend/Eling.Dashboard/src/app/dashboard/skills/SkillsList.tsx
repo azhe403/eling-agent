@@ -593,7 +593,12 @@ export function SkillsList() {
       <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <div className={mainColClass}>
           {error && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
+            // Sticky so a failure stays visible while the list is scrolled
+            // far down; the message auto-dismisses after a few seconds.
+            <div
+              role="alert"
+              className="sticky top-0 z-20 rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive shadow-sm backdrop-blur"
+            >
               {error}
             </div>
           )}
