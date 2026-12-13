@@ -39,6 +39,36 @@
                 </StackPanel>
             </Border>
 
+            <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Logs" FontSize="14" FontWeight="Bold"/>
+                    <TextBlock Text="How Eling writes its rolling log files. The format is a per-user setting shared by every Eling process; switching mid-day archives the outgoing file and starts a clean one."
+                               FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
+                    <Grid ColumnDefinitions="*,*">
+                        <Button Grid.Column="0" Margin="0,0,4,0" Padding="10,8"
+                                Command="{Binding SetLogFormatCommand}" CommandParameter="text"
+                                Background="{Binding TextFormatBackground}"
+                                HorizontalContentAlignment="Left">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Text" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBlock Text="timestamp, level, pid, project, message" FontSize="10" Foreground="#9ca3af"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="1" Margin="4,0,0,0" Padding="10,8"
+                                Command="{Binding SetLogFormatCommand}" CommandParameter="jsonl"
+                                Background="{Binding JsonlFormatBackground}"
+                                HorizontalContentAlignment="Left">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="JSON Lines" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBlock Text="one JSON object per line, enriched fields" FontSize="10" Foreground="#9ca3af"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock Text="{Binding LogFormatMessage}" IsVisible="{Binding HasLogFormatMessage}"
+                               Foreground="{Binding LogFormatMessageForeground}" FontSize="11" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap"/>
         </StackPanel>
     </ScrollViewer>

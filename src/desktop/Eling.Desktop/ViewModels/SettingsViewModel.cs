@@ -20,6 +20,10 @@ public class SettingsViewModel : ViewModelBase
     private string _selectedModel = "";
     private string _statusText = "";
     private bool _isBusy;
+    private string _logFormat = "text";
+    private string _logFormatMessage = "";
+    private bool _logFormatMessageIsError;
+    private bool _isLogFormatBusy;
 
     public string BackendUrl { get => _backendUrl; set => this.RaiseAndSetIfChanged(ref _backendUrl, value); }
     public string ProviderBaseUrl { get => _providerBaseUrl; set => this.RaiseAndSetIfChanged(ref _providerBaseUrl, value); }
@@ -28,12 +32,62 @@ public class SettingsViewModel : ViewModelBase
     public string StatusText { get => _statusText; set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     public bool IsBusy { get => _isBusy; set => this.RaiseAndSetIfChanged(ref _isBusy, value); }
 
+    public string LogFormat
+    {
+        get => _logFormat;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _logFormat, value);
+            this.RaisePropertyChanged(nameof(IsTextFormat));
+            this.RaisePropertyChanged(nameof(IsJsonlFormat));
+            this.RaisePropertyChanged(nameof(TextFormatBackground));
+            this.RaisePropertyChanged(nameof(JsonlFormatBackground));
+        }
+    }
+
+    public bool IsTextFormat => LogFormat == "text";
+    public bool IsJsonlFormat => LogFormat == "jsonl";
+    public string TextFormatBackground => IsTextFormat ? "#27272a" : "Transparent";
+    public string JsonlFormatBackground => IsJsonlFormat ? "#27272a" : "Transparent";
+
+    public string LogFormatMessage
+    {
+        get => _logFormatMessage;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _logFormatMessage, value);
+            this.RaisePropertyChanged(nameof(HasLogFormatMessage));
+            this.RaisePropertyChanged(nameof(LogFormatMessageForeground));
+        }
+    }
+
+    public bool HasLogFormatMessage => !string.IsNullOrEmpty(LogFormatMessage);
+
+    public bool LogFormatMessageIsError
+    {
+        get => _logFormatMessageIsError;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _logFormatMessageIsError, value);
+            this.RaisePropertyChanged(nameof(LogFormatMessageForeground));
+        }
+    }
+
+    public string LogFormatMessageForeground => LogFormatMessageIsError ? "#ef4444" : "#4ade80";
+
+    public bool IsLogFormatBusy
+    {
+        get => _isLogFormatBusy;
+        private set => this.RaiseAndSetIfChanged(ref _isLogFormatBusy, value);
+    }
+
     public ObservableCollection<string> Models { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> FetchModelsCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> TestCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveCommand { get; }
+    public ReactiveCommand<string, System.Reactive.Unit> SetLogFormatCommand { get; }
 
     public SettingsViewModel(
         ElingApiClient apiClient,
@@ -48,6 +102,7 @@ public class SettingsViewModel : ViewModelBase
         FetchModelsCommand = ReactiveCommand.CreateFromTask(() => FetchModelsAsync());
         TestCommand = ReactiveCommand.CreateFromTask(() => TestAsync());
         SaveCommand = ReactiveCommand.CreateFromTask(() => SaveAsync());
+        SetLogFormatCommand = ReactiveCommand.CreateFromTask<string>(SetLogFormatAsync);
     }
 
     public async Task LoadAsync()
@@ -71,6 +126,12 @@ public class SettingsViewModel : ViewModelBase
                 {
                     Models.Insert(0, _selectedModel);
                 }
+            }
+
+            var logConfig = await _apiClient.GetLogConfigAsync();
+            if (logConfig?.Format is { Length: > 0 } format)
+            {
+                LogFormat = NormalizeFormat(format);
             }
         }
         catch (Exception ex)
@@ -128,6 +189,51 @@ public class SettingsViewModel : ViewModelBase
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    private static string NormalizeFormat(string? format) =>
+        string.Equals(format, "jsonl", StringComparison.OrdinalIgnoreCase) ? "jsonl" : "text";
+
+    /// <summary>
+    /// Applies the format immediately - there is one setting and one writer, so
+    /// a Save step would only add a way to leave the page out of sync with the
+    /// server. The badge moves at once and rolls back on failure.
+    /// </summary>
+    private async Task SetLogFormatAsync(string? format)
+    {
+        var next = NormalizeFormat(format);
+        if (next == LogFormat || IsLogFormatBusy) return;
+
+        var previous = LogFormat;
+        LogFormat = next;
+        IsLogFormatBusy = true;
+        LogFormatMessage = "";
+        try
+        {
+            var updated = await _apiClient.UpdateLogConfigAsync(next);
+            if (updated is null)
+            {
+                LogFormat = previous;
+                LogFormatMessageIsError = true;
+                LogFormatMessage = "Failed to save the log format.";
+                return;
+            }
+
+            LogFormat = NormalizeFormat(updated.Format);
+            LogFormatMessageIsError = false;
+            LogFormatMessage = $"Log format is now {LogFormat}. This host switched immediately; running MCP sessions keep their format until they end.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to switch the log format");
+            LogFormat = previous;
+            LogFormatMessageIsError = true;
+            LogFormatMessage = $"Failed to save the log format: {ex.Message}";
+        }
+        finally
+        {
+            IsLogFormatBusy = false;
         }
     }
 

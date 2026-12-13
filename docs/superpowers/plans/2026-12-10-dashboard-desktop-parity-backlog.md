@@ -13,12 +13,12 @@ Behavior drift on pages that already exist on both sides first, then missing pag
 |---|---------|----------|------|--------|
 | 1 | Memories: scope/type/tier/global persisted | missing | S | done (search deliberately not restored) |
 | 2 | Memories: copy ID, non-Active badge, filter-aware empty state | missing/partial | S | done |
-| 3 | Memories: paging, create-into-any-runtime, chip tag editing, SSE topic filtering | partial/divergent | S/M | todo |
+| 3 | Memories: paging, create-into-any-runtime, chip tag editing, SSE topic filtering | partial/divergent | S/M | done 2026-12-13 |
 | 4 | Workspaces: sort (6 keys + direction) + persistence | missing | M | done |
 | 5 | Workspaces: live CPU/RAM poll (10 s, only while visible) | partial | S | done |
 | 6 | Workspaces: delete dialog running-instance warning + disabled confirm | partial | S | done |
 | 7 | Workspaces: grouped tree dead state | divergent | S | removed (no group toggle in the view) |
-| 8 | Settings: log-format card; provider config split toward a Judge surface | missing/divergent | M | todo |
+| 8 | Settings: log-format card; provider config split toward a Judge surface | missing/divergent | M | log-format card done 2026-12-13; provider-config split pending |
 | 9 | Approvals page | missing | M | todo |
 | 10 | Tools page (per-tool / per-group toggles) | missing | M | todo |
 | 11 | Commit Lease page | missing | M | todo |

@@ -472,18 +472,44 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="4" Margin="6,0,0,0">
                             <TextBlock Text="Scope" FontSize="12" Foreground="#9ca3af"/>
-                            <ComboBox ItemsSource="{Binding ScopeOptions}" SelectedItem="{Binding CreateScope, Mode=TwoWay}"
+                            <ComboBox ItemsSource="{Binding CreateScopeOptions}" SelectedItem="{Binding SelectedCreateScope, Mode=TwoWay}"
                                       HorizontalAlignment="Stretch">
                                 <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <ComboBoxItem Content="{Binding .}"/>
+                                    <DataTemplate DataType="m:CreateScopeOption">
+                                        <TextBlock Text="{Binding Label}"/>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                         </StackPanel>
                     </Grid>
-                    <TextBlock Text="Tags (comma-separated)" FontSize="12" Foreground="#9ca3af"/>
-                    <TextBox Text="{Binding CreateTags}" PlaceholderText="e.g. backend, auth, convention"/>
+                    <TextBlock Text="Tags" FontSize="12" Foreground="#9ca3af"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBox Text="{Binding CreateTagInput}" PlaceholderText="Add tag..." Width="220">
+                            <TextBox.KeyBindings>
+                                <KeyBinding Gesture="Enter" Command="{Binding AddCreateTagCommand}"/>
+                            </TextBox.KeyBindings>
+                        </TextBox>
+                        <Button Content="Add" Command="{Binding AddCreateTagCommand}"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding CreateTagList}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="tag" Margin="0,0,4,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="10" Foreground="#d1d5db"/>
+                                        <Button Content="✕" FontSize="8" Padding="2,0" Classes="subtle"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveCreateTagCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Cancel" Command="{Binding CancelCreateCommand}" Classes="subtle" Foreground="#9ca3af"/>
                         <Button Content="Save Memory" Command="{Binding SaveCreateCommand}"
@@ -512,8 +538,34 @@
                                       HorizontalAlignment="Stretch"/>
                         </StackPanel>
                     </Grid>
-                    <TextBlock Text="Tags (comma-separated)" FontSize="12" Foreground="#9ca3af"/>
-                    <TextBox Text="{Binding EditTags}" PlaceholderText="e.g. backend, auth"/>
+                    <TextBlock Text="Tags" FontSize="12" Foreground="#9ca3af"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBox Text="{Binding EditTagInput}" PlaceholderText="Add tag..." Width="220">
+                            <TextBox.KeyBindings>
+                                <KeyBinding Gesture="Enter" Command="{Binding AddEditTagCommand}"/>
+                            </TextBox.KeyBindings>
+                        </TextBox>
+                        <Button Content="Add" Command="{Binding AddEditTagCommand}"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding EditTagList}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="tag" Margin="0,0,4,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="10" Foreground="#d1d5db"/>
+                                        <Button Content="✕" FontSize="8" Padding="2,0" Classes="subtle"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveEditTagCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Cancel" Command="{Binding CancelEditCommand}" Classes="subtle" Foreground="#9ca3af"/>
                         <Button Content="Save Changes" Command="{Binding SaveEditCommand}"

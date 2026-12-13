@@ -50,7 +50,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     private string _editContent = "";
     private string _editType = "Note";
     private string _editStatus = "Active";
-    private string _editTags = "";
+    private string _editTagInput = "";
+    private CreateScopeOption? _selectedCreateScope;
 
     // Dialog states
     private MemoryDto? _deleteTarget;
@@ -64,8 +65,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private bool _showCreateDialog;
     private string _createContent = "";
     private string _createType = "Note";
-    private string _createTags = "";
-    private string _createScope = "Current Project";
+    private string _createTagInput = "";
 
     public string StatusText { get => _statusText; set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     public event Action? OnWorkspaceRefreshRequested;
@@ -219,7 +219,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     public string EditContent { get => _editContent; set => this.RaiseAndSetIfChanged(ref _editContent, value); }
     public string EditType { get => _editType; set => this.RaiseAndSetIfChanged(ref _editType, value); }
     public string EditStatus { get => _editStatus; set => this.RaiseAndSetIfChanged(ref _editStatus, value); }
-    public string EditTags { get => _editTags; set => this.RaiseAndSetIfChanged(ref _editTags, value); }
+    public string EditTagInput { get => _editTagInput; set => this.RaiseAndSetIfChanged(ref _editTagInput, value); }
+    public ObservableCollection<string> EditTagList { get; } = [];
 
     // Dialog properties
     public MemoryDto? DeleteTarget { get => _deleteTarget; set => this.RaiseAndSetIfChanged(ref _deleteTarget, value); }
@@ -239,8 +240,14 @@ public class MainViewModel : ViewModelBase, IDisposable
     }    public bool ShowCreateDialog { get => _showCreateDialog; set => this.RaiseAndSetIfChanged(ref _showCreateDialog, value); }
     public string CreateContent { get => _createContent; set => this.RaiseAndSetIfChanged(ref _createContent, value); }
     public string CreateType { get => _createType; set => this.RaiseAndSetIfChanged(ref _createType, value); }
-    public string CreateTags { get => _createTags; set => this.RaiseAndSetIfChanged(ref _createTags, value); }
-    public string CreateScope { get => _createScope; set => this.RaiseAndSetIfChanged(ref _createScope, value); }
+    public string CreateTagInput { get => _createTagInput; set => this.RaiseAndSetIfChanged(ref _createTagInput, value); }
+    public ObservableCollection<string> CreateTagList { get; } = [];
+    public ObservableCollection<CreateScopeOption> CreateScopeOptions { get; } = [];
+    public CreateScopeOption? SelectedCreateScope
+    {
+        get => _selectedCreateScope;
+        set => this.RaiseAndSetIfChanged(ref _selectedCreateScope, value);
+    }
 
     public int TotalMemoriesCount => TotalInScope;
     public int FilteredMemoriesCount => MatchingCount;
@@ -299,7 +306,6 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     public string[] TypeOptions { get; } = ["Fact", "Preference", "Decision", "Lesson", "Note"];
     public string[] StatusOptions { get; } = ["Active", "Superseded", "Archived"];
-    public string[] ScopeOptions { get; } = ["Current Project", "Global Scope"];
 
     // Commands
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
@@ -334,6 +340,11 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<MemoryDto, System.Reactive.Unit> MoveTierCommand { get; }
 
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddEditTagCommand { get; }
+    public ReactiveCommand<string, System.Reactive.Unit> RemoveEditTagCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddCreateTagCommand { get; }
+    public ReactiveCommand<string, System.Reactive.Unit> RemoveCreateTagCommand { get; }
+
     public MainViewModel(
         BackendSupervisor backendSupervisor,
         ElingApiClient apiClient,
@@ -349,6 +360,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _workspaceGroupMode = (int)(_settingsStore?.GetWorkspaceGroupMode() ?? Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
         _isSidebarCollapsed = _settingsStore?.GetSidebarCollapsed() ?? false;
         RestoreMemoryUiState();
+        RebuildCreateScopeOptions();
 
         RefreshCommand = ReactiveCommand.CreateFromTask(() => LoadMemoriesAsync());
         ToggleSidebarCommand = ReactiveCommand.Create(() => { IsSidebarCollapsed = !IsSidebarCollapsed; });
@@ -393,7 +405,17 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         CreateMemoryCommand = ReactiveCommand.Create(() => { ShowCreateDialog = true; });
         SaveCreateCommand = ReactiveCommand.CreateFromTask(() => CreateMemoryAsync());
-        CancelCreateCommand = ReactiveCommand.Create(() => { ShowCreateDialog = false; });
+        CancelCreateCommand = ReactiveCommand.Create(() =>
+        {
+            ShowCreateDialog = false;
+            CreateTagInput = "";
+            CreateTagList.Clear();
+        });
+        AddCreateTagCommand = ReactiveCommand.Create(AddCreateTag);
+        RemoveCreateTagCommand = ReactiveCommand.Create<string>(tag =>
+        {
+            if (tag is not null) CreateTagList.Remove(tag);
+        });
 
         StartEditCommand = ReactiveCommand.Create<MemoryDto>(m =>
         {
@@ -401,7 +423,17 @@ public class MainViewModel : ViewModelBase, IDisposable
             StartEdit(m);
         });
         SaveEditCommand = ReactiveCommand.CreateFromTask(() => SaveEditAsync());
-        CancelEditCommand = ReactiveCommand.Create(() => { EditingMemory = null; EditTags = ""; });
+        CancelEditCommand = ReactiveCommand.Create(() =>
+        {
+            EditingMemory = null;
+            EditTagInput = "";
+            EditTagList.Clear();
+        });
+        AddEditTagCommand = ReactiveCommand.Create(AddEditTag);
+        RemoveEditTagCommand = ReactiveCommand.Create<string>(tag =>
+        {
+            if (tag is not null) EditTagList.Remove(tag);
+        });
 
         PromptDeleteCommand = ReactiveCommand.Create<MemoryDto>(m => { DeleteTarget = m; });
         ConfirmDeleteCommand = ReactiveCommand.CreateFromTask(() => DeleteMemoryAsync());
@@ -490,11 +522,10 @@ public class MainViewModel : ViewModelBase, IDisposable
                 AllSelected,
                 roots,
                 GlobalIncluded,
-                limit: 200,
                 type: SelectedType,
                 q: SearchQuery,
                 tier: TierApplies ? Tier : null,
-                _cts.Token);
+                cancellationToken: _cts.Token);
 
             Memories.Clear();
             FilteredMemories.Clear();
@@ -583,6 +614,49 @@ public class MainViewModel : ViewModelBase, IDisposable
             GlobalIncluded));
     }
 
+    private void AddEditTag()
+    {
+        var tag = EditTagInput.Trim().ToLowerInvariant();
+        EditTagInput = "";
+        if (tag.Length == 0 || EditTagList.Contains(tag)) return;
+        EditTagList.Add(tag);
+    }
+
+    private void AddCreateTag()
+    {
+        var tag = CreateTagInput.Trim().ToLowerInvariant();
+        CreateTagInput = "";
+        if (tag.Length == 0 || CreateTagList.Contains(tag)) return;
+        CreateTagList.Add(tag);
+    }
+
+    /// <summary>
+    /// The create dialog's scope choices: one per registered workspace (the
+    /// dashboard's runtime list) plus Global, or Current Project when none is
+    /// registered. A previous choice survives a rebuild while it still exists.
+    /// </summary>
+    private void RebuildCreateScopeOptions()
+    {
+        var previous = SelectedCreateScope?.ApiScope;
+        CreateScopeOptions.Clear();
+        if (Workspaces.Count > 0)
+        {
+            foreach (var workspace in Workspaces)
+            {
+                CreateScopeOptions.Add(new CreateScopeOption(
+                    $"📁 {workspace.Name} ({workspace.Root})", workspace.Root));
+            }
+        }
+        else
+        {
+            CreateScopeOptions.Add(new CreateScopeOption("📁 Current Project", "all"));
+        }
+
+        CreateScopeOptions.Add(new CreateScopeOption("🌐 Global Scope", "global"));
+        SelectedCreateScope = CreateScopeOptions.FirstOrDefault(option => option.ApiScope == previous)
+            ?? CreateScopeOptions[0];
+    }
+
     /// <summary>
     /// Loads the workspace list for the memory sidebar. Uses registered runtimes
     /// (live + remembered) so scopes stay listed after their process exits, and
@@ -645,6 +719,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             // The saved selection was applied to the rows above; later reloads
             // (SSE refreshes) must follow the live selection, not the saved one.
             _restoredWorkspaceRoots = null;
+            RebuildCreateScopeOptions();
         }
         catch (Exception ex)
         {
@@ -786,8 +861,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         if (string.IsNullOrWhiteSpace(CreateContent)) return;
         try
         {
-            var tags = CreateTags.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Trim()).ToList();
-            var apiScope = CreateScope == "Global Scope" ? "global" : "all";
+            var tags = CreateTagList.ToList();
+            var apiScope = SelectedCreateScope?.ApiScope ?? "all";
             var result = await _apiClient.CreateMemoryAsync(CreateContent.Trim(), CreateType, tags, apiScope);
             if (result != null)
             {
@@ -795,7 +870,8 @@ public class MainViewModel : ViewModelBase, IDisposable
                 ShowCreateDialog = false;
                 CreateContent = "";
                 CreateType = "Note";
-                CreateTags = "";
+                CreateTagInput = "";
+                CreateTagList.Clear();
             }
         }
         catch (Exception ex)
@@ -809,7 +885,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         if (EditingMemory == null) return;
         try
         {
-            var tags = EditTags.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Trim()).ToList();
+            var tags = EditTagList.ToList();
             var result = await _apiClient.UpdateMemoryAsync(
                 EditingMemory.Id, EditContent, EditType, EditStatus,
                 EditingMemory.Scope ?? "all",
@@ -894,7 +970,9 @@ public class MainViewModel : ViewModelBase, IDisposable
         EditContent = memory.Content;
         EditType = memory.Type;
         EditStatus = memory.Status;
-        EditTags = string.Join(",", memory.Tags ?? new List<string>());
+        EditTagInput = "";
+        EditTagList.Clear();
+        foreach (var tag in memory.Tags ?? []) EditTagList.Add(tag);
     }
 
     public void Dispose()

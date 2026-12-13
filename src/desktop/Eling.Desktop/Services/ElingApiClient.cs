@@ -881,6 +881,52 @@ public sealed class ElingApiClient
         return null;
     }
 
+    public async Task<LogConfigDto?> GetLogConfigAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/logs/config";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<LogConfigDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetLogConfig", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the log format");
+        }
+
+        return null;
+    }
+
+    public async Task<LogConfigDto?> UpdateLogConfigAsync(
+        string format,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/logs/config";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { format }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<LogConfigDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateLogConfig", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the log format");
+        }
+
+        return null;
+    }
+
     public async Task<IReadOnlyList<string>?> GetWorkspacesAsync(CancellationToken cancellationToken = default)
     {
         try

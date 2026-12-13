@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Extensions.Logging;
 
 namespace Eling.Desktop.Services;
@@ -17,12 +18,26 @@ public sealed class SseClient : IDisposable
     public event Action? OnCodebaseChanged;
     public event Action<string>? OnStatusChanged;
 
-    public SseClient(string baseUrl, ILogger<SseClient> logger)
+    public SseClient(
+        string baseUrl,
+        ILogger<SseClient> logger,
+        Func<HttpClient>? httpClientFactory = null)
     {
-        _stream = new SseStream(baseUrl, "api/events/memories", logger);
+        _stream = new SseStream(baseUrl, "api/events/memories", logger, httpClientFactory);
         _stream.DataReceived += HandleData;
         _stream.StatusChanged += status => OnStatusChanged?.Invoke(status);
     }
+
+    /// <summary>
+    /// The topics that mean "memory data changed". The stream is shared, so a
+    /// docs/skills/database/audit event is another page's business and must not
+    /// reload this panel - the same filter the dashboard pages apply.
+    /// </summary>
+    private static readonly HashSet<string> MemoryTopics = new(StringComparer.Ordinal)
+    {
+        "dashboard",
+        "coordinator"
+    };
 
     private void HandleData(string data)
     {
@@ -34,7 +49,7 @@ public sealed class SseClient : IDisposable
         {
             OnCodebaseChanged?.Invoke();
         }
-        else if (!string.IsNullOrEmpty(data) && data != "connected")
+        else if (MemoryTopics.Contains(data))
         {
             OnMemoryChanged?.Invoke();
         }
