@@ -62,6 +62,19 @@ public sealed class ApikerImportSchedulerTests : IDisposable
         Assert.Equal(Stamp.AddMinutes(90), next);
     }
 
+    [Theory]
+    [InlineData(0, 1440)]
+    [InlineData(1, 1440)]
+    [InlineData(4, 1440)]
+    public void NextRun_NeverShortensAnIntervalLongerThanTheBackoffCap(int failures, int expectedMinutes)
+    {
+        // A daily source is not pulled in to the 6h backoff cap - neither while
+        // healthy nor while failing (the cap is a ceiling, not a cadence).
+        var next = ApikerImportScheduler.ComputeNextRunAt(Source(intervalMinutes: 1440, failures), Stamp);
+
+        Assert.Equal(Stamp.AddMinutes(expectedMinutes), next);
+    }
+
     private static ApikerSpecSource Source(int? intervalMinutes, int failures) => new(
         "spec-a", "m1", "url", "https://specs.example.com/openapi.json", null, "payload",
         null, null, 0, true, intervalMinutes, Stamp, null, null, null, Stamp, Stamp, failures);

@@ -76,7 +76,17 @@ public sealed class ApikerImportScheduler : BackgroundService
     {
         var baseMinutes = Math.Max(60, source.IntervalMinutes ?? 60);
         var doublings = Math.Min(source.ConsecutiveFailures, 4);
-        var minutes = Math.Min(baseMinutes * Math.Pow(2, doublings), MaxBackoffMinutes);
+        if (doublings == 0)
+        {
+            // Healthy: the configured cadence, never shortened by the backoff cap.
+            return now.AddMinutes(baseMinutes);
+        }
+
+        // The cap is a ceiling on the backoff, not on the normal cadence: an
+        // interval longer than it must not be pulled in by a failure.
+        var minutes = Math.Min(
+            baseMinutes * Math.Pow(2, doublings),
+            Math.Max(baseMinutes, MaxBackoffMinutes));
         return now.AddMinutes(minutes);
     }
 
