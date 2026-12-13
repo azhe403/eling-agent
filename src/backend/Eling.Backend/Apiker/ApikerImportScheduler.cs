@@ -60,8 +60,27 @@ public sealed class ApikerImportScheduler : BackgroundService
         await Task.WhenAll(due.Select(s => RefreshOneAsync(s, ct)));
     }
 
-    private async Task RefreshOneAsync(ApikerSpecSource spec, CancellationToken ct)
+    /// <summary>
+    /// Longest wait a failing source can back off to. A dead endpoint should
+    /// stop being retried every interval, but a recovered one must still be
+    /// noticed within a working day.
+    /// </summary>
+    internal const int MaxBackoffMinutes = 6 * 60;
+
+    /// <summary>
+    /// The next slot for a source: its normal cadence while healthy, doubled
+    /// per consecutive failure (capped), so a dead endpoint stops being
+    /// retried on every tick.
+    /// </summary>
+    internal static DateTimeOffset ComputeNextRunAt(ApikerSpecSource source, DateTimeOffset now)
     {
+        var baseMinutes = Math.Max(60, source.IntervalMinutes ?? 60);
+        var doublings = Math.Min(source.ConsecutiveFailures, 4);
+        var minutes = Math.Min(baseMinutes * Math.Pow(2, doublings), MaxBackoffMinutes);
+        return now.AddMinutes(minutes);
+    }
+
+    private async Task RefreshOneAsync(ApikerSpecSource spec, CancellationToken ct)    {
         SemaphoreSlim gate;
         lock (_gateLock)
         {
@@ -84,7 +103,7 @@ public sealed class ApikerImportScheduler : BackgroundService
             _jsonApikerStore.Update(current => current with
             {
                 SpecSources = current.SpecSources.Select(s => s.Id == spec.Id && s.ScheduleEnabled
-                    ? s with { NextRunAt = DateTimeOffset.UtcNow.AddMinutes(Math.Max(60, s.IntervalMinutes ?? 60)) }
+                    ? s with { NextRunAt = ComputeNextRunAt(s, DateTimeOffset.UtcNow) }
                     : s).ToList(),
             });
         }

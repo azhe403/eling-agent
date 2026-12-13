@@ -40,6 +40,32 @@ public sealed class ApikerImportSchedulerTests : IDisposable
         Assert.Equal("req-a", Assert.Single(store.GetSnapshot().Requests).Id);
     }
 
+    [Theory]
+    [InlineData(0, 60)]
+    [InlineData(1, 120)]
+    [InlineData(2, 240)]
+    [InlineData(3, 360)]
+    [InlineData(4, 360)]
+    [InlineData(10, 360)]
+    public void NextRun_DoublesPerConsecutiveFailure_UpToTheCap(int failures, int expectedMinutes)
+    {
+        var next = ApikerImportScheduler.ComputeNextRunAt(Source(intervalMinutes: null, failures), Stamp);
+
+        Assert.Equal(Stamp.AddMinutes(expectedMinutes), next);
+    }
+
+    [Fact]
+    public void NextRun_KeepsTheConfiguredInterval_WhenHealthy()
+    {
+        var next = ApikerImportScheduler.ComputeNextRunAt(Source(intervalMinutes: 90, failures: 0), Stamp);
+
+        Assert.Equal(Stamp.AddMinutes(90), next);
+    }
+
+    private static ApikerSpecSource Source(int? intervalMinutes, int failures) => new(
+        "spec-a", "m1", "url", "https://specs.example.com/openapi.json", null, "payload",
+        null, null, 0, true, intervalMinutes, Stamp, null, null, null, Stamp, Stamp, failures);
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);

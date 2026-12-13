@@ -1,4 +1,5 @@
 using Eling.Core.Apiker;
+using Eling.Core.Logging;
 
 namespace Eling.Backend.Apiker;
 
@@ -12,6 +13,10 @@ public static class ApikerImportService
 {
     private const int MaxSpecBytes = 4 * 1024 * 1024;
     private const string BindingChanged = "the module binding changed while the spec was being fetched";
+
+    // A dead spec source fails on every tick; one WARN per source per hour is
+    // enough to notice it, and the repeats would drown out other signals.
+    private static readonly RepeatLogLimiter ReimportLogLimit = new();
 
     /// <summary>Binds the module to <paramref name="spec"/>, replacing any earlier binding.</summary>
     public static ApikerSpecSource Bind(ApikerSpecSource spec, string json, JsonApikerStore store)
@@ -51,6 +56,7 @@ public static class ApikerImportService
         ApikerHostPolicy? policy,
         ILogger logger,
         HttpClient? client = null,
+        RepeatLogLimiter? logLimit = null,
         CancellationToken ct = default)
     {
         try
@@ -77,7 +83,15 @@ public static class ApikerImportService
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException
             or UriFormatException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Apiker reimport failed for spec source {SpecSourceId}", spec.Id);
+            var limit = logLimit ?? ReimportLogLimit;
+            if (limit.ShouldWarn(spec.Id))
+            {
+                logger.LogWarning(ex, "Apiker reimport failed for spec source {SpecSourceId}", spec.Id);
+            }
+            else
+            {
+                logger.LogDebug(ex, "Apiker reimport failed for spec source {SpecSourceId} (repeat suppressed)", spec.Id);
+            }
             return Fail(spec, store, ex.Message);
         }
     }
@@ -110,7 +124,14 @@ public static class ApikerImportService
         store.Update(current => current with
         {
             SpecSources = current.SpecSources.Select(s => s.Id == spec.Id && s.Url == spec.Url
-                ? s with { LastRunAt = now, LastStatus = "error", LastError = reason, UpdatedAt = now }
+                ? s with
+                {
+                    LastRunAt = now,
+                    LastStatus = "error",
+                    LastError = reason,
+                    ConsecutiveFailures = s.ConsecutiveFailures + 1,
+                    UpdatedAt = now,
+                }
                 : s).ToList(),
         });
         return new ApikerRefreshResult(null, reason);
@@ -131,6 +152,7 @@ public static class ApikerImportService
             LastRunAt = now,
             LastStatus = "ok",
             LastError = null,
+            ConsecutiveFailures = 0,
             UpdatedAt = now,
         };
 

@@ -70,7 +70,9 @@ public sealed record ApikerSpecSource(
     string? LastStatus,
     string? LastError,
     DateTimeOffset ImportedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    /// <summary>Failed refreshes in a row; drives the scheduler's backoff.</summary>
+    int ConsecutiveFailures = 0);
 
 /// <summary>A curl import in the Scratchpad; it belongs to no module.</summary>
 public sealed record ApikerScratchEntry(

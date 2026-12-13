@@ -1,7 +1,9 @@
 using System.Net;
 using Eling.Backend.Apiker;
 using Eling.Core.Apiker;
+using Eling.Core.Logging;
 using Eling.Core.Scope;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Eling.Backend.Tests.Apiker;
@@ -153,6 +155,52 @@ public sealed class ApikerImportServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Refresh_Failure_CountsConsecutiveFailures()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
+
+        await ApikerImportService.RefreshAsync(
+            Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance, Client(HttpStatusCode.NotFound));
+        await ApikerImportService.RefreshAsync(
+            Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance, Client(HttpStatusCode.NotFound));
+
+        Assert.Equal(2, Assert.Single(Store.GetSnapshot().SpecSources).ConsecutiveFailures);
+    }
+
+    [Fact]
+    public async Task Refresh_Success_ResetsConsecutiveFailures()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
+        Store.Update(current => current with
+        {
+            SpecSources = [current.SpecSources[0] with { ConsecutiveFailures = 3 }],
+        });
+
+        await ApikerImportService.RefreshAsync(
+            Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance,
+            Client(HttpStatusCode.OK, SpecWith("ping")));
+
+        Assert.Equal(0, Assert.Single(Store.GetSnapshot().SpecSources).ConsecutiveFailures);
+    }
+
+    [Fact]
+    public async Task Refresh_RepeatedFailures_WarnOncePerWindow()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
+        var logger = new LevelLogger();
+        var limit = new RepeatLogLimiter(new FixedClock(DateTimeOffset.UtcNow), TimeSpan.FromHours(1));
+
+        for (var i = 0; i < 3; i++)
+        {
+            await ApikerImportService.RefreshAsync(
+                Store.GetSnapshot().SpecSources[0], Store, null, logger, Client(HttpStatusCode.NotFound), limit);
+        }
+
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Debug));
+    }
+
+    [Fact]
     public async Task Refresh_DocumentNotOpenApi_KeepsDataAndRecordsReason()
     {
         ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
@@ -237,6 +285,31 @@ public sealed class ApikerImportServiceTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private sealed class LevelLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class StubHandler(HttpStatusCode status, string body, Action? onSend) : HttpMessageHandler
