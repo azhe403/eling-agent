@@ -525,7 +525,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
     {
         if (connection.Provider != DatabaseProvider.Redis)
             return RedisRequirement.NotRedis(connection, "key mutation");
-        if (connection.ReadOnly)
+        if (connection.Environment == DatabaseEnvironment.ReadOnly)
             return "mutations are not allowed on a read-only connection";
         if (!allowed)
         {
