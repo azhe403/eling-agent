@@ -122,6 +122,7 @@ const state = {
   restoreCalls: [] as string[],
   adoptCalls: [] as string[],
   copyUrls: [] as string[],
+  renameBodies: [] as Array<Record<string, unknown>>,
   rescanReport: {
     discovered: 0,
     external: 0,
@@ -167,6 +168,7 @@ beforeEach(() => {
   state.restoreCalls = []
   state.adoptCalls = []
   state.copyUrls = []
+  state.renameBodies = []
   state.rescanReport = {
     discovered: 0,
     external: 0,
@@ -207,6 +209,14 @@ beforeEach(() => {
       if (copyMatch && method === "POST") {
         state.copyUrls.push(url)
         return env(detailFor(externalDetail))
+      }
+
+      const renameMatch = url.match(/\/api\/skills\/([^/?]+)\/rename$/)
+      if (renameMatch && method === "POST") {
+        const id = decodeURIComponent(renameMatch[1])
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>
+        state.renameBodies.push({ id, ...body })
+        return env({ ...externalDetail, name: String(body.name ?? externalDetail.name) })
       }
 
       const idMatch = url.match(/\/api\/skills\/([^/?]+)(?:\?.*)?$/)
@@ -351,21 +361,21 @@ describe("SkillsList", () => {
     expect(await screen.findByText("fixture-eling-skill")).toBeTruthy()
   })
 
-  it("opens the detail panel on card click; external skills allow delete but not edit", async () => {
+  it("opens the detail panel on card click; external skills allow delete and edit", async () => {
     render(<SkillsList />)
     fireEvent.click(await screen.findByText("fixture-external-skill"))
 
-    // Detail fetch lands → read-only hint appears; edit stays disabled, delete is enabled.
+    // Detail fetch lands → read-only hint appears; edit and delete are enabled.
     expect(await screen.findByText(/managed by other tooling/i)).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", false)
     expect(screen.getByRole("button", { name: /delete skill/i })).toHaveProperty("disabled", false)
   })
 
-  it("store-installed skills explain why Edit is unavailable", async () => {
+  it("store-installed skills offer edit but not adopt", async () => {
     render(
       <SkillDetailPanel
         summary={{ ...externalSummary, tags: ["skill-store"] }}
-        detail={null}
+        detail={{ ...externalDetail, tags: ["skill-store"] }}
         detailLoading={false}
         detailError={null}
         createMode={false}
@@ -377,22 +387,22 @@ describe("SkillsList", () => {
         onRestore={() => {}}
         onAdopt={() => {}}
         onCopy={() => {}}
+        onRename={async () => {}}
       />,
     )
 
-    const edit = screen.getByRole("button", { name: /^edit$/i })
-    expect(edit).toHaveProperty("disabled", true)
-    expect(screen.getByTitle(/installed from the skill store/i)).toBeTruthy()
+    expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", false)
+    expect(screen.queryByRole("button", { name: "Adopt skill" })).toBeNull()
   })
 
-  it("external skill shows Adopt; confirming adopts in place and enables Edit", async () => {
+  it("external skill shows Adopt; confirming adopts in place", async () => {
     render(<SkillsList />)
     fireEvent.click(await screen.findByText("fixture-external-skill"))
 
-    // The primary action for an external skill is Adopt; Edit stays disabled.
     expect(await screen.findByText(/managed by other tooling/i)).toBeTruthy()
     expect(screen.getByRole("button", { name: "Adopt skill" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", true)
+    // Edit is already open to external skills - it warns before entering.
+    expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", false)
 
     fireEvent.click(screen.getByRole("button", { name: "Adopt skill" }))
 
@@ -405,11 +415,33 @@ describe("SkillsList", () => {
     fireEvent.click(screen.getByRole("button", { name: /^adopt$/i }))
 
     await waitFor(() => expect(state.adoptCalls).toEqual([EXTERNAL_ID]))
-    // The panel refreshed in place: Eling-managed view, Edit enabled, Adopt gone.
+    // The panel refreshed in place: Eling-managed view, Adopt gone.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^edit$/i })).toHaveProperty("disabled", false),
     )
     expect(screen.queryByRole("button", { name: "Adopt skill" })).toBeNull()
+  })
+
+  it("warns before editing an external skill and then saves in place", async () => {
+    render(<SkillsList />)
+    fireEvent.click(await screen.findByText("fixture-external-skill"))
+    await screen.findAllByText(/fixture body for the externally managed skill/i)
+
+    fireEvent.click(await screen.findByRole("button", { name: /^edit$/i }))
+
+    // The first click only warns: the file belongs to another tool.
+    expect((await screen.findAllByText(/owned by other tooling/i)).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole("button", { name: /edit anyway/i }))
+
+    // The form opens with the name locked - external skills cannot be renamed.
+    expect((screen.getByLabelText(/^name$/i) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/^description$/i), {
+      target: { value: "edited external" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }))
+
+    await waitFor(() => expect(state.putBodies).toHaveLength(1))
+    expect(state.putBodies[0]).toMatchObject({ id: EXTERNAL_ID, description: "edited external" })
   })
 
   it("delete external skill confirms with the external dialog and moves it to trash", async () => {
@@ -753,6 +785,22 @@ describe("SkillsList", () => {
 
     await waitFor(() =>
       expect(state.copyUrls).toEqual([expect.stringContaining("/copy?move=true")]),
+    )
+  })
+
+  it("renames a skill from the rename dialog", async () => {
+    render(<SkillsList />)
+    fireEvent.click(await screen.findByText("fixture-external-skill"))
+    await screen.findAllByText(/fixture body for the externally managed skill/i)
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename skill" }))
+    fireEvent.change(await screen.findByLabelText("New skill name"), {
+      target: { value: "renamed-external" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /^rename$/i }))
+
+    await waitFor(() =>
+      expect(state.renameBodies).toEqual([{ id: EXTERNAL_ID, name: "renamed-external" }]),
     )
   })
 

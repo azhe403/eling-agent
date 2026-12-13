@@ -489,8 +489,7 @@ export function SkillsList() {
   )
 
   const handleCopy = useCallback(
-    async (target: SkillListItem, move: boolean) => {
-      setCopyTarget(null)
+    async (target: SkillListItem, move: boolean) => {      setCopyTarget(null)
       try {
         await apiFetch<Skill>(
           `/api/skills/${encodeURIComponent(target.id)}/copy${move ? "?move=true" : ""}`,
@@ -505,6 +504,22 @@ export function SkillsList() {
       } catch (e) {
         setError(e instanceof Error ? e.message : move ? "Move failed" : "Copy failed")
       }
+    },
+    [load],
+  )
+
+  const handleRename = useCallback(
+    async (id: string, newName: string) => {
+      const renamed = await apiFetch<Skill>(`/api/skills/${encodeURIComponent(id)}/rename`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newName }),
+      })
+      // The index name can differ from the typed one (source namespacing).
+      setSelectedName(renamed.name)
+      setDetailState({ id: renamed.id, skill: renamed, error: null })
+      setNotice(`Renamed to "${renamed.name}".`)
+      await load()
     },
     [load],
   )
@@ -570,6 +585,7 @@ export function SkillsList() {
         const target = skills.find((s) => s.id === id)
         if (target) setCopyTarget(target)
       }}
+      onRename={handleRename}
       onRestore={(id) => void handleRestore(id)}
     />
   )
@@ -928,9 +944,8 @@ export function SkillsList() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteTarget && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground">
+            <div className="flex flex-col gap-1 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground">
               <span className="font-medium text-foreground">{deleteTarget.name}</span>
-              <span className="mx-2">·</span>
               {deleteIsExternal ? (
                 <span className="break-all font-mono">{deleteTarget.path}</span>
               ) : (
@@ -964,9 +979,8 @@ export function SkillsList() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {adoptTarget && (
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
+            <div className="flex flex-col gap-1 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
               <span className="font-medium text-foreground">{adoptTarget.name}</span>
-              <span className="mx-2">·</span>
               <span className="break-all font-mono">{adoptTarget.path}</span>
             </div>
           )}

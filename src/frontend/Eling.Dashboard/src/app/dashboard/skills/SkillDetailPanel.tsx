@@ -14,6 +14,16 @@ import {
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -45,6 +55,8 @@ export type SkillDetailPanelProps = {
   onAdopt: (id: string) => void
   /** Copies a sourced external skill into the catalog, keeping it externally owned. */
   onCopy: (id: string) => void
+  /** Renames the skill (folder, frontmatter and index name). */
+  onRename: (id: string, newName: string) => Promise<void>
 }
 
 function parseTags(input: string): string[] {
@@ -69,6 +81,7 @@ export function SkillDetailPanel({
   onRestore,
   onAdopt,
   onCopy,
+  onRename,
 }: SkillDetailPanelProps) {
   // The parent keys this panel on (createMode | skill id), so entering
   // create mode or switching skills remounts with fresh form state — no
@@ -81,10 +94,16 @@ export function SkillDetailPanel({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [copiedField, setCopiedField] = useState<string | null>(null)
+  // External skills are another tool's files: the first Edit click only asks.
+  const [externalEditConfirm, setExternalEditConfirm] = useState(false)
+  // Rename-only flow: a small dialog, not the full edit form.
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameDraft, setRenameDraft] = useState("")
+  const [renameError, setRenameError] = useState<string | null>(null)
 
   const skill: Skill | null = detail
   const isExternal = (skill?.origin ?? summary?.origin) === "external"
-  const canEdit = !createMode && !trashMode && !isExternal && skill !== null
+  const canEdit = !createMode && !trashMode && skill !== null
   // A sourced row is another tool's file: deleting it moves that folder into
   // the Eling trash (restorable), it is never purged from the dashboard.
   const hasSource = summary?.source != null
@@ -118,8 +137,7 @@ export function SkillDetailPanel({
     setTimeout(() => setCopiedField(null), 1500)
   }
 
-  const enterEdit = () => {
-    setName(skill?.name ?? "")
+  const enterEdit = () => {    setName(skill?.name ?? "")
     setDescription(skill?.description ?? "")
     setTagsInput(skill?.tags.join(", ") ?? "")
     setBody(skill?.body ?? "")
@@ -159,6 +177,27 @@ export function SkillDetailPanel({
       )
     } finally {
       setSaving(false)
+    }
+  }
+
+  const submitRename = async () => {
+    const targetId = summary?.id ?? skill?.id
+    const newName = renameDraft.trim()
+    if (!targetId) {
+      return
+    }
+
+    if (!newName) {
+      setRenameError("A name is required.")
+      return
+    }
+
+    setRenameError(null)
+    try {
+      await onRename(targetId, newName)
+      setRenameOpen(false)
+    } catch (e) {
+      setRenameError(e instanceof Error ? e.message : "Rename failed")
     }
   }
 
@@ -292,25 +331,38 @@ export function SkillDetailPanel({
                 className="inline-flex"
                 title={
                   canEdit
-                    ? "Edit this skill"
-                    : isStoreRow
-                      ? "Installed from the skill store — the store manages it, so it cannot be edited here"
-                      : isExternal
-                        ? "External skills are read-only for Eling — adopt them first"
-                        : "Edit this skill"
+                    ? isExternal
+                      ? "Edit this external skill (writes to its own SKILL.md)"
+                      : "Edit this skill"
+                    : "Load the skill first"
                 }
               >
                 <Button
                   variant="outline"
                   size="sm"
                   className="h-9 gap-2 px-3 text-xs"
-                  onClick={enterEdit}
+                  onClick={() => (isExternal ? setExternalEditConfirm(true) : enterEdit())}
                   disabled={!canEdit}
                 >
                   <Pencil className="size-4" />
                   Edit
                 </Button>
               </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-2 px-3 text-xs"
+                onClick={() => {
+                  // For a sourced skill the index name is namespaced; start
+                  // empty so the user types the real folder name.
+                  setRenameDraft(isExternal ? "" : displayName)
+                  setRenameError(null)
+                  setRenameOpen(true)
+                }}
+                aria-label="Rename skill"
+              >
+                Rename
+              </Button>
             </>
           )}
           </div>
@@ -331,10 +383,13 @@ export function SkillDetailPanel({
                 onChange={(e) => setName(e.target.value)}
                 placeholder="kebab-case-name"
                 className="font-mono text-sm"
+                disabled={isExternal}
               />
               {!createMode && (
                 <p className="text-[11px] text-muted-foreground">
-                  Renaming moves the skill folder; the id stays stable.
+                  {isExternal
+                    ? "External skills cannot be renamed; only their content is editable."
+                    : "Renaming moves the skill folder; the id stays stable."}
                 </p>
               )}
             </div>
@@ -438,9 +493,9 @@ export function SkillDetailPanel({
               <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[10px] leading-snug text-amber-700 dark:text-amber-400">
                 <ExternalLink className="mt-0.5 size-3.5 shrink-0" />
                 <span>
-                  External (managed by other tooling) — Eling never edits this
-                  folder; Delete moves it to trash (restorable). Adopt takes
-                  ownership in place, permanently.
+                  External (managed by other tooling) — editing writes directly
+                  to its SKILL.md in the owner&apos;s folder; Delete moves it to trash
+                  (restorable). Adopt takes ownership in place, permanently.
                 </span>
               </div>
             )}
@@ -539,6 +594,59 @@ export function SkillDetailPanel({
           </>
         )}
       </div>
+      <AlertDialog open={externalEditConfirm} onOpenChange={setExternalEditConfirm}>
+        <AlertDialogContent className="w-[94vw] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Edit {displayName}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This skill is owned by other tooling. Saving writes directly to its
+              SKILL.md, so the other tool sees your edits - and may overwrite them
+              on its next sync. The skill stays externally owned.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {displayPath && (
+            <div className="rounded-lg border bg-muted/40 p-3 text-xs">
+              <span className="break-all font-mono">{displayPath}</span>
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setExternalEditConfirm(false)
+                enterEdit()
+              }}
+            >
+              Edit anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <AlertDialogContent className="w-[94vw] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Rename {displayName}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {isExternal
+                ? "The skill's own folder is renamed and its frontmatter name rewritten; the index name follows."
+                : "The skill folder moves and its frontmatter name is rewritten; the id stays stable."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input
+            aria-label="New skill name"
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            placeholder="kebab-case-name"
+            className="font-mono text-sm"
+          />
+          {renameError && <p className="text-xs text-destructive">{renameError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void submitRename()}>Rename</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </aside>
   )
 }
