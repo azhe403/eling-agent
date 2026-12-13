@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using CliWrap;
 using Eling.Core.Workspaces;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
@@ -55,6 +54,9 @@ public class FoldersViewModel : ViewModelBase
     public string StatusText { get => _statusText; set => this.RaiseAndSetIfChanged(ref _statusText, value); }
     public string NewRootPath { get => _newRootPath; set => this.RaiseAndSetIfChanged(ref _newRootPath, value); }
     public bool ShowBrowser { get => _showBrowser; set => this.RaiseAndSetIfChanged(ref _showBrowser, value); }
+
+    /// <summary>The Workspaces page's Codebase button: the shell opens the native Codebase section for this root.</summary>
+    public event Action<string>? OpenCodebaseRequested;
 
     public string SearchQuery
     {
@@ -223,7 +225,10 @@ public class FoldersViewModel : ViewModelBase
         });
         ToggleSortDirectionCommand = ReactiveCommand.Create(() => { SortFlipped = !SortFlipped; });
         ReindexCommand = ReactiveCommand.CreateFromTask<WorkspaceItemDto>(ws => ReindexAsync(ws));
-        ViewCodebaseCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws => OpenCodebaseInBrowser(ws));
+        ViewCodebaseCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws =>
+        {
+            if (ws is not null) OpenCodebaseRequested?.Invoke(ws.Root);
+        });
         ToggleProcessesCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws => ws?.ToggleExpanded());
         PromptDeleteCommand = ReactiveCommand.Create<WorkspaceItemDto>(ws =>
         {
@@ -431,27 +436,6 @@ public class FoldersViewModel : ViewModelBase
         {
             _logger.LogError(ex, "Re-index failed");
             StatusText = $"Re-index failed: {ex.Message}";
-        }
-    }
-
-    private void OpenCodebaseInBrowser(WorkspaceItemDto? ws)
-    {
-        if (ws == null) return;
-        try
-        {
-            var targetParam = Uri.EscapeDataString(ws.Root);
-            var url = $"{_apiClient.BaseUrl.TrimEnd('/')}/dashboard/codebase/?project={targetParam}";
-            Cli.Wrap("cmd")
-                .WithArguments($"/c start \"\" \"{url}\"")
-                .ExecuteAsync()
-                .GetAwaiter()
-                .GetResult();
-            StatusText = $"Opened codebase view for {ws.Name}";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to open browser URL");
-            StatusText = $"Could not open browser: {ex.Message}";
         }
     }
 

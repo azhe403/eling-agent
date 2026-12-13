@@ -105,6 +105,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaiseAndSetIfChanged(ref _activeSection, value);
             this.RaisePropertyChanged(nameof(IsChatActive));
             this.RaisePropertyChanged(nameof(IsWorkspacesActive));
+            this.RaisePropertyChanged(nameof(IsCodebaseActive));
             this.RaisePropertyChanged(nameof(IsMemoryActive));
             this.RaisePropertyChanged(nameof(IsSettingsActive));
             this.RaisePropertyChanged(nameof(ActiveSectionTitle));
@@ -115,6 +116,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     {
         "chat" => "Chat",
         "workspaces" => "Workspaces",
+        "codebase" => "Codebase",
         "memories" => "Memories",
         "settings" => "Settings",
         _ => "Eling",
@@ -122,6 +124,7 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     public bool IsChatActive => ActiveSection == "chat";
     public bool IsWorkspacesActive => ActiveSection == "workspaces";
+    public bool IsCodebaseActive => ActiveSection == "codebase";
     public bool IsMemoryActive => ActiveSection == "memories";
     public bool IsSettingsActive => ActiveSection == "settings";
 

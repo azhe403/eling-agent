@@ -57,6 +57,8 @@ sealed class Program
         services.AddSingleton<DesktopSettingsStore>();
         services.AddTransient<ChatViewModel>();
         services.AddTransient<FoldersViewModel>();
+        services.AddTransient<CodebaseFileViewModel>();
+        services.AddTransient<CodebaseViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<MainWindow>();
     }

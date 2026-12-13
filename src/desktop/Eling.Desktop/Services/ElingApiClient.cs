@@ -511,6 +511,231 @@ public sealed class ElingApiClient
     }
 
     /// <summary>
+    /// The scope selector shared by the codebase reads and the rebuild: an
+    /// empty root list means "every workspace", exactly like the dashboard's
+    /// scope suffix. Repeated <c>project</c> params are how the endpoints bind
+    /// an explicit root list.
+    /// </summary>
+    private static string CodebaseScopeQuery(IReadOnlyList<string>? projectRoots)
+    {
+        if (projectRoots is null || projectRoots.Count == 0)
+        {
+            return "scope=all";
+        }
+
+        return string.Join("&", projectRoots.Select(root => $"project={Uri.EscapeDataString(root)}"));
+    }
+
+    public async Task<CodebaseStatusDto?> GetCodebaseStatusAsync(
+        IReadOnlyList<string>? projectRoots,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/codebase/status?{CodebaseScopeQuery(projectRoots)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<CodebaseStatusDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetCodebaseStatus", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching codebase status from {Url}", url);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The wire shape of a search answer: the heterogeneous result rows stay
+    /// JsonElements until the mode says which row type they are.
+    /// </summary>
+    private sealed record CodebaseSearchWire(
+        string? Query,
+        int Limit,
+        string? Scope,
+        string? Mode,
+        List<JsonElement>? Results,
+        CodebaseSearchStatsDto? Stats);
+
+    public async Task<CodebaseSearchResponseDto?> SearchCodebaseAsync(
+        string? query,
+        string searchScope,
+        int limit,
+        IReadOnlyList<string>? projectRoots,
+        CancellationToken cancellationToken = default)
+    {
+        var parts = new List<string>
+        {
+            $"limit={limit}",
+            CodebaseScopeQuery(projectRoots)
+        };
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            parts.Add($"q={Uri.EscapeDataString(query.Trim())}");
+        }
+
+        if (string.Equals(searchScope, "path", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(searchScope, "file", StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add($"search={searchScope.ToLowerInvariant()}");
+        }
+
+        var url = $"api/codebase/search?{string.Join("&", parts)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                await WarnOnFailureAsync("SearchCodebase", response, cancellationToken);
+                return null;
+            }
+
+            var wire = await ReadEnvelopeAsync<CodebaseSearchWire>(response, cancellationToken);
+            if (wire is null)
+            {
+                return null;
+            }
+
+            var hits = new List<CodebaseHitDto>();
+            var files = new List<CodebaseFileResultDto>();
+            var contentMode = string.Equals(wire.Mode, "search", StringComparison.OrdinalIgnoreCase);
+            foreach (var element in wire.Results ?? [])
+            {
+                if (contentMode)
+                {
+                    var hit = element.Deserialize<CodebaseHitDto>(JsonOptions);
+                    if (hit is not null) hits.Add(hit);
+                }
+                else
+                {
+                    var file = element.Deserialize<CodebaseFileResultDto>(JsonOptions);
+                    if (file is not null) files.Add(file);
+                }
+            }
+
+            return new CodebaseSearchResponseDto(
+                wire.Query,
+                wire.Limit,
+                wire.Scope,
+                wire.Mode,
+                hits,
+                files,
+                wire.Stats);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching the codebase ({Url})", url);
+        }
+
+        return null;
+    }
+
+    public async Task<CodebaseRebuildProgressDto?> StartCodebaseRebuildAsync(
+        IReadOnlyList<string>? projectRoots,
+        bool full,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/codebase/rebuild-index?full={(full ? "true" : "false")}&{CodebaseScopeQuery(projectRoots)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsync(url, null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<CodebaseRebuildProgressDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("StartCodebaseRebuild", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error starting the codebase rebuild ({Url})", url);
+        }
+
+        return null;
+    }
+
+    public async Task<CodebaseRebuildProgressDto?> GetCodebaseRebuildAsync(
+        string jobId,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/codebase/rebuild-index/{Uri.EscapeDataString(jobId)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<CodebaseRebuildProgressDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetCodebaseRebuild", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the codebase rebuild job {JobId}", jobId);
+        }
+
+        return null;
+    }
+
+    public async Task<CodebaseFileDetailDto?> GetCodebaseFileChunksAsync(
+        string path,
+        string projectRoot,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/codebase/file?path={Uri.EscapeDataString(path)}&project={Uri.EscapeDataString(projectRoot)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<CodebaseFileDetailDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetCodebaseFileChunks", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading indexed chunks for {Path}", path);
+        }
+
+        return null;
+    }
+
+    public async Task<CodebaseFileContentDto?> GetCodebaseFileContentAsync(
+        string path,
+        string projectRoot,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/codebase/file/content?path={Uri.EscapeDataString(path)}&project={Uri.EscapeDataString(projectRoot)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<CodebaseFileContentDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetCodebaseFileContent", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the file at {Path} from disk", path);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The outcome of a workspace delete, including what could not be removed.
     /// The backend reports the components it failed to delete, and a delete
     /// that left the codebase index on disk is not a success — the caller has

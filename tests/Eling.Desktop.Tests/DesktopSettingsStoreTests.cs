@@ -131,6 +131,31 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void CodebaseUiState_RoundTrips()
+    {
+        // Arrange
+        var tabs = new[]
+        {
+            new DesktopSettingsStore.CodebaseTabState("t1", "alpha", "path", false, ["C:\\a"]),
+            new DesktopSettingsStore.CodebaseTabState("t2", "", "content", true, [])
+        };
+        Store().SetCodebaseUiState(new DesktopSettingsStore.CodebaseUiState(50, "t2", "job-1", tabs));
+
+        // Act
+        var actual = Store().GetCodebaseUiState();
+
+        // Assert
+        Assert.NotNull(actual);
+        Assert.Equal(50, actual.Limit);
+        Assert.Equal("t2", actual.ActiveTabId);
+        Assert.Equal("job-1", actual.RebuildJobId);
+        Assert.Equal(2, actual.Tabs.Length);
+        Assert.Equal("alpha", actual.Tabs[0].Query);
+        Assert.Equal(["C:\\a"], actual.Tabs[0].SelectedRoots);
+        Assert.True(actual.Tabs[1].AllSelected);
+    }
+
+    [Fact]
     public void CorruptFile_ReturnsNull_WithoutThrowing()
     {
         // Arrange — write garbage where the settings file will be

@@ -47,6 +47,12 @@
                                 <TextBlock Text="Workspaces" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarCodebase_Click" Classes="nav" Classes.active="{Binding IsCodebaseActive}" ToolTip.Tip="Codebase">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="📚" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Codebase" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🧠" FontSize="14" VerticalAlignment="Center"/>
@@ -108,6 +114,7 @@
                 <Grid Grid.Row="1" Margin="6">
                     <views:ChatView x:Name="ChatPanel" DataContext="{x:Null}" />
                     <views:FoldersView x:Name="WorkspacesPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False">
                         <Grid.ColumnDefinitions>280,*</Grid.ColumnDefinitions>
                         <!-- Workspace picker: the dashboard's scope panel, cloned -->

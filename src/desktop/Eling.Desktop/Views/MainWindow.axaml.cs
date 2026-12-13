@@ -40,6 +40,8 @@ public partial class MainWindow : Window
                 app.Services.GetRequiredService<ChatViewModel>();
             var foldersVm = app.Services.GetRequiredService<FoldersViewModel>();
             this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = foldersVm;
+            var codebaseVm = app.Services.GetRequiredService<CodebaseViewModel>();
+            this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = codebaseVm;
             this.FindControl<SettingsView>("SettingsPanel")?.DataContext =
                 app.Services.GetRequiredService<SettingsViewModel>();
 
@@ -49,8 +51,17 @@ public partial class MainWindow : Window
                 vm.OnWorkspaceRefreshRequested += () =>
                 {
                     _ = foldersVm.LoadAsync();
+                    _ = codebaseVm.RefreshAsync();
                 };
             }
+
+            // The Workspaces page's Codebase button now lands on the native page
+            // with that workspace selected, instead of opening a browser.
+            foldersVm.OpenCodebaseRequested += root =>
+            {
+                ShowOnly(this.FindControl<Control>("CodebasePanel"));
+                codebaseVm.FocusWorkspace(root);
+            };
         }
 
         RestoreWindowBounds();
@@ -58,7 +69,7 @@ public partial class MainWindow : Window
 
     private void ShowOnly(Control? panel)
     {
-        foreach (var name in new[] { "ChatPanel", "WorkspacesPanel", "MemoryPanel", "SettingsPanel" })
+        foreach (var name in new[] { "ChatPanel", "WorkspacesPanel", "CodebasePanel", "MemoryPanel", "SettingsPanel" })
         {
             if (this.FindControl<Control>(name) is { } control)
                 control.IsVisible = control == panel;
@@ -69,6 +80,7 @@ public partial class MainWindow : Window
             _viewModel.ActiveSection =
                 panel == this.FindControl<Control>("ChatPanel") ? "chat"
                 : panel == this.FindControl<Control>("WorkspacesPanel") ? "workspaces"
+                : panel == this.FindControl<Control>("CodebasePanel") ? "codebase"
                 : panel == this.FindControl<Control>("MemoryPanel") ? "memories"
                 : "settings";
         }
@@ -106,6 +118,9 @@ public partial class MainWindow : Window
 
     private void SidebarWorkspaces_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("WorkspacesPanel"));
+
+    private void SidebarCodebase_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("CodebasePanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

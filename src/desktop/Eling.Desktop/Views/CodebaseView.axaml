@@ -1,0 +1,373 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:conv="using:Eling.Desktop.Converters"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             x:Class="Eling.Desktop.Views.CodebaseView"
+             x:DataType="vm:CodebaseViewModel">
+
+    <Grid ColumnDefinitions="260,*" Margin="12,8">
+        <!-- Workspace scope picker: the dashboard's codebase scope panel -->
+        <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="0,0,1,0"
+                Padding="10,12" Margin="0,0,10,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="6" Margin="0,0,4,0">
+                    <TextBlock Text="Workspaces" FontSize="11" FontWeight="SemiBold" Foreground="#9ca3af"/>
+
+                    <Button Command="{Binding SelectAllCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Padding="8,6" Background="{Binding AllWorkspacesBackground}"
+                            BorderBrush="#2f2f2f" BorderThickness="1" CornerRadius="6"
+                            ToolTip.Tip="Include every workspace in the selection">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="🖥" FontSize="13" VerticalAlignment="Center"/>
+                            <TextBlock Text="All workspaces" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="#e5e7eb" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Border Background="Transparent" BorderBrush="#2f2f2f" BorderThickness="1"
+                            CornerRadius="8" Padding="2">
+                        <Grid ColumnDefinitions="*,*,*">
+                            <Button Grid.Column="0" Content="Flat" FontSize="11" Padding="8,4"
+                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="0"
+                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=0}"
+                                    BorderThickness="0" CornerRadius="6"
+                                    ToolTip.Tip="One row per workspace"/>
+                            <Button Grid.Column="1" Content="Repo" FontSize="11" Padding="8,4"
+                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="1"
+                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=1}"
+                                    BorderThickness="0" CornerRadius="6"
+                                    ToolTip.Tip="One entry per git repository, worktrees nested under it"/>
+                            <Button Grid.Column="2" Content="Folder" FontSize="11" Padding="8,4"
+                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="2"
+                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=2}"
+                                    BorderThickness="0" CornerRadius="6"
+                                    ToolTip.Tip="One entry per workspace, nested by folder"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="No indexed workspaces." FontSize="11" Foreground="#6b7280"
+                               Margin="4,6" IsVisible="{Binding HasNoWorkspaces}"/>
+
+                    <ItemsControl ItemsSource="{Binding VisibleWorkspaces}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:MemoryWorkspaceNode">
+                                <Border Classes="workspace-row" CornerRadius="6" Margin="{Binding RowMargin}"
+                                        Padding="0,1" Background="Transparent">
+                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+                                        <Button Grid.Column="0" Content="{Binding ChevronGlyph}"
+                                                Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).ToggleWorkspaceExpansionCommand}"
+                                                CommandParameter="{Binding}"
+                                                Classes="subtle" Padding="0" Width="14" FontSize="9"
+                                                Foreground="#9ca3af"
+                                                IsVisible="{Binding HasChildren}"
+                                                ToolTip.Tip="Expand or collapse"/>
+                                        <CheckBox Grid.Column="1"
+                                                  IsChecked="{Binding CheckState, Mode=OneWay}"
+                                                  IsThreeState="False"
+                                                  Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).ToggleWorkspaceGroupCommand}"
+                                                  CommandParameter="{Binding}"
+                                                  Padding="0" VerticalAlignment="Center"
+                                                  Cursor="Hand"
+                                                  ToolTip.Tip="Include this workspace in the selection"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding IsWorktree, Converter={x:Static conv:WorktreeIconConverter.Instance}}"
+                                                   FontSize="12" Foreground="#9ca3af" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                        <Button Grid.Column="3" Classes="workspace-label"
+                                                ToolTip.Tip="{Binding Path}"
+                                                IsVisible="{Binding CanSelectOnly}"
+                                                Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).SelectOnlyWorkspaceCommand}"
+                                                CommandParameter="{Binding Row}">
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"
+                                                       TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                                        </Button>
+                                        <TextBlock Grid.Column="3" Text="{Binding Label}"
+                                                   FontSize="12" Foreground="#e5e7eb"
+                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                                   VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   IsVisible="{Binding !CanSelectOnly}"/>
+                                        <Border Grid.Column="4" Background="#262626" CornerRadius="3"
+                                                Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                IsVisible="{Binding ShowGroupCount}">
+                                            <TextBlock Text="{Binding GroupCountText}" FontSize="9"
+                                                       Foreground="#9ca3af"/>
+                                        </Border>
+                                        <Ellipse Grid.Column="5" Width="6" Height="6" Margin="8,0,4,0"
+                                                 VerticalAlignment="Center"
+                                                 Fill="{Binding DotColor}"
+                                                 ToolTip.Tip="{Binding StatusTip}"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Content: list column plus the docked file viewer -->
+        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="10,0,0,0">
+            <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*">
+                <!-- Toolbar: status refresh, rebuild -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
+                    <Button Command="{Binding RefreshStatusCommand}" IsEnabled="{Binding !StatusLoading}"
+                            Padding="10,5" ToolTip.Tip="Reload the index tiles">
+                        <TextBlock Text="↻ Status" FontSize="11"/>
+                    </Button>
+                    <Button Command="{Binding RebuildCommand}" Classes="primary" Padding="10,5"
+                            IsEnabled="{Binding !Rebuilding}"
+                            ToolTip.Tip="Rebuild the index over the selected workspaces">
+                        <TextBlock Text="{Binding RebuildButtonText}" FontSize="11"/>
+                    </Button>
+                    <Border Background="Transparent" BorderBrush="#2f2f2f" BorderThickness="1"
+                            CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button Content="Incremental" FontSize="10" Padding="8,3"
+                                    Command="{Binding SetRebuildModeCommand}" CommandParameter="incremental"
+                                    Background="{Binding RebuildMode, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=incremental}"
+                                    BorderThickness="0" CornerRadius="6"/>
+                            <Button Content="Full" FontSize="10" Padding="8,3"
+                                    Command="{Binding SetRebuildModeCommand}" CommandParameter="full"
+                                    Background="{Binding RebuildMode, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=full}"
+                                    BorderThickness="0" CornerRadius="6"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Tiles -->
+                <Grid Grid.Row="1" ColumnDefinitions="*,*,*" Margin="0,0,0,6">
+                    <Border Grid.Column="0" Background="#161616" BorderBrush="#262626" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,6,0">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Files" FontSize="11" Foreground="#9ca3af"/>
+                            <TextBlock Text="{Binding Status.Files}" FontSize="18" FontWeight="Bold" Foreground="#f3f4f6"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="#161616" BorderBrush="#262626" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="4,0,4,0">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Chunks" FontSize="11" Foreground="#9ca3af"/>
+                            <TextBlock Text="{Binding Status.Chunks}" FontSize="18" FontWeight="Bold" Foreground="#f3f4f6"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#161616" BorderBrush="#262626" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="6,0,0,0">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Last indexed" FontSize="11" Foreground="#9ca3af"/>
+                            <TextBlock Text="{Binding Status.LastIndexedAt}" FontSize="12" Foreground="#f3f4f6"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <TextBlock Grid.Row="2" Text="{Binding ScopeLine}" FontSize="11" Foreground="#6b7280"
+                           Margin="0,0,0,6" TextTrimming="CharacterEllipsis"/>
+
+                <!-- One banner for status and search failures -->
+                <Border Grid.Row="3" Background="#331818" BorderBrush="#ef4444" BorderThickness="1"
+                        CornerRadius="6" Padding="10,6" Margin="0,0,0,8"
+                        IsVisible="{Binding HasStatusError}">
+                    <TextBlock Text="{Binding StatusError}" FontSize="12" Foreground="#ef4444" TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Rebuild report -->
+                <Border Grid.Row="4" Background="#161616" BorderBrush="#2f2f2f" BorderThickness="1"
+                        CornerRadius="8" Padding="10,8" Margin="0,0,0,8"
+                        IsVisible="{Binding HasRebuildReport}">
+                    <StackPanel Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding RebuildTitle}" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding RebuildDetail}" FontSize="11" Foreground="#9ca3af"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding RebuildCurrentProjectText}" FontSize="11" Foreground="#6b7280"
+                                   IsVisible="{Binding RebuildCurrentProjectText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Text="{Binding RebuildErrorText}" FontSize="11" Foreground="#ef4444"
+                                   IsVisible="{Binding RebuildErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Text="{Binding RebuildFailuresText}" FontSize="11" Foreground="#ef4444"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding RebuildFailuresText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Text="{Binding RebuildSkippedText}" FontSize="11" Foreground="#6b7280"
+                                   IsVisible="{Binding RebuildSkippedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Search tabs + toolbar -->
+                <StackPanel Grid.Row="5" Spacing="6" Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding Tabs}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="4"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:CodebaseSearchTab">
+                                        <Border CornerRadius="6" BorderBrush="#2f2f2f" BorderThickness="1"
+                                                Padding="2"
+                                                Background="{Binding IsActive, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=True}">
+                                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                                <Button Content="{Binding Header}" FontSize="10" Padding="8,3"
+                                                        Classes="subtle"
+                                                        Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).ActivateTabCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="{Binding Query}"/>
+                                                <Button Content="✕" FontSize="9" Padding="5,2"
+                                                        Classes="subtle"
+                                                        Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).CloseTabCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip.Tip="Close this search tab"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <Button Content="+" FontSize="11" Padding="8,2" Classes="subtle"
+                                Command="{Binding AddTabCommand}" ToolTip.Tip="New search tab"/>
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                        <Border Background="Transparent" BorderBrush="#2f2f2f" BorderThickness="1"
+                                CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Content="Content" FontSize="10" Padding="8,3"
+                                        Command="{Binding SetSearchScopeCommand}" CommandParameter="content"
+                                        Background="{Binding SearchScope, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=content}"
+                                        BorderThickness="0" CornerRadius="6"/>
+                                <Button Content="Path" FontSize="10" Padding="8,3"
+                                        Command="{Binding SetSearchScopeCommand}" CommandParameter="path"
+                                        Background="{Binding SearchScope, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=path}"
+                                        BorderThickness="0" CornerRadius="6"/>
+                                <Button Content="File" FontSize="10" Padding="8,3"
+                                        Command="{Binding SetSearchScopeCommand}" CommandParameter="file"
+                                        Background="{Binding SearchScope, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=file}"
+                                        BorderThickness="0" CornerRadius="6"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBox Grid.Column="1" Text="{Binding Query}" Margin="8,0"
+                                 PlaceholderText="{Binding SearchPlaceholder}"
+                                 KeyDown="OnSearchKeyDown"
+                                 FontSize="12" Padding="8,6"/>
+                        <Button Grid.Column="2" Content="Search" Command="{Binding SearchCommand}"
+                                IsEnabled="{Binding !Searching}" Padding="12,5"/>
+                        <ComboBox Grid.Column="3" Width="84" Margin="6,0,0,0"
+                                  ItemsSource="{Binding LimitOptions}"
+                                  SelectedItem="{Binding Limit}"
+                                  FontSize="11"
+                                  ToolTip.Tip="Maximum number of results"/>
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Grid.Row="6" Spacing="2" Margin="0,0,0,4">
+                    <TextBlock Text="{Binding StatsText}" FontSize="10" Foreground="#6b7280"
+                               IsVisible="{Binding HasStats}"/>
+                    <TextBlock Text="{Binding SearchError}" FontSize="11" Foreground="#ef4444"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding HasSearchError}"/>
+                </StackPanel>
+
+                <!-- Results -->
+                <Grid Grid.Row="7">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding EmptyResultsText}" IsVisible="{Binding ShowEmptyState}"
+                                       FontSize="13" Foreground="#6b7280" Margin="4,12" HorizontalAlignment="Center"/>
+                            <ItemsControl ItemsSource="{Binding Results}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:CodebaseResultRow">
+                                        <Border BorderBrush="#262626" BorderThickness="0,0,0,1" Padding="8,8">
+                                            <StackPanel Spacing="3">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button Classes="workspace-label" Padding="0"
+                                                            HorizontalAlignment="Left"
+                                                            Command="{Binding $parent[UserControl].((vm:CodebaseViewModel)DataContext).OpenFileCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{Binding Path}">
+                                                        <TextBlock Text="{Binding Path}" FontSize="12"
+                                                                   Foreground="#e5e7eb" TextWrapping="Wrap"/>
+                                                    </Button>
+                                                    <Border Background="#262626" CornerRadius="10" Padding="6,1"
+                                                            VerticalAlignment="Center"
+                                                            IsVisible="{Binding HasWorkspaceBadge}">
+                                                        <TextBlock Text="{Binding WorkspaceBadge, StringFormat='📁 {0}'}"
+                                                                   FontSize="10" Foreground="#9ca3af"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6b7280"/>
+                                                <TextBlock Text="{Binding Content}" IsVisible="{Binding HasSnippet}"
+                                                           FontSize="11" Foreground="#b6c2d1" TextWrapping="Wrap"
+                                                           MaxLines="6" FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+
+            <!-- Docked file viewer -->
+            <Border Grid.Column="1" Width="480" Background="#141416" BorderBrush="#252528"
+                    BorderThickness="1" CornerRadius="8" Margin="10,0,0,0"
+                    IsVisible="{Binding IsFileOpen}">
+                <Grid RowDefinitions="Auto,Auto,*" Margin="10" DataContext="{Binding FileViewer}">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding FilePath}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="#e5e7eb" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding ProjectRoot}" FontSize="10" Foreground="#6b7280"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="✕" Classes="subtle" Padding="8,2" FontSize="11"
+                                Command="{Binding CloseCommand}" ToolTip.Tip="Close the viewer"/>
+                    </Grid>
+
+                    <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,6">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button Content="Chunks" FontSize="10" Padding="8,3"
+                                    Command="{Binding ShowChunksCommand}"
+                                    Background="{Binding ShowChunks, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=True}"
+                                    BorderThickness="0" CornerRadius="6"/>
+                            <Button Content="Full file" FontSize="10" Padding="8,3"
+                                    Command="{Binding ShowFullCommand}"
+                                    Background="{Binding IsFullTab, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=True}"
+                                    BorderThickness="0" CornerRadius="6"/>
+                            <TextBlock Text="{Binding ChunkPosition}" FontSize="10" Foreground="#6b7280"
+                                       VerticalAlignment="Center" Margin="6,0,0,0"
+                                       IsVisible="{Binding ShowChunks}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowChunks}">
+                            <Button Content="◀" FontSize="10" Padding="8,2" Command="{Binding PrevChunkCommand}"/>
+                            <Button Content="▶" FontSize="10" Padding="8,2" Command="{Binding NextChunkCommand}"/>
+                            <TextBlock Text="{Binding SelectedChunkLines}" FontSize="10" Foreground="#6b7280"
+                                       VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"
+                                       FontSize="11" Foreground="#ef4444" TextWrapping="Wrap"/>
+                            <SelectableTextBlock Text="{Binding SelectedChunk.Content}"
+                                                 IsVisible="{Binding ShowChunks}"
+                                                 FontSize="11" TextWrapping="Wrap"
+                                                 FontFamily="Cascadia Code,Consolas,Menlo"/>
+                            <TextBlock Text="{Binding FullStatusMessage}" IsVisible="{Binding IsFullTab}"
+                                       FontSize="11" Foreground="#f59e0b" TextWrapping="Wrap"/>
+                            <SelectableTextBlock Text="{Binding FullContent}"
+                                                 IsVisible="{Binding IsFullTab}"
+                                                 FontSize="11" TextWrapping="Wrap"
+                                                 FontFamily="Cascadia Code,Consolas,Menlo"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

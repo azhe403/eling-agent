@@ -146,6 +146,36 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>
+    /// The codebase page's UI state: search tabs, the active tab, the result
+    /// limit and the running rebuild job. Null until the page has saved once.
+    /// </summary>
+    public CodebaseUiState? GetCodebaseUiState()
+    {
+        try
+        {
+            return ReadDocument()?.CodebaseUi;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read codebase UI state");
+            return null;
+        }
+    }
+
+    public void SetCodebaseUiState(CodebaseUiState state)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { CodebaseUi = state });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save codebase UI state");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -229,7 +259,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         WorkspaceGroupMode? WorkspaceGroupMode = null,
         bool? SidebarCollapsed = null,
         MemoryUiState? MemoryUi = null,
-        WorkspaceSortState? WorkspaceSort = null);
+        WorkspaceSortState? WorkspaceSort = null,
+        CodebaseUiState? CodebaseUi = null);
 
     public sealed record WindowBounds(
         double X,
@@ -248,4 +279,19 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     public sealed record WorkspaceSortState(
         WorkspaceSortKey Key,
         bool Flipped);
+
+    /// <summary>Codebase page state: limit, active tab, running rebuild, and every open tab.</summary>
+    public sealed record CodebaseUiState(
+        int Limit,
+        string? ActiveTabId,
+        string? RebuildJobId,
+        CodebaseTabState[] Tabs);
+
+    /// <summary>One persisted search tab.</summary>
+    public sealed record CodebaseTabState(
+        string Id,
+        string Query,
+        string SearchScope,
+        bool AllSelected,
+        string[] SelectedRoots);
 }
