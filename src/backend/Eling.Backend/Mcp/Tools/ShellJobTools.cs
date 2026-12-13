@@ -15,6 +15,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class ShellJobTools
 {
+    private const int MaxTagLength = 64;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -49,7 +51,8 @@ public sealed class ShellJobTools
         [Description("Command line to run, with pipes and redirection supported.")] string command,
         [Description("One sentence on what the job is for.")] string description,
         [Description("Directory to run in, relative to the launched workspace or absolute. Defaults to '.'.")] string workingDirectory = ".",
-        [Description("Environment variables for the job, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back. Kept for a restart.")] IReadOnlyDictionary<string, string>? environment = null)
+        [Description("Environment variables for the job, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back. Kept for a restart.")] IReadOnlyDictionary<string, string>? environment = null,
+        [Description("Optional short label for the job, shown in the Shell Jobs list. At most 64 characters, no control characters.")] string? tag = null)
     {
         var validation = _shellGuard.Validate(command, workingDirectory);
         if (!validation.Ok)
@@ -63,7 +66,14 @@ public sealed class ShellJobTools
             return Task.FromResult(ShellGuard.ErrorEnvelope(environmentCheck.Error, "invalid_argument"));
         }
 
-        var record = _shellLauncher.Start(command, validation.Directory, environmentCheck.Variables);
+        var normalizedTag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
+        if (normalizedTag is { Length: > MaxTagLength } || normalizedTag?.Any(char.IsControl) == true)
+        {
+            return Task.FromResult(ShellGuard.ErrorEnvelope(
+                $"tag must be at most {MaxTagLength} characters with no control characters.", "invalid_argument"));
+        }
+
+        var record = _shellLauncher.Start(command, validation.Directory, environmentCheck.Variables, normalizedTag);
         if (record.Status == ShellJobStatus.Lost)
         {
             return Task.FromResult(ShellGuard.ErrorEnvelope("Could not launch the background job.", "internal_error"));
@@ -173,6 +183,7 @@ public sealed class ShellJobTools
             startedAt = record.StartedAt,
             finishedAt = record.FinishedAt,
             exitCode = record.ExitCode,
-            stopReason = record.StopReason
+            stopReason = record.StopReason,
+            tag = record.Tag
         }, JsonOptions);
 }

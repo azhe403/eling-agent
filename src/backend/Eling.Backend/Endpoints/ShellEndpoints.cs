@@ -170,7 +170,8 @@ public static class ShellEndpoints
                 var launched = launcher.Start(
                     current.Command,
                     validation.Directory ?? current.WorkingDirectory,
-                    store.ReadEnvironment(id));
+                    store.ReadEnvironment(id),
+                    current.Tag);
                 if (launched.Status == ShellJobStatus.Lost)
                 {
                     context.Items[ApiEnvelopeMiddleware.ErrorCodeItem] = "internal_error";

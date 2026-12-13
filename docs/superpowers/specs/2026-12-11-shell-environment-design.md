@@ -61,6 +61,10 @@ Messages name the offending variable (`environment variable 'X' has an invalid n
 
 Why a sidecar instead of a field on `ShellJobRecord`: a record field would be serialized by every answer that returns the record (`GET /api/shell/jobs`, `shell_job_list`, stop and restart responses), so each current and future endpoint would have to remember to strip it. Values may be secrets; a file that no response type reads cannot leak by omission.
 
+### Tag
+
+`shell_job_start` also accepts an optional `tag`: a free label stored on `ShellJobRecord.Tag` and shown in the Shell Jobs list (and matched by the job search). It is trimmed, at most 64 characters, with no control characters; a blank tag is stored as null. A restart carries the old job's tag to the new record. Unlike environment values, a tag is meant to be visible, so it is returned in answers; it must never hold a secret.
+
 ### Logging
 
 Log the variable names only (Debug), never values. The launcher's existing warning logs the command and pid, not the environment.

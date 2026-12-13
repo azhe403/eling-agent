@@ -31,7 +31,8 @@ public sealed class ShellJobLauncher
     public ShellJobRecord Start(
         string command,
         string directory,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        string? tag = null)
     {
         var variables = environment ?? new Dictionary<string, string>();
         var id = Guid.NewGuid().ToString("N");
@@ -43,7 +44,8 @@ public sealed class ShellJobLauncher
             Status = ShellJobStatus.Running,
             StartedAt = DateTimeOffset.UtcNow,
             LogPath = Path.Combine(_shellStore.JobDirectory, $"{id}.log"),
-            ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit")
+            ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit"),
+            Tag = tag
         };
 
         // Record before launch: a crash in the gap still leaves a traceable row

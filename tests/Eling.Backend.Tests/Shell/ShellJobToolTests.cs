@@ -248,6 +248,27 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_WithTag_StoresAndReturnsIt()
+    {
+        Enable();
+
+        var started = Parse(await _tools.StartAsync(LongRunningCommand, "Tagged job.", ".", tag: " nightly-build "));
+
+        Assert.Equal("nightly-build", started.GetProperty("tag").GetString());
+        Assert.Equal("nightly-build", _jobStore.Get(started.GetProperty("jobId").GetString()!)!.Tag);
+    }
+
+    [Fact]
+    public async Task Start_TagTooLong_ReturnsInvalidArgument()
+    {
+        Enable();
+
+        var result = await _tools.StartAsync("echo hi", "Echo.", ".", tag: new string('x', 65));
+
+        Assert.Equal("invalid_argument", Code(result));
+    }
+
+    [Fact]
     public void Forget_DeletesTheStoredEnvironment()
     {
         var record = NewRecord("env-gone", DateTimeOffset.UtcNow.AddMinutes(-5));

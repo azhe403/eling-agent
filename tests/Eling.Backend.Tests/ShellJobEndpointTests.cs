@@ -44,13 +44,15 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         int pid = 0,
         DateTimeOffset? startedAt = null,
         string command = "echo hi",
-        string workingDirectory = ".")
+        string workingDirectory = ".",
+        string? tag = null)
     {
         var record = new ShellJobRecord
         {
             Id = id,
             Command = command,
             WorkingDirectory = workingDirectory,
+            Tag = tag,
             Pid = pid,
             ProcessStartTicks = pid > 0 ? ShellProcessProbe.ReadStartTicks(pid) : 0,
             Status = status,
@@ -432,7 +434,7 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     {
         EnableShell();
         var command = OperatingSystem.IsWindows() ? "echo %ELING_RESTART_ENV%" : "echo $ELING_RESTART_ENV";
-        Seed("with-env", ShellJobStatus.Stopped, workingDirectory: WorkspaceRoot(), command: command);
+        Seed("with-env", ShellJobStatus.Stopped, workingDirectory: WorkspaceRoot(), command: command, tag: "carried");
         _store!.SaveEnvironment("with-env", new Dictionary<string, string> { ["ELING_RESTART_ENV"] = "restart-env-9" });
 
         var response = await _client!.PostAsync("/api/shell/jobs/with-env/restart", content: null);
@@ -440,7 +442,9 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("restart-env-9", body);
-        var newId = Parse(body).GetProperty("id").GetString()!;
+        var created = Parse(body);
+        Assert.Equal("carried", created.GetProperty("tag").GetString());
+        var newId = created.GetProperty("id").GetString()!;
 
         var logPath = Path.Combine(_store.JobDirectory, $"{newId}.log");
         var text = "";

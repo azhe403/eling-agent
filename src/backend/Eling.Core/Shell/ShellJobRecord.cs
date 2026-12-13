@@ -19,4 +19,7 @@ public sealed record ShellJobRecord
     public string LogPath { get; init; } = "";
     public string ExitCodePath { get; init; } = "";
     public string? StopReason { get; init; }
+
+    /// <summary>A free label from the caller, shown in the job list. Never a secret.</summary>
+    public string? Tag { get; init; }
 }
