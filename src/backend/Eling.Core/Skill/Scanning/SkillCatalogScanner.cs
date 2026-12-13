@@ -516,6 +516,20 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         var createdAt = reuse?.CreatedAt ?? probe.CreatedAt ?? now;
         var updatedAt = reuse?.UpdatedAt ?? probe.UpdatedAt ?? createdAt;
 
+        // A skill from another tool's root is filterable by that tool: the
+        // source key becomes a tag (e.g. #opencode). Store roots keep their
+        // "store:" provenance out of the tag strip.
+        var tags = probe.Tags ?? [];
+        if (source is { Upstream.Length: > 0 } provenance
+            && !provenance.Upstream.StartsWith("store:", StringComparison.Ordinal))
+        {
+            var sourceTag = provenance.Upstream.Split(':')[0].Trim().ToLowerInvariant();
+            if (sourceTag.Length > 0 && !tags.Contains(sourceTag, StringComparer.OrdinalIgnoreCase))
+            {
+                tags = [.. tags, sourceTag];
+            }
+        }
+
         Skill skill;
         try
         {
@@ -523,7 +537,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 name,
                 description,
                 body,
-                probe.Tags,
+                tags,
                 relatedMemories: null,
                 relatedSnippets: null,
                 source: source,

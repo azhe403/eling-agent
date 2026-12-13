@@ -320,6 +320,8 @@ public sealed class SkillCatalogScannerTests : IDisposable
         Assert.NotNull(namespaced);
         Assert.Equal(SkillOrigin.External, namespaced!.Origin);
         Assert.Equal("opencode", namespaced.Source!.Upstream);
+        // The source doubles as a tag so the tag strip can filter by tool.
+        Assert.Contains("opencode", namespaced.Tags);
         Assert.NotNull(await index.GetByNameAsync("unique-helper"));
 
         // A rescan must be idempotent: it reuses the namespaced name instead of
