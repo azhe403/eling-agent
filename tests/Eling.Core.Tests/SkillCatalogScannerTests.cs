@@ -316,10 +316,14 @@ public sealed class SkillCatalogScannerTests : IDisposable
         await scanner.ScanAsync();
 
         Assert.NotNull(await index.GetByNameAsync("code-review"));          // catalog copy untouched
-        var namespaced = await index.GetByNameAsync("code-review-opencode");
-        Assert.NotNull(namespaced);
-        Assert.Equal(SkillOrigin.External, namespaced!.Origin);
-        Assert.Equal("opencode", namespaced.Source!.Upstream);
+        // Names are namespaced against whatever the ambient catalog already
+        // claims, so assert on the sourced row itself, not an exact name.
+        var sourcedRows = (await index.ListAsync(includeTrashed: false, origin: null))
+            .Where(s => s.Source?.Upstream == "opencode" && s.Name.StartsWith("code-review"))
+            .ToList();
+        var namespaced = Assert.Single(sourcedRows);
+        Assert.Equal(SkillOrigin.External, namespaced.Origin);
+        Assert.StartsWith("code-review-opencode", namespaced.Name);
         // The source doubles as a tag so the tag strip can filter by tool.
         Assert.Contains("opencode", namespaced.Tags);
         Assert.NotNull(await index.GetByNameAsync("unique-helper"));
@@ -327,8 +331,10 @@ public sealed class SkillCatalogScannerTests : IDisposable
         // A rescan must be idempotent: it reuses the namespaced name instead of
         // adding another suffix.
         await scanner.ScanAsync();
-        Assert.NotNull(await index.GetByNameAsync("code-review-opencode"));
-        Assert.Null(await index.GetByNameAsync("code-review-opencode-2"));
+        var after = Assert.Single(
+            (await index.ListAsync(includeTrashed: false, origin: null))
+                .Where(s => s.Source?.Upstream == "opencode" && s.Name.StartsWith("code-review")));
+        Assert.Equal(namespaced.Name, after.Name);
     }
 
     [Fact]
