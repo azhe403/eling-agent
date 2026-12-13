@@ -692,10 +692,12 @@ describe("SkillsList", () => {
         trashMode={false}
         onSelect={() => {}}
         showProvenance={false}
+        showTags={false}
       />,
     )
 
     expect(screen.queryByText("external")).toBeNull()
     expect(screen.queryByText("store:official")).toBeNull()
+    expect(screen.queryByText("#beta")).toBeNull()
   })
 })

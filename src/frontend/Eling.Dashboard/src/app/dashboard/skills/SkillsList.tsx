@@ -824,6 +824,7 @@ export function SkillsList() {
                     onAdopt={(s) => setAdoptTarget(s)}
                     onInstall={(s) => void handleInstall(s)}
                     showProvenance={view !== "store"}
+                    showTags={view !== "store"}
                   />
                 ))}
               </div>

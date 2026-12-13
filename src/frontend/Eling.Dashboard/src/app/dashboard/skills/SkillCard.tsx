@@ -22,6 +22,8 @@ export type SkillCardProps = {
    * already contains the repository key).
    */
   showProvenance?: boolean
+  /** Tag chips; off where tags are bookkeeping (installed/store markers). */
+  showTags?: boolean
 }
 
 export function originBadgeClass(origin: string): string {
@@ -39,6 +41,7 @@ export function SkillCard({
   onAdopt,
   onInstall,
   showProvenance = true,
+  showTags = true,
 }: SkillCardProps) {
   return (
     <button
@@ -165,7 +168,7 @@ export function SkillCard({
       {/* Footer: tags left, updated right, pinned to the bottom of the card */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2 text-[10px] text-muted-foreground">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {skill.tags.length > 0 &&
+          {showTags &&
             skill.tags.map((tag) => (
               <span
                 key={tag}
