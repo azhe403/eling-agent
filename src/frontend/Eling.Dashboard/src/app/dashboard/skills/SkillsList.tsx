@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   ChevronDown,
   ChevronUp,
+  Copy,
   Loader2,
+  MoveRight,
   PackageCheck,
   Plus,
   RefreshCcw,
@@ -175,6 +177,9 @@ export function SkillsList() {
   const [deleteTarget, setDeleteTarget] = useState<SkillListItem | null>(null)
   const deleteIsExternal = deleteTarget?.origin === "external"
   const [adoptTarget, setAdoptTarget] = useState<SkillListItem | null>(null)
+  // Copy is confirmed in a dialog: it can either duplicate the skill or move
+  // it (deleting the original from the source tool).
+  const [copyTarget, setCopyTarget] = useState<SkillListItem | null>(null)
 
   // Error banner auto-dismisses so a stale failure never sticks around.
   useEffect(() => {
@@ -484,13 +489,21 @@ export function SkillsList() {
   )
 
   const handleCopy = useCallback(
-    async (target: SkillListItem) => {
+    async (target: SkillListItem, move: boolean) => {
+      setCopyTarget(null)
       try {
-        await apiFetch<Skill>(`/api/skills/${encodeURIComponent(target.id)}/copy`, { method: "POST" })
-        setNotice(`"${target.name}" was copied into the catalog (still externally owned).`)
+        await apiFetch<Skill>(
+          `/api/skills/${encodeURIComponent(target.id)}/copy${move ? "?move=true" : ""}`,
+          { method: "POST" },
+        )
+        setNotice(
+          move
+            ? `"${target.name}" was moved into the catalog (still externally owned).`
+            : `"${target.name}" was copied into the catalog (still externally owned).`,
+        )
         await load()
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Copy failed")
+        setError(e instanceof Error ? e.message : move ? "Move failed" : "Copy failed")
       }
     },
     [load],
@@ -555,7 +568,7 @@ export function SkillsList() {
       }}
       onCopy={(id) => {
         const target = skills.find((s) => s.id === id)
-        if (target) void handleCopy(target)
+        if (target) setCopyTarget(target)
       }}
       onRestore={(id) => void handleRestore(id)}
     />
@@ -845,7 +858,7 @@ export function SkillsList() {
                     onDelete={(s) => setDeleteTarget(s)}
                     onAdopt={(s) => setAdoptTarget(s)}
                     onInstall={(s) => void handleInstall(s)}
-                    onCopy={(s) => void handleCopy(s)}
+                    onCopy={(s) => setCopyTarget(s)}
                     showProvenance={view !== "store"}
                     showTags={view !== "store"}
                   />
@@ -945,6 +958,41 @@ export function SkillsList() {
             <AlertDialogAction onClick={() => void handleAdopt()}>
               <PackageCheck className="size-4" />
               Adopt
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={copyTarget !== null} onOpenChange={(open) => !open && setCopyTarget(null)}>
+        <AlertDialogContent className="w-[94vw] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Copy or move {copyTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The catalog copy stays externally owned either way. Copy leaves the original
+              untouched; Move deletes the original folder from its source tool once the copy
+              is indexed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {copyTarget && (
+            <div className="rounded-lg border bg-muted/40 p-3 text-xs">
+              <span className="break-all font-mono">{copyTarget.path}</span>
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-secondary text-secondary-foreground hover:bg-secondary/80"
+              onClick={() => copyTarget && void handleCopy(copyTarget, false)}
+            >
+              <Copy className="size-4" />
+              Copy
+            </AlertDialogAction>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => copyTarget && void handleCopy(copyTarget, true)}
+            >
+              <MoveRight className="size-4" />
+              Move
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

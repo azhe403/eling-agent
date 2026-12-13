@@ -63,6 +63,7 @@ const externalSummary = {
   description: "Fixture skill owned by other tooling",
   path: "/catalog/skills/fixture-external-skill/SKILL.md",
   origin: "external",
+  source: { upstream: "opencode", tracked: true },
   tags: ["beta"],
   updatedAt: "2026-11-09T08:00:00Z",
 }
@@ -100,6 +101,7 @@ const state = {
   deleteCalls: [] as string[],
   restoreCalls: [] as string[],
   adoptCalls: [] as string[],
+  copyUrls: [] as string[],
   rescanReport: {
     discovered: 0,
     external: 0,
@@ -144,6 +146,7 @@ beforeEach(() => {
   state.deleteCalls = []
   state.restoreCalls = []
   state.adoptCalls = []
+  state.copyUrls = []
   state.rescanReport = {
     discovered: 0,
     external: 0,
@@ -178,6 +181,12 @@ beforeEach(() => {
         state.adoptCalls.push(id)
         state.adopted.add(id)
         return env(id === ELING_ID ? elingDetail : detailFor(externalDetail))
+      }
+
+      const copyMatch = url.match(/\/api\/skills\/([^/?]+)\/copy(\?.*)?$/)
+      if (copyMatch && method === "POST") {
+        state.copyUrls.push(url)
+        return env(detailFor(externalDetail))
       }
 
       const idMatch = url.match(/\/api\/skills\/([^/?]+)(?:\?.*)?$/)
@@ -699,6 +708,18 @@ describe("SkillsList", () => {
       />,
     )
     expect(screen.queryByRole("button", { name: /copy fixture-external-skill/i })).toBeNull()
+  })
+
+  it("copies or moves a sourced skill from the confirm dialog", async () => {
+    render(<SkillsList />)
+    fireEvent.click(await screen.findByRole("button", { name: /copy fixture-external-skill/i }))
+
+    expect(await screen.findByText(/copy or move fixture-external-skill/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /^move$/i }))
+
+    await waitFor(() =>
+      expect(state.copyUrls).toEqual([expect.stringContaining("/copy?move=true")]),
+    )
   })
 
   it("shows the source badge for a sourced external skill", () => {
