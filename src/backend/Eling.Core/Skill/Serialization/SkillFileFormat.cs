@@ -1,5 +1,6 @@
 using Eling.Core.Memory.Serialization;
 using Eling.Core.Skill.Storage;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
 namespace Eling.Core.Skill.Serialization;
@@ -128,6 +129,52 @@ internal static class SkillFileFormat
 
         var yaml = Serializer.Serialize(frontMatter).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
         return $"{Delimiter}\n{yaml}\n{Delimiter}\n{skill.Body}";
+    }
+
+    /// <summary>
+    /// Rewrites an externally-owned SKILL.md in place: description and tags are
+    /// replaced, the body is replaced, and every other frontmatter key (name,
+    /// license, metadata, ...) is preserved. The name is never touched - the
+    /// file may sit in a folder whose name differs from the indexed name.
+    /// </summary>
+    public static string RewriteExternalDocument(
+        string raw,
+        string description,
+        IReadOnlyCollection<string> tags,
+        string body)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        ArgumentNullException.ThrowIfNull(tags);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var document = SplitDocument(raw);
+        var frontMatter = DeserializeFrontMatterMap(document.Yaml);
+        frontMatter["description"] = description;
+        if (tags.Count > 0)
+        {
+            frontMatter["tags"] = tags.ToList();
+        }
+        else
+        {
+            frontMatter.Remove("tags");
+        }
+
+        var yaml = Serializer.Serialize(frontMatter).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        return $"{Delimiter}\n{yaml}\n{Delimiter}\n{body}";
+    }
+
+    private static Dictionary<string, object?> DeserializeFrontMatterMap(string yaml)
+    {
+        try
+        {
+            return Deserializer.Deserialize<Dictionary<string, object?>>(yaml)
+                ?? new Dictionary<string, object?>(StringComparer.Ordinal);
+        }
+        catch (YamlException ex)
+        {
+            throw new SkillFrontMatterException($"Frontmatter YAML is invalid: {ex.Message}", ex);
+        }
     }
 
     /// <summary>

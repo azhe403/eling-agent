@@ -253,10 +253,26 @@ public static class SkillEndpoints
 
         if (existing.Origin == SkillOrigin.External)
         {
-            return ConflictSkill(
-                httpContext,
-                "skill_read_only",
-                $"Skill '{existing.Name}' is externally supplied (owned by its creator's tooling); Eling never writes external skills.");
+            if (request.Name is not null
+                && !string.Equals(request.Name.Trim(), existing.Name, StringComparison.Ordinal))
+            {
+                return TypedResults.BadRequest(
+                    "An external skill cannot be renamed; edit its content instead.");
+            }
+
+            try
+            {
+                var edited = await service.EditExternalAsync(
+                    existing.Name,
+                    request.Description ?? existing.Description,
+                    request.Body ?? existing.Body,
+                    request.Tags ?? existing.Tags.ToList());
+                return TypedResults.Ok(SkillDto.From(edited, await service.GetMarkdownPathAsync(edited.Name)));
+            }
+            catch (Exception ex) when (IsMappedSkillException(ex))
+            {
+                return MapSkillException(httpContext, ex);
+            }
         }
 
         try

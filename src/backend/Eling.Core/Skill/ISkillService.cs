@@ -72,6 +72,21 @@ public interface ISkillService
     Task<string> GetMarkdownPathAsync(string name);
 
     /// <summary>
+    /// Edits an externally-owned skill in place: description, tags and body are
+    /// rewritten into its SKILL.md at the resolved path (the catalog copy, or
+    /// the other tool's original for a sourced row), the frontmatter name and
+    /// every unknown key are preserved, and the index row is refreshed. The
+    /// caller must have warned that this writes another tool's file. Never
+    /// renames, never adds Eling identity keys.
+    /// </summary>
+    Task<Skill> EditExternalAsync(
+        string name,
+        string description,
+        string body,
+        IReadOnlyCollection<string>? tags = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// BM25 search over name/description/body (both origins). Trashed rows are
     /// always excluded. <paramref name="origin"/> filters by wire name
     /// ("eling"/"external", case-insensitive). <paramref name="tag"/> filters

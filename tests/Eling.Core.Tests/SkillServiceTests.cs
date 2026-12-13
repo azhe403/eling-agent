@@ -233,6 +233,50 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Edit_external_rewrites_in_place_and_preserves_unknown_frontmatter()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var sourceRoot = Path.Combine(
+            Path.GetTempPath(), "eling-edit-source-" + Guid.NewGuid().ToString("N"));
+        var sourceFolder = Path.Combine(sourceRoot, "helper");
+        Directory.CreateDirectory(sourceFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceFolder, "SKILL.md"),
+            "---\nname: helper\ndescription: old\nlicense: MIT\nmetadata:\n  portability: portable\n---\n# old body\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill(
+                "helper-opencode", "old", "# old body", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            sourceRoot);
+
+        var service = NewService(index);
+        try
+        {
+            await service.EditExternalAsync(
+                "helper-opencode", "new description", "# new body", ["alpha"]);
+
+            var document = await File.ReadAllTextAsync(Path.Combine(sourceFolder, "SKILL.md"));
+            Assert.Contains("new description", document);
+            Assert.Contains("# new body", document);
+            Assert.Contains("license: MIT", document);   // unknown keys survive
+            Assert.Contains("name: helper", document);   // the file's own name is kept
+            Assert.DoesNotContain("id:", document);       // never Eling identity
+
+            var row = await index.GetByNameAsync("helper-opencode");
+            Assert.Equal("new description", row!.Description);
+            Assert.Contains("alpha", row.Tags);
+            Assert.Equal("opencode", row.Source?.Upstream);
+        }
+        finally
+        {
+            if (Directory.Exists(sourceRoot))
+            {
+                Directory.Delete(sourceRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Delete_of_a_sourced_skill_trashes_it_and_restore_returns_it()
     {
         var index = new SqliteSkillIndex(_dbPath);

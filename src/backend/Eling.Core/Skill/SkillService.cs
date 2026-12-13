@@ -235,6 +235,138 @@ public sealed class SkillService : ISkillService
         return _storage.FilePath(name);
     }
 
+    public async Task<Skill> EditExternalAsync(
+        string name,
+        string description,
+        string body,
+        IReadOnlyCollection<string>? tags = null,
+        CancellationToken ct = default)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            throw new SkillValidationException("Description is required.");
+        }
+
+        var trimmedDescription = description.Trim();
+        if (trimmedDescription.Length > Skill.MaxDescriptionLength)
+        {
+            throw new SkillValidationException(
+                $"Description must be at most {Skill.MaxDescriptionLength} characters (got {trimmedDescription.Length}).");
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            throw new SkillValidationException("Body is required.");
+        }
+
+        var row = await _index.GetByNameAsync(name)
+            ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
+        if (row.Origin != SkillOrigin.External)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' is Eling-managed; use the normal save path instead.");
+        }
+
+        var paths = await _index.ListPathsAsync();
+        if (!paths.TryGetValue(name, out var info)
+            || SkillPathResolver.Resolve(
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has no resolvable path; rescan the skill sources first.");
+        }
+
+        string raw;
+        try
+        {
+            raw = await File.ReadAllTextAsync(markdown, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw new SkillValidationException($"Skill '{name}' could not be read: {ex.Message}", ex);
+        }
+
+        var normalizedTags = (tags ?? [])
+            .Select(t => t.Trim().ToLowerInvariant())
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        var rewritten = SkillFileFormat.RewriteExternalDocument(raw, trimmedDescription, normalizedTags, body);
+
+        // Atomic in-place replace (temp sibling, then move) so a crash never
+        // truncates the other tool's file.
+        var temp = markdown + ".eling-tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temp, rewritten, ct);
+            File.Move(temp, markdown, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            DeleteTempFile(temp);
+            throw new SkillStorageException($"Failed to write '{markdown}': {ex.Message}", ex);
+        }
+
+        var updated = new Skill(
+            name,
+            trimmedDescription,
+            body,
+            normalizedTags,
+            relatedMemories: null,
+            relatedSnippets: null,
+            source: row.Source,
+            id: row.Id,
+            origin: SkillOrigin.External,
+            createdAt: row.CreatedAt,
+            updatedAt: DateTimeOffset.UtcNow);
+
+        // Same row identity and stored location: only the content snapshot is
+        // refreshed, so a sourced row keeps pointing at its source root.
+        await _index.AdoptExternalScanResultAsync(updated, info.BodyPath, info.SourceRoot);
+        await NotifyAsync("saved");
+        return updated;
+    }
+
+    /// <summary>
+    /// The external rewrite, with the frontmatter failure mapped to the
+    /// validation channel (an unparseable file is the caller's to fix, not a 500).
+    /// </summary>
+    private static string RewriteExternalOrThrow(
+        string name,
+        string raw,
+        string description,
+        IReadOnlyCollection<string> tags,
+        string body)
+    {
+        try
+        {
+            return SkillFileFormat.RewriteExternalDocument(raw, description, tags, body);
+        }
+        catch (SkillFrontMatterException ex)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has no parseable frontmatter to edit: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>Best-effort removal of a temp file; the original error wins.</summary>
+    private void DeleteTempFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogDebug(ex, "Could not remove temporary file {Path}.", path);
+        }
+    }
+
     public async Task<IReadOnlyCollection<SkillSearchResult>> SearchAsync(string query, string? origin = null, int limit = 10, string? tag = null, string? source = null)
     {
         if (string.IsNullOrWhiteSpace(query))

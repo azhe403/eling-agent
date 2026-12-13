@@ -317,10 +317,14 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task PutSkill_ExternalForbidden()
+    public async Task PutSkill_ExternalEditsInPlace()
     {
         var client = EnsureClient();
-        await SeedForeignSkillAsync("foreign-skill");
+        var folder = Path.Combine(SkillsDirectory, "foreign-skill");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(
+            Path.Combine(folder, "SKILL.md"),
+            "---\nname: foreign-skill\ndescription: kept description\n---\n# foreign-skill\n\nverbatim body\n");
         var rescan = await client.PostAsync("/api/skills/rescan", null);
         Assert.Equal(HttpStatusCode.OK, rescan.StatusCode);
 
@@ -330,12 +334,19 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
             .Single(i => i.GetProperty("name").GetString() == "foreign-skill");
         var id = externalItem.GetProperty("id").GetString()!;
 
-        var putResponse = await client.PutAsJsonAsync($"/api/skills/{id}", new { description = "hijacked" });
-        Assert.Equal(HttpStatusCode.Conflict, putResponse.StatusCode);
+        var putResponse = await client.PutAsJsonAsync(
+            $"/api/skills/{id}", new { description = "edited", body = "# edited body" });
+        Assert.Equal(HttpStatusCode.OK, putResponse.StatusCode);
 
-        // The failure envelope carries the machine code; 4xx bodies are not unwrapped.
-        var failure = await putResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
-        Assert.Equal("skill_read_only", failure.GetProperty("code").GetString());
+        var updated = await putResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.Equal("edited", updated.GetProperty("description").GetString());
+        Assert.Equal("external", updated.GetProperty("origin").GetString());
+
+        // The foreign file was rewritten in place and stays external.
+        var document = await File.ReadAllTextAsync(Path.Combine(folder, "SKILL.md"));
+        Assert.Contains("edited", document);
+        Assert.Contains("# edited body", document);
+        Assert.DoesNotContain("id:", document);
     }
 
     [Fact]
@@ -481,10 +492,6 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
         var externalItem = list.GetProperty("items").EnumerateArray()
             .Single(i => i.GetProperty("name").GetString() == "adopt-me");
         var id = externalItem.GetProperty("id").GetString()!;
-
-        // Content mutations stay forbidden before adoption.
-        var putBefore = await client.PutAsJsonAsync($"/api/skills/{id}", new { description = "hijacked" });
-        Assert.Equal(HttpStatusCode.Conflict, putBefore.StatusCode);
 
         var adoptResponse = await client.PostAsync($"/api/skills/{id}/adopt", null);
         Assert.Equal(HttpStatusCode.OK, adoptResponse.StatusCode);
