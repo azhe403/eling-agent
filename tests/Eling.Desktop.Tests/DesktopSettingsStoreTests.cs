@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Eling.Core.Workspaces;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,6 +9,19 @@ namespace Eling.Desktop.Tests;
 [Collection(UserScopeCollection.Name)]
 public sealed class DesktopSettingsStoreTests : IDisposable
 {
+    private const string LegacyDocumentJson = """
+        {
+          "backendUrl": "http://192.168.1.10:4417",
+          "memoryUi": {
+            "allSelected": false,
+            "selectedRoots": ["C:\\a"],
+            "selectedType": "Note",
+            "tier": "project-local",
+            "globalIncluded": true
+          }
+        }
+        """;
+
     private readonly string _scopeDir = Path.Combine(Path.GetTempPath(), $"settings-{Guid.NewGuid():N}");
     private readonly string? _previousScope = Environment.GetEnvironmentVariable("ELING_USER_SCOPE");
 
@@ -25,6 +40,17 @@ public sealed class DesktopSettingsStoreTests : IDisposable
 
     private static DesktopSettingsStore Store()
         => new(NullLogger<DesktopSettingsStore>.Instance);
+
+    /// <summary>Writes a pre-multi-instance document straight to disk, as an older build would have left it.</summary>
+    private void WriteLegacyDocument()
+    {
+        var dir = Path.Combine(_scopeDir, "config");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "desktop-settings.json"), LegacyDocumentJson);
+    }
+
+    private string ReadSettingsFile() =>
+        File.ReadAllText(Path.Combine(_scopeDir, "config", "desktop-settings.json"));
 
     [Fact]
     public void BackendUrl_MissingFile_ReturnsNull()
@@ -192,6 +218,148 @@ public sealed class DesktopSettingsStoreTests : IDisposable
 
         // Assert
         Assert.True(actual);
+    }
+
+    [Fact]
+    public void Instances_MigratesLegacyBackendUrlAndUiState()
+    {
+        // Arrange
+        var first = Store();
+        first.SetBackendUrl("http://192.168.1.10:4417");
+        first.SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
+            false, ["C:\\a"], "Note", "project-local", true));
+
+        // Act
+        var store = Store();
+        var instances = store.GetInstances();
+
+        // Assert
+        Assert.Equal(2, instances.Count);
+        Assert.Equal("This PC", instances[0].Name);
+        Assert.Null(instances[0].Url);
+        Assert.Equal("192.168.1.10", instances[1].Name);
+        Assert.Equal("http://192.168.1.10:4417", instances[1].Url);
+        Assert.Equal(instances[0].Id, store.GetActiveInstanceId());
+        Assert.NotNull(store.GetInstanceUiState(instances[0].Id)?.MemoryUi);
+    }
+
+    [Fact]
+    public void Instances_FirstRun_HasOnlyThisPc()
+    {
+        // Act
+        var store = Store();
+        var instances = store.GetInstances();
+
+        // Assert
+        var instance = Assert.Single(instances);
+        Assert.Equal("This PC", instance.Name);
+        Assert.Null(instance.Url);
+        Assert.True(instance.IsLocal);
+        Assert.Equal(instance.Id, store.GetActiveInstanceId());
+    }
+
+    [Fact]
+    public void Instances_RoundTrip_AndActiveId()
+    {
+        // Arrange
+        var local = new ElingInstance("local-1", "This PC", null);
+        var remote = new ElingInstance("remote-1", "Office", "http://192.168.1.10:4417");
+
+        // Act
+        Store().SaveInstances([local, remote], remote.Id);
+
+        // Assert
+        var store = Store();
+        Assert.Equal(new[] { local, remote }, store.GetInstances());
+        Assert.Equal(remote.Id, store.GetActiveInstanceId());
+    }
+
+    [Fact]
+    public void ActiveInstanceId_Dangling_FallsBackToFirst()
+    {
+        // Arrange
+        var local = new ElingInstance("local-1", "This PC", null);
+        var remote = new ElingInstance("remote-1", "Office", "http://192.168.1.10:4417");
+        Store().SaveInstances([local, remote], "gone");
+
+        // Act
+        var actual = Store().GetActiveInstanceId();
+
+        // Assert
+        Assert.Equal(local.Id, actual);
+    }
+
+    [Fact]
+    public void Instances_UnparsableLegacyUrl_IsSkipped()
+    {
+        // Arrange
+        Store().SetBackendUrl("not a url");
+
+        // Act
+        var instances = Store().GetInstances();
+
+        // Assert
+        var instance = Assert.Single(instances);
+        Assert.Equal("This PC", instance.Name);
+    }
+
+    [Fact]
+    public void TwoWriters_KeepEachOthersFields()
+    {
+        // Arrange
+        var storeA = Store();
+        var storeB = Store();
+        var bounds = new DesktopSettingsStore.WindowBounds(10, 20, 800, 600, false);
+
+        // Act
+        storeA.SetCloseToTray(false);
+        storeB.SaveWindowBounds(bounds);
+
+        // Assert
+        var storeC = Store();
+        Assert.True(storeC.HasCloseToTrayChoice());
+        Assert.False(storeC.GetCloseToTray());
+        Assert.Equal(bounds, storeC.GetWindowBounds());
+    }
+
+    [Fact]
+    public void SetInstanceUiState_BeforeMigration_KeepsLegacyAndSavedState()
+    {
+        // Arrange - a legacy document: backend URL plus top-level UI state, no instances
+        WriteLegacyDocument();
+        var target = "instance-1";
+
+        // Act - write per-instance state before any migrating read
+        Store().SetInstanceUiState(target, new DesktopSettingsStore.InstanceUiState(
+            null, null, null, WorkspaceGroupMode.Folder));
+
+        // Assert - the migration ran before the write, so both states survive
+        var store = Store();
+        var instances = store.GetInstances();
+        Assert.Equal(2, instances.Count);
+        Assert.NotNull(store.GetInstanceUiState(instances[0].Id)?.MemoryUi);
+        Assert.Equal(WorkspaceGroupMode.Folder, store.GetInstanceUiState(target)?.WorkspaceGroupMode);
+    }
+
+    [Fact]
+    public void SaveInstances_BeforeMigration_KeepsLegacyUiState()
+    {
+        // Arrange - a legacy document: backend URL plus top-level UI state, no instances
+        WriteLegacyDocument();
+        var local = new ElingInstance("local-1", "This PC", null);
+        var remote = new ElingInstance("remote-1", "Office", "http://192.168.1.10:4417");
+
+        // Act - save the catalog before any migrating read
+        Store().SaveInstances([local, remote], local.Id);
+
+        // Assert - the catalog round-trips and the legacy UI state was migrated into
+        // instanceUiStates instead of being left behind only in the legacy fields
+        Assert.Equal(new[] { local, remote }, Store().GetInstances());
+
+        using var document = JsonDocument.Parse(ReadSettingsFile());
+        Assert.True(document.RootElement.TryGetProperty("instanceUiStates", out var states));
+        var entry = Assert.Single(states.EnumerateObject());
+        Assert.NotEqual(JsonValueKind.Null, entry.Value.GetProperty("memoryUi").ValueKind);
     }
 
     [Fact]

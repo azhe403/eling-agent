@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Eling.Core.Scope;
 using Eling.Core.Serialization;
@@ -12,6 +14,7 @@ namespace Eling.Desktop.Services;
 public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
 {
     private const string FileName = "desktop-settings.json";
+    private const string LocalInstanceName = "This PC";
 
     private static JsonSerializerOptions JsonOptions => JsonDefaults.Shared;
 
@@ -39,11 +42,89 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>
+    /// The registered instances. A legacy single-backend document is migrated
+    /// on first read and persisted once; later reads return the stored list.
+    /// </summary>
+    public IReadOnlyList<ElingInstance> GetInstances()
+    {
+        try
+        {
+            return ReadMigratedDocument().Instances ?? new List<ElingInstance>();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read instances");
+            return Array.Empty<ElingInstance>();
+        }
+    }
+
+    /// <summary>The active instance id, falling back to the first instance when the stored id is dangling.</summary>
+    public string GetActiveInstanceId()
+    {
+        try
+        {
+            return ResolveActiveInstanceId(ReadMigratedDocument());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read active instance");
+            return string.Empty;
+        }
+    }
+
+    public void SaveInstances(IReadOnlyList<ElingInstance> instances, string activeInstanceId)
+    {
+        try
+        {
+            var current = ReadMigratedDocument();
+            WriteDocument(current with
+            {
+                Instances = instances.ToList(),
+                ActiveInstanceId = activeInstanceId,
+            });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save instances");
+        }
+    }
+
+    /// <summary>One instance's UI state, or null until that instance has saved something.</summary>
+    public InstanceUiState? GetInstanceUiState(string instanceId)
+    {
+        try
+        {
+            return ReadMigratedDocument().InstanceUiStates?.GetValueOrDefault(instanceId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read instance UI state");
+            return null;
+        }
+    }
+
+    public void SetInstanceUiState(string instanceId, InstanceUiState state)
+    {
+        try
+        {
+            var current = ReadMigratedDocument();
+            WriteDocument(current with
+            {
+                InstanceUiStates = WithInstanceState(current.InstanceUiStates, instanceId, state),
+            });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save instance UI state");
+        }
+    }
+
     public WorkspaceGroupMode GetWorkspaceGroupMode()
     {
         try
         {
-            return ReadDocument()?.WorkspaceGroupMode is { } mode &&
+            return GetActiveUiState(ReadMigratedDocument())?.WorkspaceGroupMode is { } mode &&
                 Enum.IsDefined(mode)
                 ? mode
                 : WorkspaceGroupMode.Repo;
@@ -59,8 +140,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            var current = ReadDocument();
-            WriteDocument(current with { WorkspaceGroupMode = mode });
+            UpdateActiveUiState(state => state with { WorkspaceGroupMode = mode });
         }
         catch (Exception ex)
         {
@@ -98,7 +178,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            return ReadDocument()?.MemoryUi;
+            return GetActiveUiState(ReadMigratedDocument())?.MemoryUi;
         }
         catch (Exception ex)
         {
@@ -111,8 +191,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            var current = ReadDocument();
-            WriteDocument(current with { MemoryUi = state });
+            UpdateActiveUiState(current => current with { MemoryUi = state });
         }
         catch (Exception ex)
         {
@@ -124,7 +203,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            return ReadDocument()?.WorkspaceSort ?? new WorkspaceSortState(WorkspaceSortKey.Name, false);
+            return GetActiveUiState(ReadMigratedDocument())?.WorkspaceSort ??
+                new WorkspaceSortState(WorkspaceSortKey.Name, false);
         }
         catch (Exception ex)
         {
@@ -137,8 +217,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            var current = ReadDocument();
-            WriteDocument(current with { WorkspaceSort = state });
+            UpdateActiveUiState(current => current with { WorkspaceSort = state });
         }
         catch (Exception ex)
         {
@@ -154,7 +233,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            return ReadDocument()?.CodebaseUi;
+            return GetActiveUiState(ReadMigratedDocument())?.CodebaseUi;
         }
         catch (Exception ex)
         {
@@ -167,8 +246,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            var current = ReadDocument();
-            WriteDocument(current with { CodebaseUi = state });
+            UpdateActiveUiState(current => current with { CodebaseUi = state });
         }
         catch (Exception ex)
         {
@@ -261,6 +339,90 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         bounds.Width >= MinWindowWidth &&
         bounds.Height >= MinWindowHeight;
 
+    /// <summary>
+    /// Reads the document, migrating the legacy single-backend shape first when
+    /// no instance list is stored yet.
+    /// </summary>
+    private SettingsDocument ReadMigratedDocument()
+    {
+        var document = ReadDocument();
+        return document.Instances is { Count: > 0 } ? document : Migrate(document);
+    }
+
+    /// <summary>
+    /// One-time migration of the legacy single-backend document: seeds the local
+    /// instance, keeps the old backend URL as a named remote entry, and moves the
+    /// legacy top-level UI state onto the local instance. The legacy fields stay
+    /// in the file for rollback safety but are no longer read afterwards.
+    /// </summary>
+    private SettingsDocument Migrate(SettingsDocument document)
+    {
+        var local = new ElingInstance(NewInstanceId(), LocalInstanceName, null);
+        var instances = new List<ElingInstance> { local };
+
+        if (!string.IsNullOrWhiteSpace(document.BackendUrl) &&
+            InstanceUrl.TryNormalize(document.BackendUrl, out var url, out _))
+        {
+            instances.Add(new ElingInstance(NewInstanceId(), InstanceUrl.SuggestName(url), url));
+        }
+
+        var migrated = document with
+        {
+            Instances = instances,
+            ActiveInstanceId = local.Id,
+            InstanceUiStates = new Dictionary<string, InstanceUiState>
+            {
+                [local.Id] = new InstanceUiState(
+                    document.MemoryUi,
+                    document.WorkspaceSort,
+                    document.CodebaseUi,
+                    document.WorkspaceGroupMode),
+            },
+        };
+
+        WriteDocument(migrated);
+        logger.LogInformation("Migrated desktop settings to {Count} instance(s)", instances.Count);
+        return migrated;
+    }
+
+    private static string ResolveActiveInstanceId(SettingsDocument document)
+    {
+        var instances = document.Instances ?? new List<ElingInstance>();
+        var active = document.ActiveInstanceId;
+        return active is not null && instances.Any(instance => instance.Id == active)
+            ? active
+            : instances.FirstOrDefault()?.Id ?? string.Empty;
+    }
+
+    private static InstanceUiState? GetActiveUiState(SettingsDocument document) =>
+        document.InstanceUiStates?.GetValueOrDefault(ResolveActiveInstanceId(document));
+
+    /// <summary>
+    /// Applies one UI-state change to the active instance. Re-reads the document
+    /// first so a concurrent writer's fields are never dropped.
+    /// </summary>
+    private void UpdateActiveUiState(Func<InstanceUiState, InstanceUiState> update)
+    {
+        var document = ReadMigratedDocument();
+        var instanceId = ResolveActiveInstanceId(document);
+        var states = document.InstanceUiStates ?? new Dictionary<string, InstanceUiState>();
+        var current = states.GetValueOrDefault(instanceId) ?? new InstanceUiState(null, null, null, null);
+        states[instanceId] = update(current);
+        WriteDocument(document with { InstanceUiStates = states });
+    }
+
+    private static Dictionary<string, InstanceUiState> WithInstanceState(
+        Dictionary<string, InstanceUiState>? states,
+        string instanceId,
+        InstanceUiState state)
+    {
+        var updated = states ?? new Dictionary<string, InstanceUiState>();
+        updated[instanceId] = state;
+        return updated;
+    }
+
+    private static string NewInstanceId() => Ulid.NewUlid().ToString().ToLowerInvariant();
+
     private SettingsDocument ReadDocument()
     {
         try
@@ -306,7 +468,10 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         MemoryUiState? MemoryUi = null,
         WorkspaceSortState? WorkspaceSort = null,
         CodebaseUiState? CodebaseUi = null,
-        bool? CloseToTray = null);
+        bool? CloseToTray = null,
+        List<ElingInstance>? Instances = null,
+        string? ActiveInstanceId = null,
+        Dictionary<string, InstanceUiState>? InstanceUiStates = null);
 
     public sealed record WindowBounds(
         double X,
@@ -340,4 +505,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         string SearchScope,
         bool AllSelected,
         string[] SelectedRoots);
+
+    /// <summary>Everything persisted per instance: each page's UI state, scoped to one instance id.</summary>
+    public sealed record InstanceUiState(
+        MemoryUiState? MemoryUi,
+        WorkspaceSortState? WorkspaceSort,
+        CodebaseUiState? CodebaseUi,
+        WorkspaceGroupMode? WorkspaceGroupMode);
 }
