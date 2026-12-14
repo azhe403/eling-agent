@@ -164,8 +164,23 @@ internal static class SkillFileFormat
         return $"{Delimiter}\n{yaml}\n{Delimiter}\n{body}";
     }
 
-    private static Dictionary<string, object?> DeserializeFrontMatterMap(string yaml)
+    /// <summary>
+    /// Renames an externally-owned SKILL.md: only the frontmatter name is
+    /// rewritten; every other key, and the body, is preserved.
+    /// </summary>
+    public static string RenameExternalDocument(string raw, string newName)
     {
+        ArgumentNullException.ThrowIfNull(raw);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newName);
+
+        var document = SplitDocument(raw);
+        var frontMatter = DeserializeFrontMatterMap(document.Yaml);
+        frontMatter["name"] = newName;
+        var yaml = Serializer.Serialize(frontMatter).Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd();
+        return $"{Delimiter}\n{yaml}\n{Delimiter}\n{document.Body}";
+    }
+
+    private static Dictionary<string, object?> DeserializeFrontMatterMap(string yaml)    {
         try
         {
             return Deserializer.Deserialize<Dictionary<string, object?>>(yaml)

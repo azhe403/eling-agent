@@ -54,6 +54,7 @@ public static class SkillEndpoints
         // POST /api/skills/{id}/install
         group.MapPost("/{id}/install", InstallStoreSkillAsync);
         group.MapPost("/{id}/copy", CopySkillToCatalogAsync);
+        group.MapPost("/{id}/rename", RenameSkillAsync);
 
         // POST /api/skills/rescan
         group.MapPost("/rescan", RescanCatalogAsync);
@@ -514,6 +515,39 @@ public static class SkillEndpoints
         }
     }
 
+    private static async Task<IResult> RenameSkillAsync(
+        string id, ISkillService service, HttpContext httpContext, RenameSkillRequest request)
+    {
+        if (!SkillId.TryParse(id, out var skillId))
+        {
+            return NotFoundSkill(httpContext, $"Skill id '{id}' is not valid.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return TypedResults.BadRequest("Name is required.");
+        }
+
+        var existing = await service.GetByIdAsync(skillId);
+        if (existing is null)
+        {
+            return NotFoundSkill(httpContext, $"No skill with id '{id}' exists.");
+        }
+
+        try
+        {
+            var newName = request.Name.Trim();
+            var renamed = existing.Origin == SkillOrigin.Eling
+                ? await service.RenameAsync(existing.Name, newName)
+                : await service.RenameExternalAsync(existing.Name, newName);
+            return TypedResults.Ok(SkillDto.From(renamed, await service.GetMarkdownPathAsync(renamed.Name)));
+        }
+        catch (Exception ex) when (IsMappedSkillException(ex))
+        {
+            return MapSkillException(httpContext, ex);
+        }
+    }
+
     private static async Task<IResult> ListStoreRepositoriesAsync(SkillStoreConfigStore store)
         => TypedResults.Ok(await store.ListAsync());
 
@@ -610,12 +644,14 @@ public static class SkillEndpoints
         SkillNotFoundException or
         SkillConflictException or
         SkillValidationException or
+        SkillStorageException or
         ArgumentException;
 
     private static IResult MapSkillException(HttpContext httpContext, Exception ex) => ex switch
     {
         SkillReadOnlyException e => ConflictSkill(httpContext, "skill_read_only", e.Message),
         SkillConflictException e => ConflictSkill(httpContext, "skill_conflict", e.Message),
+        SkillStorageException e => ConflictSkill(httpContext, "skill_storage_error", e.Message),
         SkillNotFoundException e => NotFoundSkill(httpContext, e.Message),
         SkillValidationException e => TypedResults.BadRequest(e.Message),
         ArgumentException e => TypedResults.BadRequest(e.Message),

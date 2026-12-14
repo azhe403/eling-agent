@@ -277,6 +277,49 @@ public sealed class SkillServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Rename_external_moves_the_folder_and_rekeys_the_row()
+    {
+        var index = new SqliteSkillIndex(_dbPath);
+        var sourceRoot = Path.Combine(
+            Path.GetTempPath(), "eling-rename-source-" + Guid.NewGuid().ToString("N"));
+        var sourceFolder = Path.Combine(sourceRoot, "helper");
+        Directory.CreateDirectory(sourceFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(sourceFolder, "SKILL.md"),
+            "---\nname: helper\ndescription: from opencode\nlicense: MIT\n---\n# helper\n");
+        await index.AdoptExternalScanResultAsync(
+            new Skill.Skill(
+                "helper-opencode", "from opencode", "# helper", source: new SkillSource("opencode", true)),
+            "helper/SKILL.md",
+            sourceRoot);
+
+        var service = NewService(index);
+        try
+        {
+            var renamed = await service.RenameExternalAsync("helper-opencode", "renamed-helper");
+
+            Assert.False(Directory.Exists(sourceFolder));
+            var newFolder = Path.Combine(sourceRoot, "renamed-helper");
+            Assert.True(Directory.Exists(newFolder));
+            var document = await File.ReadAllTextAsync(Path.Combine(newFolder, "SKILL.md"));
+            Assert.Contains("name: renamed-helper", document);
+            Assert.Contains("license: MIT", document);
+
+            Assert.Null(await index.GetByNameAsync("helper-opencode"));
+            var row = await index.GetByNameAsync(renamed.Name);
+            Assert.NotNull(row);
+            Assert.Equal("opencode", row!.Source?.Upstream);
+        }
+        finally
+        {
+            if (Directory.Exists(sourceRoot))
+            {
+                Directory.Delete(sourceRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Delete_of_a_sourced_skill_trashes_it_and_restore_returns_it()
     {
         var index = new SqliteSkillIndex(_dbPath);

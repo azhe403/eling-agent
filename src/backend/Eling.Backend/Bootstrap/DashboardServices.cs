@@ -22,6 +22,7 @@ using Eling.Core.Projects;
 using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
+using Eling.Core.Skill.Store;
 using Eling.Core.Workspaces;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -253,7 +254,12 @@ public static class DashboardServices
             // Periodic store refresh: fetches only the repositories that opted
             // into auto-sync, rescans the index and broadcasts the skills topic.
             // ELING_SKILL_STORE_AUTOSYNC_MINUTES tunes the interval (0 disables).
-            services.AddHostedService<SkillStoreAutoSyncService>();
+            // Registered only when the store itself is registered - a host
+            // without the skill subsystem must not fail activating it.
+            if (services.Any(d => d.ServiceType == typeof(ISkillStoreService)))
+            {
+                services.AddHostedService<SkillStoreAutoSyncService>();
+            }
 
             // The machine-global lease file is also a change signal: a peer
             // may relay its mutation to a different dashboard port, leaving

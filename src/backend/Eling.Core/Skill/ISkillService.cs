@@ -87,6 +87,14 @@ public interface ISkillService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Renames an externally-owned skill everywhere it lives: the folder at its
+    /// resolved path is renamed, the frontmatter name is rewritten (nothing
+    /// else in the file changes), and the index row is re-keyed to a free
+    /// display name. Refuses an occupied target folder or name.
+    /// </summary>
+    Task<Skill> RenameExternalAsync(string name, string newName, CancellationToken ct = default);
+
+    /// <summary>
     /// BM25 search over name/description/body (both origins). Trashed rows are
     /// always excluded. <paramref name="origin"/> filters by wire name
     /// ("eling"/"external", case-insensitive). <paramref name="tag"/> filters

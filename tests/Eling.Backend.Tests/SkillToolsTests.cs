@@ -457,6 +457,8 @@ public sealed class SkillToolsTests : IDisposable
         public Task<Skill> EditExternalAsync(string name, string description, string body,
             IReadOnlyCollection<string>? tags = null, CancellationToken ct = default) =>
             _inner.EditExternalAsync(name, description, body, tags, ct);
+        public Task<Skill> RenameExternalAsync(string name, string newName, CancellationToken ct = default) =>
+            _inner.RenameExternalAsync(name, newName, ct);
         public Task EnsureElingOwnedAsync(string name) => _inner.EnsureElingOwnedAsync(name);
     }
 

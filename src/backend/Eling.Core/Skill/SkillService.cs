@@ -329,12 +329,142 @@ public sealed class SkillService : ISkillService
         return updated;
     }
 
+    public async Task<Skill> RenameExternalAsync(string name, string newName, CancellationToken ct = default)
+    {
+        ValidateNameOrThrow(name, nameof(name));
+        ValidateNameOrThrow(newName, nameof(newName));
+
+        var row = await _index.GetByNameAsync(name)
+            ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
+        if (row.Origin != SkillOrigin.External)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' is Eling-managed; rename it through the normal save path.");
+        }
+
+        if (string.Equals(name, newName, StringComparison.Ordinal))
+        {
+            return row;
+        }
+
+        var paths = await _index.ListPathsAsync();
+        if (!paths.TryGetValue(name, out var info)
+            || SkillPathResolver.Resolve(
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has no resolvable path; rescan the skill sources first.");
+        }
+
+        var folder = Path.GetDirectoryName(markdown)!;
+        if (!Directory.Exists(folder))
+        {
+            throw new SkillNotFoundException($"Skill '{name}' folder '{folder}' no longer exists.");
+        }
+
+        var parent = Path.GetDirectoryName(folder)!;
+        var newFolder = Path.Combine(parent, newName);
+        if (Directory.Exists(newFolder) || File.Exists(newFolder))
+        {
+            throw new SkillConflictException($"'{newFolder}' already exists; refusing to overwrite it.");
+        }
+
+        string raw;
+        try
+        {
+            raw = await File.ReadAllTextAsync(markdown, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw new SkillValidationException($"Skill '{name}' could not be read: {ex.Message}", ex);
+        }
+
+        string rewritten;
+        try
+        {
+            rewritten = SkillFileFormat.RenameExternalDocument(raw, newName);
+        }
+        catch (SkillFrontMatterException ex)
+        {
+            throw new SkillValidationException(
+                $"Skill '{name}' has no parseable frontmatter to rename: {ex.Message}", ex);
+        }
+
+        var fileName = Path.GetFileName(markdown);
+        var newMarkdown = Path.Combine(newFolder, fileName);
+        try
+        {
+            Directory.Move(folder, newFolder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new SkillStorageException(
+                $"Failed to rename '{folder}' to '{newFolder}': {ex.Message}", ex);
+        }
+
+        try
+        {
+            var temp = newMarkdown + ".eling-tmp";
+            await File.WriteAllTextAsync(temp, rewritten, ct);
+            File.Move(temp, newMarkdown, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // All or nothing: put the folder back under its old name.
+            try
+            {
+                Directory.Move(newFolder, folder);
+            }
+            catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
+            {
+                _logger?.LogWarning(rollback, "Could not roll back the rename of {Folder}.", folder);
+            }
+
+            throw new SkillStorageException($"Failed to write '{newMarkdown}': {ex.Message}", ex);
+        }
+
+        // Re-key the index row. The display name is namespaced exactly like a
+        // scan would (plain name first, then the source key, then ordinals).
+        var sourceKey = row.Source is { Upstream.Length: > 0 } source
+            ? source.Upstream.Split(':')[0].Trim().ToLowerInvariant()
+            : null;
+        var candidate = newName;
+        var ordinal = 2;
+        while (await _index.IsNameTakenAsync(candidate)
+               && !string.Equals(candidate, name, StringComparison.Ordinal))
+        {
+            candidate = sourceKey is null
+                ? $"{newName}-{ordinal++}"
+                : $"{newName}-{sourceKey}-{ordinal++}";
+        }
+
+        var root = info.SourceRoot ?? _storage.CatalogRoot;
+        var relativeFolder = Path.GetRelativePath(root, newFolder).Replace('\\', '/');
+        var relativeBody = $"{relativeFolder}/{fileName}";
+
+        var updated = new Skill(
+            candidate,
+            row.Description,
+            row.Body,
+            row.Tags,
+            relatedMemories: null,
+            relatedSnippets: null,
+            source: row.Source,
+            id: row.Id,
+            origin: SkillOrigin.External,
+            createdAt: row.CreatedAt,
+            updatedAt: DateTimeOffset.UtcNow);
+
+        await _index.AdoptExternalScanResultAsync(updated, relativeBody, info.SourceRoot);
+        await NotifyAsync("renamed");
+        return updated;
+    }
+
     /// <summary>
     /// The external rewrite, with the frontmatter failure mapped to the
     /// validation channel (an unparseable file is the caller's to fix, not a 500).
     /// </summary>
-    private static string RewriteExternalOrThrow(
-        string name,
+    private static string RewriteExternalOrThrow(        string name,
         string raw,
         string description,
         IReadOnlyCollection<string> tags,
