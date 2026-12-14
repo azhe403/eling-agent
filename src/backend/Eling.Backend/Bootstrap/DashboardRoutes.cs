@@ -4,6 +4,7 @@ using Eling.Backend.Apiker;
 using Eling.Backend.Codebase;
 using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
+using Eling.Backend.Notifications;
 using Eling.Backend.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -66,6 +67,7 @@ public static class DashboardRoutes
         app.Services.GetService<DatabaseRegistryWatcher>()?.Start();
         app.Services.GetService<SkillCatalogDirWatcher>()?.Start();
         app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
+        app.Services.GetService<NotificationFileWatcher>()?.Start();
         app.Services.GetService<DocsDirWatcher>()?.Start();
 
         app.MapGet("/health", () => Results.Ok(HealthPayload()));
@@ -76,6 +78,7 @@ public static class DashboardRoutes
         app.MapGet("/api/health", () => Results.Ok(HealthPayload()));
         app.MapSseEvents();
         app.MapCommitLeaseEndpoints();
+        app.MapNotificationEndpoints();
         app.MapCoordinatorEndpoints();
         app.MapMemoryRoutes();
         app.MapSkillRoutes();
@@ -125,6 +128,15 @@ public static class DashboardRoutes
         {
             var ct = context.RequestAborted;
             return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => item, ct);
+        });
+
+        // The notification feed is a typed channel like the commit-lease panel:
+        // every frame is a full snapshot, so a reconnect resyncs from the
+        // stream itself and a duplicate frame is harmless.
+        app.MapGet("/api/events/notifications", (HttpContext context, NotificationBroadcaster broadcaster) =>
+        {
+            var ct = context.RequestAborted;
+            return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct);
         });
 
         // Rebuild progress is a typed payload, so it rides its own channel

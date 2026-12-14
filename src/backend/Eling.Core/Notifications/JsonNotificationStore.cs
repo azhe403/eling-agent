@@ -31,16 +31,19 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
     private readonly string _filePath;
     private readonly TimeProvider _time;
     private readonly ILogger<JsonNotificationStore>? _logger;
+    private readonly INotificationChangeNotifier? _notificationChangeNotifier;
 
     public JsonNotificationStore(
         string filePath,
         TimeProvider? time = null,
-        ILogger<JsonNotificationStore>? logger = null)
+        ILogger<JsonNotificationStore>? logger = null,
+        INotificationChangeNotifier? changeNotifier = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = Path.GetFullPath(filePath);
         _time = time ?? TimeProvider.System;
         _logger = logger;
+        _notificationChangeNotifier = changeNotifier;
     }
 
     public Task<NotificationSnapshot> ListAsync(int limit = 50, bool unreadOnly = false, CancellationToken ct = default)
@@ -49,7 +52,7 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
         return Task.FromResult(BuildSnapshot(data, limit, unreadOnly));
     }
 
-    public Task<ElingNotification> PublishAsync(NotificationDraft draft, CancellationToken ct = default)
+    public async Task<ElingNotification> PublishAsync(NotificationDraft draft, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(draft);
 
@@ -106,12 +109,13 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
             return saved;
         });
 
-        return Task.FromResult(entry);
+        await NotifyChangedAsync(ct);
+        return entry;
     }
 
-    public Task<bool> MarkReadAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<bool> MarkReadAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
-        if (ids is null || ids.Count == 0) return Task.FromResult(false);
+        if (ids is null || ids.Count == 0) return false;
         var wanted = new HashSet<string>(ids, StringComparer.Ordinal);
 
         var changed = WithGate(() =>
@@ -133,12 +137,13 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
             return changed;
         });
 
-        return Task.FromResult(changed);
+        if (changed) await NotifyChangedAsync(ct);
+        return changed;
     }
 
-    public Task MarkAllReadAsync(CancellationToken ct = default)
+    public async Task MarkAllReadAsync(CancellationToken ct = default)
     {
-        WithGate(() =>
+        var changed = WithGate(() =>
         {
             var data = LoadCore();
             var now = _time.GetUtcNow();
@@ -156,10 +161,10 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
             return changed;
         });
 
-        return Task.CompletedTask;
+        if (changed) await NotifyChangedAsync(ct);
     }
 
-    public Task ClearAsync(CancellationToken ct = default)
+    public async Task ClearAsync(CancellationToken ct = default)
     {
         WithGate(() =>
         {
@@ -167,12 +172,12 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
             return true;
         });
 
-        return Task.CompletedTask;
+        await NotifyChangedAsync(ct);
     }
 
-    public Task<bool> ResolveAsync(string targetId, string message, CancellationToken ct = default)
+    public async Task<bool> ResolveAsync(string targetId, string message, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(targetId)) return Task.FromResult(false);
+        if (string.IsNullOrWhiteSpace(targetId)) return false;
 
         var resolved = WithGate(() =>
         {
@@ -191,7 +196,8 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
             return true;
         });
 
-        return Task.FromResult(resolved);
+        if (resolved) await NotifyChangedAsync(ct);
+        return resolved;
     }
 
     Task INotificationPublisher.PublishAsync(NotificationDraft draft, CancellationToken ct)
@@ -199,6 +205,20 @@ public sealed class JsonNotificationStore : INotificationStore, INotificationPub
 
     Task INotificationPublisher.ResolveAsync(string targetId, string message, CancellationToken ct)
         => ResolveAsync(targetId, message, ct);
+
+    /// <summary>Best-effort wake of the SSE broadcaster; a failed wake never fails the mutation.</summary>
+    private async Task NotifyChangedAsync(CancellationToken ct)
+    {
+        if (_notificationChangeNotifier is null) return;
+        try
+        {
+            await _notificationChangeNotifier.NotifyAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Notification change notifier failed; the mutation itself landed.");
+        }
+    }
 
     private static NotificationSnapshot BuildSnapshot(NotificationStoreData data, int limit, bool unreadOnly)
     {

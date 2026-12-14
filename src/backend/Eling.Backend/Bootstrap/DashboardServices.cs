@@ -9,6 +9,7 @@ using Eling.Backend.Converters;
 using Eling.Backend.Database;
 using Eling.Backend.Identity;
 using Eling.Backend.Mcp;
+using Eling.Backend.Notifications;
 using Eling.Backend.Services;
 using Eling.Backend.Updates;
 using Eling.Core;
@@ -20,6 +21,7 @@ using Eling.Core.Database.SqlFiles;
 using Eling.Core.Database.Writes;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
+using Eling.Core.Notifications;
 using Eling.Core.Projects;
 using Eling.Core.Scope;
 using Eling.Core.Skill;
@@ -113,6 +115,19 @@ public static class DashboardServices
             sp.GetRequiredService<RuntimeRegistry>().ResolveMemoryService());
 
         var globalAgentDir = CentralAgentDirectory.Resolve();
+
+        // The notification feed is one machine-shared JSON file, like the
+        // commit-lease store. Every host can publish; only the dashboard owner
+        // registers the SSE broadcaster (below), which the store picks up as
+        // its change notifier when it resolves.
+        services.TryAddSingleton(sp => new JsonNotificationStore(
+            Path.Combine(globalAgentDir, "notifications.json"),
+            TimeProvider.System,
+            sp.GetService<ILogger<JsonNotificationStore>>(),
+            sp.GetService<INotificationChangeNotifier>()));
+        services.TryAddSingleton<INotificationStore>(sp => sp.GetRequiredService<JsonNotificationStore>());
+        services.TryAddSingleton<INotificationPublisher>(sp => sp.GetRequiredService<JsonNotificationStore>());
+
         var legacyProjectDir = context.EffectiveDataDir;
         var legacyConfigDir = context.UserScope.GlobalDataDirectory;
         var isTestIsolation = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ELING_AGENT_DATA_DIR"));
@@ -312,6 +327,17 @@ public static class DashboardServices
                     ct),
                 sp.GetRequiredService<ILogger<Services.CommitLeaseBroadcaster>>(),
                 sp.GetService<MemoryChangeBroadcaster>()));
+
+            // The typed channel the notification feed streams from; both the
+            // store's in-proc change notifier and the file watcher publish
+            // through it.
+            services.AddSingleton(sp => new NotificationBroadcaster(
+                ct => sp.GetRequiredService<INotificationStore>().ListAsync(JsonNotificationStore.MaxEntries, ct: ct),
+                sp.GetRequiredService<ILogger<NotificationBroadcaster>>()));
+            services.AddSingleton<INotificationChangeNotifier>(sp => sp.GetRequiredService<NotificationBroadcaster>());
+            services.AddSingleton(sp => new NotificationFileWatcher(
+                sp.GetRequiredService<NotificationBroadcaster>(),
+                logger: sp.GetService<ILogger<NotificationFileWatcher>>()));
 
             services.AddSingleton<Services.RuntimeMetricsSampler>();
             services.AddSingleton(sp => new Services.RuntimeMetricsBroadcaster(
