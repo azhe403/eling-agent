@@ -94,6 +94,10 @@ public static class DashboardServices
             services.AddSingleton(shared.Registry);
             services.AddSingleton(shared.Broadcaster);
             services.AddSingleton<IMemoryChangeNotifier>(_ => shared.Broadcaster);
+            // One store instance for this process: the shared broadcaster already
+            // publishes activity into it, and the owner's file watcher covers the
+            // SSE wake-up for entries this process writes.
+            services.AddSingleton(shared.NotificationStore);
         }
         else
         {

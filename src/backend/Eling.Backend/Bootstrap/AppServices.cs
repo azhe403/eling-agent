@@ -1,5 +1,6 @@
 using Eling.Core;
 using Eling.Core.CommitLease;
+using Eling.Core.Notifications;
 using Eling.Core.Projects;
 using Eling.Core.Scope;
 using Eling.Backend.Services;
@@ -18,6 +19,7 @@ public sealed class AppServices : IDisposable
     public string EffectiveDataDir { get; }
     public IWorkspacesRegistry Workspaces { get; }
     public ICommitLeaseStore CommitLeaseStore { get; }
+    public JsonNotificationStore NotificationStore { get; }
     public bool Disposed { get; private set; }
 
     private AppServices(
@@ -28,7 +30,8 @@ public sealed class AppServices : IDisposable
         ProjectScope projectScope,
         string effectiveDataDir,
         IWorkspacesRegistry workspaces,
-        ICommitLeaseStore leaseStore
+        ICommitLeaseStore leaseStore,
+        JsonNotificationStore notificationStore
     )
     {
         Registry = registry;
@@ -39,6 +42,7 @@ public sealed class AppServices : IDisposable
         EffectiveDataDir = effectiveDataDir;
         Workspaces = workspaces;
         CommitLeaseStore = leaseStore;
+        NotificationStore = notificationStore;
     }
 
     // coordinatorPort is the loopback port the dashboard owner serves on, when the
@@ -52,7 +56,13 @@ public sealed class AppServices : IDisposable
         var minimalLoggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(b =>
         {
         });
-        var broadcaster = new MemoryChangeBroadcaster();
+        // The feed is one machine-global file; the broadcaster fans every topic
+        // into it, so activity is recorded even when no dashboard is running.
+        var notificationStore = new JsonNotificationStore(
+            Path.Combine(CentralAgentDirectory.Resolve(), "notifications.json"),
+            TimeProvider.System,
+            minimalLoggerFactory.CreateLogger<JsonNotificationStore>());
+        var broadcaster = new MemoryChangeBroadcaster(notificationStore);
         var workspaces = new JsonWorkspaceRegistry(
             Path.Combine(CentralAgentDirectory.Resolve(), "agent-workspaces.json"),
             minimalLoggerFactory.CreateLogger<JsonWorkspaceRegistry>());
@@ -82,7 +92,8 @@ public sealed class AppServices : IDisposable
             context.ProjectScope,
             context.EffectiveDataDir,
             workspaces,
-            leaseStore);
+            leaseStore,
+            notificationStore);
     }
 
     public void Dispose()
