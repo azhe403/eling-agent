@@ -49,6 +49,8 @@ public partial class MainWindow : Window
             this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = foldersVm;
             var codebaseVm = app.Services.GetRequiredService<CodebaseViewModel>();
             this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = codebaseVm;
+            var approvalsVm = app.Services.GetRequiredService<ApprovalsViewModel>();
+            this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = approvalsVm;
             this.FindControl<SettingsView>("SettingsPanel")?.DataContext =
                 app.Services.GetRequiredService<SettingsViewModel>();
 
@@ -76,7 +78,7 @@ public partial class MainWindow : Window
 
     private void ShowOnly(Control? panel)
     {
-        foreach (var name in new[] { "ChatPanel", "WorkspacesPanel", "CodebasePanel", "MemoryPanel", "SettingsPanel" })
+        foreach (var name in new[] { "ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel" })
         {
             if (this.FindControl<Control>(name) is { } control)
                 control.IsVisible = control == panel;
@@ -88,8 +90,23 @@ public partial class MainWindow : Window
                 panel == this.FindControl<Control>("ChatPanel") ? "chat"
                 : panel == this.FindControl<Control>("WorkspacesPanel") ? "workspaces"
                 : panel == this.FindControl<Control>("CodebasePanel") ? "codebase"
+                : panel == this.FindControl<Control>("ApprovalsPanel") ? "approvals"
+                : panel == this.FindControl<Control>("ToolsPanel") ? "tools"
                 : panel == this.FindControl<Control>("MemoryPanel") ? "memories"
                 : "settings";
+        }
+
+        if (this.FindControl<Control>("ApprovalsPanel")?.DataContext is ApprovalsViewModel approvals)
+        {
+            if (panel == this.FindControl<Control>("ApprovalsPanel"))
+            {
+                _ = approvals.LoadAsync();
+                approvals.StartPolling();
+            }
+            else
+            {
+                approvals.StopPolling();
+            }
         }
 
         if (this.FindControl<Control>("WorkspacesPanel")?.DataContext is FoldersViewModel folders)
@@ -128,6 +145,12 @@ public partial class MainWindow : Window
 
     private void SidebarCodebase_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("CodebasePanel"));
+
+    private void SidebarApprovals_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("ApprovalsPanel"));
+
+    private void SidebarTools_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("ToolsPanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             x:Class="Eling.Desktop.Views.ToolsView"
+             x:DataType="vm:ToolsViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,*" Margin="12,8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+            <TextBox Grid.Column="0" Text="{Binding Query}"
+                     PlaceholderText="Search tools by name or description…"
+                     FontSize="12" MaxWidth="360" HorizontalAlignment="Left" Padding="8,6"/>
+            <Button Grid.Column="1" Content="↻ Refresh" Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !Loading}" Padding="10,5"/>
+        </Grid>
+
+        <StackPanel Grid.Row="1" Spacing="2" Margin="0,0,0,8">
+            <TextBlock Text="Tool Management" FontSize="14" FontWeight="Bold"/>
+            <TextBlock Text="{Binding EnabledSummary}" FontSize="11" Foreground="#9ca3af"/>
+            <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
+                       Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="No tools match this search." FontSize="12" Foreground="#6b7280"
+                           Margin="4,12" HorizontalAlignment="Center" IsVisible="{Binding !HasGroups}"/>
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:ToolGroupRow">
+                            <Border Background="#161616" BorderBrush="#262626" BorderThickness="1"
+                                    CornerRadius="10" Padding="14" Margin="0,0,0,8">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+                                        <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13"
+                                                   FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Background="#262626" CornerRadius="8"
+                                                Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding CountText}" FontSize="10" Foreground="#9ca3af"/>
+                                        </Border>
+                                        <Border Grid.Column="2" Background="#2a2013" CornerRadius="8"
+                                                Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                IsVisible="{Binding IsMixed}">
+                                            <TextBlock Text="mixed" FontSize="10" Foreground="#f59e0b"/>
+                                        </Border>
+                                        <TextBlock Grid.Column="4" Text="{Binding EnabledText}" FontSize="10"
+                                                   Foreground="#6b7280" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <CheckBox Grid.Column="5"
+                                                  IsChecked="{Binding MasterCheckState, Mode=OneWay}"
+                                                  IsThreeState="True"
+                                                  IsEnabled="{Binding HasToggleable}"
+                                                  Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).ToggleGroupCommand}"
+                                                  CommandParameter="{Binding}"
+                                                  ToolTip.Tip="Toggle every tool in this group"/>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Description}" FontSize="10" Foreground="#6b7280"
+                                               IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+                                    <ItemsControl ItemsSource="{Binding Members}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:ToolRow">
+                                                <Border Background="#1c1c1c" BorderBrush="#2c2c2c" BorderThickness="1"
+                                                        CornerRadius="8" Padding="10" Width="310" Margin="0,0,6,6">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <StackPanel Grid.Column="0" Spacing="2">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <TextBlock Text="{Binding Name}" FontSize="11"
+                                                                           FontWeight="SemiBold"
+                                                                           FontFamily="Cascadia Code,Consolas,Menlo"
+                                                                           Foreground="#e5e7eb"/>
+                                                                <Border Background="#262626" CornerRadius="4"
+                                                                        Padding="4,1" IsVisible="{Binding IsProtected}">
+                                                                    <TextBlock Text="protected" FontSize="9" Foreground="#9ca3af"/>
+                                                                </Border>
+                                                                <Border Background="#2a2013" CornerRadius="4"
+                                                                        Padding="4,1" IsVisible="{Binding IsDisabled}">
+                                                                    <TextBlock Text="disabled" FontSize="9" Foreground="#f59e0b"/>
+                                                                </Border>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Description}" FontSize="10"
+                                                                       Foreground="#9ca3af" TextWrapping="Wrap" MaxLines="3"/>
+                                                        </StackPanel>
+                                                        <CheckBox Grid.Column="1"
+                                                                  IsChecked="{Binding Enabled, Mode=OneWay}"
+                                                                  IsEnabled="{Binding !IsProtected}"
+                                                                  VerticalAlignment="Top" Margin="8,0,0,0"
+                                                                  Command="{Binding $parent[UserControl].((vm:ToolsViewModel)DataContext).ToggleToolCommand}"
+                                                                  CommandParameter="{Binding}"
+                                                                  ToolTip.Tip="Enable or disable this tool"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

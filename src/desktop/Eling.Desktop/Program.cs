@@ -59,6 +59,8 @@ sealed class Program
         services.AddTransient<FoldersViewModel>();
         services.AddTransient<CodebaseFileViewModel>();
         services.AddTransient<CodebaseViewModel>();
+        services.AddTransient<ApprovalsViewModel>();
+        services.AddTransient<ToolsViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<MainWindow>();
     }
