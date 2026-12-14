@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/breadcrumb"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { NotificationBell } from "@/components/notifications/notification-bell"
 
 /**
  * Canonical /dashboard page header. Sticky at the top of the viewport with a
@@ -43,9 +44,10 @@ export function DashboardHeader({
           </BreadcrumbList>
         </Breadcrumb>
       </div>
-      {children ? (
-        <div className="flex items-center gap-2">{children}</div>
-      ) : null}
+      <div className="flex items-center gap-2">
+        {children}
+        <NotificationBell />
+      </div>
     </header>
   )
 }

@@ -1,4 +1,5 @@
 import { AppSidebar } from "@/components/app-sidebar"
+import { NotificationProvider } from "@/components/notifications/notification-provider"
 import { SidebarInset } from "@/components/ui/sidebar"
 import { InlineScript } from "@/components/inline-script"
 import { getSidebarBodyScript } from "@/lib/sidebar-state"
@@ -16,7 +17,9 @@ export default function DashboardLayout({
           the collapsed attributes before first paint (see getSidebarBodyScript).
           Inert on client-side navigations; React owns the attributes after hydration. */}
       <InlineScript html={getSidebarBodyScript()} />
-      <SidebarInset>{children}</SidebarInset>
+      <SidebarInset>
+        <NotificationProvider>{children}</NotificationProvider>
+      </SidebarInset>
     </DashboardSidebar>
   )
 }
