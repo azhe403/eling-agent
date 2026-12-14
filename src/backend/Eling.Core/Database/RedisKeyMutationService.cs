@@ -136,9 +136,9 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             Persist: false,
             reason);
 
-        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
-        if (denial is not null)
-            return denial;
+        var approval = await RequestApprovalAsync(request, connection, action, ct);
+        if (approval.Denial is not null)
+            return approval.Denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
@@ -193,7 +193,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
         var message = ttlSeconds is { } ttl
             ? $"key '{key}' was set with a {ttl}s TTL"
             : $"key '{key}' was set with no expiry";
-        return await ExecutedAsync(connection, key, action, mode, applied: true, message, ct);
+        return await ExecutedAsync(connection, key, action, approval.Mode, applied: true, message, ct);
     }
 
     public async Task<RedisMutationResult> ExpireAsync(
@@ -262,9 +262,9 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             persist,
             reason);
 
-        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
-        if (denial is not null)
-            return denial;
+        var approval = await RequestApprovalAsync(request, connection, action, ct);
+        if (approval.Denial is not null)
+            return approval.Denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
@@ -328,7 +328,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
         var message = persist
             ? (applied ? $"key '{key}' no longer expires" : $"key '{key}' had no expiry to remove")
             : (applied ? $"key '{key}' expires in {ttlSeconds}s" : $"key '{key}' does not exist; no expiry was set");
-        return await ExecutedAsync(connection, key, action, mode, applied, message, ct);
+        return await ExecutedAsync(connection, key, action, approval.Mode, applied, message, ct);
     }
 
     public async Task<RedisMutationResult> DeleteAsync(
@@ -448,9 +448,9 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
             Persist: false,
             reason);
 
-        var (denial, mode) = await RequestApprovalAsync(request, connection, action, ct);
-        if (denial is not null)
-            return denial;
+        var approval = await RequestApprovalAsync(request, connection, action, ct);
+        if (approval.Denial is not null)
+            return approval.Denial;
 
         // --- the row may have changed while a person was deciding ---
         var fresh = await _databaseStore.FindAsync(connection.Id, ct);
@@ -512,7 +512,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
         var message = applied
             ? $"key '{key}' was deleted"
             : $"key '{key}' was already gone; nothing was deleted";
-        return await ExecutedAsync(connection, key, action, mode, applied, message, ct);
+        return await ExecutedAsync(connection, key, action, approval.Mode, applied, message, ct);
     }
 
     /// <summary>
@@ -617,7 +617,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
     /// click). The request stays with its operation - a set carries a value
     /// preview, a delete its card, an expire its TTL.
     /// </summary>
-    private async Task<(RedisMutationResult? Denial, string? Mode)> RequestApprovalAsync(
+    private async Task<ApprovalOutcome> RequestApprovalAsync(
         RedisApprovalRequest request,
         DatabaseConnection connection,
         string action,
@@ -626,13 +626,19 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
         var approval = await _gate.RequestAsync(request, ct);
         if (!approval.Approved)
         {
-            return (approval.Expired
+            var denial = approval.Expired
                 ? await ExpiredAsync(connection, request.Key, action, ct)
-                : await DeniedAsync(connection, request.Key, action, ct), null);
+                : await DeniedAsync(connection, request.Key, action, ct);
+            return new ApprovalOutcome(denial, null);
         }
 
-        return (null, approval.Auto ? "auto" : "manual");
+        return new ApprovalOutcome(null, approval.Auto ? "auto" : "manual");
     }
+
+    /// <summary>A gate answer already mapped: the refusal to return, or the approval mode.</summary>
+    private sealed record ApprovalOutcome(
+        RedisMutationResult? Denial,
+        string? Mode);
 
     private Task<RedisMutationResult> RefuseAsync(
         DatabaseConnection connection, string key, string action, string message, CancellationToken ct) =>

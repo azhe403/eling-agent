@@ -22,8 +22,7 @@ public sealed class RedisKeyMutationServiceTests
         bool allowSet = true,
         bool allowExpire = false,
         bool allowDelete = false,
-        DatabaseProvider provider = DatabaseProvider.Redis,
-        bool readOnly = false) =>
+        DatabaseProvider provider = DatabaseProvider.Redis) =>
         new(
             Id: "c1",
             Name: "cache",
@@ -36,8 +35,7 @@ public sealed class RedisKeyMutationServiceTests
             LastConnectedAt: null,
             AllowRedisSet: allowSet,
             AllowRedisExpire: allowExpire,
-            AllowRedisDelete: allowDelete,
-            ReadOnly: readOnly);
+            AllowRedisDelete: allowDelete);
 
     private static RedisDatabaseIndex Database0()
     {
@@ -141,7 +139,7 @@ public sealed class RedisKeyMutationServiceTests
     [Fact]
     public async Task Set_Refuses_ReadOnly_Connection()
     {
-        var harness = NewHarness(Connection(readOnly: true));
+        var harness = NewHarness(Connection(environment: DatabaseEnvironment.ReadOnly));
 
         var result = await harness.Service.SetAsync(
             harness.Connection, Database0(), "k", "v", null, "debug");
