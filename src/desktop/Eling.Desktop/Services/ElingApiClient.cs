@@ -378,6 +378,40 @@ public sealed class ElingApiClient
         return [];
     }
 
+    public async Task MarkAllNotificationsReadAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            using var response = await client.PostAsync("api/notifications/read-all", content: null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                await ReadEnvelopeAsync<NotificationSnapshotDto>(response, cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error marking notifications read");
+        }
+    }
+
+    public async Task ClearNotificationsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            using var response = await client.DeleteAsync("api/notifications", cancellationToken);
+            if (response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.NoContent)
+            {
+                await ReadEnvelopeAsync<NotificationSnapshotDto>(response, cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error clearing notifications");
+        }
+    }
+
     public async Task<IReadOnlyList<CoordinatorRuntimeDto>> GetAllCoordinatorRuntimesAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -878,6 +912,190 @@ public sealed class ElingApiClient
         {
             _logger.LogError(ex, "Error testing provider");
         }
+        return null;
+    }
+
+    private async Task<bool> SendApprovalCommandAsync(
+        string operation,
+        string url,
+        HttpMethod method,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var client = GetClient();
+            using var request = new HttpRequestMessage(method, url);
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body);
+            }
+
+            var response = await client.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            await WarnOnFailureAsync(operation, response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "{Operation} failed", operation);
+        }
+
+        return false;
+    }
+
+    public async Task<IReadOnlyList<ToolItemDto>?> GetToolsAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/tools";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ToolItemDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetTools", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the tool policy");
+        }
+
+        return null;
+    }
+
+    public async Task<IReadOnlyList<ToolItemDto>?> UpdateToolPolicyAsync(
+        string? toolName,
+        string? group,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/tools";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { toolName, group, enabled }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ToolItemDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateToolPolicy", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating the tool policy");
+        }
+
+        return null;
+    }
+
+    public async Task<ApprovalSnapshotDto?> GetApprovalsAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/db-approvals";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApprovalSnapshotDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApprovals", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the approval queue");
+        }
+
+        return null;
+    }
+
+    public async Task<IReadOnlyList<ApprovalConnectionDto>?> GetApprovalConnectionsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/databases";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApprovalConnectionDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApprovalConnections", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the database connections for approvals");
+        }
+
+        return null;
+    }
+
+    public Task<bool> ApproveToolRequestAsync(
+        string id,
+        int? autoAllowMinutes,
+        IReadOnlyList<string>? autoAllowOperations,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/db-approvals/{Uri.EscapeDataString(id)}/approve";
+        var body = autoAllowMinutes is > 0 && autoAllowOperations is { Count: > 0 }
+            ? (object)new { autoAllow = new { minutes = autoAllowMinutes.Value, operations = autoAllowOperations } }
+            : new { };
+        return SendApprovalCommandAsync("ApproveToolRequest", url, HttpMethod.Post, body, cancellationToken);
+    }
+
+    public Task<bool> DenyToolRequestAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/db-approvals/{Uri.EscapeDataString(id)}/deny";
+        return SendApprovalCommandAsync("DenyToolRequest", url, HttpMethod.Post, null, cancellationToken);
+    }
+
+    public Task<bool> GrantApprovalAsync(
+        string connectionId,
+        int minutes,
+        IReadOnlyList<string> operations,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/db-approvals/grants/{Uri.EscapeDataString(connectionId)}";
+        return SendApprovalCommandAsync("GrantApproval", url, HttpMethod.Put, new { minutes, operations }, cancellationToken);
+    }
+
+    public Task<bool> RevokeApprovalGrantAsync(string connectionId, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/db-approvals/grants/{Uri.EscapeDataString(connectionId)}";
+        return SendApprovalCommandAsync("RevokeApprovalGrant", url, HttpMethod.Delete, null, cancellationToken);
+    }
+
+    public async Task<ApprovalSettingsDto?> SaveApprovalSettingsAsync(
+        int waitSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/db-approvals/settings";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { waitSeconds }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApprovalSettingsDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("SaveApprovalSettings", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the approval wait limit");
+        }
+
         return null;
     }
 

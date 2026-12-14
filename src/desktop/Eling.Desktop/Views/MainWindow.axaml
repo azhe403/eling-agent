@@ -59,6 +59,18 @@
                                 <TextBlock Text="Memories" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarApprovals_Click" Classes="nav" Classes.active="{Binding IsApprovalsActive}" ToolTip.Tip="Approvals">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🛡" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Approvals" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarTools_Click" Classes="nav" Classes.active="{Binding IsToolsActive}" ToolTip.Tip="Tools">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🔧" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Tools" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
@@ -82,7 +94,7 @@
 
                 <!-- Page header: dashboard-style (trigger, breadcrumb, live status) -->
                 <Border Grid.Row="0" Background="#121214" BorderBrush="#252528" BorderThickness="0,0,0,1" Padding="16,0" Height="52">
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
                         <Button Grid.Column="0" Command="{Binding ToggleSidebarCommand}" Classes="subtle"
                                 VerticalAlignment="Center" Padding="6"
                                 ToolTip.Tip="{Binding SidebarToggleLabel}">
@@ -95,7 +107,44 @@
                             <TextBlock Text="/" FontSize="12" Foreground="#6b7280"/>
                             <TextBlock Text="{Binding ActiveSectionTitle}" FontSize="13" FontWeight="SemiBold"/>
                         </StackPanel>
-                        <Border Grid.Column="3" Background="#242424" BorderBrush="#333333" BorderThickness="1"
+                        <Button Grid.Column="3" Classes="subtle" VerticalAlignment="Center" Padding="6" Margin="0,0,8,0" ToolTip.Tip="Notifications">
+                            <Grid>
+                                <TextBlock Text="🔔" FontSize="13"/>
+                                <Border IsVisible="{Binding NotificationCenter.HasUnread}" Background="#dc2626"
+                                        CornerRadius="7" MinWidth="14" Height="14" Padding="2,0"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-7,0">
+                                    <TextBlock Text="{Binding NotificationCenter.UnreadCount}" FontSize="9"
+                                               Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                    <Grid Width="360" MaxHeight="420" RowDefinitions="Auto,*">
+                                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,6">
+                                            <TextBlock Text="Notifications" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="1" Classes="subtle" Content="Mark all read"
+                                                    FontSize="10" Command="{Binding NotificationCenter.MarkAllReadCommand}"/>
+                                            <Button Grid.Column="2" Classes="subtle" Content="Clear"
+                                                    FontSize="10" Command="{Binding NotificationCenter.ClearCommand}"/>
+                                        </Grid>
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                            <ItemsControl ItemsSource="{Binding NotificationCenter.Notifications}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:ElingNotificationDto">
+                                                        <StackPanel Spacing="1" Margin="2,4">
+                                                            <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Message}" FontSize="10" Foreground="#9ca3af" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Source}" FontSize="8" Foreground="#6b7280"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Border Grid.Column="4" Background="#242424" BorderBrush="#333333" BorderThickness="1"
                                 CornerRadius="12" Padding="10,3" VerticalAlignment="Center"
                                 ToolTip.Tip="{Binding ConnectionDetails}">
                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -112,9 +161,21 @@
                 </Border>
 
                 <Grid Grid.Row="1" Margin="6">
+                    <!-- In-app toast: the newest attention notification, above every panel. -->
+                    <Border ZIndex="100" IsVisible="{Binding NotificationCenter.HasToast}"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16"
+                            Background="#1f1f22" BorderBrush="#3a3a3f" BorderThickness="1" CornerRadius="8"
+                            Padding="12,10" MaxWidth="360">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding NotificationCenter.LatestToast.Title}" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding NotificationCenter.LatestToast.Message}" FontSize="11" Foreground="#9ca3af" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
                     <views:ChatView x:Name="ChatPanel" DataContext="{x:Null}" />
                     <views:FoldersView x:Name="WorkspacesPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:ApprovalsView x:Name="ApprovalsPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False">
                         <Grid.ColumnDefinitions>280,*</Grid.ColumnDefinitions>
                         <!-- Workspace picker: the dashboard's scope panel, cloned -->

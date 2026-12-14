@@ -23,6 +23,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private List<MemoryWorkspaceNode> _workspaceRoots = [];
     private WorkspaceTreesDto? _trees;
     private SseClient? _sseClient;
+    private NotificationStream? _notificationStream;
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _workspaceTreesCts;
 
@@ -107,6 +108,8 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsWorkspacesActive));
             this.RaisePropertyChanged(nameof(IsCodebaseActive));
             this.RaisePropertyChanged(nameof(IsMemoryActive));
+            this.RaisePropertyChanged(nameof(IsApprovalsActive));
+            this.RaisePropertyChanged(nameof(IsToolsActive));
             this.RaisePropertyChanged(nameof(IsSettingsActive));
             this.RaisePropertyChanged(nameof(ActiveSectionTitle));
         }
@@ -118,6 +121,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         "workspaces" => "Workspaces",
         "codebase" => "Codebase",
         "memories" => "Memories",
+        "approvals" => "Approvals",
+        "tools" => "Tools",
         "settings" => "Settings",
         _ => "Eling",
     };
@@ -126,6 +131,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsWorkspacesActive => ActiveSection == "workspaces";
     public bool IsCodebaseActive => ActiveSection == "codebase";
     public bool IsMemoryActive => ActiveSection == "memories";
+    public bool IsApprovalsActive => ActiveSection == "approvals";
+    public bool IsToolsActive => ActiveSection == "tools";
     public bool IsSettingsActive => ActiveSection == "settings";
 
     public string SearchQuery
@@ -345,6 +352,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddCreateTagCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> RemoveCreateTagCommand { get; }
 
+    public NotificationCenterViewModel NotificationCenter { get; }
+
     public MainViewModel(
         BackendSupervisor backendSupervisor,
         ElingApiClient apiClient,
@@ -357,6 +366,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _logger = logger;
         _loggerFactory = loggerFactory;
         _settingsStore = settingsStore;
+        NotificationCenter = new NotificationCenterViewModel(apiClient);
         _workspaceGroupMode = (int)(_settingsStore?.GetWorkspaceGroupMode() ?? Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
         _isSidebarCollapsed = _settingsStore?.GetSidebarCollapsed() ?? false;
         RestoreMemoryUiState();
@@ -496,6 +506,11 @@ public class MainViewModel : ViewModelBase, IDisposable
                 this.RaisePropertyChanged(nameof(ConnectionDetails));
             });
             _sseClient.Start();
+
+            _notificationStream = new NotificationStream(baseUrl, _loggerFactory.CreateLogger<NotificationStream>());
+            _notificationStream.SnapshotReceived += snapshot =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => NotificationCenter.ApplySnapshot(snapshot));
+            _notificationStream.Start();
 
             await LoadWorkspacesAsync();
             await LoadMemoriesAsync();
@@ -980,6 +995,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         try { _cts?.Cancel(); } catch (ObjectDisposedException ex) { _logger.LogDebug(ex, "Cancellation source already disposed during shutdown"); }
         try { _cts?.Dispose(); } catch (ObjectDisposedException ex) { _logger.LogDebug(ex, "Cancellation source already disposed during shutdown"); }
         _sseClient?.Dispose();
+        _notificationStream?.Dispose();
         _backendSupervisor.Dispose();
     }
 }
