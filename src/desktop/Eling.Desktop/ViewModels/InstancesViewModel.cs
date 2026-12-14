@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using Eling.Desktop.Models;
+using Eling.Desktop.Services;
+using Microsoft.Extensions.Logging;
+using ReactiveUI;
+using ReactiveUI.Reactive;
+
+namespace Eling.Desktop.ViewModels;
+
+/// <summary>
+/// The instance catalog: the persisted list, the active instance, and one live
+/// connection per entry. Every mutation writes through
+/// <see cref="DesktopSettingsStore.SaveInstances"/>, so the sidebar switcher and
+/// the Settings manager always see the same catalog.
+/// </summary>
+public sealed class InstancesViewModel : ReactiveObject, IDisposable
+{
+    private const int MaxNameLength = 64;
+
+    private readonly DesktopSettingsStore _settings;
+    private readonly ILocalBackend _localBackend;
+    private readonly ILogger<InstancesViewModel> _logger;
+    private readonly Func<HttpClient>? _httpClientFactory;
+    private readonly Func<Action, bool> _uiDispatcher;
+    private readonly List<InstanceConnection> _connections = [];
+
+    private InstanceRowViewModel? _activeRow;
+    private bool _isAddFormOpen;
+    private string _newInstanceName = "";
+    private string _newInstanceAddress = "";
+    private string _addError = "";
+    private string _renameText = "";
+    private string _renameError = "";
+
+    public InstancesViewModel(
+        DesktopSettingsStore settings,
+        ILocalBackend localBackend,
+        ILogger<InstancesViewModel> logger,
+        Func<HttpClient>? httpClientFactory = null,
+        Func<Action, bool>? uiDispatcher = null)
+    {
+        _settings = settings;
+        _localBackend = localBackend;
+        _logger = logger;
+        _httpClientFactory = httpClientFactory;
+        // Status updates touch bound row properties, so they must land on the UI
+        // thread in production. Tests have no message loop, so they inject an
+        // inline dispatcher.
+        _uiDispatcher = uiDispatcher ?? (action =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                action();
+                return true;
+            }
+
+            Dispatcher.UIThread.Post(action);
+            return false;
+        });
+
+        var activeId = _settings.GetActiveInstanceId();
+        foreach (var instance in _settings.GetInstances())
+        {
+            var row = CreateRow(instance, instance.Id == activeId);
+            Items.Add(row);
+            if (instance.Id == activeId)
+            {
+                _activeRow = row;
+            }
+        }
+
+        _activeRow ??= Items.FirstOrDefault();
+        if (_activeRow is not null && !_activeRow.IsActive)
+        {
+            _activeRow.SetActive(true);
+        }
+    }
+
+    public ObservableCollection<InstanceRowViewModel> Items { get; } = [];
+
+    public InstanceRowViewModel? ActiveRow => _activeRow;
+
+    public bool IsAddFormOpen
+    {
+        get => _isAddFormOpen;
+        set => this.RaiseAndSetIfChanged(ref _isAddFormOpen, value);
+    }
+
+    public string NewInstanceName
+    {
+        get => _newInstanceName;
+        set => this.RaiseAndSetIfChanged(ref _newInstanceName, value);
+    }
+
+    public string NewInstanceAddress
+    {
+        get => _newInstanceAddress;
+        set => this.RaiseAndSetIfChanged(ref _newInstanceAddress, value);
+    }
+
+    public string AddError
+    {
+        get => _addError;
+        private set => this.RaiseAndSetIfChanged(ref _addError, value);
+    }
+
+    public string RenameText
+    {
+        get => _renameText;
+        set => this.RaiseAndSetIfChanged(ref _renameText, value);
+    }
+
+    public string RenameError
+    {
+        get => _renameError;
+        private set => this.RaiseAndSetIfChanged(ref _renameError, value);
+    }
+
+    /// <summary>Raised when the active row changes, including when the active row is removed.</summary>
+    public event Action<InstanceRowViewModel>? ActiveChanged;
+
+    /// <summary>Adds a remote instance. Null on success, otherwise the validation error.</summary>
+    public string? AddInstance(string name, string address)
+    {
+        var nameError = ValidateName(name, exclude: null);
+        if (nameError is not null)
+        {
+            AddError = nameError;
+            return nameError;
+        }
+
+        if (!InstanceUrl.TryNormalize(address, out var url, out var addressError))
+        {
+            AddError = addressError ?? "Address is not valid.";
+            return AddError;
+        }
+
+        if (Items.Any(row => !row.Model.IsLocal &&
+            string.Equals(row.Model.Url, url, StringComparison.OrdinalIgnoreCase)))
+        {
+            AddError = "An instance with this address already exists.";
+            return AddError;
+        }
+
+        var instance = new ElingInstance(NewInstanceId(), name.Trim(), url);
+        Items.Add(CreateRow(instance, isActive: false));
+        AddError = "";
+        Persist();
+        return null;
+    }
+
+    /// <summary>Renames a row. Null on success, otherwise the validation error.</summary>
+    public string? RenameInstance(InstanceRowViewModel row, string name)
+    {
+        var nameError = ValidateName(name, exclude: row);
+        if (nameError is not null)
+        {
+            RenameError = nameError;
+            return nameError;
+        }
+
+        var trimmed = name.Trim();
+        if (!string.Equals(row.Name, trimmed, StringComparison.Ordinal))
+        {
+            row.Rename(trimmed);
+            Persist();
+        }
+
+        RenameError = "";
+        return null;
+    }
+
+    /// <summary>Removes a remote row. Null on success, otherwise the refusal.</summary>
+    public string? RemoveInstance(InstanceRowViewModel row)
+    {
+        if (row.Model.IsLocal)
+        {
+            return "This PC cannot be removed.";
+        }
+
+        if (!Items.Remove(row))
+        {
+            return null;
+        }
+
+        if (ReferenceEquals(row, _activeRow))
+        {
+            var next = Items.FirstOrDefault();
+            if (next is not null)
+            {
+                SetActive(next);
+            }
+            else
+            {
+                _activeRow = null;
+                this.RaisePropertyChanged(nameof(ActiveRow));
+            }
+        }
+
+        Persist();
+        return null;
+    }
+
+    public void Activate(InstanceRowViewModel row)
+    {
+        if (!Items.Contains(row) || ReferenceEquals(row, _activeRow))
+        {
+            return;
+        }
+
+        SetActive(row);
+        Persist();
+    }
+
+    /// <summary>Probes one instance and returns a short human-readable verdict.</summary>
+    public async Task<string> TestInstanceAsync(InstanceRowViewModel row)
+    {
+        try
+        {
+            var status = await row.Connection.ProbeAsync();
+            _uiDispatcher(() => row.UpdateStatus(status));
+            return status == InstanceStatus.Online ? "Online" : "Offline";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to test instance {Instance}", row.Model.Id);
+            _uiDispatcher(() => row.UpdateStatus(InstanceStatus.Offline));
+            return $"Offline: {ex.Message}";
+        }
+    }
+
+    /// <summary>Probes every connection and updates each row's status dot.</summary>
+    public async Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var row in Items.ToList())
+        {
+            try
+            {
+                var status = await row.Connection.ProbeAsync(cancellationToken);
+                _uiDispatcher(() => row.UpdateStatus(status));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to probe instance {Instance}", row.Model.Id);
+                _uiDispatcher(() => row.UpdateStatus(InstanceStatus.Offline));
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var connection in _connections)
+        {
+            connection.Dispose();
+        }
+
+        _connections.Clear();
+    }
+
+    private InstanceRowViewModel CreateRow(ElingInstance instance, bool isActive)
+    {
+        var connection = new InstanceConnection(instance, _localBackend, _httpClientFactory);
+        _connections.Add(connection);
+        return new InstanceRowViewModel(instance, connection, isActive);
+    }
+
+    private void SetActive(InstanceRowViewModel row)
+    {
+        foreach (var item in Items)
+        {
+            item.SetActive(ReferenceEquals(item, row));
+        }
+
+        _activeRow = row;
+        this.RaisePropertyChanged(nameof(ActiveRow));
+        ActiveChanged?.Invoke(row);
+    }
+
+    private string? ValidateName(string? name, InstanceRowViewModel? exclude)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return "Name is required.";
+        }
+
+        if (trimmed.Length > MaxNameLength)
+        {
+            return $"Name must be {MaxNameLength} characters or fewer.";
+        }
+
+        if (Items.Any(row => !ReferenceEquals(row, exclude) &&
+            string.Equals(row.Name, trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return "An instance with this name already exists.";
+        }
+
+        return null;
+    }
+
+    private void Persist()
+    {
+        _settings.SaveInstances(Items.Select(row => row.Model).ToList(), _activeRow?.Model.Id ?? string.Empty);
+    }
+
+    private static string NewInstanceId() => Ulid.NewUlid().ToString().ToLowerInvariant();
+}
