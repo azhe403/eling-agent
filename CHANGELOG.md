@@ -61,6 +61,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 - **Suggested `recallLimit` is 20**: the `recall` parameter description (MCP tool and agent tool schema) now recommends 20, so the top 20 hits arrive in full and the rest go to `recallSummary`. The default stays `-1` (unlimited, no summary).
 - **Recall summary is unlimited**: `recallSummary` no longer truncates paragraph count, summarized item count, overflow window, paragraph length, or heuristic fragment length; `recallLimit` still controls `recallMemories`, and `recallLimit=-1` still has no overflow to summarize.
 - **Shell Jobs page**: a compact job list beside a full-height log viewer, search for jobs and for the loaded log, an Auto scroll switch that turns off when you scroll up, and a job list that refreshes on its own.
+- **NuGet dependency updates**: patch/minor bumps from the weekly check - `CliWrap` 3.12.0 and `Microsoft.NET.Test.Sdk` 18.13.0. Major bumps and prereleases remain out of scope.
 - **NuGet dependency updates**: patch/minor bumps within the same major from the weekly check - `ModelContextProtocol` 2.4.1, `Serilog` 4.4.2, `Serilog.Sinks.Console` 6.1.2, `YamlDotNet` 18.1.1, `StackExchange.Redis` 3.5.0, Avalonia 12.2.1, and `xunit.runner.visualstudio` 4.0.2. Major bumps and prereleases remain out of scope.
 
 ### Added
