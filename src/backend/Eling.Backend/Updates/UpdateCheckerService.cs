@@ -1,3 +1,4 @@
+using Eling.Core.Notifications;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -14,14 +15,19 @@ public sealed class UpdateCheckerService : BackgroundService
 
     private readonly IUpdateChecker _checker;
     private readonly ILogger<UpdateCheckerService> _logger;
+    private readonly INotificationPublisher? _notificationPublisher;
 
-    public UpdateCheckerService(IUpdateChecker checker, ILogger<UpdateCheckerService> logger)
+    public UpdateCheckerService(
+        IUpdateChecker checker,
+        ILogger<UpdateCheckerService> logger,
+        INotificationPublisher? notifications = null)
     {
         ArgumentNullException.ThrowIfNull(checker);
         ArgumentNullException.ThrowIfNull(logger);
 
         _checker = checker;
         _logger = logger;
+        _notificationPublisher = notifications;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -44,6 +50,7 @@ public sealed class UpdateCheckerService : BackgroundService
                         "Update available: {LatestVersion} (current {CurrentVersion})",
                         status.LatestVersion,
                         status.CurrentVersion);
+                    await PublishUpdateAvailableAsync(_notificationPublisher, _logger, status, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -57,6 +64,36 @@ public sealed class UpdateCheckerService : BackgroundService
             }
 
             await DelayAsync(UpdateChecker.CheckInterval, stoppingToken);
+        }
+    }
+
+    /// <summary>
+    /// Upserts one feed entry per available update; the dedupe key keeps the
+    /// periodic pump from burying the feed under identical entries. Best-effort:
+    /// a broken feed never fails the check.
+    /// </summary>
+    internal static async Task PublishUpdateAvailableAsync(
+        INotificationPublisher? notifications,
+        ILogger logger,
+        UpdateStatus status,
+        CancellationToken ct)
+    {
+        if (notifications is null) return;
+        try
+        {
+            await notifications.PublishAsync(new NotificationDraft(
+                "update_available",
+                NotificationLevel.Info,
+                "Update available",
+                $"Version {status.LatestVersion} is available (current {status.CurrentVersion}).",
+                "update-checker",
+                Link: "/dashboard/settings",
+                TargetId: "update_available",
+                DedupeKey: "update_available"), ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not record the update-available notification.");
         }
     }
 

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using Eling.Backend.Apiker;
 using Eling.Core.Apiker;
+using Eling.Core.Notifications;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
 namespace Eling.Backend.Mcp.Tools;
@@ -13,12 +15,21 @@ public sealed class ApikerRunTool
     private readonly ApikerHttpExecutor _apikerExecutor;
     private readonly ApikerApprovalGate _apikerGate;
 
-    public ApikerRunTool(JsonApikerStore apikerStore, ApikerConfigStore apikerConfigStore, ApikerHttpExecutor executor)
+    public ApikerRunTool(
+        JsonApikerStore apikerStore,
+        ApikerConfigStore apikerConfigStore,
+        ApikerHttpExecutor executor,
+        INotificationPublisher? notifications = null,
+        ILogger<ApikerApprovalGate>? gateLogger = null)
     {
         _jsonApikerStore = apikerStore;
         _apikerConfigStore = apikerConfigStore;
         _apikerExecutor = executor;
-        _apikerGate = new ApikerApprovalGate(ApikerApprovalStore.For(apikerStore.StorageDirectory), ApikerAutoAllowStore.For(apikerStore.StorageDirectory));
+        _apikerGate = new ApikerApprovalGate(
+            ApikerApprovalStore.For(apikerStore.StorageDirectory),
+            ApikerAutoAllowStore.For(apikerStore.StorageDirectory),
+            notifications,
+            gateLogger);
     }
 
     [McpServerTool(Name = "apiker_run"), Description("Execute a named Apiker item and return the HTTP outcome. Supply only business inputs: optional body, query parameters, variables, or a saved preset. The stored request, its environment and its header values are applied internally and never returned. Methods other than GET, HEAD and OPTIONS need a reason and a person's approval in the dashboard.")]

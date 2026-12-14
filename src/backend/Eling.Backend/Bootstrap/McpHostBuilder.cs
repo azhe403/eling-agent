@@ -173,9 +173,17 @@ public static class McpHostBuilder
             services.AddSingleton<IToolApprovalStore>(_ => new ToolApprovalStore(
                 globalAgentDir,
                 TimeProvider.System));
+            services.TryAddSingleton(sp => new Eling.Core.Notifications.JsonNotificationStore(
+                Path.Combine(globalAgentDir, "notifications.json"),
+                TimeProvider.System,
+                sp.GetService<ILogger<Eling.Core.Notifications.JsonNotificationStore>>()));
+            services.TryAddSingleton<Eling.Core.Notifications.INotificationPublisher>(
+                sp => sp.GetRequiredService<Eling.Core.Notifications.JsonNotificationStore>());
             services.AddSingleton<IToolApprovalGate>(sp => new ToolApprovalGate(
                 sp.GetRequiredService<IToolApprovalStore>(),
-                TimeProvider.System));
+                TimeProvider.System,
+                notifications: sp.GetService<Eling.Core.Notifications.INotificationPublisher>(),
+                logger: sp.GetService<ILogger<ToolApprovalGate>>()));
             // The SQL write pipeline behind db_insert/db_update/db_delete, on
             // the same approval queue as Redis.
             services.TryAddSingleton<IGitConfigReader, GitConfigReader>();

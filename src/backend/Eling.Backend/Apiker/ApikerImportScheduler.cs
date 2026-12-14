@@ -1,4 +1,5 @@
 using Eling.Core.Apiker;
+using Eling.Core.Notifications;
 using Microsoft.Extensions.Hosting;
 
 namespace Eling.Backend.Apiker;
@@ -13,17 +14,20 @@ public sealed class ApikerImportScheduler : BackgroundService
     private readonly JsonApikerStore _jsonApikerStore;
     private readonly ApikerConfigStore _apikerConfigStore;
     private readonly ILogger<ApikerImportScheduler> _logger;
+    private readonly INotificationPublisher? _notificationPublisher;
     private readonly Dictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
     private readonly object _gateLock = new();
 
     public ApikerImportScheduler(
         JsonApikerStore apikerStore,
         ApikerConfigStore apikerConfigStore,
-        ILogger<ApikerImportScheduler> logger)
+        ILogger<ApikerImportScheduler> logger,
+        INotificationPublisher? notifications = null)
     {
         _jsonApikerStore = apikerStore;
         _apikerConfigStore = apikerConfigStore;
         _logger = logger;
+        _notificationPublisher = notifications;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -107,7 +111,8 @@ public sealed class ApikerImportScheduler : BackgroundService
             if (latest is null || !latest.ScheduleEnabled || latest.NextRunAt > DateTimeOffset.UtcNow) return;
 
             var policy = ApikerHostPolicy.FromConfig(_apikerConfigStore.GetConfig());
-            await ApikerImportService.RefreshAsync(latest, _jsonApikerStore, policy, _logger, ct: ct);
+            var result = await ApikerImportService.RefreshAsync(latest, _jsonApikerStore, policy, _logger, ct: ct);
+            await PublishRefreshOutcomeAsync(_notificationPublisher, _logger, latest, result, ct);
 
             // Run status is recorded by the service; only the next slot is ours.
             _jsonApikerStore.Update(current => current with
@@ -120,6 +125,46 @@ public sealed class ApikerImportScheduler : BackgroundService
         finally
         {
             gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// One error entry per failing spec (upserted, so a retrying source stays a
+    /// single entry) and a resolution when it recovers. Best-effort: a broken
+    /// feed never fails the refresh it reports on.
+    /// </summary>
+    internal static async Task PublishRefreshOutcomeAsync(
+        INotificationPublisher? notifications,
+        ILogger logger,
+        ApikerSpecSource spec,
+        ApikerRefreshResult result,
+        CancellationToken ct)
+    {
+        if (notifications is null) return;
+        var targetId = "apiker_refresh:" + spec.Id;
+        try
+        {
+            if (result.Spec is null)
+            {
+                await notifications.PublishAsync(new NotificationDraft(
+                    "apiker_refresh_failed",
+                    NotificationLevel.Error,
+                    "Apiker spec refresh failed",
+                    $"{spec.Title ?? spec.Id}: {result.Error ?? "unknown error"}",
+                    "apiker-scheduler",
+                    Link: "/dashboard/apiker",
+                    TargetId: targetId,
+                    DedupeKey: targetId), ct);
+            }
+            else
+            {
+                await notifications.ResolveAsync(
+                    targetId, "Recovered: the spec refreshed successfully.", ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not record the Apiker refresh outcome.");
         }
     }
 }

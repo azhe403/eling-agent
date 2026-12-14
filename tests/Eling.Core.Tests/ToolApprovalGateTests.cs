@@ -1,5 +1,6 @@
 using Eling.Core.Approval;
 using Eling.Core.Database;
+using Eling.Core.Notifications;
 
 namespace Eling.Core.Tests;
 
@@ -204,6 +205,70 @@ public sealed class ToolApprovalGateTests
         Assert.Equal(T0, filed.HeartbeatAt);
     }
 
+    [Fact]
+    public async Task Filed_Request_Publishes_Pending_Notification()
+    {
+        // Arrange - no grant; the request is filed and then denied.
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore();
+        store.Statuses.Enqueue(ToolApprovalStatus.Denied);
+        var publisher = new RecordingPublisher();
+        var gate = new ToolApprovalGate(store, time, notifications: publisher);
+
+        // Act
+        await gate.RequestAsync(Request(), CancellationToken.None);
+
+        // Assert - one pending entry, keyed so a re-file upserts instead of duplicating.
+        var draft = Assert.Single(publisher.Published);
+        Assert.Equal("approval_pending", draft.Kind);
+        Assert.Equal(NotificationLevel.Warning, draft.Level);
+        Assert.Equal("req-1", draft.TargetId);
+        Assert.Equal("approval_pending:req-1", draft.DedupeKey);
+        Assert.Equal("/dashboard/approvals", draft.Link);
+    }
+
+    [Fact]
+    public async Task Denied_Request_Resolves_Its_Notification()
+    {
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore();
+        store.Statuses.Enqueue(ToolApprovalStatus.Denied);
+        var publisher = new RecordingPublisher();
+        var gate = new ToolApprovalGate(store, time, notifications: publisher);
+
+        await gate.RequestAsync(Request(), CancellationToken.None);
+
+        Assert.Contains(publisher.Resolved, r => r.TargetId == "req-1" && r.Message.Contains("Denied"));
+    }
+
+    [Fact]
+    public async Task Approved_Request_Resolves_Its_Notification()
+    {
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore();
+        store.Statuses.Enqueue(ToolApprovalStatus.Approved);
+        var publisher = new RecordingPublisher();
+        var gate = new ToolApprovalGate(store, time, notifications: publisher);
+
+        await gate.RequestAsync(Request(), CancellationToken.None);
+
+        Assert.Contains(publisher.Resolved, r => r.TargetId == "req-1" && r.Message.Contains("Approved"));
+    }
+
+    [Fact]
+    public async Task Gate_StoreThrows_StillReturnsApproval()
+    {
+        // The feed is best-effort: a broken publisher must not fail the approval.
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore();
+        store.Statuses.Enqueue(ToolApprovalStatus.Approved);
+        var gate = new ToolApprovalGate(store, time, notifications: new ThrowingPublisher());
+
+        var outcome = await gate.RequestAsync(Request(), CancellationToken.None);
+
+        Assert.True(outcome.Approved);
+    }
+
     private static ToolApprovalRequest Request(
         DatabaseEnvironment environment = DatabaseEnvironment.Development) => new(
         Id: "req-1",
@@ -275,7 +340,7 @@ public sealed class ToolApprovalGateTests
 
         public void Heartbeat(string id) => Heartbeats.Add(id);
 
-        public bool Claim(string id)
+        public bool Claim(string id, string? requesterId = null)
         {
             Claimed.Add(id);
             return _current?.Status == ToolApprovalStatus.Approved;
@@ -358,5 +423,34 @@ public sealed class ToolApprovalGateTests
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
+    }
+
+    /// <summary>Records every feed call so the test can assert on the drafts.</summary>
+    private sealed class RecordingPublisher : INotificationPublisher
+    {
+        public List<NotificationDraft> Published { get; } = [];
+
+        public List<(string TargetId, string Message)> Resolved { get; } = [];
+
+        public Task PublishAsync(NotificationDraft draft, CancellationToken ct = default)
+        {
+            Published.Add(draft);
+            return Task.CompletedTask;
+        }
+
+        public Task ResolveAsync(string targetId, string message, CancellationToken ct = default)
+        {
+            Resolved.Add((targetId, message));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingPublisher : INotificationPublisher
+    {
+        public Task PublishAsync(NotificationDraft draft, CancellationToken ct = default) =>
+            throw new InvalidOperationException("store is down");
+
+        public Task ResolveAsync(string targetId, string message, CancellationToken ct = default) =>
+            throw new InvalidOperationException("store is down");
     }
 }

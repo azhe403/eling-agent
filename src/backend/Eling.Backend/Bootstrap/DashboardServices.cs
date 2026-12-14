@@ -182,7 +182,9 @@ public static class DashboardServices
             TimeProvider.System));
         services.AddSingleton<IToolApprovalGate>(sp => new ToolApprovalGate(
             sp.GetRequiredService<IToolApprovalStore>(),
-            TimeProvider.System));
+            TimeProvider.System,
+            notifications: sp.GetService<INotificationPublisher>(),
+            logger: sp.GetService<ILogger<ToolApprovalGate>>()));
 
         services.AddSingleton<IDatabaseReadCache>(sp => new JsonDatabaseReadCache(
             globalAgentDir,
