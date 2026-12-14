@@ -62,9 +62,10 @@ public sealed class DatabaseConnectionImporter
                     name,
                     candidate.Provider.Value,
                     candidate.ConnectionString,
-                    DatabaseEnvironment.ReadOnly,
+                    DatabaseEnvironment.Development,
                     allowAgentMutations: false,
-                    requireApprovalForMutations: true);
+                    requireApprovalForMutations: true,
+                    readOnly: true);
 
                 await _store.UpsertAsync(conn, ct);
                 existingNames.Add(name);

@@ -12,7 +12,7 @@ public sealed class DatabaseAdapterFactoryTests
             "pg",
             DatabaseProvider.PostgreSql,
             "Host=localhost;Database=orders;",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
 
         Assert.IsType<PostgreSqlDatabaseAdapter>(DatabaseAdapterFactory.CreateAdapter(connection));
     }

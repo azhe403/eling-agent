@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 
 using Eling.Core.Serialization;
@@ -180,13 +181,59 @@ public sealed class JsonDatabaseConnectionStore : IDatabaseConnectionStore, IDis
         try
         {
             var json = File.ReadAllText(_filePath);
-            return JsonSerializer.Deserialize<List<DatabaseConnection>>(json, JsonDefaults.Shared) ?? [];
+            return JsonSerializer.Deserialize<List<DatabaseConnection>>(MigrateLegacyReadOnly(json), JsonDefaults.Shared) ?? [];
         }
         catch (JsonException ex)
         {
             _logger?.LogWarning(ex, "Ignoring unreadable database registry at {Path}.", _filePath);
             return [];
         }
+    }
+
+    /// <summary>
+    /// The ordinal ReadOnly used to have as a fourth environment value.
+    /// Kept only for reading files written before it became a flag.
+    /// </summary>
+    private const int LegacyReadOnlyEnvironment = 3;
+
+    /// <summary>
+    /// ReadOnly is a flag on the connection now, not an environment. A stored
+    /// row that still names it is read as Development with the flag set: the
+    /// old value blocked every mutation, and the flag keeps doing that, while
+    /// the environment goes back to being the place the database lives.
+    /// </summary>
+    private static string MigrateLegacyReadOnly(string json)
+    {
+        if (json.IndexOf("readOnly", StringComparison.OrdinalIgnoreCase) < 0
+            && json.IndexOf("ReadOnly", StringComparison.Ordinal) < 0
+            && !json.Contains($": {LegacyReadOnlyEnvironment}"))
+        {
+            return json;
+        }
+
+        var rows = JsonNode.Parse(json)?.AsArray();
+        if (rows is null) return json;
+
+        var changed = false;
+        foreach (var row in rows)
+        {
+            if (row is not JsonObject obj) continue;
+            var environment = obj["environment"] ?? obj["Environment"];
+            var isLegacy = environment switch
+            {
+                JsonValue value when value.TryGetValue<int>(out var ordinal) => ordinal == LegacyReadOnlyEnvironment,
+                JsonValue value when value.TryGetValue<string>(out var name) =>
+                    string.Equals(name, "ReadOnly", StringComparison.OrdinalIgnoreCase),
+                _ => false
+            };
+            if (!isLegacy) continue;
+
+            obj["environment"] = (int)DatabaseEnvironment.Development;
+            obj["readOnly"] = true;
+            changed = true;
+        }
+
+        return changed ? rows.ToJsonString() : json;
     }
 
     private void SaveCore(List<DatabaseConnection> rows)

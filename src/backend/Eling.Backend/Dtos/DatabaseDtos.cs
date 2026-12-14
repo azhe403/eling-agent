@@ -17,7 +17,11 @@ public sealed record DatabaseConnectionView(
     bool AllowRedisSet = false,
     bool AllowRedisExpire = false,
     bool AllowRedisDelete = false,
-    string? Group = null);
+    string? Group = null,
+    bool ReadOnly = false,
+    bool AllowAgentInsert = false,
+    bool AllowAgentUpdate = false,
+    bool AllowAgentDelete = false);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -41,7 +45,11 @@ public sealed record CreateDatabaseConnectionRequest(
     bool AllowRedisExpire = false,
     bool AllowRedisDelete = false,
     ManualConnectionFields? Manual = null,
-    string? Group = null);
+    string? Group = null,
+    bool ReadOnly = false,
+    bool AllowAgentInsert = false,
+    bool AllowAgentUpdate = false,
+    bool AllowAgentDelete = false);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -53,16 +61,15 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? AllowRedisExpire = null,
     bool? AllowRedisDelete = null,
     ManualConnectionFields? Manual = null,
-    string? Group = null);
+    string? Group = null,
+    bool? ReadOnly = null,
+    bool? AllowAgentInsert = null,
+    bool? AllowAgentUpdate = null,
+    bool? AllowAgentDelete = null);
 
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,
     ManualConnectionFields? Manual = null);
-
-public sealed record DatabaseTestResponse(
-    bool Ok,
-    string Message,
-    long LatencyMs);
 
 public sealed record DatabaseQueryRequest(
     string Sql,

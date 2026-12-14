@@ -134,7 +134,7 @@ public sealed class DatabaseConnectionErrorTests : IAsyncLifetime
             "broken@local",
             DatabaseProvider.Sqlite,
             new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = notADatabase }.ToString(),
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection, CancellationToken.None);
 
         var tool = new DatabaseGetSchemaTool(_store, new DatabaseReadService(new JsonDatabaseReadCache(_root)), NullLogger<DatabaseGetSchemaTool>.Instance);
@@ -152,7 +152,7 @@ public sealed class DatabaseConnectionErrorTests : IAsyncLifetime
             "broken@local",
             DatabaseProvider.MySql,
             UnreadableConnectionString,
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection, CancellationToken.None);
 
         var tool = new DatabaseQueryTool(_store, new DatabaseReadService(new JsonDatabaseReadCache(_root)), logger: NullLogger<DatabaseQueryTool>.Instance);
@@ -171,7 +171,7 @@ public sealed class DatabaseConnectionErrorTests : IAsyncLifetime
             "test@local",
             DatabaseProvider.Sqlite,
             "Data Source=:memory:",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection, CancellationToken.None);
 
         var tool = new DatabaseQueryTool(_store, new DatabaseReadService(new JsonDatabaseReadCache(_root)), logger: NullLogger<DatabaseQueryTool>.Instance);
@@ -189,7 +189,7 @@ public sealed class DatabaseConnectionErrorTests : IAsyncLifetime
             "test@local",
             DatabaseProvider.Sqlite,
             "Data Source=:memory:",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection, CancellationToken.None);
 
         var tool = new DatabaseQueryTool(_store, new DatabaseReadService(new JsonDatabaseReadCache(_root)), logger: NullLogger<DatabaseQueryTool>.Instance);

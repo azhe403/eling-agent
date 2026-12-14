@@ -15,7 +15,13 @@ public sealed record DatabaseConnection(
     bool AllowRedisSet = false,
     bool AllowRedisExpire = false,
     bool AllowRedisDelete = false,
-    string? Group = null)
+    string? Group = null,
+    /// <summary>The database itself refuses writes; no mutation may run on it.</summary>
+    bool ReadOnly = false,
+    /// <summary>Each write tool is permitted separately; off by default.</summary>
+    bool AllowAgentInsert = false,
+    bool AllowAgentUpdate = false,
+    bool AllowAgentDelete = false)
 {
     public static DatabaseConnection Create(
         string name,
@@ -28,7 +34,11 @@ public sealed record DatabaseConnection(
         bool allowRedisExpire = false,
         bool allowRedisDelete = false,
         DateTimeOffset? createdAt = null,
-        string? group = null)
+        string? group = null,
+        bool readOnly = false,
+        bool allowAgentInsert = false,
+        bool allowAgentUpdate = false,
+        bool allowAgentDelete = false)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -65,7 +75,11 @@ public sealed record DatabaseConnection(
             allowRedisSet,
             allowRedisExpire,
             allowRedisDelete,
-            NormalizeGroup(group));
+            NormalizeGroup(group),
+            readOnly,
+            allowAgentInsert,
+            allowAgentUpdate,
+            allowAgentDelete);
     }
 
     /// <summary>

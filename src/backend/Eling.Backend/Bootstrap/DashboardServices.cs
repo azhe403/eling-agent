@@ -13,9 +13,11 @@ using Eling.Backend.Services;
 using Eling.Backend.Updates;
 using Eling.Core;
 using Eling.Core.Approval;
+using Eling.Core.Audit;
 using Eling.Core.Codebase;
 using Eling.Core.Database;
 using Eling.Core.Database.SqlFiles;
+using Eling.Core.Database.Writes;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
 using Eling.Core.Projects;
@@ -173,6 +175,17 @@ public static class DashboardServices
         services.AddSingleton<IDatabaseReadService>(sp => new DatabaseReadService(
             sp.GetRequiredService<IDatabaseReadCache>(),
             sp.GetRequiredService<ILogger<DatabaseReadService>>()));
+
+        // The SQL write pipeline (db_insert/db_update/db_delete), on the same
+        // approval queue as Redis; the dashboard host resolves it too because
+        // it serves the MCP endpoint.
+        services.TryAddSingleton<IAgentIdentity, GitAgentIdentity>();
+        services.AddSingleton(sp => new DatabaseWriteService(
+            sp.GetRequiredService<IDatabaseConnectionStore>(),
+            sp.GetRequiredService<IDatabaseReadService>(),
+            sp.GetRequiredService<IToolApprovalGate>(),
+            sp.GetRequiredService<IAuditLogger>(),
+            TimeProvider.System));
 
         services.AddSingleton<IRedisConnectionPool>(sp =>
             new RedisConnectionPool(logger: sp.GetService<ILogger<RedisConnectionPool>>()));

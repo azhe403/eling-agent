@@ -93,7 +93,11 @@ public static class DatabaseEndpoints
                     req.AllowRedisSet,
                     req.AllowRedisExpire,
                     req.AllowRedisDelete,
-                    group: req.Group);
+                    group: req.Group,
+                    readOnly: req.ReadOnly,
+                    allowAgentInsert: req.AllowAgentInsert,
+                    allowAgentUpdate: req.AllowAgentUpdate,
+                    allowAgentDelete: req.AllowAgentDelete);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -133,6 +137,10 @@ public static class DatabaseEndpoints
             var group = req.Group is null
                 ? existing.Group
                 : DatabaseConnection.NormalizeGroup(req.Group);
+            var readOnly = req.ReadOnly ?? existing.ReadOnly;
+            var allowAgentInsert = req.AllowAgentInsert ?? existing.AllowAgentInsert;
+            var allowAgentUpdate = req.AllowAgentUpdate ?? existing.AllowAgentUpdate;
+            var allowAgentDelete = req.AllowAgentDelete ?? existing.AllowAgentDelete;
 
             try
             {
@@ -147,7 +155,11 @@ public static class DatabaseEndpoints
                     AllowRedisSet = allowRedisSet,
                     AllowRedisExpire = allowRedisExpire,
                     AllowRedisDelete = allowRedisDelete,
-                    Group = group
+                    Group = group,
+                    ReadOnly = readOnly,
+                    AllowAgentInsert = allowAgentInsert,
+                    AllowAgentUpdate = allowAgentUpdate,
+                    AllowAgentDelete = allowAgentDelete
                 };
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
@@ -881,7 +893,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(RedisRequirement.NotSql(row, "mutations are not supported"));
             }
 
-            if (row.Environment == DatabaseEnvironment.ReadOnly)
+            if (row.ReadOnly)
             {
                 await auditLogger.RecordAsync(new AuditEvent
                 {
@@ -1035,7 +1047,11 @@ public static class DatabaseEndpoints
         c.AllowRedisSet,
         c.AllowRedisExpire,
         c.AllowRedisDelete,
-        c.Group);
+        c.Group,
+        c.ReadOnly,
+        c.AllowAgentInsert,
+        c.AllowAgentUpdate,
+        c.AllowAgentDelete);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

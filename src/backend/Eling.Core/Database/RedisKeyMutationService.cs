@@ -517,7 +517,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
 
     /// <summary>
     /// The connection-level refusals, in the order a caller can act on them:
-    /// wrong provider, read-only environment, this operation's flag. Null when
+    /// wrong provider, read-only database, this operation's flag. Null when
     /// the connection may mutate. Run twice - on the request's snapshot and
     /// again after approval - so it stays a pure function of the row.
     /// </summary>
@@ -525,7 +525,7 @@ public sealed class RedisKeyMutationService : IRedisKeyMutationService
     {
         if (connection.Provider != DatabaseProvider.Redis)
             return RedisRequirement.NotRedis(connection, "key mutation");
-        if (connection.Environment == DatabaseEnvironment.ReadOnly)
+        if (connection.ReadOnly)
             return "mutations are not allowed on a read-only connection";
         if (!allowed)
         {

@@ -85,7 +85,7 @@ public sealed class DatabaseConnectionSortEndpointTests : IAsyncLifetime
             name,
             provider,
             "Server=localhost;Database=db;Uid=root;Pwd=pw",
-            DatabaseEnvironment.ReadOnly,
+            DatabaseEnvironment.Production,
             createdAt: createdAt);
         await _store.UpsertAsync(connection);
         return connection.Id;

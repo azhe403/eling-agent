@@ -24,7 +24,7 @@ public sealed class DatabaseReadServiceParameterCacheTests : IDisposable
             "broken@local",
             DatabaseProvider.MySql,
             "Server=127.0.0.1;Port=1;Database=broken;User Id=u;Password=p;ConnectionTimeout=1",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
 
     [Fact]
     public async Task QueryAsync_ParametersInCacheKey_ServeTheMatchingSnapshot()

@@ -26,7 +26,7 @@ public sealed class SqliteColumnLengthTests : IDisposable
             "col-len",
             DatabaseProvider.Sqlite,
             $"Data Source={_dbPath}",
-            DatabaseEnvironment.ReadOnly));
+            DatabaseEnvironment.Development));
 
     private static async Task ExecuteAsync(SqliteDatabaseAdapter adapter, string sql) =>
         await adapter.ExecuteAsync(sql);

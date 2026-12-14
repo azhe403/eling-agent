@@ -89,7 +89,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders@10.0.0.5",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -131,7 +131,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "database": "orders" }
@@ -148,7 +148,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "10.0.0.5",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -183,7 +183,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "manual@local",
               "provider": "Sqlite",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }
@@ -202,7 +202,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders@10.0.0.5",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -221,7 +221,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
         var res = await _client.PutAsync($"/api/databases/{id}", Json("""
             {
               "name": "orders@10.0.0.5",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "manual": { "host": "10.0.0.5", "port": 3307, "database": "orders" }
             }
             """));
@@ -242,7 +242,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders@10.0.0.5",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -261,7 +261,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
         var res = await _client.PutAsync($"/api/databases/{id}", Json("""
             {
               "name": "10.0.0.5",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "manual": { "host": "10.0.0.5", "port": 3306 }
             }
             """));
@@ -282,7 +282,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "manual@local",
               "provider": "Sqlite",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }
@@ -306,7 +306,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "manual@local",
               "provider": "Sqlite",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }
@@ -344,7 +344,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "manual@local",
               "provider": "Sqlite",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }
@@ -371,7 +371,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "manual@local",
               "provider": "Sqlite",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }
@@ -394,7 +394,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders@10.0.0.5",
               "provider": "MySql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -425,7 +425,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "orders@10.0.0.5",
               "provider": "PostgreSql",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "manual": {
@@ -455,7 +455,7 @@ public sealed class DatabaseManualConnectionTests : IAsyncLifetime
             {
               "name": "x",
               "provider": "NotAProvider",
-              "environment": "ReadOnly",
+              "environment": "Development",
               "allowAgentMutations": false,
               "requireApprovalForMutations": true,
               "connectionString": "Host=h;Database=d;"

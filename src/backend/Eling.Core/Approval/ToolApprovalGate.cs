@@ -45,7 +45,7 @@ public sealed class ToolApprovalGate : IToolApprovalGate
         // environment changes, so one made while it was Development would
         // otherwise auto-allow a production mutation; Production always asks
         // a person.
-        if (request.Environment != DatabaseEnvironment.Production)
+        if (request.AllowAuto && request.Environment != DatabaseEnvironment.Production)
         {
             var grant = _toolApprovalStore.GrantFor(request.ConnectionId);
             if (grant is not null && grant.Covers(request.Operation, now))

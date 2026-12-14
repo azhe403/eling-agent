@@ -82,7 +82,7 @@ public sealed class DatabaseConnectionGroupTests : IAsyncLifetime
         {
           "name": "manual@local",
           "provider": "Sqlite",
-          "environment": "ReadOnly",
+          "environment": "Development",
           "allowAgentMutations": false,
           "requireApprovalForMutations": true,
           "manual": { "filePath": "{{_sqliteFile.Replace("\\", "\\\\")}}" }{{(group is null ? "" : $",\n  \"group\": \"{group}\"")}}
@@ -121,7 +121,7 @@ public sealed class DatabaseConnectionGroupTests : IAsyncLifetime
         var id = await CreateAsync("work");
 
         var stored = await UpdateAsync(id, """
-            { "name": "manual@local", "environment": "ReadOnly", "group": "personal" }
+            { "name": "manual@local", "environment": "Development", "group": "personal" }
             """);
 
         Assert.Equal("personal", stored.Group);
@@ -133,7 +133,7 @@ public sealed class DatabaseConnectionGroupTests : IAsyncLifetime
         var id = await CreateAsync("work");
 
         var stored = await UpdateAsync(id, """
-            { "name": "manual@local", "environment": "ReadOnly", "group": "  " }
+            { "name": "manual@local", "environment": "Development", "group": "  " }
             """);
 
         Assert.Null(stored.Group);
@@ -145,7 +145,7 @@ public sealed class DatabaseConnectionGroupTests : IAsyncLifetime
         var id = await CreateAsync("work");
 
         var stored = await UpdateAsync(id, """
-            { "name": "renamed", "environment": "ReadOnly" }
+            { "name": "renamed", "environment": "Development" }
             """);
 
         Assert.Equal("work", stored.Group);

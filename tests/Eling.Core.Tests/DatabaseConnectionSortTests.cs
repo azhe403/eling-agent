@@ -28,7 +28,7 @@ public sealed class DatabaseConnectionSortTests
             name,
             provider,
             "Server=localhost;Database=db;Uid=root;Pwd=pw",
-            DatabaseEnvironment.ReadOnly,
+            DatabaseEnvironment.Production,
             false,
             true,
             createdAt ?? DefaultCreated,

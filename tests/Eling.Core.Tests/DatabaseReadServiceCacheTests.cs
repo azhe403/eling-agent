@@ -29,7 +29,7 @@ public sealed class DatabaseReadServiceCacheTests : IDisposable
             "broken@local",
             DatabaseProvider.MySql,
             "Server=127.0.0.1;Port=1;Database=broken;User Id=u;Password=p;ConnectionTimeout=1",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
 
     private static DatabaseSchemaInfo Schema(params string[] tables)
         => new([.. tables.Select(t => new TableSchema(t, "table", [], [], []))]);
@@ -67,7 +67,7 @@ public sealed class DatabaseReadServiceCacheTests : IDisposable
             "healthy@local",
             DatabaseProvider.Sqlite,
             $"Data Source={db}",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
     }
 
     [Fact]

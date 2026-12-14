@@ -1,11 +1,13 @@
 using Eling.Backend.Approval;
 using Eling.Backend.Database;
+using Eling.Backend.Identity;
 using Eling.Backend.Mcp;
 using Eling.Backend.Services;
 using Eling.Core;
 using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Writes;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
 using Eling.Core.Projects;
@@ -173,6 +175,16 @@ public static class McpHostBuilder
                 TimeProvider.System));
             services.AddSingleton<IToolApprovalGate>(sp => new ToolApprovalGate(
                 sp.GetRequiredService<IToolApprovalStore>(),
+                TimeProvider.System));
+            // The SQL write pipeline behind db_insert/db_update/db_delete, on
+            // the same approval queue as Redis.
+            services.TryAddSingleton<IGitConfigReader, GitConfigReader>();
+            services.TryAddSingleton<IAgentIdentity, GitAgentIdentity>();
+            services.AddSingleton(sp => new DatabaseWriteService(
+                sp.GetRequiredService<IDatabaseConnectionStore>(),
+                sp.GetRequiredService<IDatabaseReadService>(),
+                sp.GetRequiredService<IToolApprovalGate>(),
+                sp.GetRequiredService<IAuditLogger>(),
                 TimeProvider.System));
 
             services.AddSingleton(shared.Registry);

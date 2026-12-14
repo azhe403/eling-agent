@@ -25,4 +25,10 @@ public sealed record ToolApprovalRequest(
     DateTimeOffset CreatedAt,
     DateTimeOffset HeartbeatAt,
     DateTimeOffset? DecidedAt,
-    string? Approval);
+    string? Approval,
+    // Who filed the request, so only that process can claim it. Optional so a
+    // queue written before the field existed still deserializes and is usable.
+    string? RequesterId = null,
+    // False for an operation that may never be covered by a standing grant
+    // (a delete): the gate asks a person even when a grant names it.
+    bool AllowAuto = true);

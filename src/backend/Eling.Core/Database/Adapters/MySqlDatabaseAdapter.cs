@@ -123,6 +123,32 @@ public sealed class MySqlDatabaseAdapter : IDatabaseAdapter
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<BoundedExecuteResult> ExecuteBoundedAsync(string sql, int maxAffectedRows, CancellationToken ct = default)
+    {
+        await using var conn = new MySqlConnection(ConnectionString);
+        try { await conn.OpenAsync(ct); } catch (Exception ex) { throw new DatabaseUnavailableException(Categorize(ex), ex); }
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = (MySqlTransaction)tx;
+        cmd.CommandText = sql;
+        cmd.CommandTimeout = 30;
+        var affected = await cmd.ExecuteNonQueryAsync(ct);
+        if (affected > maxAffectedRows)
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            return BoundedExecuteResult.RolledBack(affected);
+        }
+        try
+        {
+            await tx.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            throw new DatabaseCommitUnknownException(ex);
+        }
+        return BoundedExecuteResult.CommittedRows(affected);
+    }
+
     public async Task<IReadOnlyList<string>> ListDatabasesAsync(CancellationToken ct = default)
     {
         await using var conn = new MySqlConnection(ConnectionString);

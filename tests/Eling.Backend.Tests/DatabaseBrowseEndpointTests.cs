@@ -108,7 +108,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
         }
 
         var connection = DatabaseConnection.Create(
-            name, DatabaseProvider.Sqlite, $"Data Source={db}", DatabaseEnvironment.ReadOnly);
+            name, DatabaseProvider.Sqlite, $"Data Source={db}", DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
         return connection.Id;
     }
@@ -132,7 +132,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
         }
 
         var connection = DatabaseConnection.Create(
-            name, DatabaseProvider.Sqlite, $"Data Source={db}", DatabaseEnvironment.ReadOnly);
+            name, DatabaseProvider.Sqlite, $"Data Source={db}", DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
         return connection.Id;
     }
@@ -349,7 +349,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
             "broken@test-cache-only",
             DatabaseProvider.MySql,
             "Server=127.0.0.1;Port=1;Database=broken;User Id=u;Password=p;ConnectionTimeout=1",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
 
         // No schema primed: the validation path degrades to quoting-only,
@@ -407,7 +407,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
     public async Task Browse_RedisConnection_Answers400()
     {
         var connection = DatabaseConnection.Create(
-            "redis@test", DatabaseProvider.Redis, "localhost:6379", DatabaseEnvironment.ReadOnly);
+            "redis@test", DatabaseProvider.Redis, "localhost:6379", DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
 
         var response = await PostBrowse(connection.Id, new { table = "mst_test" });
@@ -422,7 +422,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
             "broken@test",
             DatabaseProvider.MySql,
             "Server=127.0.0.1;Port=1;Database=broken;User Id=u;Password=p;ConnectionTimeout=1",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
 
         var cache = new JsonDatabaseReadCache(_root, NullLogger<JsonDatabaseReadCache>.Instance);
@@ -480,7 +480,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
             "broken@test-502",
             DatabaseProvider.MySql,
             "Server=127.0.0.1;Port=1;Database=broken;User Id=u;Password=p;ConnectionTimeout=1",
-            DatabaseEnvironment.ReadOnly);
+            DatabaseEnvironment.Development);
         await _store.UpsertAsync(connection);
 
         var cache = new JsonDatabaseReadCache(_root, NullLogger<JsonDatabaseReadCache>.Instance);

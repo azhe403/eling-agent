@@ -145,7 +145,7 @@ public sealed class DatabaseDetectImportTests : IDisposable
 
         // Assert
         var registered = Assert.Single(await store.ListAsync());
-        Assert.Equal(DatabaseEnvironment.ReadOnly, registered.Environment);
+        Assert.True(registered.ReadOnly);
         Assert.False(registered.AllowAgentMutations);
         Assert.True(registered.RequireApprovalForMutations);
     }

@@ -1,6 +1,7 @@
 using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Writes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -188,11 +189,23 @@ public static class ToolApprovalEndpoints
 
         foreach (var operation in named)
         {
+            if (operation == DatabaseWriteService.DeleteOperation)
+            {
+                return "a delete is never auto-allowed; approve it once when it asks.";
+            }
+            if (connection.ReadOnly
+                && operation is DatabaseWriteService.InsertOperation or DatabaseWriteService.UpdateOperation)
+            {
+                return $"connection '{connection.Name}' is read-only; no grant can allow writes on it.";
+            }
+
             bool? permitted = operation switch
             {
                 RedisApprovalOperations.Set => connection.AllowRedisSet,
                 RedisApprovalOperations.Expire => connection.AllowRedisExpire,
                 RedisApprovalOperations.Delete => connection.AllowRedisDelete,
+                DatabaseWriteService.InsertOperation => connection.AllowAgentInsert,
+                DatabaseWriteService.UpdateOperation => connection.AllowAgentUpdate,
                 _ => null,
             };
 
