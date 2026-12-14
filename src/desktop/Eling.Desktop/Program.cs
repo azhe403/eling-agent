@@ -52,16 +52,23 @@ sealed class Program
         services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
 
         services.AddSingleton<BackendSupervisor>();
+        services.AddSingleton<ILocalBackend>(sp => sp.GetRequiredService<BackendSupervisor>());
         services.AddSingleton<ElingApiClient>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<DesktopSettingsStore>();
+        services.AddSingleton<InstancesViewModel>();
         services.AddTransient<ChatViewModel>();
         services.AddTransient<FoldersViewModel>();
         services.AddTransient<CodebaseFileViewModel>();
         services.AddTransient<CodebaseViewModel>();
         services.AddTransient<ApprovalsViewModel>();
         services.AddTransient<ToolsViewModel>();
-        services.AddTransient<SettingsViewModel>();
+        // The container cannot resolve the bare Func<ElingApiClient?> parameter, so the page view model is built by hand. Task 7 swaps the root client for the active instance's.
+        services.AddSingleton<SettingsViewModel>(sp => new SettingsViewModel(
+            () => sp.GetRequiredService<ElingApiClient>(),
+            sp.GetRequiredService<InstancesViewModel>(),
+            sp.GetRequiredService<DesktopSettingsStore>(),
+            sp.GetRequiredService<ILogger<SettingsViewModel>>()));
         services.AddTransient<MainWindow>();
     }
 

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="870" d:DesignHeight="700"
@@ -12,17 +13,66 @@
 
             <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Backend" FontSize="14" FontWeight="Bold"/>
-                    <TextBlock Text="Empty = auto-detect local backend." FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
-                    <TextBlock Text="Backend URL" FontSize="12" Foreground="#9ca3af"/>
-                    <TextBox Text="{Binding BackendUrl}" PlaceholderText="e.g. http://192.168.1.10:4417"/>
+                    <TextBlock Text="Instances" FontSize="14" FontWeight="Bold"/>
+                    <TextBlock Text="Eling backends this app can talk to. The active instance drives every page; This PC is the backend on this machine."
+                               FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
+
+                    <ListBox ItemsSource="{Binding Instances.Items}"
+                             SelectedItem="{Binding SelectedInstance, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0" Padding="0" MaxHeight="220">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="models:InstanceRowViewModel">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="0,2">
+                                    <Ellipse Grid.Column="0" Width="8" Height="8" Fill="{Binding StatusColor}"
+                                             VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding AddressDisplay}" FontSize="10" Foreground="#6b7280"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="2" Background="#1f3a26" CornerRadius="6" Padding="6,1"
+                                            VerticalAlignment="Center" Margin="0,0,6,0" IsVisible="{Binding IsActive}">
+                                        <TextBlock Text="active" FontSize="9" Foreground="#4ade80"/>
+                                    </Border>
+                                    <Button Grid.Column="3" Content="Test" Padding="8,3" Margin="0,0,6,0" FontSize="10"
+                                            Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).TestInstanceCommand}"
+                                            CommandParameter="{Binding}"/>
+                                    <Button Grid.Column="4" Content="Remove" Padding="8,3" FontSize="10"
+                                            Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RemoveInstanceCommand}"
+                                            CommandParameter="{Binding}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <TextBlock Text="Rename selected" FontSize="12" Foreground="#9ca3af"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox Text="{Binding Instances.RenameText}" PlaceholderText="New name" Width="240"/>
+                        <Button Content="Rename" Command="{Binding RenameInstanceCommand}" Padding="10,5"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Instances.RenameError}" FontSize="11" Foreground="#ef4444"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding Instances.RenameError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+
+                    <Button Content="+ Add instance" Command="{Binding ToggleAddFormCommand}"
+                            HorizontalAlignment="Left" Padding="10,5"/>
+                    <StackPanel Spacing="6" IsVisible="{Binding Instances.IsAddFormOpen}">
+                        <TextBlock Text="Name" FontSize="12" Foreground="#9ca3af"/>
+                        <TextBox Text="{Binding Instances.NewInstanceName}" PlaceholderText="e.g. Office PC"/>
+                        <TextBlock Text="Address" FontSize="12" Foreground="#9ca3af"/>
+                        <TextBox Text="{Binding Instances.NewInstanceAddress}" PlaceholderText="e.g. http://192.168.1.10:4417"/>
+                        <TextBlock Text="{Binding Instances.AddError}" FontSize="11" Foreground="#ef4444"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <Button Content="Add" Command="{Binding AddInstanceCommand}" Classes="primary"
+                                HorizontalAlignment="Left" Padding="10,5"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
             <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Provider" FontSize="14" FontWeight="Bold"/>
-                    <TextBlock Text="Stored on the backend." FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
+                    <TextBlock Text="Stored on the active instance." FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
                     <TextBlock Text="Provider base URL" FontSize="12" Foreground="#9ca3af"/>
                     <TextBox Text="{Binding ProviderBaseUrl}" PlaceholderText="e.g. http://127.0.0.1:11434/v1"/>
                     <TextBlock Text="API key (never shown again)" FontSize="12" Foreground="#9ca3af"/>

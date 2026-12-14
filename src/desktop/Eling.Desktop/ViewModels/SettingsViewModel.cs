@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging;
 using ReactiveUI;
@@ -10,11 +11,10 @@ namespace Eling.Desktop.ViewModels;
 
 public class SettingsViewModel : ViewModelBase
 {
-    private readonly ElingApiClient _apiClient;
+    private readonly Func<ElingApiClient?> _activeApi;
     private readonly DesktopSettingsStore _settings;
     private readonly ILogger<SettingsViewModel> _logger;
 
-    private string _backendUrl = "";
     private string _providerBaseUrl = "";
     private string _apiKey = "";
     private string _selectedModel = "";
@@ -25,8 +25,8 @@ public class SettingsViewModel : ViewModelBase
     private bool _logFormatMessageIsError;
     private bool _isLogFormatBusy;
     private bool _closeToTray;
+    private InstanceRowViewModel? _selectedInstance;
 
-    public string BackendUrl { get => _backendUrl; set => this.RaiseAndSetIfChanged(ref _backendUrl, value); }
     public string ProviderBaseUrl { get => _providerBaseUrl; set => this.RaiseAndSetIfChanged(ref _providerBaseUrl, value); }
     public string ApiKey { get => _apiKey; set => this.RaiseAndSetIfChanged(ref _apiKey, value); }
     public string SelectedModel { get => _selectedModel; set => this.RaiseAndSetIfChanged(ref _selectedModel, value); }
@@ -109,18 +109,34 @@ public class SettingsViewModel : ViewModelBase
 
     public ObservableCollection<string> Models { get; } = [];
 
+    public InstancesViewModel Instances { get; }
+
+    /// <summary>The row the rename box and the test button act on.</summary>
+    public InstanceRowViewModel? SelectedInstance
+    {
+        get => _selectedInstance;
+        set => this.RaiseAndSetIfChanged(ref _selectedInstance, value);
+    }
+
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> FetchModelsCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> TestCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetLogFormatCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ToggleAddFormCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddInstanceCommand { get; }
+    public ReactiveCommand<InstanceRowViewModel?, System.Reactive.Unit> RemoveInstanceCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RenameInstanceCommand { get; }
+    public ReactiveCommand<InstanceRowViewModel?, System.Reactive.Unit> TestInstanceCommand { get; }
 
     public SettingsViewModel(
-        ElingApiClient apiClient,
+        Func<ElingApiClient?> activeApi,
+        InstancesViewModel instances,
         DesktopSettingsStore settings,
         ILogger<SettingsViewModel> logger)
     {
-        _apiClient = apiClient;
+        _activeApi = activeApi;
+        Instances = instances;
         _settings = settings;
         _logger = logger;
 
@@ -129,17 +145,31 @@ public class SettingsViewModel : ViewModelBase
         TestCommand = ReactiveCommand.CreateFromTask(() => TestAsync());
         SaveCommand = ReactiveCommand.CreateFromTask(() => SaveAsync());
         SetLogFormatCommand = ReactiveCommand.CreateFromTask<string>(SetLogFormatAsync);
+        ToggleAddFormCommand = ReactiveCommand.Create(() =>
+        {
+            Instances.IsAddFormOpen = !Instances.IsAddFormOpen;
+        });
+        AddInstanceCommand = ReactiveCommand.Create(AddInstance);
+        RemoveInstanceCommand = ReactiveCommand.Create<InstanceRowViewModel?>(RemoveInstance);
+        RenameInstanceCommand = ReactiveCommand.Create(RenameInstance);
+        TestInstanceCommand = ReactiveCommand.CreateFromTask<InstanceRowViewModel?>(TestInstanceAsync);
     }
 
     public async Task LoadAsync()
     {
         try
         {
-            BackendUrl = _settings.GetBackendUrl() ?? "";
             // Backing field, not the property: loading must not write the value back.
             _closeToTray = _settings.GetCloseToTray();
             this.RaisePropertyChanged(nameof(CloseToTray));
-            var provider = await _apiClient.GetProviderAsync();
+            var api = _activeApi();
+            if (api is null)
+            {
+                StatusText = "No active instance.";
+                return;
+            }
+
+            var provider = await api.GetProviderAsync();
             if (provider != null)
             {
                 ProviderBaseUrl = provider.BaseUrl ?? "";
@@ -157,7 +187,7 @@ public class SettingsViewModel : ViewModelBase
                 }
             }
 
-            var logConfig = await _apiClient.GetLogConfigAsync();
+            var logConfig = await api.GetLogConfigAsync();
             if (logConfig?.Format is { Length: > 0 } format)
             {
                 LogFormat = NormalizeFormat(format);
@@ -170,13 +200,82 @@ public class SettingsViewModel : ViewModelBase
         }
     }
 
-    private async Task FetchModelsAsync()
+    private void AddInstance()
     {
-        _logger.LogInformation("Settings fetch models");
+        var error = Instances.AddInstance(Instances.NewInstanceName, Instances.NewInstanceAddress);
+        if (error is not null)
+        {
+            return;
+        }
+
+        Instances.NewInstanceName = "";
+        Instances.NewInstanceAddress = "";
+        Instances.IsAddFormOpen = false;
+    }
+
+    private void RemoveInstance(InstanceRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        var error = Instances.RemoveInstance(row);
+        if (error is not null)
+        {
+            StatusText = error;
+            return;
+        }
+
+        if (ReferenceEquals(SelectedInstance, row))
+        {
+            SelectedInstance = null;
+        }
+    }
+
+    private void RenameInstance()
+    {
+        if (SelectedInstance is not { } row)
+        {
+            return;
+        }
+
+        Instances.RenameInstance(row, Instances.RenameText);
+    }
+
+    private async Task TestInstanceAsync(InstanceRowViewModel? row)
+    {
+        if (row is null)
+        {
+            return;
+        }
+
         IsBusy = true;
         try
         {
-            var models = await _apiClient.FetchModelsAsync();
+            var verdict = await Instances.TestInstanceAsync(row);
+            StatusText = $"{row.Name}: {verdict}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task FetchModelsAsync()
+    {
+        _logger.LogInformation("Settings fetch models");
+        var api = _activeApi();
+        if (api is null)
+        {
+            StatusText = "No active instance.";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var models = await api.FetchModelsAsync();
             Models.Clear();
             foreach (var model in models)
             {
@@ -204,10 +303,17 @@ public class SettingsViewModel : ViewModelBase
     private async Task TestAsync()
     {
         _logger.LogInformation("Settings test provider");
+        var api = _activeApi();
+        if (api is null)
+        {
+            StatusText = "No active instance.";
+            return;
+        }
+
         IsBusy = true;
         try
         {
-            var result = await _apiClient.TestProviderAsync();
+            var result = await api.TestProviderAsync();
             StatusText = result?.Ok == true ? $"OK: {result.Message}" : $"Failed: {result?.Message ?? "No response from backend"}";
         }
         catch (Exception ex)
@@ -234,13 +340,21 @@ public class SettingsViewModel : ViewModelBase
         var next = NormalizeFormat(format);
         if (next == LogFormat || IsLogFormatBusy) return;
 
+        var api = _activeApi();
+        if (api is null)
+        {
+            LogFormatMessageIsError = true;
+            LogFormatMessage = "No active instance.";
+            return;
+        }
+
         var previous = LogFormat;
         LogFormat = next;
         IsLogFormatBusy = true;
         LogFormatMessage = "";
         try
         {
-            var updated = await _apiClient.UpdateLogConfigAsync(next);
+            var updated = await api.UpdateLogConfigAsync(next);
             if (updated is null)
             {
                 LogFormat = previous;
@@ -268,13 +382,19 @@ public class SettingsViewModel : ViewModelBase
 
     private async Task SaveAsync()
     {
-        _logger.LogInformation("Settings save backendUrlSet={BackendSet} providerSet={ProviderSet} keyProvided={KeyProvided}",
-            !string.IsNullOrWhiteSpace(BackendUrl), !string.IsNullOrWhiteSpace(ProviderBaseUrl), !string.IsNullOrEmpty(ApiKey));
+        _logger.LogInformation("Settings save providerSet={ProviderSet} keyProvided={KeyProvided}",
+            !string.IsNullOrWhiteSpace(ProviderBaseUrl), !string.IsNullOrEmpty(ApiKey));
+        var api = _activeApi();
+        if (api is null)
+        {
+            StatusText = "No active instance.";
+            return;
+        }
+
         IsBusy = true;
         try
         {
-            _settings.SetBackendUrl(string.IsNullOrWhiteSpace(BackendUrl) ? null : BackendUrl.Trim());
-            var saved = await _apiClient.UpdateProviderAsync(
+            var saved = await api.UpdateProviderAsync(
                 string.IsNullOrWhiteSpace(ProviderBaseUrl) ? null : ProviderBaseUrl.Trim(),
                 string.IsNullOrWhiteSpace(SelectedModel) ? null : SelectedModel.Trim(),
                 string.IsNullOrEmpty(ApiKey) ? null : ApiKey);
