@@ -283,11 +283,74 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
-    public void Catalog_ContainsTheFourNewTools()
+    public async Task Wait_FinishedJob_ReturnsAtOnceWithTail()
+    {
+        var record = NewRecord("waited", DateTimeOffset.UtcNow.AddMinutes(-5));
+        File.WriteAllLines(record.LogPath, ["done line"]);
+        _jobStore.Add(record);
+
+        var result = Parse(await _tools.WaitAsync("waited", timeoutMs: 1_000));
+
+        Assert.False(result.GetProperty("timedOut").GetBoolean());
+        Assert.Equal("Stopped", result.GetProperty("status").GetString());
+        Assert.Equal(["done line"], result.GetProperty("lines").EnumerateArray().Select(line => line.GetString()));
+    }
+
+    [Fact]
+    public async Task Wait_RunningJob_ReturnsWhenItFinishes()
+    {
+        var record = NewRecord("slow", DateTimeOffset.UtcNow.AddMinutes(-5)) with
+        {
+            Pid = Environment.ProcessId,
+            ProcessStartTicks = ShellProcessProbe.ReadStartTicks(Environment.ProcessId),
+            Status = ShellJobStatus.Running,
+            FinishedAt = null
+        };
+        _jobStore.Add(record);
+        _probe.States[record.Pid] = ShellProcessState.Live;
+
+        var waiting = _tools.WaitAsync("slow", timeoutMs: 30_000);
+        await Task.Delay(400);
+        _jobStore.Update("slow", current => current with { Status = ShellJobStatus.Stopped, FinishedAt = DateTimeOffset.UtcNow });
+
+        var result = Parse(await waiting);
+        Assert.False(result.GetProperty("timedOut").GetBoolean());
+        Assert.Equal("Stopped", result.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Wait_TimesOut_LeavesTheJobRunning()
+    {
+        var record = NewRecord("longer", DateTimeOffset.UtcNow.AddMinutes(-5)) with
+        {
+            Pid = Environment.ProcessId,
+            ProcessStartTicks = ShellProcessProbe.ReadStartTicks(Environment.ProcessId),
+            Status = ShellJobStatus.Running,
+            FinishedAt = null
+        };
+        _jobStore.Add(record);
+        _probe.States[record.Pid] = ShellProcessState.Live;
+
+        var result = Parse(await _tools.WaitAsync("longer", timeoutMs: 1_000));
+
+        Assert.True(result.GetProperty("timedOut").GetBoolean());
+        Assert.Equal("Running", result.GetProperty("status").GetString());
+        Assert.Equal(ShellJobStatus.Running, _jobStore.Get("longer")!.Status);
+    }
+
+    [Fact]
+    public async Task Wait_UnknownJob_ReturnsNotFound()
+    {
+        Assert.Equal("not_found", Code(await _tools.WaitAsync("missing")));
+    }
+
+    [Fact]
+    public void Catalog_ContainsTheShellJobTools()
     {
         Assert.True(ToolCatalog.Exists("shell_job_start"));
         Assert.True(ToolCatalog.Exists("shell_job_list"));
         Assert.True(ToolCatalog.Exists("shell_job_log"));
+        Assert.True(ToolCatalog.Exists("shell_job_wait"));
         Assert.True(ToolCatalog.Exists("shell_job_stop"));
     }
 

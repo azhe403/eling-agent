@@ -116,6 +116,78 @@ public sealed class ShellJobTools
         }
     }
 
+    [McpServerTool(Name = "shell_job_wait"), Description("Wait for a shell job to finish, like commit_wait: it blocks until the job leaves Running or timeoutMs runs out, then returns the final status, exit code and log tail. A timeout is reported as timedOut=true and leaves the job running. The registry is polled, so a dead process is reconciled from its exit file. tail is the maximum number of lines, default 200 (clamped to 1-2000).")]
+    public async Task<string> WaitAsync(
+        [Description("Job id returned by shell_job_start.")] string jobId,
+        [Description("How long to wait in milliseconds, clamped to [1000, 600000]. Omit to use the configured shell timeout.")] int? timeoutMs = null,
+        [Description("Maximum number of log lines to return.")] int? tail = null,
+        CancellationToken cancellationToken = default)
+    {
+        var configured = (int)Math.Clamp((long)_shellConfig.GetConfig().DefaultTimeoutSeconds * 1_000, 1_000, 600_000);
+        var limit = Math.Clamp(timeoutMs ?? configured, 1_000, 600_000);
+        var started = DateTimeOffset.UtcNow;
+
+        ShellJobRecord? record;
+        try
+        {
+            record = _shellStore.Get(jobId) ?? throw new KeyNotFoundException($"Unknown job {jobId}.");
+        }
+        catch (KeyNotFoundException ex)
+        {
+            _shellLogger?.LogDebug(ex, "shell_job_wait asked for an unknown job {JobId}", jobId);
+            return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
+        }
+
+        var interval = 250;
+        while (record.Status == ShellJobStatus.Running
+            && (DateTimeOffset.UtcNow - started).TotalMilliseconds < limit)
+        {
+            await Task.Delay(interval, cancellationToken);
+            interval = Math.Min(interval * 2, 2_000);
+            try
+            {
+                record = _shellStore.Get(jobId) ?? throw new KeyNotFoundException($"Unknown job {jobId}.");
+            }
+            catch (KeyNotFoundException ex)
+            {
+                _shellLogger?.LogDebug(ex, "shell_job_wait lost job {JobId} while waiting", jobId);
+                return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
+            }
+        }
+
+        ShellJobLogTail log;
+        try
+        {
+            log = _shellStore.ReadTail(jobId, tail ?? 200, _shellConfig.GetConfig().MaxOutputBytes);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            _shellLogger?.LogDebug(ex, "shell_job_wait lost job {JobId} before reading its log", jobId);
+            return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
+        }
+
+        var timedOut = record.Status == ShellJobStatus.Running;
+        var waitedMs = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds;
+        _shellLogger?.LogInformation(
+            "shell_job_wait {JobId}: {Status} after {WaitedMs} ms (timedOut: {TimedOut})",
+            jobId, record.Status, waitedMs, timedOut);
+
+        return JsonSerializer.Serialize(new
+        {
+            jobId,
+            status = record.Status.ToString(),
+            exitCode = record.ExitCode,
+            startedAt = record.StartedAt,
+            finishedAt = record.FinishedAt,
+            durationMs = (long)((record.FinishedAt ?? DateTimeOffset.UtcNow) - record.StartedAt).TotalMilliseconds,
+            waitedMs,
+            timedOut,
+            lines = log.Lines,
+            truncated = log.Truncated,
+            nextOffset = log.NextOffset
+        }, JsonOptions);
+    }
+
     [McpServerTool(Name = "shell_job_stop"), Description("Stop a running shell job by terminating its whole process tree. Returns the updated job record with status Stopped.")]
     public Task<string> StopAsync([Description("Job id returned by shell_job_start.")] string jobId)
     {
