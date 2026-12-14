@@ -150,8 +150,11 @@ public sealed class GitignoreFilter
             catch (Exception ex)
             {
                 // Nested ignore files under this directory go unseen, so their
-                // exclusions silently stop applying.
-                logger?.LogWarning(ex, "Could not enumerate {Dir} while looking for ignore files.", dir);
+                // exclusions silently stop applying. DEBUG, not WARN: one
+                // unopenable directory (a trailing-space name, a folder
+                // deleted mid-walk) repeats on every load and would otherwise
+                // flood the shared log with thousands of identical records.
+                logger?.LogDebug(ex, "Could not enumerate {Dir} while looking for ignore files.", dir);
                 continue;
             }
             foreach (var f in files)

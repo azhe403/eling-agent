@@ -5,6 +5,7 @@ using Eling.Core.Codebase;
 using Eling.Core.Runtime;
 using Eling.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Eling.Backend.Tests;
 
@@ -129,6 +130,41 @@ public sealed class CodebaseWorkspaceRootTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".bin", true)]
+    [InlineData(".bin-test-manual", true)]
+    [InlineData(".bin-test-manual ", true)]
+    [InlineData(".bin-dev-a", true)]
+    [InlineData(".bin-hook-core/nested", true)]
+    [InlineData("src", false)]
+    [InlineData("binary", false)]
+    public void IsSkippedPath_LocalBuildOutputFoldersAreSkipped(string rel, bool expected)
+        => Assert.Equal(expected, CodebaseIndexService.IsSkippedPath(rel));
+
+    [Fact]
+    public void GitignoreFilter_TrailingSpaceBuildFolder_DoesNotWarn()
+    {
+        // A folder whose name ends in a space cannot be opened through the
+        // Win32 API. Discovery must skip build-output folders instead of
+        // logging one warning per child on every load.
+        var dir = Path.Combine(Path.GetTempPath(), "eling-gi-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, ".bin-test-manual "));
+            File.WriteAllText(Path.Combine(dir, ".gitignore"), "*.log\n");
+            var logger = new CapturingLogger<CodebaseIndexService>();
+
+            var filter = GitignoreFilter.Load(dir, logger);
+
+            Assert.True(filter.IsIgnored("a.log"));
+            Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Warning);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (Exception ex) { TestLogs.Log("test cleanup: delete temp dir failed", ex); }
+        }
+    }
+
+    [Theory]
     [InlineData("*.log\n", "trace.log", true)]
     [InlineData("*.log\n", "src/trace.log", true)]
     [InlineData("build/\n", "build/out.dll", true)]
@@ -197,6 +233,26 @@ public sealed class CodebaseWorkspaceRootTests : IDisposable
         var kept = await svc.SearchAsync("ZephyrKeptWidget");
         Assert.Contains(kept, h => h.Path.EndsWith("Keep.cs", StringComparison.Ordinal));
         Assert.Empty(await svc.SearchAsync("QuokkaIgnoredWidget"));
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
     }
 
     public void Dispose()

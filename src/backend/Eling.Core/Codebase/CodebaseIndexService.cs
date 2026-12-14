@@ -8,7 +8,13 @@ namespace Eling.Core.Codebase;
 
 public sealed class CodebaseIndexService
 {
-    private static readonly string[] SkipDirs = [".git", ".eling", ".agents", "bin", "obj", "node_modules", ".next", "dist", "build", "out", ".turbo", ".vercel", ".artifacts", ".bin-opencode", ".opencode", ".openchamber"];
+    private static readonly string[] SkipDirs = [".git", ".eling", ".agents", "bin", "obj", "node_modules", ".next", "dist", "build", "out", ".turbo", ".vercel", ".artifacts", ".bin-opencode", ".opencode", ".openchamber", ".bin"];
+
+    // Local build-output roots (".bin-test*", ".bin-dev*", ".bin-hook*", ...).
+    // They are never source, and one of them can carry a trailing space in its
+    // name, which Windows cannot open; walking into them only floods the log.
+    private static bool IsLocalBuildOutputDir(string segment) =>
+        segment.StartsWith(".bin", StringComparison.OrdinalIgnoreCase);
     private const long MaxBytes = 512 * 1024;
 
     private readonly string _projectRoot;
@@ -63,7 +69,7 @@ public sealed class CodebaseIndexService
             .Replace('\\', '/')
             .Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length == 0 || segments[0] == "..") return true;
-        return segments.Any(s => SkipDirs.Contains(s, StringComparer.Ordinal));
+        return segments.Any(s => SkipDirs.Contains(s, StringComparer.Ordinal) || IsLocalBuildOutputDir(s));
     }
 
     /// <summary>
