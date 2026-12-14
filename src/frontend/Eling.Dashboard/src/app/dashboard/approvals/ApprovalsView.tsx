@@ -16,6 +16,7 @@ import { relativeTime } from "@/lib/date-utils"
 import {
   approvalsApi,
   permittedRedisOperations,
+  permittedSqlOperations,
   parsePayload,
   type ApprovalConnection,
   type ApprovalGrant,
@@ -206,7 +207,7 @@ function RequestCard({
 }) {
   // A delete is the one irreversible operation, so it reads differently:
   // destructive badge and border, plus a trash mark on the operation.
-  const isDelete = request.operation === "redis.delete"
+  const isDelete = request.operation === "redis.delete" || request.operation === "db.delete"
 
   return (
     <li
@@ -261,6 +262,7 @@ function RequestCard({
 function PayloadDetails({ payload }: { payload: string }) {
   const fields = parsePayload(payload)
   const rows: Array<[string, string]> = []
+  const sql = fields && typeof fields.sql === "string" && fields.sql.length > 0 ? fields.sql : null
   if (fields) {
     if (typeof fields.key === "string" && fields.key.length > 0) rows.push(["Key", fields.key])
     if (typeof fields.database === "number" || (typeof fields.database === "string" && fields.database.length > 0)) {
@@ -271,9 +273,14 @@ function PayloadDetails({ payload }: { payload: string }) {
     if (typeof fields.valuePreview === "string" && fields.valuePreview.length > 0) {
       rows.push(["Value", fields.valuePreview])
     }
+    if (typeof fields.verb === "string" && fields.verb.length > 0) rows.push(["Verb", fields.verb])
+    if (typeof fields.maxAffectedRows === "number") rows.push(["Row limit", String(fields.maxAffectedRows)])
+    if (typeof fields.identity === "string" && fields.identity.length > 0) {
+      rows.push(["Identity", fields.identity])
+    }
   }
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && !sql) {
     return (
       <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
         {payload}
@@ -282,14 +289,23 @@ function PayloadDetails({ payload }: { payload: string }) {
   }
 
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-      {rows.map(([label, value]) => (
-        <Fragment key={label}>
-          <dt className="uppercase tracking-wide text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 font-mono break-all text-foreground">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
+    <div className="flex flex-col gap-2">
+      {sql ? (
+        <pre className="max-h-52 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+          {sql}
+        </pre>
+      ) : null}
+      {rows.length > 0 ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          {rows.map(([label, value]) => (
+            <Fragment key={label}>
+              <dt className="uppercase tracking-wide text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 font-mono break-all text-foreground">{value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
+    </div>
   )
 }
 
@@ -311,7 +327,7 @@ function GrantPanel({
   const [minutes, setMinutes] = useState(String(DEFAULT_GRANT_MINUTES))
 
   const connection = connections.find((row) => row.id === connectionId) ?? null
-  const offered = connection ? permittedRedisOperations(connection) : []
+  const offered = connection ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection)] : []
   const duration = Number(minutes)
   const canGrant =
     connection !== null &&
@@ -378,7 +394,9 @@ function GrantPanel({
             <p className="text-sm text-muted-foreground">
               {connection.environment === "Production"
                 ? "Production connections cannot be auto-allowed."
-                : "This connection has no Redis mutation permission enabled."}
+                : connection.readOnly
+                  ? "This connection is read-only; nothing can be auto-allowed."
+                  : "This connection has no mutation permission enabled."}
             </p>
           ) : (
             <div className="flex flex-wrap gap-4">

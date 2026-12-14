@@ -25,6 +25,10 @@ export type DbConn = {
   group?: string | null
   /** The database itself refuses writes; no mutation may run on it. */
   readOnly?: boolean
+  /** Per-operation permission for the agent write tools; absent means off. */
+  allowAgentInsert?: boolean
+  allowAgentUpdate?: boolean
+  allowAgentDelete?: boolean
 }
 
 export type DbConnDetails = {

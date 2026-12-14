@@ -51,9 +51,15 @@ export interface ConnectionFormProps {
   /** The group names already used by other connections, offered in the picker. */
   groupOptions: string[]
   readOnly: boolean
+  allowAgentInsert?: boolean
+  allowAgentUpdate?: boolean
+  allowAgentDelete?: boolean
   onNameChange: (value: string) => void
   onGroupChange: (value: string) => void
   onReadOnlyChange: (value: boolean) => void
+  onAllowAgentInsertChange?: (value: boolean) => void
+  onAllowAgentUpdateChange?: (value: boolean) => void
+  onAllowAgentDeleteChange?: (value: boolean) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -105,9 +111,15 @@ export const ConnectionForm = ({
   group,
   groupOptions,
   readOnly,
+  allowAgentInsert,
+  allowAgentUpdate,
+  allowAgentDelete,
   onNameChange,
   onGroupChange,
   onReadOnlyChange,
+  onAllowAgentInsertChange,
+  onAllowAgentUpdateChange,
+  onAllowAgentDeleteChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -201,6 +213,23 @@ export const ConnectionForm = ({
           <input type="checkbox" checked={readOnly} onChange={(e) => onReadOnlyChange(e.target.checked)} />
           Read-only database
         </label>
+
+        {showMutationOptions ? (
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={allowAgentInsert} onChange={(e) => onAllowAgentInsertChange?.(e.target.checked)} />
+              Allow agent insert
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={allowAgentUpdate} onChange={(e) => onAllowAgentUpdateChange?.(e.target.checked)} />
+              Allow agent update
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={allowAgentDelete} onChange={(e) => onAllowAgentDeleteChange?.(e.target.checked)} />
+              Allow agent delete
+            </label>
+          </div>
+        ) : null}
 
         <Select
           value={creatingGroup ? NEW_GROUP : group || NO_GROUP}

@@ -60,6 +60,12 @@ export type ApprovalConnection = {
   allowRedisSet?: boolean
   allowRedisExpire?: boolean
   allowRedisDelete?: boolean
+  /** The database refuses writes; no SQL grant can apply. */
+  readOnly?: boolean
+  /** Per-operation SQL write permissions for the agent; absent means off. */
+  allowAgentInsert?: boolean
+  allowAgentUpdate?: boolean
+  allowAgentDelete?: boolean
 }
 
 /** An auto-allow window: how long it stays open and which operations it covers. */
@@ -68,13 +74,18 @@ export type AutoAllow = { minutes: number; operations: string[] }
 /** The operation names a Redis request carries and a grant may name. */
 export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
 
-/** The known fields a Redis request payload may carry, when its text parses. */
+/** The known fields a request payload may carry, when its text parses. */
 export type ApprovalPayload = {
   key?: string
   database?: string | number
   ttlSeconds?: number
   persist?: boolean
   valuePreview?: string
+  /** SQL writes: the verb, the statement as it will run, its limits and identity. */
+  verb?: string
+  sql?: string
+  maxAffectedRows?: number
+  identity?: string
 }
 
 /**
@@ -105,6 +116,20 @@ export function permittedRedisOperations(connection: ApprovalConnection): RedisO
   if (connection.allowRedisSet) permitted.push("redis.set")
   if (connection.allowRedisExpire) permitted.push("redis.expire")
   if (connection.allowRedisDelete) permitted.push("redis.delete")
+  return permitted
+}
+
+/**
+ * The SQL operations a connection may be auto-allowed: a SQL connection that
+ * is neither Production nor read-only, and only the operations its own
+ * permission flags allow. A delete is never offered - it always asks.
+ */
+export function permittedSqlOperations(connection: ApprovalConnection): string[] {
+  if (connection.environment === "Production" || connection.readOnly) return []
+  if (!["Sqlite", "MySql", "PostgreSql"].includes(connection.provider)) return []
+  const permitted: string[] = []
+  if (connection.allowAgentInsert) permitted.push("db.insert")
+  if (connection.allowAgentUpdate) permitted.push("db.update")
   return permitted
 }
 

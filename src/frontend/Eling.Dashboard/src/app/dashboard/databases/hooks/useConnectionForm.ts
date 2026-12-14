@@ -21,6 +21,9 @@ export type CreateFormState = {
   environment: string
   group: string
   readOnly: boolean
+  allowAgentInsert: boolean
+  allowAgentUpdate: boolean
+  allowAgentDelete: boolean
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -40,6 +43,9 @@ const emptyCreate = (): CreateFormState => ({
   // The old form defaulted its environment to ReadOnly; the flag keeps that
   // safe default, while the environment now says where the database lives.
   readOnly: true,
+  allowAgentInsert: false,
+  allowAgentUpdate: false,
+  allowAgentDelete: false,
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -64,6 +70,9 @@ export type EditFormState = {
   allowRedisDelete: boolean
   group: string
   readOnly: boolean
+  allowAgentInsert: boolean
+  allowAgentUpdate: boolean
+  allowAgentDelete: boolean
 }
 
 /**
@@ -109,6 +118,9 @@ export function useConnectionForm() {
       allowAgentMutations: false,
       requireApprovalForMutations: true,
       readOnly: create.readOnly,
+      allowAgentInsert: create.allowAgentInsert,
+      allowAgentUpdate: create.allowAgentUpdate,
+      allowAgentDelete: create.allowAgentDelete,
     }
     if (create.group.trim()) body.group = create.group.trim()
     if (create.mode === "raw") {
@@ -140,6 +152,9 @@ export function useConnectionForm() {
       allowRedisDelete: edit.allowRedisDelete,
       group: edit.group.trim(),
       readOnly: edit.readOnly,
+      allowAgentInsert: edit.allowAgentInsert,
+      allowAgentUpdate: edit.allowAgentUpdate,
+      allowAgentDelete: edit.allowAgentDelete,
     }
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
@@ -199,6 +214,9 @@ export function useConnectionForm() {
       allowRedisDelete: conn.allowRedisDelete ?? false,
       group: conn.group ?? "",
       readOnly: conn.readOnly ?? false,
+      allowAgentInsert: conn.allowAgentInsert ?? false,
+      allowAgentUpdate: conn.allowAgentUpdate ?? false,
+      allowAgentDelete: conn.allowAgentDelete ?? false,
     })
   }, [])
 

@@ -1583,11 +1583,18 @@ export function Databases() {
                 ready={createReady}
                 testing={createTesting}
                 testResult={createTestResult}
+                showMutationOptions
                 name={createEffectiveName}
                 group={create.group}
                 groupOptions={groupOptions}
                 readOnly={create.readOnly}
+                allowAgentInsert={create.allowAgentInsert}
+                allowAgentUpdate={create.allowAgentUpdate}
+                allowAgentDelete={create.allowAgentDelete}
                 onReadOnlyChange={(value) => setCreate((prev) => ({ ...prev, readOnly: value }))}
+                onAllowAgentInsertChange={(value) => setCreate((prev) => ({ ...prev, allowAgentInsert: value }))}
+                onAllowAgentUpdateChange={(value) => setCreate((prev) => ({ ...prev, allowAgentUpdate: value }))}
+                onAllowAgentDeleteChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDelete: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1646,7 +1653,13 @@ export function Databases() {
                 group={edit.group}
                 groupOptions={groupOptions}
                 readOnly={edit.readOnly}
+                allowAgentInsert={edit.allowAgentInsert}
+                allowAgentUpdate={edit.allowAgentUpdate}
+                allowAgentDelete={edit.allowAgentDelete}
                 onReadOnlyChange={(value) => setEdit((prev) => (prev ? { ...prev, readOnly: value } : prev))}
+                onAllowAgentInsertChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentInsert: value } : prev))}
+                onAllowAgentUpdateChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentUpdate: value } : prev))}
+                onAllowAgentDeleteChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDelete: value } : prev))}
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
                 onGroupChange={(value) => setEdit((prev) => (prev ? { ...prev, group: value } : prev))}
                 onEnvironmentChange={(value) =>
