@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Eling.Desktop.Services;
 
-public sealed class BackendSupervisor(ILogger<BackendSupervisor> logger) : IDisposable
+public sealed class BackendSupervisor(ILogger<BackendSupervisor> logger) : ILocalBackend, IDisposable
 {
     private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(3) };
     private Process? _spawnedProcess;
@@ -16,31 +16,40 @@ public sealed class BackendSupervisor(ILogger<BackendSupervisor> logger) : IDisp
     public int? ActivePort { get; private set; }
     public string? BaseUrl => ActivePort.HasValue ? $"http://127.0.0.1:{ActivePort.Value}" : null;
 
-    public async Task<string> EnsureBackendRunningAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Probes the given ports in order and returns the first healthy one's base
+    /// URL, or null. Never spawns a backend.
+    /// </summary>
+    public async Task<string?> ProbeAsync(int[] ports, CancellationToken cancellationToken)
+    {
+        foreach (var port in ports)
+        {
+            if (await IsHealthyAsync(port, cancellationToken))
+            {
+                ActivePort = port;
+                return $"http://127.0.0.1:{port}";
+            }
+        }
+
+        return null;
+    }
+
+    public async Task<string> EnsureRunningAsync(CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Ensuring backend is running...");
 
-        // 1. Check if backend is already running on dev port 4417
-        if (await IsHealthyAsync(4417, cancellationToken))
+        // 1. Reuse a backend that is already running (dev port 4417, then staging/default 4317).
+        if (await ProbeAsync([4417, 4317], cancellationToken) is not null)
         {
-            ActivePort = 4417;
             logger.LogInformation("Found backend on port {Port}", ActivePort);
             return BaseUrl!;
         }
 
-        // 2. Check if backend is already running on staging/default port 4317
-        if (await IsHealthyAsync(4317, cancellationToken))
-        {
-            ActivePort = 4317;
-            logger.LogInformation("Found backend on port {Port}", ActivePort);
-            return BaseUrl!;
-        }
-
-        // 3. Spawn backend process
+        // 2. Spawn backend process
         logger.LogInformation("No backend found, spawning...");
         await SpawnBackendAsync(cancellationToken);
 
-        // 4. Poll until healthy
+        // 3. Poll until healthy
         var sw = Stopwatch.StartNew();
         var probe = BackendResilience.ForResult<bool>(
             static healthy => !healthy,
@@ -51,7 +60,7 @@ public sealed class BackendSupervisor(ILogger<BackendSupervisor> logger) : IDisp
         try
         {
             healthy = await probe.ExecuteAsync<bool>(
-                _ => new ValueTask<bool>(IsHealthyAsync(4417, cancellationToken)),
+                async _ => await ProbeAsync([4417], cancellationToken) is not null,
                 cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -64,13 +73,16 @@ public sealed class BackendSupervisor(ILogger<BackendSupervisor> logger) : IDisp
 
         if (healthy)
         {
-            ActivePort = 4417;
             logger.LogInformation("Backend started on port {Port} after {Elapsed}s", ActivePort, sw.ElapsedMilliseconds / 1000.0);
             return BaseUrl!;
         }
 
         throw new InvalidOperationException("Backend failed to start or respond to health check within 20 seconds.");
     }
+
+    /// <summary>Kept for the current shell until it switches to <see cref="ILocalBackend"/>.</summary>
+    public Task<string> EnsureBackendRunningAsync(CancellationToken cancellationToken = default)
+        => EnsureRunningAsync(cancellationToken);
 
     private async Task<bool> IsHealthyAsync(int port, CancellationToken cancellationToken)
     {
