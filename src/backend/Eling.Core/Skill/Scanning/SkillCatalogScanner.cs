@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Globalization;
+using Eling.Core.Logging;
 using Eling.Core.Scope;
 using Eling.Core.Skill.Serialization;
 using Eling.Core.Skill.Storage;
@@ -34,14 +35,25 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
     private readonly string _skillsDir;
     private readonly ISkillSourceProvider? _skillSourceProvider;
     private readonly ILogger<SkillCatalogScanner>? _logger;
+    private readonly TimeProvider _time;
 
-    public SkillCatalogScanner(ISkillIndex index, string? catalogRoot = null, ILogger<SkillCatalogScanner>? logger = null)
-        : this(index, null, catalogRoot, logger)
+    // The scan runs on watcher events and on every MCP host spawn, so one
+    // WARN per key per hour is enough; repeats would drown out other signals.
+    private readonly RepeatLogLimiter _repeatLogLimit = new();
+
+    // A row whose folder is briefly absent during a store sync must not be
+    // dropped and re-added by the next scan: removal waits out a grace.
+    private static readonly TimeSpan MissingGrace = TimeSpan.FromSeconds(60);
+    private readonly Dictionary<string, DateTimeOffset> _missingSince = new(StringComparer.Ordinal);
+    private readonly object _missingGate = new();
+
+    public SkillCatalogScanner(ISkillIndex index, string? catalogRoot = null, ILogger<SkillCatalogScanner>? logger = null, TimeProvider? time = null)
+        : this(index, null, catalogRoot, logger, time)
     {
     }
 
-    public SkillCatalogScanner(ISkillIndex index, ISkillSourceProvider sourceProvider, ILogger<SkillCatalogScanner>? logger = null)
-        : this(index, sourceProvider, null, logger)
+    public SkillCatalogScanner(ISkillIndex index, ISkillSourceProvider sourceProvider, ILogger<SkillCatalogScanner>? logger = null, TimeProvider? time = null)
+        : this(index, sourceProvider, null, logger, time)
     {
     }
 
@@ -49,7 +61,8 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         ISkillIndex index,
         ISkillSourceProvider? sourceProvider,
         string? catalogRoot,
-        ILogger<SkillCatalogScanner>? logger)
+        ILogger<SkillCatalogScanner>? logger,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(index);
         _index = index;
@@ -58,6 +71,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         CatalogRoot = root;
         _skillsDir = Path.Combine(root, SkillCatalogPaths.SkillsSubdir);
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>The catalog root this instance scans (absolute path).</summary>
@@ -189,7 +203,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 var file = Path.Combine(folder, FileSystemSkillStorage.SkillFileName);
                 if (!File.Exists(file))
                 {
-                    _logger?.LogWarning("Skipping skill folder {Folder}: SKILL.md is missing.", folder);
+                    LogRepeated("missing:" + folder, "Skipping skill folder {Folder}: SKILL.md is missing.", folder);
                     failed++;
                     failures.Add(new SkillScanFailure(folder, displayName, "SKILL.md is missing"));
                     continue;
@@ -328,6 +342,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 {
                     // The row was re-keyed to its new name during this scan;
                     // it is not missing.
+                    ForgetMissing(row.Name);
                     continue;
                 }
 
@@ -336,6 +351,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                     if (!string.IsNullOrEmpty(pathInfo.SourceUpstream)
                         && !Directory.Exists(pathInfo.SourceRoot))
                     {
+                        ForgetMissing(row.Name);
                         continue;
                     }
 
@@ -348,18 +364,58 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         catalogRootAbs);
                     if (absolute is null || File.Exists(absolute))
                     {
+                        ForgetMissing(row.Name);
                         continue;
                     }
                 }
 
-                _logger?.LogWarning(
+                // A store sync renames folders; a scan landing mid-rename sees
+                // the path missing for a moment. Remove only after it stayed
+                // missing past the grace, never on the first sighting.
+                var now = _time.GetUtcNow();
+                bool expired;
+                lock (_missingGate)
+                {
+                    if (!_missingSince.TryGetValue(row.Name, out var since))
+                    {
+                        _missingSince[row.Name] = now;
+                        since = now;
+                    }
+                    expired = now - since >= MissingGrace;
+                }
+                if (!expired)
+                {
+                    _logger?.LogDebug(
+                        "Skill '{Name}' folder is missing; waiting out the grace before removing its row.", row.Name);
+                    continue;
+                }
+
+                LogRepeated(
+                    "vanished:" + row.Name,
                     "Skill '{Name}' folder vanished; removing its row from the active index.", row.Name);
                 await _index.RemoveAsync(row.Name);
+                lock (_missingGate) { _missingSince.Remove(row.Name); }
                 missing++;
             }
         }
 
         return new ScanReport(discovered, external, missing, failed, renamed, failures);
+    }
+
+    /// <summary>
+    /// One WARN per key per window; repeats keep the same template at DEBUG so
+    /// the message stays filterable without flooding the shared log.
+    /// </summary>
+    private void LogRepeated(string key, string template, string value)
+    {
+        if (_logger is null) return;
+        if (_repeatLogLimit.ShouldWarn(key)) _logger.LogWarning(template, value);
+        else _logger.LogDebug(template, value);
+    }
+
+    private void ForgetMissing(string name)
+    {
+        lock (_missingGate) { _missingSince.Remove(name); }
     }
 
     /// <summary>Display name and index-relative body path of a relaxed folder.</summary>

@@ -67,5 +67,15 @@ Skill '{Name}' folder vanished; removing its row from the active index.
 | 2026-12-11, to ~16:20 | **640** | 7 |
 | 2026-12-11, full day | **1,464** | (not recounted) |
 | 2026-12-12, to ~16:36 | **528** | (not recounted) |
+| 2026-12-12, full day | **1,961** | (not recounted) |
+| 2026-12-13, full day | **64** | 152 |
+| 2026-12-14, to ~16:28 | **0** | 6 |
 
 All 640 records on 12-11 come from three Production/Development processes in the same workspace, then stop. The likely shape is a catalog rescan racing a skill-store sync that renames or replaces folders, so rows are removed for folders that are being rewritten underneath the scan. The sample name is reduced to a skill name only. Whether the rows are re-added by a later scan was not verified in this triage; if they are, the user-visible effect is catalog churn rather than permanent loss. No code was changed.
+
+## Fix applied (2026-12-14, code first then tests)
+
+1. **The two dominant WARNs are rate-limited.** `Skipping skill folder ... SKILL.md is missing` and `Skill '{Name}' folder vanished ...` go through `RepeatLogLimiter` (one per folder or name per hour; repeats keep the same template at DEBUG).
+2. **A vanished row waits out a grace before removal.** The scanner is a singleton, so it keeps a per-name first-missing timestamp: a row is removed only after its path stayed missing for 60 s. A folder that reappears inside the grace (a sync finishing a rename) keeps its row and avoids the delete-and-re-add churn. The `TimeProvider` is injectable for tests.
+
+Tests (written after the code, per the workspace rule): `MissingSkillFile_WarnsOncePerWindow`, `VanishedSkillRow_IsKeptUntilTheGraceThenRemoved`, `VanishedSkillRow_ThatReappears_IsNotRemoved`. The existing `Scan_marks_missing_folders` test encoded immediate removal, so it was updated to the new contract (kept inside the grace, removed after it). `SkillCatalogScannerTests` 18/18; `Eling.Core.Tests` 1440/1440.

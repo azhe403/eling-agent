@@ -2,6 +2,7 @@ using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
 using Eling.Core.Skill.Storage;
+using Microsoft.Extensions.Logging;
 
 using Xunit;
 
@@ -21,11 +22,97 @@ public sealed class SkillCatalogScannerTests : IDisposable
 
     private SqliteSkillIndex NewIndex() => new(_dbPath);
 
-    private SkillCatalogScanner NewScanner(ISkillIndex? index = null) =>
-        new(index ?? NewIndex(), _root);
+    private SkillCatalogScanner NewScanner(
+        ISkillIndex? index = null,
+        ILogger<SkillCatalogScanner>? logger = null,
+        TimeProvider? time = null) =>
+        new(index ?? NewIndex(), _root, logger, time);
 
     private SkillService NewService(ISkillIndex? index = null) =>
         new(new FileSystemSkillStorage(_root), index ?? NewIndex());
+
+    [Fact]
+    public async Task MissingSkillFile_WarnsOncePerWindow()
+    {
+        Directory.CreateDirectory(SkillFolder("broken"));
+        var logger = new CapturingLogger();
+        var scanner = NewScanner(logger: logger);
+
+        await scanner.ScanAsync();
+        await scanner.ScanAsync();
+
+        Assert.Single(logger.Entries, e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("SKILL.md is missing", StringComparison.Ordinal));
+        Assert.Single(logger.Entries, e =>
+            e.Level == LogLevel.Debug && e.Message.Contains("SKILL.md is missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task VanishedSkillRow_IsKeptUntilTheGraceThenRemoved()
+    {
+        await WriteElingSkill("gone");
+        var index = NewIndex();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var scanner = NewScanner(index, time: clock);
+        await scanner.ScanAsync();
+        Assert.NotNull(await index.GetByNameAsync("gone"));
+
+        Directory.Delete(SkillFolder("gone"), recursive: true);
+        await scanner.ScanAsync();
+        Assert.NotNull(await index.GetByNameAsync("gone"));
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        await scanner.ScanAsync();
+        Assert.Null(await index.GetByNameAsync("gone"));
+    }
+
+    [Fact]
+    public async Task VanishedSkillRow_ThatReappears_IsNotRemoved()
+    {
+        await WriteElingSkill("back");
+        var index = NewIndex();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var scanner = NewScanner(index, time: clock);
+        await scanner.ScanAsync();
+        var saved = await File.ReadAllTextAsync(SkillFile("back"));
+
+        Directory.Delete(SkillFolder("back"), recursive: true);
+        await scanner.ScanAsync();
+        Directory.CreateDirectory(SkillFolder("back"));
+        await File.WriteAllTextAsync(SkillFile("back"), saved);
+        await scanner.ScanAsync();
+
+        Assert.NotNull(await index.GetByNameAsync("back"));
+    }
+
+    private sealed class CapturingLogger : ILogger<SkillCatalogScanner>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => Scope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+
+        private sealed class Scope : IDisposable
+        {
+            public static readonly Scope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
 
     private static SkillSaveInput NewInput(string name, string description = "does useful things", string body = "# body\n\nsteps") =>
         new(name, description, body);
@@ -86,7 +173,16 @@ public sealed class SkillCatalogScannerTests : IDisposable
 
         Directory.Delete(SkillFolder("doomed-skill"), recursive: true);
 
-        var report = await NewScanner(index).ScanAsync();
+        // Removal waits out a grace so a scan landing mid-rename does not
+        // churn the row; after the grace, a truly missing folder is removed.
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        var scanner = NewScanner(index, time: clock);
+        var first = await scanner.ScanAsync();
+        Assert.Equal(0, first.Missing);
+        Assert.NotNull(await index.GetByNameAsync("doomed-skill"));
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        var report = await scanner.ScanAsync();
 
         Assert.Equal(1, report.Missing);
         Assert.Null(await index.GetByNameAsync("doomed-skill"));
