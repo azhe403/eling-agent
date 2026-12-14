@@ -24,7 +24,9 @@ System.IO.DirectoryNotFoundException: Could not find a part of the path '...\sub
 | 2026-12-10, full day | **2,030** |
 | 2026-12-11, to ~16:20 | **~1,394** |
 | 2026-12-11, full day | **3,364** |
-| 2026-12-12, to ~16:36 | **883** (the fix below is committed nowhere yet, so the running binaries still behave this way) |
+| 2026-12-12, to ~16:36 | **883** |
+| 2026-12-12, full day | **986** |
+| 2026-12-13, to ~17:28 | **0** (the processes in that window stopped logging it, consistent with a build carrying the fix; not separately verified) |
 
 This single template is ~90% of all WARN volume on 2026-12-10 and ~64% on 2026-12-11.
 

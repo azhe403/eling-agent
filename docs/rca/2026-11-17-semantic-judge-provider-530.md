@@ -1,6 +1,6 @@
 # RCA: Semantic Judge Provider Returns HTTP 530
 
-**Period:** 2026-11-17 (first recorded, in memory notes) → 2026-12-12 (recurring)
+**Period:** 2026-11-17 (first recorded, in memory notes) → 2026-12-13 (recurring)
 **Severity:** Low–Medium — no request fails, but memory-save dedup judging and recall digests silently degrade to heuristics
 **Status:** Open
 **Scope:** Every backend process that calls the configured OpenAI-compatible judge provider (Development and Production). Identifiers reduced to correlation ids.
