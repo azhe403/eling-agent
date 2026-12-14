@@ -18,6 +18,13 @@ public partial class MainWindow : Window
     private readonly ILogger<MainWindow>? _logger;
     private readonly DispatcherTimer _saveDebounceTimer;
     private bool _restoring;
+    private bool _closeToTrayPromptOpen;
+
+    /// <summary>
+    /// Set by the tray's Exit item before shutting down. A real quit must never be
+    /// turned into a hide, or the app becomes impossible to close from the tray.
+    /// </summary>
+    public bool ForceClose { get; set; }
 
     public MainWindow()
     {
@@ -147,12 +154,81 @@ public partial class MainWindow : Window
         }
     }
 
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        // Only the user's own X is diverted; an app or OS shutdown must proceed.
+        var closeToTray = _settingsStore?.GetCloseToTray() == true;
+        _logger?.LogInformation(
+            "Window closing: reason={Reason} force={Force} closeToTray={CloseToTray}",
+            e.CloseReason,
+            ForceClose,
+            closeToTray);
+
+        if (!ForceClose && e.CloseReason == WindowCloseReason.WindowClosing && _settingsStore is { } store)
+        {
+            // First close: ask once (tray or exit) instead of silently picking one.
+            if (!store.HasCloseToTrayChoice())
+            {
+                e.Cancel = true;
+                if (!_closeToTrayPromptOpen)
+                {
+                    _closeToTrayPromptOpen = true;
+                    Dispatcher.UIThread.Post(AskCloseToTrayAsync, DispatcherPriority.Background);
+                }
+
+                return;
+            }
+
+            if (closeToTray)
+            {
+                e.Cancel = true;
+                SaveWindowBounds();
+                Hide();
+                return;
+            }
+        }
+
+        base.OnClosing(e);
+    }
+
     protected override async void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
         if (_viewModel != null)
         {
             await _viewModel.InitializeAsync();
+        }
+    }
+
+    /// <summary>
+    /// First-close question. The answer is remembered either way; "keep in tray"
+    /// hides the window, "exit" closes it for real (the stored choice lets the
+    /// second Close through).
+    /// </summary>
+    private async void AskCloseToTrayAsync()
+    {
+        try
+        {
+            // A dismissed dialog counts as "exit on close" so the question never nags again.
+            var keepInTray = await new CloseToTrayDialog().ShowDialog<bool?>(this);
+            _settingsStore?.SetCloseToTray(keepInTray ?? false);
+            if (keepInTray == true)
+            {
+                SaveWindowBounds();
+                Hide();
+            }
+            else
+            {
+                Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Close-to-tray prompt failed; keeping the default");
+        }
+        finally
+        {
+            _closeToTrayPromptOpen = false;
         }
     }
 

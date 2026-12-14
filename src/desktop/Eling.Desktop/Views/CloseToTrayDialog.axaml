@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Eling.Desktop.Views.CloseToTrayDialog"
+        Title="Eling"
+        Width="440"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#1a1a1a">
+
+    <StackPanel Margin="20" Spacing="14">
+        <TextBlock Text="Keep Eling in the tray?" FontSize="15" FontWeight="SemiBold" Foreground="#e5e7eb"/>
+        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#9ca3af"
+                   Text="When you close the window, Eling can keep running in the system tray or exit right away. You can change this later in Settings."/>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Exit on close" Click="ExitOnClose_Click" Padding="12,5"/>
+            <Button Content="Keep in tray" Classes="primary" Click="KeepInTray_Click" Padding="12,5"/>
+        </StackPanel>
+    </StackPanel>
+
+</Window>

@@ -24,6 +24,7 @@ public class SettingsViewModel : ViewModelBase
     private string _logFormatMessage = "";
     private bool _logFormatMessageIsError;
     private bool _isLogFormatBusy;
+    private bool _closeToTray;
 
     public string BackendUrl { get => _backendUrl; set => this.RaiseAndSetIfChanged(ref _backendUrl, value); }
     public string ProviderBaseUrl { get => _providerBaseUrl; set => this.RaiseAndSetIfChanged(ref _providerBaseUrl, value); }
@@ -81,6 +82,31 @@ public class SettingsViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _isLogFormatBusy, value);
     }
 
+    /// <summary>
+    /// Hide to the tray on close instead of exiting. Persisted on every change:
+    /// there is one setting and one writer, so a Save step would only add a way to
+    /// leave the page out of sync with disk.
+    /// </summary>
+    public bool CloseToTray
+    {
+        get => _closeToTray;
+        private set
+        {
+            // Do not branch on RaiseAndSetIfChanged's return here: in this
+            // ReactiveUI flavour it is the new value, not "changed", so
+            // `if (!...) return;` silently skipped every write of false.
+            if (_closeToTray == value)
+            {
+                return;
+            }
+
+            this.RaiseAndSetIfChanged(ref _closeToTray, value);
+            _settings.SetCloseToTray(value);
+        }
+    }
+
+    public void SetCloseToTray(bool enabled) => CloseToTray = enabled;
+
     public ObservableCollection<string> Models { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
@@ -110,6 +136,9 @@ public class SettingsViewModel : ViewModelBase
         try
         {
             BackendUrl = _settings.GetBackendUrl() ?? "";
+            // Backing field, not the property: loading must not write the value back.
+            _closeToTray = _settings.GetCloseToTray();
+            this.RaisePropertyChanged(nameof(CloseToTray));
             var provider = await _apiClient.GetProviderAsync();
             if (provider != null)
             {

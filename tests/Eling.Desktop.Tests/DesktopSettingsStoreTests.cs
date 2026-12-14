@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Eling.Desktop.Tests;
 
+[Collection(UserScopeCollection.Name)]
 public sealed class DesktopSettingsStoreTests : IDisposable
 {
     private readonly string _scopeDir = Path.Combine(Path.GetTempPath(), $"settings-{Guid.NewGuid():N}");
@@ -153,6 +154,44 @@ public sealed class DesktopSettingsStoreTests : IDisposable
         Assert.Equal("alpha", actual.Tabs[0].Query);
         Assert.Equal(["C:\\a"], actual.Tabs[0].SelectedRoots);
         Assert.True(actual.Tabs[1].AllSelected);
+    }
+
+    [Fact]
+    public void CloseToTray_Unchosen_ReportsNoChoice()
+    {
+        Assert.False(Store().HasCloseToTrayChoice());
+    }
+
+    [Fact]
+    public void CloseToTray_ChosenOff_IsStillRemembered()
+    {
+        // Act
+        Store().SetCloseToTray(false);
+
+        // Assert
+        Assert.True(Store().HasCloseToTrayChoice());
+        Assert.False(Store().GetCloseToTray());
+    }
+
+    [Fact]
+    public void CloseToTray_MissingFile_DefaultsToDisabled()
+    {
+        // Act
+        var actual = Store().GetCloseToTray();
+
+        // Assert
+        Assert.False(actual);
+    }
+
+    [Fact]
+    public void CloseToTray_RoundTrips()
+    {
+        // Act
+        Store().SetCloseToTray(true);
+        var actual = Store().GetCloseToTray();
+
+        // Assert
+        Assert.True(actual);
     }
 
     [Fact]

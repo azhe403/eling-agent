@@ -13,6 +13,7 @@ namespace Eling.Desktop.Tests;
 /// The Settings page's log-format card: read the stored format, apply a change
 /// immediately, and roll back when the backend refuses it.
 /// </summary>
+[Collection(UserScopeCollection.Name)]
 public sealed class SettingsViewModelTests : IDisposable
 {
     private readonly string _scopeDir = Path.Combine(Path.GetTempPath(), $"settings-{Guid.NewGuid():N}");
@@ -85,6 +86,23 @@ public sealed class SettingsViewModelTests : IDisposable
             api,
             new DesktopSettingsStore(NullLogger<DesktopSettingsStore>.Instance),
             NullLogger<SettingsViewModel>.Instance);
+    }
+
+    [Fact]
+    public async Task CloseToTray_LoadsStoredValue_AndPersistsBothDirections()
+    {
+        var vm = CreateViewModel(new StubHandler());
+        await vm.LoadAsync();
+        Assert.False(vm.CloseToTray);
+
+        vm.SetCloseToTray(true);
+        Assert.True(vm.CloseToTray);
+        Assert.True(new DesktopSettingsStore(NullLogger<DesktopSettingsStore>.Instance).GetCloseToTray());
+
+        // The original bug: the second change never reached the store.
+        vm.SetCloseToTray(false);
+        Assert.False(vm.CloseToTray);
+        Assert.False(new DesktopSettingsStore(NullLogger<DesktopSettingsStore>.Instance).GetCloseToTray());
     }
 
     [Fact]

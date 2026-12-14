@@ -176,6 +176,51 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>True once the user has answered the close-to-tray prompt (either way); a missing field means never asked.</summary>
+    public bool HasCloseToTrayChoice()
+    {
+        try
+        {
+            return ReadDocument()?.CloseToTray is not null;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read close-to-tray setting");
+            return false;
+        }
+    }
+
+    public bool GetCloseToTray()
+    {
+        try
+        {
+            return ReadDocument()?.CloseToTray ?? false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read close-to-tray setting");
+            return false;
+        }
+    }
+
+    /// <summary>Raised after the close-to-tray choice is written, so the live tray icon can follow it.</summary>
+    public event Action<bool>? CloseToTrayChanged;
+
+    public void SetCloseToTray(bool enabled)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { CloseToTray = enabled });
+            logger.LogInformation("Close-to-tray set to {Enabled}", enabled);
+            CloseToTrayChanged?.Invoke(enabled);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save close-to-tray setting");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -260,7 +305,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         bool? SidebarCollapsed = null,
         MemoryUiState? MemoryUi = null,
         WorkspaceSortState? WorkspaceSort = null,
-        CodebaseUiState? CodebaseUi = null);
+        CodebaseUiState? CodebaseUi = null,
+        bool? CloseToTray = null);
 
     public sealed record WindowBounds(
         double X,

@@ -18,7 +18,9 @@ public partial class SettingsView : UserControl
         AvaloniaXamlLoader.Load(this);
     }
 
-    private void OnLoaded(object? sender, RoutedEventArgs e)
+    private bool _closeToTrayWired;
+
+    private async void OnLoaded(object? sender, RoutedEventArgs e)
     {
         var box = this.FindControl<TextBox>("ApiKeyBox");
         if (box != null)
@@ -34,7 +36,31 @@ public partial class SettingsView : UserControl
 
         if (DataContext is SettingsViewModel vm2)
         {
-            _ = vm2.LoadAsync();
+            await vm2.LoadAsync();
+            WireCloseToTrayToggle(vm2);
         }
+    }
+
+    /// <summary>
+    /// IsChecked is unbound on purpose: the toggle is seeded from the VM once and
+    /// its IsCheckedChanged event (which fires only after the value actually
+    /// changed) is the single write-back path.
+    /// </summary>
+    private void WireCloseToTrayToggle(SettingsViewModel vm)
+    {
+        if (_closeToTrayWired)
+        {
+            return;
+        }
+
+        var toggle = this.FindControl<ToggleSwitch>("CloseToTrayToggle");
+        if (toggle is null)
+        {
+            return;
+        }
+
+        _closeToTrayWired = true;
+        toggle.IsChecked = vm.CloseToTray;
+        toggle.IsCheckedChanged += (_, _) => vm.SetCloseToTray(toggle.IsChecked == true);
     }
 }

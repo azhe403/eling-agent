@@ -41,6 +41,23 @@
 
             <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
                 <StackPanel Spacing="8">
+                    <TextBlock Text="Window" FontSize="14" FontWeight="Bold"/>
+                    <!-- IsChecked is deliberately unbound: code-behind mirrors the VM
+                         value in and applies IsCheckedChanged back. Bindings on
+                         IsChecked proved unreliable for this VM shape. -->
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <ToggleSwitch x:Name="CloseToTrayToggle"
+                                      OnContent="On"
+                                      OffContent="Off"/>
+                        <TextBlock Text="Close to tray" FontSize="12" Foreground="#9ca3af" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="When on, the X button hides Eling to the system tray. Reopen it from the tray icon; Exit there quits."
+                               FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel Spacing="8">
                     <TextBlock Text="Logs" FontSize="14" FontWeight="Bold"/>
                     <TextBlock Text="How Eling writes its rolling log files. The format is a per-user setting shared by every Eling process; switching mid-day archives the outgoing file and starts a clean one."
                                FontSize="11" Foreground="#6b7280" TextWrapping="Wrap"/>
