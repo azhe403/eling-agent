@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Braces, Copy, LoaderCircle, Play } from "lucide-react"
+import { Braces, Copy, LoaderCircle, Play, Plus, Trash2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -14,7 +14,7 @@ import type { ApikerEnvironment, ApikerStep } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
 import { MethodName } from "./MethodLabel"
-import { isQueryOn, missingPathParams, parseTemplate, previewUrl, type RequestInputs } from "./request-inputs"
+import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -22,13 +22,56 @@ export function showsBody(step: ApikerStep) {
   return METHODS_WITH_BODY.has(step.method) || Boolean(step.body)
 }
 
-/** The body re-indented when it parses as JSON; null when it does not. */
-function prettyJson(text: string): string | null {
+/** Strictly valid JSON, re-indented; null when it does not parse. */
+function strictJson(text: string): string | null {
   try {
     return JSON.stringify(JSON.parse(text), null, 2)
   } catch {
-    return null // Not JSON: nothing to beautify.
+    return null // Not JSON.
   }
+}
+
+const PLACEHOLDER = "__apiker_placeholder_"
+
+/**
+ * The body re-indented when it parses as JSON, tolerating unquoted
+ * {{variables}} (a template like {"amount":{{amount}}} is not strict JSON):
+ * each one is swapped for a quoted sentinel, the document is formatted, and
+ * the sentinels are turned back into the original placeholders. Null when the
+ * text is not JSON even with that allowance.
+ */
+function prettyJson(text: string): string | null {
+  const strict = strictJson(text)
+  if (strict !== null) return strict
+
+  const placeholders: string[] = []
+  const rewritten: string[] = []
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inString && c === "\\") {
+      rewritten.push(c, text[i + 1] ?? "")
+      i++
+      continue
+    }
+    if (c === "\"") inString = !inString
+    if (!inString && c === "{" && text[i + 1] === "{") {
+      const end = text.indexOf("}}", i + 2)
+      if (end > 0) {
+        placeholders.push(text.slice(i, end + 2))
+        rewritten.push(`"${PLACEHOLDER}${placeholders.length - 1}__"`)
+        i = end + 1
+        continue
+      }
+    }
+    rewritten.push(c)
+  }
+
+  const formatted = strictJson(rewritten.join(""))
+  if (formatted === null) return null
+  return placeholders.reduce(
+    (acc, original, index) => acc.replaceAll(`"${PLACEHOLDER}${index}__"`, original),
+    formatted)
 }
 
 function Field({ id, label, value, onChange, required }: {
@@ -49,40 +92,162 @@ function Field({ id, label, value, onChange, required }: {
 }
 
 /**
- * A parsed query parameter with a switch of its own: the value stays typed and
- * only its place in the request is toggled, so a parameter can be tried
- * without and then put back without retyping it.
+ * The query parameters as a table: one row per parameter with a send switch,
+ * name, value, inferred type and description. Template parameters come from the
+ * stored path and cannot be removed (only switched off); parameters added by
+ * hand can be renamed and removed. Type is display-only - the value is sent as
+ * typed.
  */
-function QueryField({ id, label, value, on, onChange, onToggle }: {
-  id: string
-  label: string
-  value: string
-  on: boolean
-  onChange: (value: string) => void
-  onToggle: (on: boolean) => void
+const PARAM_GRID = "grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_4.5rem_minmax(0,1fr)_1.25rem] items-center gap-2"
+const TYPE_TONE: Record<QueryValueType, string> = {
+  string: "text-emerald-600 dark:text-emerald-400",
+  integer: "text-violet-600 dark:text-violet-400",
+  boolean: "text-amber-600 dark:text-amber-400",
+}
+
+function QueryParamsTable({ template, inputs, onChange }: {
+  template: string
+  inputs: RequestInputs
+  onChange: (inputs: RequestInputs) => void
 }) {
-  return (
-    <div className="grid gap-1">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id} className="font-mono text-xs font-normal text-muted-foreground">
-          {label}
-        </Label>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
-          <Checkbox
-            checked={on}
-            onCheckedChange={(checked) => onToggle(Boolean(checked))}
-            aria-label={`Send ${label}`}
+  const { queryParams } = parseTemplate(template)
+  const templateKeys = new Set(queryParams.map((param) => param.key))
+  const extras = extraQueryKeys(template, inputs)
+  const names = [...queryParams.map((param) => param.key), ...extras]
+  const allOn = names.length > 0 && names.every((name) => isQueryOn(inputs, name))
+  const [draft, setDraft] = useState<{ name: string; value: string; on: boolean } | null>(null)
+  const descriptions = inputs.queryDesc ?? {}
+
+  const toggle = (name: string, on: boolean) => onChange({
+    ...inputs,
+    queryOff: on
+      ? Object.fromEntries(Object.entries(inputs.queryOff).filter(([key]) => key !== name))
+      : { ...inputs.queryOff, [name]: true },
+  })
+  const setValue = (name: string, value: string) =>
+    onChange({ ...inputs, query: { ...inputs.query, [name]: value } })
+  const setDescription = (name: string, description: string) =>
+    onChange({ ...inputs, queryDesc: { ...descriptions, [name]: description } })
+
+  const addDraft = () => {
+    if (draft === null) return
+    const name = draft.name.trim()
+    if (name) {
+      onChange({
+        ...inputs,
+        query: { ...inputs.query, [name]: draft.value },
+        queryOff: draft.on
+          ? Object.fromEntries(Object.entries(inputs.queryOff).filter(([key]) => key !== name))
+          : { ...inputs.queryOff, [name]: true },
+      })
+    }
+    setDraft(null)
+  }
+
+  const row = (name: string, label: string, editable: boolean, key: string) => {
+    const on = isQueryOn(inputs, name)
+    const value = inputs.query[name] ?? ""
+    return (
+      <div key={key} className={`${PARAM_GRID} border-b border-border/50 pb-1`}>
+        <Checkbox checked={on} onCheckedChange={(checked) => toggle(name, Boolean(checked))} aria-label={`Send ${label}`} className="border-muted-foreground/40" />
+        {editable ? (
+          <Input
+            key={name}
+            defaultValue={name}
+            className="h-7 font-mono text-xs"
+            aria-label={`${label} name`}
+            onBlur={(e) => {
+              const next = e.target.value.trim()
+              if (!next || next === name || inputs.query[next] !== undefined || templateKeys.has(next)) {
+                e.target.value = name
+                return
+              }
+              onChange(renameQueryParam(inputs, name, next))
+            }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }}
           />
-          Send
-        </label>
+        ) : (
+          <span className="truncate font-mono text-xs" title={label}>{label}</span>
+        )}
+        <Input
+          value={value}
+          onChange={(e) => setValue(name, e.target.value)}
+          className={`h-7 font-mono text-xs ${on ? "" : "opacity-60"}`}
+          aria-label={`${label} value`}
+        />
+        <span className={`font-mono text-xs ${TYPE_TONE[parameterType(value)]}`}>{parameterType(value)}</span>
+        <Input
+          value={descriptions[name] ?? ""}
+          placeholder="-"
+          onChange={(e) => setDescription(name, e.target.value)}
+          className="h-7 text-xs"
+          aria-label={`${label} description`}
+        />
+        {editable ? (
+          <Button type="button" variant="ghost" size="icon-sm" className="size-6 cursor-pointer text-muted-foreground" title="Remove parameter" aria-label={`Remove ${label}`} onClick={() => onChange(removeQueryParam(inputs, name))}>
+            <Trash2 className="size-3" aria-hidden="true" />
+          </Button>
+        ) : <span />}
       </div>
-      <Input
-        id={id}
-        value={value}
-        disabled={!on}
-        onChange={(e) => onChange(e.target.value)}
-        className={on ? undefined : "opacity-60"}
-      />
+    )
+  }
+
+  return (
+    <div className="grid gap-1.5">
+      <Label className="text-sm font-medium">Query parameters</Label>
+      <div className={`${PARAM_GRID} min-h-8 border-b pb-1 text-xs text-muted-foreground`}>
+        <Checkbox
+          checked={allOn}
+          disabled={names.length === 0}
+          onCheckedChange={(checked) => onChange(setAllQueryOn(inputs, names, Boolean(checked)))}
+          aria-label={allOn ? "Uncheck all parameters" : "Check all parameters"}
+          title={allOn ? "Uncheck all" : "Check all"}
+          className="border-muted-foreground/40"
+        />
+        <span>Name</span>
+        <span>Value</span>
+        <span>Type</span>
+        <span>Description</span>
+        <span />
+      </div>
+      {queryParams.map(({ label, key }) => row(key, label, false, `t-${key}`))}
+      {extras.map((name) => row(name, name, true, `e-${name}`))}
+      {draft === null ? (
+        <Button type="button" variant="ghost" size="sm" className="w-fit cursor-pointer gap-1.5 text-xs text-muted-foreground" onClick={() => setDraft({ name: "", value: "", on: true })}>
+          <Plus aria-hidden="true" /> Add a new param
+        </Button>
+      ) : (
+        <div className={`${PARAM_GRID} border-b border-border/50 pb-1`}>
+          <Checkbox
+            checked={draft.on}
+            onCheckedChange={(checked) => setDraft({ ...draft, on: Boolean(checked) })}
+            aria-label="Send new parameter"
+            className="border-muted-foreground/40"
+          />
+          <Input
+            autoFocus
+            value={draft.name}
+            placeholder="name"
+            className="h-7 font-mono text-xs"
+            aria-label="New parameter name"
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDraft() } if (e.key === "Escape") setDraft(null) }}
+          />
+          <Input
+            value={draft.value}
+            placeholder="value"
+            className="h-7 font-mono text-xs"
+            aria-label="New parameter value"
+            onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDraft() } if (e.key === "Escape") setDraft(null) }}
+          />
+          <span className={`font-mono text-xs ${TYPE_TONE[parameterType(draft.value)]}`}>{parameterType(draft.value)}</span>
+          <span />
+          <Button type="button" variant="ghost" size="icon-sm" className="size-6 cursor-pointer text-muted-foreground" title="Cancel" aria-label="Cancel new parameter" onClick={() => setDraft(null)}>
+            <X className="size-3" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -105,7 +270,7 @@ type Props = {
 
 /** One endpoint: its URL as it will be sent, and everything that can be filled in. */
 export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate, onPathSave }: Props) {
-  const { pathParams, queryParams } = parseTemplate(step.pathOrUrl)
+  const { pathParams } = parseTemplate(step.pathOrUrl)
   const url = requestUrl(previewUrl(step.pathOrUrl, inputs), environment)
   const missing = missingPathParams(step.pathOrUrl, inputs)
   const [pathDraft, setPathDraft] = useState(step.pathOrUrl)
@@ -192,27 +357,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             </fieldset>
           )}
 
-          {queryParams.length > 0 && (
-          <fieldset className="grid gap-2 sm:grid-cols-2">
-            <legend className="mb-2 text-sm font-medium">Query parameters</legend>
-            {queryParams.map(({ label, key }) => (
-              <QueryField
-                key={key}
-                id={`apiker-query-${key}`}
-                label={label}
-                value={inputs.query[key] ?? ""}
-                on={isQueryOn(inputs, key)}
-                onChange={(value) => onChange({ ...inputs, query: { ...inputs.query, [key]: value } })}
-                onToggle={(on) => onChange({
-                  ...inputs,
-                  queryOff: on
-                    ? Object.fromEntries(Object.entries(inputs.queryOff).filter(([name]) => name !== key))
-                    : { ...inputs.queryOff, [key]: true },
-                })}
-              />
-            ))}
-          </fieldset>
-          )}
+          <QueryParamsTable template={step.pathOrUrl} inputs={inputs} onChange={onChange} />
 
           {showsBody(step) && (() => {
             // Beautify is offered only when the body already parses as JSON.

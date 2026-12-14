@@ -449,6 +449,7 @@ export function Apiker() {
         path: parsed.path && typeof parsed.path === "object" ? parsed.path as Record<string, string> : {},
         query: parsed.query && typeof parsed.query === "object" ? parsed.query as Record<string, string> : {},
         queryOff: parsed.queryOff && typeof parsed.queryOff === "object" ? parsed.queryOff as Record<string, boolean> : {},
+        queryDesc: parsed.queryDesc && typeof parsed.queryDesc === "object" ? parsed.queryDesc as Record<string, string> : {},
         body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
       }
       const childId = childTabId(preset.requestId, preset.id)

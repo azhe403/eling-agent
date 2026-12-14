@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildRun, emptyInputs, isQueryOn, missingPathParams, parseStoredInputs, parseTemplate, previewUrl, serializeInputs } from "./request-inputs"
+import { buildRun, emptyInputs, isQueryOn, missingPathParams, parameterType, parseStoredInputs, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, serializeInputs, setAllQueryOn } from "./request-inputs"
 
 const spec = "/v1/items/{item_id}?verbose={{verbose}}&fixed=1"
 
@@ -74,18 +74,17 @@ describe("remembering the inputs", () => {
 
   it("fills a field an older entry did not have, and drops one it no longer has", () => {
     const restored = parseStoredInputs(JSON.stringify({ "req-1": { path: { a: "1" }, extra: "b=2", body: "" } }))
-    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, body: "" })
+    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, queryDesc: {}, body: "" })
   })
 
   it("drops an entry that is not an object", () => {
     expect(parseStoredInputs(JSON.stringify({ "req-1": null, "req-2": { body: "x" } }))).toEqual({
-      "req-2": { path: {}, query: {}, queryOff: {}, body: "x" },
+      "req-2": { path: {}, query: {}, queryOff: {}, queryDesc: {}, body: "x" },
     })
   })
 })
 
-describe("switching a query parameter off", () => {
-  it("is on by default", () => {
+describe("switching a query parameter off", () => {  it("is on by default", () => {
     expect(isQueryOn(emptyInputs(null), "verbose")).toBe(true)
   })
 
@@ -106,5 +105,64 @@ describe("switching a query parameter off", () => {
   it("leaves the fixed, non-placeholder pairs alone", () => {
     const inputs = { ...emptyInputs(null), queryOff: { verbose: true } }
     expect(previewUrl(spec, inputs)).toBe("/v1/items/{item_id}?fixed=1")
+  })
+})
+
+describe("parameters added by hand", () => {
+  it("reads a value's type for the table", () => {
+    expect(parameterType("10")).toBe("integer")
+    expect(parameterType("true")).toBe("boolean")
+    expect(parameterType("")).toBe("string")
+    expect(parameterType("abc")).toBe("string")
+  })
+
+  it("sends extras after the template's own in the preview and the run", () => {
+    const inputs = { ...emptyInputs(null), query: { verbose: "true", search: "a b", page: "2" } }
+    expect(previewUrl(spec, inputs)).toBe(
+      "/v1/items/{item_id}?verbose=true&fixed=1&search=a%20b&page=2")
+    expect(buildRun(spec, inputs, false, null).query).toEqual({ verbose: "true", search: "a b", page: "2" })
+  })
+
+  it("leaves a switched-off or empty extra out", () => {
+    const off = { ...emptyInputs(null), query: { page: "2" }, queryOff: { page: true } }
+    const empty = { ...emptyInputs(null), query: { page: "" } }
+    expect(previewUrl(spec, off)).toBe("/v1/items/{item_id}?fixed=1")
+    expect(buildRun(spec, off, false, null).query).toEqual({})
+    expect(previewUrl(spec, empty)).toBe("/v1/items/{item_id}?fixed=1")
+  })
+
+  it("renames an extra with its value, switch and description, refusing a taken name", () => {
+    const inputs = {
+      ...emptyInputs(null),
+      query: { page: "2", offset: "5" },
+      queryOff: { page: true },
+      queryDesc: { page: "page number" },
+    }
+    const renamed = renameQueryParam(inputs, "page", "cursor")
+    expect(renamed.query).toEqual({ offset: "5", cursor: "2" })
+    expect(renamed.queryOff).toEqual({ cursor: true })
+    expect(renamed.queryDesc).toEqual({ cursor: "page number" })
+    expect(renameQueryParam(inputs, "page", "offset")).toBe(inputs)
+    expect(renameQueryParam(inputs, "page", "  ")).toBe(inputs)
+  })
+
+  it("removes an extra with its switch and description", () => {
+    const inputs = {
+      ...emptyInputs(null),
+      query: { page: "2" },
+      queryOff: { page: true },
+      queryDesc: { page: "page number" },
+    }
+    expect(removeQueryParam(inputs, "page")).toEqual(emptyInputs(null))
+  })
+})
+
+describe("check/uncheck all", () => {
+  it("switches every named parameter off and back on, keeping other names", () => {
+    const inputs = { ...emptyInputs(null), queryOff: { elsewhere: true } }
+    const off = setAllQueryOn(inputs, ["verbose", "page"], false)
+    expect(off.queryOff).toEqual({ elsewhere: true, verbose: true, page: true })
+    const on = setAllQueryOn(off, ["verbose", "page"], true)
+    expect(on.queryOff).toEqual({ elsewhere: true })
   })
 })

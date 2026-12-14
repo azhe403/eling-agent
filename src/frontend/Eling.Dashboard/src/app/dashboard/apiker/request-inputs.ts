@@ -11,6 +11,8 @@ export type RequestInputs = {
    * back without retyping it.
    */
   queryOff: Record<string, boolean>
+  /** Free-text description per parameter, keyed like query. */
+  queryDesc: Record<string, string>
   body: string
 }
 
@@ -56,7 +58,65 @@ export function parseTemplate(template: string): { pathParams: string[]; queryPa
 }
 
 export function emptyInputs(storedBody: string | null): RequestInputs {
-  return { path: {}, query: {}, queryOff: {}, body: storedBody ?? "" }
+  return { path: {}, query: {}, queryOff: {}, queryDesc: {}, body: storedBody ?? "" }
+}
+
+/** Extra query parameters the user added beyond the template's placeholders, in typed order. */
+export function extraQueryKeys(template: string, inputs: RequestInputs): string[] {
+  const templateKeys = new Set(parseTemplate(template).queryParams.map((p) => p.key))
+  return Object.keys(inputs.query).filter((name) => !templateKeys.has(name))
+}
+
+export type QueryValueType = "string" | "integer" | "boolean"
+
+/** The type a value reads as, shown in the table; it never changes what is sent. */
+export function parameterType(value: string): QueryValueType {
+  const text = value.trim()
+  if (/^(true|false)$/i.test(text)) return "boolean"
+  if (/^-?\d+$/.test(text)) return "integer"
+  return "string"
+}
+
+/** Renames an extra parameter, carrying its value, switch and description along. */
+export function renameQueryParam(inputs: RequestInputs, from: string, to: string): RequestInputs {
+  const name = to.trim()
+  if (!name || name === from || inputs.query[name] !== undefined) return inputs
+  const { [from]: value, ...restQuery } = inputs.query
+  const { [from]: off, ...restOff } = inputs.queryOff
+  const { [from]: desc, ...restDesc } = inputs.queryDesc
+  return {
+    ...inputs,
+    query: value === undefined ? restQuery : { ...restQuery, [name]: value },
+    queryOff: off === undefined ? restOff : { ...restOff, [name]: off },
+    queryDesc: desc === undefined ? restDesc : { ...restDesc, [name]: desc },
+  }
+}
+
+/** Drops an extra parameter with its switch and description. */
+export function removeQueryParam(inputs: RequestInputs, name: string): RequestInputs {
+  const without = (map: Record<string, string | boolean>) =>
+    Object.fromEntries(Object.entries(map).filter(([key]) => key !== name))
+  return {
+    ...inputs,
+    query: without(inputs.query) as Record<string, string>,
+    queryOff: without(inputs.queryOff) as Record<string, boolean>,
+    queryDesc: without(inputs.queryDesc) as Record<string, string>,
+  }
+}
+
+/** Switches every named parameter on or off at once (the header's check/uncheck all). */
+export function setAllQueryOn(inputs: RequestInputs, names: string[], on: boolean): RequestInputs {
+  if (on) {
+    const wanted = new Set(names)
+    return {
+      ...inputs,
+      queryOff: Object.fromEntries(Object.entries(inputs.queryOff).filter(([key]) => !wanted.has(key))),
+    }
+  }
+  return {
+    ...inputs,
+    queryOff: { ...inputs.queryOff, ...Object.fromEntries(names.map((name) => [name, true])) },
+  }
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -97,6 +157,7 @@ export function parseStoredInputs(raw: string | null): Record<string, RequestInp
         path: stringRecord(value.path),
         query: stringRecord(value.query),
         queryOff: booleanRecord(value.queryOff),
+        queryDesc: stringRecord(value.queryDesc),
         body: typeof value.body === "string" ? value.body : "",
       } satisfies RequestInputs]]
     }))
@@ -120,7 +181,13 @@ export function previewUrl(template: string, inputs: RequestInputs): string {
     if (!isQueryOn(inputs, key)) return []
     return inputs.query[key] ? [`${label}=${encodeURIComponent(inputs.query[key])}`] : []
   })
-  return query.length === 0 ? filledPath : `${filledPath}?${query.join("&")}`
+  // Parameters added by hand go after the template's own, in the order typed.
+  const extras = extraQueryKeys(template, inputs).flatMap((name) => {
+    const value = inputs.query[name]
+    return isQueryOn(inputs, name) && value ? [`${encodeURIComponent(name)}=${encodeURIComponent(value)}`] : []
+  })
+  const all = [...query, ...extras]
+  return all.length === 0 ? filledPath : `${filledPath}?${all.join("&")}`
 }
 
 export function missingPathParams(template: string, inputs: RequestInputs): string[] {
@@ -131,10 +198,14 @@ export function missingPathParams(template: string, inputs: RequestInputs): stri
 export function buildRun(template: string, inputs: RequestInputs, showBody: boolean, storedBody: string | null) {
   const { pathParams, queryParams } = parseTemplate(template)
   const variables = Object.fromEntries(pathParams.map((name) => [name, inputs.path[name] ?? ""]))
-  const query = Object.fromEntries(
-    queryParams.flatMap(({ key }) =>
+  const query = Object.fromEntries([
+    ...queryParams.flatMap(({ key }) =>
       isQueryOn(inputs, key) && inputs.query[key] ? [[key, inputs.query[key]]] : []),
-  ) as Record<string, string>
+    ...extraQueryKeys(template, inputs).flatMap((name) => {
+      const value = inputs.query[name]
+      return isQueryOn(inputs, name) && value ? [[name, value]] : []
+    }),
+  ]) as Record<string, string>
   // Null means "use the stored body"; an emptied stored body must stay empty.
   const body = !showBody || (inputs.body === "" && !storedBody) ? null : inputs.body
   return { variables, query, body }
