@@ -11,6 +11,8 @@ type Props = {
   importFailed: boolean
   /** Extra classes from the row: hover reveal, selected state. */
   className?: string
+  /** False at the deepest allowed level; the New module item is then hidden. */
+  canCreateChild?: boolean
   /** Opens the New module dialog with this module as the parent. */
   onCreateChild: () => void
   /** Opens (or focuses) this module's settings tab. */
@@ -18,7 +20,7 @@ type Props = {
 }
 
 /** The gear on a module row: a menu, not a direct jump to the settings tab. */
-export function ModuleRowActions({ moduleName, importFailed, className, onCreateChild, onOpenSettings }: Props) {
+export function ModuleRowActions({ moduleName, importFailed, className, canCreateChild = true, onCreateChild, onOpenSettings }: Props) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -33,9 +35,11 @@ export function ModuleRowActions({ moduleName, importFailed, className, onCreate
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem className="cursor-pointer" onClick={onCreateChild}>
-          <FolderPlus aria-hidden="true" /> New module
-        </DropdownMenuItem>
+        {canCreateChild && (
+          <DropdownMenuItem className="cursor-pointer" onClick={onCreateChild}>
+            <FolderPlus aria-hidden="true" /> New module
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem className="cursor-pointer" onClick={onOpenSettings}>
           <Settings2 aria-hidden="true" /> Module settings
         </DropdownMenuItem>

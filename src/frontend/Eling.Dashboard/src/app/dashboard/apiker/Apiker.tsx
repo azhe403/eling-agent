@@ -54,6 +54,7 @@ import { EndpointTabList } from "./EndpointTabList"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ModuleRowActions } from "./ModuleRowActions"
+import { canNestUnder } from "./module-depth"
 import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
@@ -812,6 +813,8 @@ export function Apiker() {
                           setNewModuleParent(node.id)
                           setModuleDialogOpen(true)
                         }}
+                        // A child would sit one level deeper than this row.
+                        canCreateChild={canNestUnder(depth)}
                         onOpenSettings={() => openTab(moduleTabId(node.id), node.name, node.id)}
                       />
                     </div>
@@ -957,7 +960,9 @@ export function Apiker() {
             <Label htmlFor="apiker-new-module-parent" className="text-xs font-normal text-muted-foreground">Parent</Label>
             <ParentSelect
               id="apiker-new-module-parent"
-              options={flatten(tree).map(({ node, depth }) => ({ id: node.id, name: node.name, depth }))}
+              options={flatten(tree)
+                .filter(({ depth }) => canNestUnder(depth))
+                .map(({ node, depth }) => ({ id: node.id, name: node.name, depth }))}
               value={newModuleParent}
               onChange={setNewModuleParent}
             />

@@ -25,6 +25,22 @@ describe("ModuleRowActions", () => {
     expect(onOpenSettings).toHaveBeenCalledOnce()
   })
 
+  it("hides New module at the deepest allowed level", () => {
+    render(
+      <ModuleRowActions
+        moduleName="Deep"
+        importFailed={false}
+        canCreateChild={false}
+        onCreateChild={() => {}}
+        onOpenSettings={() => {}}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Deep" }))
+    expect(screen.queryByText("New module")).toBeNull()
+    expect(screen.getByText("Module settings")).toBeTruthy()
+  })
+
   it("marks a failed import on the trigger", () => {
     render(
       <ModuleRowActions
