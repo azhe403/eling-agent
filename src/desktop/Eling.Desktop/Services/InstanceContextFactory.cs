@@ -53,6 +53,7 @@ public sealed class InstanceContextFactory(
             services.AddSingleton<ToolsViewModel>();
             services.AddSingleton<HostBrowseViewModel>();
             services.AddSingleton<MemoryViewModel>();
+            services.AddSingleton<AuditTrailViewModel>();
 
             var provider = services.BuildServiceProvider();
             var context = new InstanceContext(provider, loggerFactory.CreateLogger<InstanceContext>());

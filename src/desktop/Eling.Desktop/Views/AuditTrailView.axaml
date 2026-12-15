@@ -1,0 +1,106 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             x:Class="Eling.Desktop.Views.AuditTrailView"
+             x:DataType="vm:AuditTrailViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,*" Margin="12,8">
+        <!-- Filters: the dashboard's trail chips, date range, actor and action. -->
+        <WrapPanel Grid.Row="0" Margin="0,0,0,6">
+            <Button Content="All" Classes="chip" Margin="0,0,4,4" Padding="10,4"
+                    Background="{Binding AllTrailBackground}"
+                    Command="{Binding SetTrailCommand}" CommandParameter="all"
+                    ToolTip.Tip="Both trails, merged newest first"/>
+            <Button Content="Changes" Classes="chip" Margin="0,0,4,4" Padding="10,4"
+                    Background="{Binding ChangesTrailBackground}"
+                    Command="{Binding SetTrailCommand}" CommandParameter="changes"
+                    ToolTip.Tip="Memory, runtime, filesystem and codebase writes"/>
+            <Button Content="Access" Classes="chip" Margin="0,0,12,4" Padding="10,4"
+                    Background="{Binding AccessTrailBackground}"
+                    Command="{Binding SetTrailCommand}" CommandParameter="access"
+                    ToolTip.Tip="Reads: searches, queries, file reads"/>
+            <CalendarDatePicker Width="140" Margin="0,0,4,4" VerticalAlignment="Center"
+                                SelectedDate="{Binding FromDate, Mode=TwoWay}"
+                                ToolTip.Tip="First day of the window (UTC)"/>
+            <TextBlock Text="&#x2013;" VerticalAlignment="Center" Margin="0,0,4,4" Foreground="#9ca3af"/>
+            <CalendarDatePicker Width="140" Margin="0,0,12,4" VerticalAlignment="Center"
+                                SelectedDate="{Binding ToDate, Mode=TwoWay}"
+                                ToolTip.Tip="Last day of the window (UTC)"/>
+            <TextBox Text="{Binding Actor}" PlaceholderText="actor" Width="130" Margin="0,0,4,4" Padding="8,5"/>
+            <TextBox Text="{Binding Action}" PlaceholderText="action (e.g. memory_save)" Width="190" Margin="0,0,4,4" Padding="8,5"/>
+            <Button Content="Apply" Command="{Binding ApplyFiltersCommand}"
+                    IsEnabled="{Binding !Loading}" Margin="0,0,4,4" Padding="12,5"/>
+            <Button Content="&#x21bb; Refresh" Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !Loading}" Margin="0,0,0,4" Padding="12,5"/>
+        </WrapPanel>
+
+        <StackPanel Grid.Row="1" Spacing="2" Margin="0,0,0,8">
+            <TextBlock Text="Audit Trail" FontSize="14" FontWeight="Bold"/>
+            <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
+                       Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="6">
+                <Border Background="#161616" BorderBrush="#262626" BorderThickness="1"
+                        CornerRadius="10">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="150,70,140,90,170,100,*" Margin="12,8">
+                            <TextBlock Grid.Column="0" Text="Timestamp" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="1" Text="Type" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="2" Text="Actor" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="3" Text="Category" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="4" Text="Action" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="5" Text="Scope" FontSize="10" Foreground="#9ca3af"/>
+                            <TextBlock Grid.Column="6" Text="Target" FontSize="10" Foreground="#9ca3af"/>
+                        </Grid>
+                        <Border Height="1" Background="#262626"/>
+                        <TextBlock Text="No entries in this window. Widen the dates or clear the filters."
+                                   FontSize="12" Foreground="#6b7280" Margin="12,16"
+                                   HorizontalAlignment="Center" IsVisible="{Binding !HasItems}"/>
+                        <ItemsControl ItemsSource="{Binding Items}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:AuditRow">
+                                    <Border BorderBrush="#1f1f1f" BorderThickness="0,0,0,1">
+                                        <Grid ColumnDefinitions="150,70,140,90,170,100,*" Margin="12,7">
+                                            <TextBlock Grid.Column="0" Text="{Binding TimestampText}" FontSize="11"
+                                                       Foreground="#d1d5db" VerticalAlignment="Center"/>
+                                            <Border Grid.Column="1" Background="#262626" CornerRadius="8"
+                                                    Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Trail}" FontSize="10"
+                                                           Foreground="{Binding TrailBrush}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="2" Text="{Binding Actor}" FontSize="11"
+                                                       Foreground="#d1d5db" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Category}" FontSize="11"
+                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Action}" FontSize="11"
+                                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                                       Foreground="#e5e7eb" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding ScopeText}" FontSize="11"
+                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="6" Text="{Binding TargetText}" FontSize="11"
+                                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                                       Foreground="#9ca3af" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Button Content="Load more" Command="{Binding LoadMoreCommand}"
+                        IsVisible="{Binding HasMore}" IsEnabled="{Binding !Loading}"
+                        HorizontalAlignment="Center" Padding="16,6"/>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

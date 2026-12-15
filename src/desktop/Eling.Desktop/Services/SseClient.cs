@@ -16,6 +16,7 @@ public sealed class SseClient : IDisposable
     public event Action? OnMemoryChanged;
     public event Action? OnRuntimesChanged;
     public event Action? OnCodebaseChanged;
+    public event Action? OnAuditChanged;
     public event Action<string>? OnStatusChanged;
 
     public SseClient(
@@ -48,6 +49,10 @@ public sealed class SseClient : IDisposable
         else if (data == "codebase")
         {
             OnCodebaseChanged?.Invoke();
+        }
+        else if (data is "audit:changes" or "audit:access")
+        {
+            OnAuditChanged?.Invoke();
         }
         else if (MemoryTopics.Contains(data))
         {

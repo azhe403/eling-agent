@@ -114,6 +114,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsCodebaseActive));
             this.RaisePropertyChanged(nameof(IsMemoryActive));
             this.RaisePropertyChanged(nameof(IsApprovalsActive));
+            this.RaisePropertyChanged(nameof(IsAuditActive));
             this.RaisePropertyChanged(nameof(IsToolsActive));
             this.RaisePropertyChanged(nameof(IsSettingsActive));
             this.RaisePropertyChanged(nameof(ActiveSectionTitle));
@@ -127,6 +128,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         "codebase" => "Codebase",
         "memories" => "Memories",
         "approvals" => "Approvals",
+        "audit" => "Audit Trail",
         "tools" => "Tools",
         "settings" => "Settings",
         _ => "Eling",
@@ -137,6 +139,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsCodebaseActive => ActiveSection == "codebase";
     public bool IsMemoryActive => ActiveSection == "memories";
     public bool IsApprovalsActive => ActiveSection == "approvals";
+    public bool IsAuditActive => ActiveSection == "audit";
     public bool IsToolsActive => ActiveSection == "tools";
     public bool IsSettingsActive => ActiveSection == "settings";
 

@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = folders;
         this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = context?.Codebase;
         this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = context?.Approvals;
+        this.FindControl<AuditTrailView>("AuditTrailPanel")?.DataContext = context?.Audit;
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
 
@@ -126,6 +127,7 @@ public partial class MainWindow : Window
                 "WorkspacesPanel" => "workspaces",
                 "CodebasePanel" => "codebase",
                 "ApprovalsPanel" => "approvals",
+                "AuditTrailPanel" => "audit",
                 "ToolsPanel" => "tools",
                 "MemoryPanel" => "memories",
                 "SettingsPanel" => "settings",
@@ -162,6 +164,11 @@ public partial class MainWindow : Window
             {
                 _ = context.Memory.LoadMemoriesAsync();
             }
+
+            if (ReferenceEquals(panel, this.FindControl<Control>("AuditTrailPanel")))
+            {
+                _ = context.Audit.LoadAsync();
+            }
         }
 
         if (ReferenceEquals(panel, this.FindControl<Control>("SettingsPanel")) &&
@@ -182,6 +189,9 @@ public partial class MainWindow : Window
 
     private void SidebarApprovals_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ApprovalsPanel"));
+
+    private void SidebarAudit_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("AuditTrailPanel"));
 
     private void SidebarTools_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ToolsPanel"));

@@ -26,7 +26,7 @@ Behavior drift on pages that already exist on both sides first, then missing pag
 | 13 | Logs page (read-only first) | missing | M | todo |
 | 14 | Skills (read-only first, then mutations) | missing | M/L | todo |
 | 15 | Docs (read-only first, then mutations) | missing | M/L | todo |
-| 16 | Audit Trail | missing | M | todo |
+| 16 | Audit Trail | missing | M | done 2026-12-15 |
 | 17 | Home (aggregator) | missing | M | todo |
 | 18 | Codebase search + file viewer | missing | L | in progress - phases 1-2 done 2026-12-13 (tabs, limit, persistence, rebuild re-attach); polish pending |
 | 19 | Shell config, then Shell Jobs | missing | M/L | todo |

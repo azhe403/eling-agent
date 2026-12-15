@@ -36,8 +36,8 @@ Both share the same backend API. Target: **1:1 feature parity**, with Desktop ad
 | Dashboard home (vitals, activity) | ✓ | — | port → desktop |
 | Codebase search / viewer | ✓ | — | port → desktop |
 | Databases (schema / query) | ✓ | — | port → desktop |
-| Audit Trail | ✓ | — | port → desktop |
-| Logs (tail live) | ✓ | — | port → desktop |
+| Audit Trail | ✓ | ✓ | shared |
+| Logs (tail live) | ✓ | ✓ | shared |
 | Judge | ✓ | — | port → desktop |
 | Tools catalog | ✓ | — | port → desktop |
 | Unit tests | 2 | 95 | dashboard needs coverage |

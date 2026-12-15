@@ -47,6 +47,8 @@ public sealed class InstanceContext : IDisposable
 
     public MemoryViewModel Memory => _provider.GetRequiredService<MemoryViewModel>();
 
+    public AuditTrailViewModel Audit => _provider.GetRequiredService<AuditTrailViewModel>();
+
     public string SseStatus => _sseStatus;
 
     public event Action<string>? SseStatusChanged;
@@ -86,6 +88,17 @@ public sealed class InstanceContext : IDisposable
             {
                 _ = Folders.LoadAsync();
                 _ = Codebase.RefreshAsync();
+            });
+        // The audit store watcher broadcasts per trail when its JSONL grows,
+        // from whichever process wrote it - so the audit page refetches on
+        // exactly the signal the dashboard page listens to.
+        sse.OnAuditChanged += () =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!Audit.Loading)
+                {
+                    _ = Audit.LoadAsync();
+                }
             });
         sse.OnStatusChanged += status =>
         {

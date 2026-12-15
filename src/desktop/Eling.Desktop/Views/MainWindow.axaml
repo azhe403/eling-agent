@@ -105,6 +105,12 @@
                                 <TextBlock Text="Approvals" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarAudit_Click" Classes="nav" Classes.active="{Binding IsAuditActive}" ToolTip.Tip="Audit Trail">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🕘" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Audit Trail" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarTools_Click" Classes="nav" Classes.active="{Binding IsToolsActive}" ToolTip.Tip="Tools">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🔧" FontSize="14" VerticalAlignment="Center"/>
@@ -218,6 +224,7 @@
                     <views:FoldersView x:Name="WorkspacesPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApprovalsView x:Name="ApprovalsPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:AuditTrailView x:Name="AuditTrailPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">
                         <Grid x:DataType="vm:MemoryViewModel" ColumnDefinitions="280,*">

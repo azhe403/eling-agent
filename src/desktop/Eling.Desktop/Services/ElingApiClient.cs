@@ -1450,4 +1450,59 @@ public sealed class ElingApiClient
             onEvent(new StreamFailed(ex.Message));
         }
     }
+
+    /// <summary>
+    /// One page of one audit trail (changes or access). The API requires a
+    /// bounded window, so the caller always sends both bounds; actor, action
+    /// and cursor are optional and left out when empty, keeping the URL as
+    /// short as the request.
+    /// </summary>
+    public async Task<AuditEventListDto?> GetAuditEventsAsync(
+        string trail,
+        string? actor,
+        string? action,
+        string from,
+        string to,
+        int limit = 50,
+        string? cursor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new StringBuilder()
+            .Append("from=").Append(Uri.EscapeDataString(from))
+            .Append("&to=").Append(Uri.EscapeDataString(to))
+            .Append("&limit=").Append(limit);
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            query.Append("&actor=").Append(Uri.EscapeDataString(actor.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(action))
+        {
+            query.Append("&action=").Append(Uri.EscapeDataString(action.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            query.Append("&cursor=").Append(Uri.EscapeDataString(cursor));
+        }
+
+        var url = $"api/audit/{trail}?{query}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<AuditEventListDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetAuditEvents", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the audit trail");
+        }
+
+        return null;
+    }
 }
