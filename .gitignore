@@ -58,3 +58,5 @@ opencode.json.openchamber.backup
 
 *.zip
 .worktrees/
+
+.openidea

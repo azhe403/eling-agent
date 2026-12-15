@@ -16,7 +16,8 @@
         "environment": {
           "ELING_DASHBOARD_PORT": "4417",
           "ELING_WATCH_DASHBOARD": "1",
-          "ASPNETCORE_ENVIRONMENT": "Development"
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "DOTNET_gcServer": "0"
         },
         "disabled": false,
         "timeout": {
@@ -30,7 +31,10 @@
         "command": [
           "eling-backend"
         ],
-        "disabled": true,
+        "environment": {
+          "DOTNET_gcServer": "0"
+        },
+        "disabled": false,
         "codemode": false
       }
     }
