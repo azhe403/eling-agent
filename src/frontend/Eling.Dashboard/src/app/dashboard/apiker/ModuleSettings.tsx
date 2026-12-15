@@ -111,6 +111,7 @@ export function ModuleSettings({
               key={module.updatedAt}
               module={module}
               inherited={inherited}
+              environmentName={effective?.environment.name ?? null}
               onChanged={onChanged}
               onDirtyChange={markHeaders}
             />

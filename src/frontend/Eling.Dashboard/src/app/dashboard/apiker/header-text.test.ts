@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { draftIsDirty, draftToHeaders, formatHeaders, headerValueHasLineBreak, headersToDraft, inheritedHeaders, parseHeaders } from "./header-text"
+import { conditionLabel, draftIsDirty, draftToHeaders, formatHeaders, headerValueHasLineBreak, headersToDraft, inheritedHeaders, parseHeaders } from "./header-text"
 
 describe("parseHeaders", () => {
   it("reads one header per line and keeps colons inside the value", () => {
@@ -156,5 +156,50 @@ describe("header enable/disable", () => {
     }
     const groups = inheritedHeaders("leaf", modules, [{ name: "x-a", value: "own" }])
     expect(groups[0].headers[0].replaced).toBe(true)
+  })
+})
+
+describe("header conditions", () => {
+  it("round-trips a condition through the draft", () => {
+    const stored = [{ name: "X-A", value: "1", onlyInEnvironments: ["Staging"] }]
+    const draft = headersToDraft(stored)
+    expect(draft).toEqual([{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }])
+    expect(draftToHeaders(draft)).toEqual([
+      { name: "X-A", value: "1", enabled: true, onlyInEnvironments: ["Staging"] },
+    ])
+  })
+
+  it("keeps an exclusion and omits empty conditions", () => {
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, exceptIn: "Dev" }])).toEqual([
+      { name: "X-A", value: "1", enabled: true, exceptInEnvironments: ["Dev"] },
+    ])
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, onlyIn: "  " }])).toEqual([
+      { name: "X-A", value: "1", enabled: true },
+    ])
+  })
+
+  it("marks dirty when only the condition changes", () => {
+    expect(draftIsDirty(
+      [{ name: "X-A", value: "1" }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }],
+    )).toBe(true)
+    expect(draftIsDirty(
+      [{ name: "X-A", value: "1", onlyInEnvironments: ["Staging"] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }],
+    )).toBe(false)
+  })
+
+  it("labels a conditional header, and nothing for an unconditional one", () => {
+    expect(conditionLabel({})).toBeNull()
+    expect(conditionLabel({ onlyInEnvironments: ["Staging"] })).toBe("only: Staging")
+    expect(conditionLabel({ onlyInEnvironments: ["Staging"], exceptInEnvironments: ["Dev", "Prod"] }))
+      .toBe("only: Staging · except: Dev, Prod")
+  })
+
+  it("keeps conditions when the text editor rewrites the same name", () => {
+    const previous = [{ name: "X-A", value: "1", exceptInEnvironments: ["Dev"] }]
+    expect(parseHeaders("x-a: 2", previous)).toEqual([
+      { name: "x-a", value: "2", enabled: true, exceptInEnvironments: ["Dev"] },
+    ])
   })
 })

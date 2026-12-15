@@ -11,9 +11,16 @@ export function parseHeaders(text: string, previous?: ApikerHeader[] | null): Ap
     if (previous == null) {
       headers.push({ name, value })
     } else {
-      // The raw editor cannot show enabled; keep a previous flag for the same name.
+      // The raw editor cannot show enabled or conditions; keep the previous
+      // ones for the same name.
       const match = previous.find((h) => h.name.toLowerCase() === name.toLowerCase())
-      headers.push(match === undefined ? { name, value } : { name, value, enabled: match.enabled !== false })
+      headers.push(match === undefined ? { name, value } : {
+        name,
+        value,
+        enabled: match.enabled !== false,
+        ...(match.onlyInEnvironments?.length ? { onlyInEnvironments: match.onlyInEnvironments } : {}),
+        ...(match.exceptInEnvironments?.length ? { exceptInEnvironments: match.exceptInEnvironments } : {}),
+      })
     }
   }
   return headers
@@ -28,10 +35,36 @@ export function headerValueHasLineBreak(value: string): boolean {
   return /[\r\n]/.test(value)
 }
 
-export type HeaderDraft = { name: string; value: string; enabled: boolean }
+export type HeaderDraft = {
+  name: string
+  value: string
+  enabled: boolean
+  /** Apply only in this environment; empty means everywhere. */
+  onlyIn?: string
+  /** Never apply in this environment; wins over onlyIn. */
+  exceptIn?: string
+}
+
+/** "only: Staging · except: Dev" for a conditional header, or null when it always applies. */
+export function conditionLabel(header: Pick<ApikerHeader, "onlyInEnvironments" | "exceptInEnvironments">): string | null {
+  const parts: string[] = []
+  if (header.onlyInEnvironments?.length) parts.push(`only: ${header.onlyInEnvironments.join(", ")}`)
+  if (header.exceptInEnvironments?.length) parts.push(`except: ${header.exceptInEnvironments.join(", ")}`)
+  return parts.length > 0 ? parts.join(" · ") : null
+}
 
 export function headersToDraft(headers: ApikerHeader[] | null | undefined): HeaderDraft[] {
-  return (headers ?? []).map((header) => ({ name: header.name, value: header.value, enabled: header.enabled !== false }))
+  return (headers ?? []).map((header) => {
+    const onlyIn = header.onlyInEnvironments?.[0] ?? ""
+    const exceptIn = header.exceptInEnvironments?.[0] ?? ""
+    return {
+      name: header.name,
+      value: header.value,
+      enabled: header.enabled !== false,
+      ...(onlyIn ? { onlyIn } : {}),
+      ...(exceptIn ? { exceptIn } : {}),
+    }
+  })
 }
 
 /** Turns editable rows into stored headers; a completely empty row is ignored. */
@@ -42,7 +75,15 @@ export function draftToHeaders(draft: HeaderDraft[]): ApikerHeader[] | string {
     const value = row.value.trim()
     if (!name && !value) continue
     if (!name) return "A header needs a name"
-    headers.push({ name, value, enabled: row.enabled !== false })
+    const onlyIn = row.onlyIn?.trim()
+    const exceptIn = row.exceptIn?.trim()
+    headers.push({
+      name,
+      value,
+      enabled: row.enabled !== false,
+      ...(onlyIn ? { onlyInEnvironments: [onlyIn] } : {}),
+      ...(exceptIn ? { exceptInEnvironments: [exceptIn] } : {}),
+    })
   }
   return headers
 }
@@ -55,7 +96,9 @@ export function draftIsDirty(stored: ApikerHeader[] | null | undefined, draft: H
   return cleaned.some((header, index) =>
     header.name !== before[index].name ||
     header.value !== before[index].value ||
-    (header.enabled !== false) !== before[index].enabled)
+    (header.enabled !== false) !== before[index].enabled ||
+    (header.onlyInEnvironments?.[0] ?? "") !== (before[index].onlyIn ?? "") ||
+    (header.exceptInEnvironments?.[0] ?? "") !== (before[index].exceptIn ?? ""))
 }
 
 type ModuleHeaders = { id: string; name: string; parentId: string | null; headers?: ApikerHeader[] | null }

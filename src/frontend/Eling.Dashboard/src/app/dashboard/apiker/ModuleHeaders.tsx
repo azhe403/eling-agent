@@ -1,36 +1,51 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Ellipsis, Plus, Trash2 } from "lucide-react"
+import { Ellipsis, Filter, Plus, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-import { apikerApi, type ApikerModule } from "./apiker-client"
+import { apikerApi, type ApikerHeaderResolution, type ApikerModule } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
-import { draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, type HeaderDraft, type InheritedGroup } from "./header-text"
+import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, type HeaderDraft, type InheritedGroup } from "./header-text"
 
 type Props = {
   module: ApikerModule
   /** What the ancestors already send, outermost first. */
   inherited: InheritedGroup[]
+  /** The active environment, whose conditions decide what is sent. */
+  environmentName: string | null
   onChanged: () => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
 
 type EditableHeader = HeaderDraft & { key: string }
 type ValueEdit = { key: string; value: string; failure: string | null }
+type ConditionEdit = { key: string; mode: "always" | "only" | "except"; environment: string }
 
 /** Remounted after each save, so the rows start from the stored headers. */
-export function ModuleHeaders({ module, inherited, onChanged, onDirtyChange }: Props) {
+export function ModuleHeaders({ module, inherited, environmentName, onChanged, onDirtyChange }: Props) {
   const [rows, setRows] = useState<EditableHeader[]>(() =>
     headersToDraft(module.headers).map((header, index) => ({ ...header, key: `header-${index}` })))
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [edit, setEdit] = useState<ValueEdit | null>(null)
+  const [condition, setCondition] = useState<ConditionEdit | null>(null)
+  // What the backend says a request of this module sends or skips right now.
+  const [resolution, setResolution] = useState<ApikerHeaderResolution | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apikerApi.headerResolution(module.id, environmentName)
+      .then((next) => { if (!cancelled) setResolution(next) })
+      .catch((e: unknown) => { console.warn("Could not load the header resolution", e) })
+    return () => { cancelled = true }
+  }, [module.id, module.updatedAt, environmentName])
 
   const dirty = draftIsDirty(module.headers, rows)
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -88,6 +103,7 @@ export function ModuleHeaders({ module, inherited, onChanged, onDirtyChange }: P
                     </span>
                     {header.replaced && <span className="ml-2 text-muted-foreground">replaced here</span>}
                     {header.enabled === false && <span className="ml-2 text-muted-foreground">disabled</span>}
+                    {conditionLabel(header) && <span className="ml-2 text-muted-foreground">({conditionLabel(header)})</span>}
                   </li>
                 ))}
               </ul>
@@ -96,18 +112,35 @@ export function ModuleHeaders({ module, inherited, onChanged, onDirtyChange }: P
         </div>
       )}
 
+      {resolution && resolution.skipped.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md border border-dashed px-3 py-2">
+          <p className="text-sm font-medium">
+            Skipped for {resolution.environment ?? "no active environment"}
+          </p>
+          <ul className="flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
+            {resolution.skipped.map((entry) => (
+              <li key={`${entry.owner}:${entry.header.name}`} className="wrap-anywhere">
+                {entry.header.name}
+                <span className="ml-1 font-sans">from {entry.owner} · {entry.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void save() }}>
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <p className="text-sm font-medium">This module</p>
 
         {rows.length > 0 && (
-          <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.5fr)_auto] gap-2">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.5fr)_auto_auto] gap-2">
             <span />
             <Label className="text-xs font-normal text-muted-foreground">Name</Label>
             <Label className="text-xs font-normal text-muted-foreground">Value</Label>
+            <Label className="text-xs font-normal text-muted-foreground">Condition</Label>
             <span />
             {rows.map((row) => (
-              <div key={row.key} className="col-span-4 grid grid-cols-subgrid items-center gap-2">
+              <div key={row.key} className="col-span-5 grid grid-cols-subgrid items-center gap-2">
                 <Checkbox
                   className="cursor-pointer"
                   checked={row.enabled}
@@ -143,6 +176,23 @@ export function ModuleHeaders({ module, inherited, onChanged, onDirtyChange }: P
                     <Ellipsis className="size-4" aria-hidden="true" />
                   </Button>
                 </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={`cursor-pointer gap-1 px-1.5 font-mono text-xs ${
+                      row.onlyIn || row.exceptIn ? "text-foreground" : "text-muted-foreground"}`}
+                    title="Environment condition"
+                    aria-label={`Condition for header ${row.name || "unnamed"}`}
+                    onClick={() => setCondition({
+                      key: row.key,
+                      mode: row.onlyIn ? "only" : row.exceptIn ? "except" : "always",
+                      environment: row.onlyIn ?? row.exceptIn ?? "",
+                    })}
+                  >
+                    <Filter className="size-3" aria-hidden="true" />
+                    {row.onlyIn ? `only:${row.onlyIn}` : row.exceptIn ? `except:${row.exceptIn}` : "always"}
+                  </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -207,6 +257,71 @@ export function ModuleHeaders({ module, inherited, onChanged, onDirtyChange }: P
                 Cancel
               </Button>
               <Button type="button" className="cursor-pointer" onClick={applyEdit}>
+                Apply
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {condition !== null && (
+        <Dialog open onOpenChange={(open) => { if (!open) setCondition(null) }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Header condition</DialogTitle>
+              <DialogDescription>
+                Apply this header everywhere, only in some environments, or everywhere except some.
+                The active environment decides it when a request is sent.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3">
+              <div className="grid gap-1">
+                <Label htmlFor="apiker-condition-mode" className="text-xs font-normal text-muted-foreground">When</Label>
+                <Select
+                  value={condition.mode}
+                  onValueChange={(mode) => setCondition({ ...condition, mode: mode as ConditionEdit["mode"] })}
+                >
+                  <SelectTrigger id="apiker-condition-mode" className="w-full cursor-pointer">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="always" className="cursor-pointer">Always apply</SelectItem>
+                    <SelectItem value="only" className="cursor-pointer">Only in an environment</SelectItem>
+                    <SelectItem value="except" className="cursor-pointer">Except in an environment</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {condition.mode !== "always" && (
+                <div className="grid gap-1">
+                  <Label htmlFor="apiker-condition-env" className="text-xs font-normal text-muted-foreground">Environment name</Label>
+                  <Input
+                    id="apiker-condition-env"
+                    value={condition.environment}
+                    placeholder="Staging"
+                    onChange={(e) => setCondition({ ...condition, environment: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Matched by name, ignoring case. An exclusion wins over an inclusion.
+                  </p>
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setCondition(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="cursor-pointer"
+                disabled={condition.mode !== "always" && condition.environment.trim().length === 0}
+                onClick={() => {
+                  change(condition.key, {
+                    onlyIn: condition.mode === "only" ? condition.environment.trim() : "",
+                    exceptIn: condition.mode === "except" ? condition.environment.trim() : "",
+                  })
+                  setCondition(null)
+                }}
+              >
                 Apply
               </Button>
             </DialogFooter>

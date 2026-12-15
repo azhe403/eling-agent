@@ -42,7 +42,22 @@ export type ApikerEnvironment = {
   updatedAt: string
 }
 
-export type ApikerHeader = { name: string; value: string; /** A disabled header is kept but not sent. */ enabled?: boolean }
+export type ApikerHeader = {
+  name: string
+  value: string
+  /** A disabled header is kept but not sent. */
+  enabled?: boolean
+  /** Apply only in these environments (by name); empty means everywhere. */
+  onlyInEnvironments?: string[] | null
+  /** Never apply in these environments; wins over onlyInEnvironments. */
+  exceptInEnvironments?: string[] | null
+}
+
+export type ApikerHeaderResolution = {
+  environment: string | null
+  applied: Array<{ owner: string; header: ApikerHeader }>
+  skipped: Array<{ owner: string; header: ApikerHeader; reason: string }>
+}
 
 export type ApikerSpecSource = {
   id: string
@@ -173,6 +188,10 @@ export const apikerApi = {
   resolveSources: (moduleId: string) =>
     apiFetch<{ used: string | null; error: string | null; sources: ApikerSpecSource[] }>(
       `/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/resolve`, { method: "POST" }),
+  /** Which headers a chosen environment applies and skips, decided by the backend. */
+  headerResolution: (moduleId: string, env: string | null) =>
+    apiFetch<ApikerHeaderResolution>(
+      `/api/apiker/modules/${encodeURIComponent(moduleId)}/headers${env ? `?env=${encodeURIComponent(env)}` : ""}`),
   /** Corrects a URL source in place; requests change only on the next resolve. */
   updateSourceUrl: (specId: string, url: string) =>
     apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/url`, {
