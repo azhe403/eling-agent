@@ -87,9 +87,9 @@ public static class ApikerEndpoints
 
         group.MapPost("/approvals/{id}/approve", (string id, int? allowMinutes, JsonApikerStore store) => Decide(store, id, approve: true, allowMinutes));
         group.MapGet("/auto-allow", (JsonApikerStore store) => Results.Ok(ApikerAutoAllowStore.For(store.StorageDirectory).Active()));
-        group.MapDelete("/auto-allow/{moduleId}", (string moduleId, JsonApikerStore store) =>
+        group.MapDelete("/auto-allow/{moduleId}", (string moduleId, string? method, JsonApikerStore store) =>
         {
-            ApikerAutoAllowStore.For(store.StorageDirectory).Revoke(moduleId);
+            ApikerAutoAllowStore.For(store.StorageDirectory).Revoke(moduleId, method);
             return Results.Ok();
         });
         group.MapPost("/approvals/{id}/deny", (string id, JsonApikerStore store) => Decide(store, id, approve: false, null));
@@ -592,9 +592,11 @@ public static class ApikerEndpoints
         if (approvals.Decide(id, approve))
         {
             var decided = approvals.Find(id)!;
-            // A delete is never covered by a window, whatever was asked for.
-            if (approve && allowMinutes is { } window && !decided.Method.Equals("DELETE", StringComparison.OrdinalIgnoreCase))
-                ApikerAutoAllowStore.For(store.StorageDirectory).Grant(decided.ModuleId, TimeSpan.FromMinutes(window));
+            // The window covers only the decided request's method: a DELETE
+            // grant never lets a POST through, nor the other way round.
+            if (approve && allowMinutes is { } window)
+                ApikerAutoAllowStore.For(store.StorageDirectory)
+                    .Grant(decided.ModuleId, decided.Method, TimeSpan.FromMinutes(window));
             return Results.Ok(decided);
         }
         // Distinguish a request that never existed from one that was answered or timed out.

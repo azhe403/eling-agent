@@ -681,23 +681,30 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         var response = await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/approve?allowMinutes=15", null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.True(AutoAllow().IsActive("mod-win"));
+        Assert.True(AutoAllow().IsActive("mod-win", "POST"));
+        Assert.False(AutoAllow().IsActive("mod-win", "DELETE"));
         var listed = await _client.GetFromJsonAsync<List<ApikerAutoAllow>>("/api/apiker/auto-allow", WebJson);
-        Assert.Contains(listed!, a => a.ModuleId == "mod-win");
+        Assert.Contains(listed!, a => a.ModuleId == "mod-win" && a.Method == "POST");
 
-        var revoke = await _client.DeleteAsync("/api/apiker/auto-allow/mod-win");
+        var revoke = await _client.DeleteAsync("/api/apiker/auto-allow/mod-win?method=POST");
         Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
-        Assert.False(AutoAllow().IsActive("mod-win"));
+        Assert.False(AutoAllow().IsActive("mod-win", "POST"));
     }
 
     [Fact]
-    public async Task Approvals_ApprovingADeleteNeverOpensAWindow()
+    public async Task Approvals_AWindowCoversOnlyTheApprovedMethod()
     {
         var request = Approvals().Create("mod-del", "DELETE", "http://x/a", null, "DELETE /a", "why", DateTimeOffset.UtcNow);
 
         await _client!.PostAsync($"/api/apiker/approvals/{request.Id}/approve?allowMinutes=15", null);
 
-        Assert.False(AutoAllow().IsActive("mod-del"));
+        Assert.True(AutoAllow().IsActive("mod-del", "DELETE"));
+        Assert.False(AutoAllow().IsActive("mod-del", "POST"));
+        Assert.False(AutoAllow().IsActive("mod-del", "PUT"));
+
+        var revoke = await _client.DeleteAsync("/api/apiker/auto-allow/mod-del");
+        Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        Assert.False(AutoAllow().IsActive("mod-del", "DELETE"));
     }
 
     [Fact]

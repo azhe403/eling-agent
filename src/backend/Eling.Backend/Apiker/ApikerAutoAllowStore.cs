@@ -28,22 +28,39 @@ public sealed class ApikerAutoAllowStore
     public static ApikerAutoAllowStore For(string directory) =>
         Shared.GetOrAdd(Path.GetFullPath(directory), path => new ApikerAutoAllowStore(path));
 
-    /// <summary>Opens or extends the window for a module; returns when it ends.</summary>
-    public DateTimeOffset Grant(string moduleId, TimeSpan duration)
+    /// <summary>Opens or extends the window for one module and method; returns when it ends.</summary>
+    public DateTimeOffset Grant(string moduleId, string method, TimeSpan duration)
     {
         if (duration <= TimeSpan.Zero || duration > MaxWindow) throw new ArgumentOutOfRangeException(nameof(duration));
+        ArgumentException.ThrowIfNullOrWhiteSpace(method);
+        var normalized = method.ToUpperInvariant();
         var until = DateTimeOffset.UtcNow + duration;
         Mutate(list =>
         {
-            list.RemoveAll(a => a.ModuleId == moduleId);
-            list.Add(new ApikerAutoAllow(moduleId, until));
+            list.RemoveAll(a => a.ModuleId == moduleId &&
+                string.Equals(a.Method, normalized, StringComparison.OrdinalIgnoreCase));
+            list.Add(new ApikerAutoAllow(moduleId, until, normalized));
         });
         return until;
     }
 
-    public void Revoke(string moduleId) => Mutate(list => list.RemoveAll(a => a.ModuleId == moduleId));
+    /// <summary>Ends one method's window, or every window of the module when no method is given.</summary>
+    public void Revoke(string moduleId, string? method = null) => Mutate(list =>
+        list.RemoveAll(a => a.ModuleId == moduleId
+            && (method is null || string.Equals(a.Method, method, StringComparison.OrdinalIgnoreCase))));
 
-    public bool IsActive(string moduleId) => Active().Any(a => a.ModuleId == moduleId);
+    /// <summary>
+    /// Whether a window covers this exact method. An entry without a method was
+    /// written before per-method windows and keeps its old reach: everything
+    /// but DELETE.
+    /// </summary>
+    public bool IsActive(string moduleId, string method) => Active().Any(a => a.ModuleId == moduleId
+        && (a.Method is null
+            ? !string.Equals(method, "DELETE", StringComparison.OrdinalIgnoreCase)
+            : string.Equals(a.Method, method, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether the module has any window at all.</summary>
+    public bool HasAny(string moduleId) => Active().Any(a => a.ModuleId == moduleId);
 
     public IReadOnlyList<ApikerAutoAllow> Active() => Mutate(_ => { });
 

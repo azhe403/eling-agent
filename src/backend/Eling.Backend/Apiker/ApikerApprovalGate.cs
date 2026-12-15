@@ -59,8 +59,8 @@ public sealed class ApikerApprovalGate
         string? reason,
         CancellationToken ct)
     {
-        // A window covers everything but a delete, which always asks.
-        if (!method.Equals("DELETE", StringComparison.OrdinalIgnoreCase) && _apikerAutoAllow.IsActive(moduleId))
+        // A window covers only the method it was granted for; DELETE has its own.
+        if (_apikerAutoAllow.IsActive(moduleId, method))
             return ApikerApprovalOutcome.Allowed;
 
         if (string.IsNullOrWhiteSpace(reason))

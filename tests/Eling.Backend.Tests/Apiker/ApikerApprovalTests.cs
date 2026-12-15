@@ -138,28 +138,56 @@ public sealed class ApikerApprovalTests : IDisposable
     {
         var allow = ApikerAutoAllowStore.For(_directory);
 
-        Assert.False(allow.IsActive("mod-1"));
-        var until = allow.Grant("mod-1", TimeSpan.FromMinutes(5));
+        Assert.False(allow.IsActive("mod-1", "POST"));
+        var until = allow.Grant("mod-1", "POST", TimeSpan.FromMinutes(5));
 
-        Assert.True(allow.IsActive("mod-1"));
-        Assert.False(allow.IsActive("mod-2"));
+        Assert.True(allow.IsActive("mod-1", "POST"));
+        Assert.False(allow.IsActive("mod-1", "DELETE"));
+        Assert.False(allow.IsActive("mod-1", "PUT"));
+        Assert.False(allow.IsActive("mod-2", "POST"));
         Assert.Equal("mod-1", Assert.Single(allow.Active()).ModuleId);
         Assert.True(until > DateTimeOffset.UtcNow);
 
         allow.Revoke("mod-1");
-        Assert.False(allow.IsActive("mod-1"));
+        Assert.False(allow.IsActive("mod-1", "POST"));
         Assert.Empty(allow.Active());
+    }
+
+    [Fact]
+    public void AutoAllow_EachMethodHasItsOwnWindow()
+    {
+        var allow = ApikerAutoAllowStore.For(_directory);
+
+        allow.Grant("mod-1", "POST", TimeSpan.FromMinutes(5));
+        allow.Grant("mod-1", "DELETE", TimeSpan.FromMinutes(5));
+
+        Assert.Equal(2, allow.Active().Count);
+        allow.Revoke("mod-1", "POST");
+        Assert.False(allow.IsActive("mod-1", "POST"));
+        Assert.True(allow.IsActive("mod-1", "DELETE"));
+    }
+
+    [Fact]
+    public void AutoAllow_LegacyEntryWithoutMethodKeepsItsOldReach()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "auto-allow.json"),
+            $$"""[{ "moduleId": "mod-1", "expiresAt": "{{DateTimeOffset.UtcNow.AddHours(1):O}}" }]""");
+        var allow = ApikerAutoAllowStore.For(_directory);
+
+        Assert.True(allow.IsActive("mod-1", "POST"));
+        Assert.False(allow.IsActive("mod-1", "DELETE"));
     }
 
     [Fact]
     public void AutoAllow_AnEndedWindowIsGone()
     {
         var allow = ApikerAutoAllowStore.For(_directory);
-        allow.Grant("mod-1", TimeSpan.FromMilliseconds(30));
+        allow.Grant("mod-1", "POST", TimeSpan.FromMilliseconds(30));
 
         Thread.Sleep(80);
 
-        Assert.False(allow.IsActive("mod-1"));
+        Assert.False(allow.IsActive("mod-1", "POST"));
         Assert.Empty(allow.Active());
     }
 
@@ -167,7 +195,7 @@ public sealed class ApikerApprovalTests : IDisposable
     public async Task Request_InsideAnAutoAllowWindow_PassesWithoutQueueOrReason()
     {
         var store = Store();
-        ApikerAutoAllowStore.For(_directory).Grant("mod-1", TimeSpan.FromMinutes(5));
+        ApikerAutoAllowStore.For(_directory).Grant("mod-1", "POST", TimeSpan.FromMinutes(5));
 
         var outcome = await Gate(store).RequestAsync("mod-1", "POST", "http://x/a", null, "POST /a", null, CancellationToken.None);
 
@@ -176,10 +204,10 @@ public sealed class ApikerApprovalTests : IDisposable
     }
 
     [Fact]
-    public async Task Request_DeleteIsNeverAutoAllowed()
+    public async Task Request_PostWindowDoesNotAllowADelete()
     {
         var store = Store();
-        ApikerAutoAllowStore.For(_directory).Grant("mod-1", TimeSpan.FromMinutes(5));
+        ApikerAutoAllowStore.For(_directory).Grant("mod-1", "POST", TimeSpan.FromMinutes(5));
 
         var outcome = await Gate(store, waitMs: 100).RequestAsync("mod-1", "DELETE", "http://x/a", null, "DELETE /a", "clean up", CancellationToken.None);
 
@@ -189,10 +217,23 @@ public sealed class ApikerApprovalTests : IDisposable
     }
 
     [Fact]
+    public async Task Request_DeleteWindowAllowsOnlyDelete()
+    {
+        var store = Store();
+        ApikerAutoAllowStore.For(_directory).Grant("mod-1", "DELETE", TimeSpan.FromMinutes(5));
+
+        var deleted = await Gate(store).RequestAsync("mod-1", "DELETE", "http://x/a", null, "DELETE /a", null, CancellationToken.None);
+        var posted = await Gate(store, waitMs: 100).RequestAsync("mod-1", "POST", "http://x/a", null, "POST /a", "why", CancellationToken.None);
+
+        Assert.True(deleted.Approved);
+        Assert.Equal("approval_timeout", posted.Code);
+    }
+
+    [Fact]
     public async Task Request_AnotherModulesWindowDoesNotApply()
     {
         var store = Store();
-        ApikerAutoAllowStore.For(_directory).Grant("mod-2", TimeSpan.FromMinutes(5));
+        ApikerAutoAllowStore.For(_directory).Grant("mod-2", "PUT", TimeSpan.FromMinutes(5));
 
         var outcome = await Gate(store, waitMs: 100).RequestAsync("mod-1", "PUT", "http://x/a", null, "PUT /a", "why", CancellationToken.None);
 
