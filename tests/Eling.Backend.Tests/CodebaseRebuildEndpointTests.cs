@@ -5,8 +5,10 @@ using Eling.Backend.Bootstrap;
 using Eling.Backend.Codebase;
 using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
+using Eling.Backend.Notifications;
 using Eling.Core.Codebase;
 using Eling.Core.Memory;
+using Eling.Core.Notifications;
 using Eling.Core.Scope;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -82,6 +84,11 @@ public sealed class CodebaseRebuildEndpointTests : IAsyncLifetime
         builder.Services.AddSingleton(sp => new Eling.Backend.Services.RuntimeMetricsBroadcaster(
             sp.GetRequiredService<Eling.Backend.Services.RuntimeMetricsSampler>(),
             sp.GetRequiredService<ILogger<Eling.Backend.Services.RuntimeMetricsBroadcaster>>()));
+        // MapSseEvents maps the notification channel too; without this the
+        // minimal-API inference treats the broadcaster as a GET body parameter.
+        builder.Services.AddSingleton(_ => new NotificationBroadcaster(
+            _ => Task.FromResult(new NotificationSnapshot([], 0)),
+            NullLogger<NotificationBroadcaster>.Instance));
         builder.Services.AddSingleton<CodebaseRebuildJobRunner>(sp =>
             new CodebaseRebuildJobRunner(
                 local,
