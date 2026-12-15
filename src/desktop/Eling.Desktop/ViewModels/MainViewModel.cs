@@ -116,6 +116,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsApprovalsActive));
             this.RaisePropertyChanged(nameof(IsAuditActive));
             this.RaisePropertyChanged(nameof(IsToolsActive));
+            this.RaisePropertyChanged(nameof(IsDatabasesActive));
             this.RaisePropertyChanged(nameof(IsLogsActive));
             this.RaisePropertyChanged(nameof(IsJudgeActive));
             this.RaisePropertyChanged(nameof(IsSettingsActive));
@@ -132,6 +133,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         "approvals" => "Approvals",
         "audit" => "Audit Trail",
         "tools" => "Tools",
+        "databases" => "Databases",
         "logs" => "Logs",
         "judge" => "Judge",
         "settings" => "Settings",
@@ -145,6 +147,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsApprovalsActive => ActiveSection == "approvals";
     public bool IsAuditActive => ActiveSection == "audit";
     public bool IsToolsActive => ActiveSection == "tools";
+    public bool IsDatabasesActive => ActiveSection == "databases";
     public bool IsLogsActive => ActiveSection == "logs";
     public bool IsJudgeActive => ActiveSection == "judge";
     public bool IsSettingsActive => ActiveSection == "settings";

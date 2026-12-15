@@ -105,6 +105,12 @@
                                 <TextBlock Text="Approvals" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarDatabases_Click" Classes="nav" Classes.active="{Binding IsDatabasesActive}" ToolTip.Tip="Databases">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🗄" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Databases" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarAudit_Click" Classes="nav" Classes.active="{Binding IsAuditActive}" ToolTip.Tip="Audit Trail">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🕘" FontSize="14" VerticalAlignment="Center"/>
@@ -236,6 +242,7 @@
                     <views:FoldersView x:Name="WorkspacesPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApprovalsView x:Name="ApprovalsPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:DatabasesView x:Name="DatabasesPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:AuditTrailView x:Name="AuditTrailPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:JudgeView x:Name="JudgePanel" IsVisible="False" DataContext="{x:Null}" />

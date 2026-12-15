@@ -1688,5 +1688,325 @@ public sealed class ElingApiClient
         }
 
         return null;
+    }    // ----- Databases page -------------------------------------------------
+
+    public async Task<IReadOnlyList<DatabaseConnectionDto>?> GetDatabaseConnectionsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/databases";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<DatabaseConnectionDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetDatabaseConnections", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the database connections");
+        }
+
+        return null;
     }
+
+    public async Task<Eling.Core.Database.DatabaseSchemaInfo?> GetDatabaseSchemaAsync(
+        string connectionId,
+        string? database = null,
+        bool refresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/schema?refresh={(refresh ? "true" : "false")}";
+        if (!string.IsNullOrWhiteSpace(database))
+        {
+            url += $"&database={Uri.EscapeDataString(database)}";
+        }
+
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<Eling.Core.Database.DatabaseSchemaInfo>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetDatabaseSchema", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the schema of database {Id}", connectionId);
+        }
+
+        return null;
+    }
+
+    public async Task<IReadOnlyList<string>?> GetDatabaseNamesAsync(
+        string connectionId,
+        bool refresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/databases?refresh={(refresh ? "true" : "false")}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsync(url, content: null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<string>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetDatabaseNames", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error listing the databases of {Id}", connectionId);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// One read-only statement through the shared query endpoint. The result
+    /// keeps the backend's error text, because the SQL editor has to show why
+    /// a statement failed instead of a bare "failed".
+    /// </summary>
+    public async Task<DatabaseCallResult<Eling.Core.Database.QueryResult>> RunDatabaseQueryAsync(
+        string connectionId,
+        string sql,
+        int maxRows = 100,
+        string? database = null,
+        bool refresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/query";
+        try
+        {
+            using var client = GetClient();
+            var payload = new { sql, maxRows, database, refresh };
+            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
+            return await ReadDatabaseCallAsync<Eling.Core.Database.QueryResult>(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error running a query on {Id}", connectionId);
+            return DatabaseCallResult<Eling.Core.Database.QueryResult>.Fail(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// One write statement through the mutate endpoint. The backend owns the
+    /// safety: it refuses a read-only connection and re-classifies the SQL; the
+    /// connection's permission flags and the approval queue apply as configured.
+    /// </summary>
+    public async Task<DatabaseCallResult<DatabaseMutateResultDto>> RunDatabaseMutationAsync(
+        string connectionId,
+        string sql,
+        int maxAffectedRows = 1000,
+        string? database = null,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/mutate";
+        try
+        {
+            using var client = GetClient();
+            var payload = new { sql, maxAffectedRows, database };
+            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
+            return await ReadDatabaseCallAsync<DatabaseMutateResultDto>(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error running a mutation on {Id}", connectionId);
+            return DatabaseCallResult<DatabaseMutateResultDto>.Fail(ex.Message);
+        }
+    }
+
+    public async Task<DatabaseBrowseResultDto?> BrowseDatabaseTableAsync(
+        string connectionId,
+        string table,
+        string? database = null,
+        int page = 1,
+        int limit = 100,
+        string? manualCondition = null,
+        bool refresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/browse";
+        try
+        {
+            using var client = GetClient();
+            var payload = new
+            {
+                table,
+                database,
+                page,
+                limit,
+                filters = Array.Empty<object>(),
+                sort = Array.Empty<object>(),
+                manualCondition,
+                refresh
+            };
+            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<DatabaseBrowseResultDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("BrowseDatabaseTable", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error browsing table {Table} on {Id}", table, connectionId);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads one database call, keeping the backend's own error text: the SQL
+    /// editor shows it verbatim, so a refused write or a provider SQL error is
+    /// actionable instead of a generic failure.
+    /// </summary>
+    private async Task<DatabaseCallResult<T>> ReadDatabaseCallAsync<T>(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return DatabaseCallResult<T>.Fail(ReadErrorText(raw, response));
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("code", out _)
+                && root.TryGetProperty("data", out var data))
+            {
+                var enveloped = JsonSerializer.Deserialize<T>(data.GetRawText(), JsonOptions);
+                return enveloped is null
+                    ? DatabaseCallResult<T>.Fail("The backend returned an empty answer.")
+                    : DatabaseCallResult<T>.Ok(enveloped);
+            }
+
+            var direct = JsonSerializer.Deserialize<T>(raw, JsonOptions);
+            return direct is null
+                ? DatabaseCallResult<T>.Fail("The backend returned an empty answer.")
+                : DatabaseCallResult<T>.Ok(direct);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Could not decode the database answer");
+            return DatabaseCallResult<T>.Fail("The backend answer could not be read.");
+        }
+    }
+
+    /// <summary>
+    /// The human-readable reason from a failed database call: the envelope's
+    /// message, a ProblemDetails detail/title, or the raw body fragment.
+    /// </summary>
+    private string ReadErrorText(string raw, HttpResponseMessage response)
+    {
+        var text = raw.Trim();
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("message", out var message)
+                    && message.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(message.GetString()))
+                {
+                    var code = root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String
+                        ? c.GetString()
+                        : null;
+                    return string.IsNullOrWhiteSpace(code) ? message.GetString()! : $"{code}: {message.GetString()}";
+                }
+
+                if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String)
+                {
+                    return detail.GetString()!;
+                }
+
+                if (root.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
+                {
+                    return title.GetString()!;
+                }
+
+                if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
+                {
+                    return error.GetString()!;
+                }
+            }
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogDebug(ex, "The database error body was not JSON; falling back to the raw text");
+        }
+
+        if (text.Length > 400) text = text[..400];
+        return string.IsNullOrWhiteSpace(text) ? $"HTTP {(int)response.StatusCode}" : text;
+    }
+
+    /// <summary>
+    /// One page of one audit trail (changes or access). The API requires a
+    /// bounded window, so the caller always sends both bounds; actor, action
+    /// and cursor are optional and left out when empty, keeping the URL as
+    /// short as the request.
+    /// </summary>
+    public async Task<AuditEventListDto?> GetAuditEventsAsync(
+        string trail,
+        string? actor,
+        string? action,
+        string from,
+        string to,
+        int limit = 50,
+        string? cursor = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new StringBuilder()
+            .Append("from=").Append(Uri.EscapeDataString(from))
+            .Append("&to=").Append(Uri.EscapeDataString(to))
+            .Append("&limit=").Append(limit);
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            query.Append("&actor=").Append(Uri.EscapeDataString(actor.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(action))
+        {
+            query.Append("&action=").Append(Uri.EscapeDataString(action.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            query.Append("&cursor=").Append(Uri.EscapeDataString(cursor));
+        }
+
+        var url = $"api/audit/{trail}?{query}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<AuditEventListDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetAuditEvents", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the audit trail");
+        }
+
+        return null;
+    }
+
 }

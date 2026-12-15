@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = folders;
         this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = context?.Codebase;
         this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = context?.Approvals;
+        this.FindControl<DatabasesView>("DatabasesPanel")?.DataContext = context?.Databases;
         this.FindControl<AuditTrailView>("AuditTrailPanel")?.DataContext = context?.Audit;
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
@@ -134,6 +135,7 @@ public partial class MainWindow : Window
                 "WorkspacesPanel" => "workspaces",
                 "CodebasePanel" => "codebase",
                 "ApprovalsPanel" => "approvals",
+                "DatabasesPanel" => "databases",
                 "AuditTrailPanel" => "audit",
                 "ToolsPanel" => "tools",
                 "JudgePanel" => "judge",
@@ -172,6 +174,10 @@ public partial class MainWindow : Window
             else if (ReferenceEquals(panel, this.FindControl<Control>("MemoryPanel")))
             {
                 _ = context.Memory.LoadMemoriesAsync();
+            }
+            else if (ReferenceEquals(panel, this.FindControl<Control>("DatabasesPanel")))
+            {
+                _ = context.Databases.LoadAsync();
             }
             else if (ReferenceEquals(panel, this.FindControl<Control>("JudgePanel")))
             {
@@ -213,6 +219,8 @@ public partial class MainWindow : Window
 
     private void SidebarApprovals_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ApprovalsPanel"));
+    private void SidebarDatabases_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("DatabasesPanel"));
 
     private void SidebarAudit_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("AuditTrailPanel"));
