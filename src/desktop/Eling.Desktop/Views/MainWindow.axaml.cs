@@ -175,10 +175,6 @@ public partial class MainWindow : Window
             {
                 _ = context.Memory.LoadMemoriesAsync();
             }
-            else if (ReferenceEquals(panel, this.FindControl<Control>("DatabasesPanel")))
-            {
-                _ = context.Databases.LoadAsync();
-            }
             else if (ReferenceEquals(panel, this.FindControl<Control>("JudgePanel")))
             {
                 _ = context.Judge.LoadAsync();
@@ -186,6 +182,10 @@ public partial class MainWindow : Window
             else if (ReferenceEquals(panel, this.FindControl<Control>("LogsPanel")))
             {
                 _ = context.Logs.LoadAsync();
+            }
+            else if (ReferenceEquals(panel, this.FindControl<Control>("DatabasesPanel")))
+            {
+                _ = context.Databases.LoadAsync();
             }
 
             // A tail left running while the page is hidden would keep an SSE
@@ -219,6 +219,7 @@ public partial class MainWindow : Window
 
     private void SidebarApprovals_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ApprovalsPanel"));
+
     private void SidebarDatabases_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("DatabasesPanel"));
 
