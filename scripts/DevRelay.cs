@@ -15,7 +15,6 @@ Console.OutputEncoding = new UTF8Encoding(false);
 
 var repoRoot = ResolveRepoRoot();
 var backendCsproj = Path.Combine(repoRoot, "src", "backend", "Eling.Backend", "Eling.Backend.csproj");
-var binOpencode = Path.Combine(repoRoot, ".bin-opencode");
 var slotA = Path.Combine(repoRoot, ".bin-dev-a");
 var slotB = Path.Combine(repoRoot, ".bin-dev-b");
 var logPath = Path.Combine(repoRoot, ".bin-dev-relay.log");
@@ -45,7 +44,7 @@ void Log(string message)
 Log($"[DevRelay] Starting. Repo root: {repoRoot}");
 
 // Ensure initial binary exists in slot A
-EnsureInitialSlot(binOpencode, slotA, backendCsproj, repoRoot);
+EnsureInitialSlot(slotA, backendCsproj, repoRoot);
 
 // Graceful cleanup on process exit
 AppDomain.CurrentDomain.ProcessExit += (_, _) =>
@@ -280,15 +279,18 @@ async Task RestartChildAsync(string nextSlot, string nextDir)
         {
             try
             {
-                currentChild.Kill(entireProcessTree: true);
+                // Only the backend process: the dashboard dev server runs as a
+                // shell job under it and must outlive the restart. The job
+                // object still reaps everything when the relay itself exits.
+                currentChild.Kill();
                 await currentChild.WaitForExitAsync();
             }
             catch { }
         }
 
-        // The old tree owns 4417/4427; spawning into a still-bound port is what
-        // made the frontend fail to come back after a restart.
-        await WaitPortFreeAsync(4427, TimeSpan.FromSeconds(15));
+        // The backend owns 4417; wait for that port, not 4427 - the dashboard
+        // job keeps 4427 bound on purpose across the restart.
+        await WaitPortFreeAsync(4417, TimeSpan.FromSeconds(15));
 
         currentSlot = nextSlot;
         var psi = CreateChildPsi(nextDir, repoRoot);
@@ -414,21 +416,43 @@ ProcessStartInfo CreateChildPsi(string slotDir, string root)
     return psi;
 }
 
-void EnsureInitialSlot(string sourceBin, string targetSlot, string csproj, string root)
+void EnsureInitialSlot(string targetSlot, string csproj, string root)
 {
-    if (Directory.Exists(targetSlot) && (File.Exists(Path.Combine(targetSlot, "eling-backend.exe")) || File.Exists(Path.Combine(targetSlot, "eling-backend.dll"))))
+    var slotExe = Path.Combine(targetSlot, "eling-backend.exe");
+    var slotDll = Path.Combine(targetSlot, "eling-backend.dll");
+    var hasSlot = File.Exists(slotExe) || File.Exists(slotDll);
+    var slotTime = DateTime.MinValue;
+    if (File.Exists(slotExe)) slotTime = File.GetLastWriteTimeUtc(slotExe);
+    if (File.Exists(slotDll))
+    {
+        var dllTime = File.GetLastWriteTimeUtc(slotDll);
+        if (dllTime > slotTime) slotTime = dllTime;
+    }
+
+    var newestSource = DateTime.MinValue;
+    var backendDir = Path.Combine(root, "src", "backend");
+    if (Directory.Exists(backendDir))
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(backendDir, "*.*", SearchOption.AllDirectories))
+            {
+                if (!(file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))) continue;
+                if (file.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) || file.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase) ||
+                    file.Contains("/obj/", StringComparison.OrdinalIgnoreCase) || file.Contains("/bin/", StringComparison.OrdinalIgnoreCase)) continue;
+                var t = File.GetLastWriteTimeUtc(file);
+                if (t > newestSource) newestSource = t;
+            }
+        }
+        catch { }
+    }
+
+    if (hasSlot && slotTime >= newestSource)
     {
         return;
     }
 
-    if (Directory.Exists(sourceBin) && (File.Exists(Path.Combine(sourceBin, "eling-backend.exe")) || File.Exists(Path.Combine(sourceBin, "eling-backend.dll"))))
-    {
-        Log("[DevRelay] Initializing slot A from existing .bin-opencode...");
-        CopyDirectory(sourceBin, targetSlot);
-        return;
-    }
-
-    Log("[DevRelay] Performing initial build into slot A...");
+    Log(hasSlot ? "[DevRelay] Slot A is stale; rebuilding from source..." : "[DevRelay] Performing initial build into slot A...");
     var psi = new ProcessStartInfo
     {
         FileName = "dotnet",
@@ -443,18 +467,15 @@ void EnsureInitialSlot(string sourceBin, string targetSlot, string csproj, strin
     psi.ArgumentList.Add(targetSlot);
     using var p = Process.Start(psi)!;
     p.WaitForExit();
-}
-
-void CopyDirectory(string sourceDir, string targetDir)
-{
-    Directory.CreateDirectory(targetDir);
-    foreach (var file in Directory.GetFiles(sourceDir))
+    if (p.ExitCode == 0)
     {
-        try { File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true); } catch { }
+        return;
     }
-    foreach (var dir in Directory.GetDirectories(sourceDir))
+
+    Log($"[DevRelay] Initial slot build failed (exit code {p.ExitCode}).");
+    if (hasSlot)
     {
-        try { CopyDirectory(dir, Path.Combine(targetDir, Path.GetFileName(dir))); } catch { }
+        Log("[DevRelay] Keeping stale slot A because the rebuild failed.");
     }
 }
 
