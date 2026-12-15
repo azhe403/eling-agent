@@ -1,14 +1,26 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { RefreshCw } from "lucide-react"
+import { ArrowDown, ArrowUp, RefreshCw, Trash2 } from "lucide-react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
+import { movedIds } from "./source-order"
 
 const MIN_INTERVAL_MINUTES = 60
 
@@ -16,37 +28,59 @@ function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : "never"
 }
 
+function statusBadge(spec: ApikerSpecSource) {
+  switch (spec.lastStatus) {
+    case "ok":
+      return <Badge variant="secondary">in use</Badge>
+    case "error":
+      return <Badge variant="destructive">error</Badge>
+    case "skipped":
+      return <Badge variant="outline">skipped</Badge>
+    default:
+      return <Badge variant="outline">never run</Badge>
+  }
+}
+
 type Props = {
   moduleId: string
   moduleName: string
-  spec: ApikerSpecSource | null
-  /** Reloads the workspace after the binding or its requests changed. */
+  /** The module's sources, highest priority first. */
+  specs: ApikerSpecSource[]
+  /** Reloads the workspace after sources or requests changed. */
   onChanged: () => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
 
-/** The module's OpenAPI binding: import, reimport and the automatic schedule. */
-export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyChange }: Props) {
-  const [busy, setBusy] = useState<"import" | "reimport" | "schedule" | null>(null)
+/**
+ * The module's spec source chain: the list in priority order, an import form
+ * that appends, reordering, removal, chain resolution and the schedule of the
+ * selected source. A resolution tries the sources top-down and the first one
+ * that fetches and parses wins.
+ */
+export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyChange }: Props) {
+  const [busy, setBusy] = useState<"import" | "resolve" | "schedule" | "order" | "delete" | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [replacing, setReplacing] = useState(false)
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(null)
-  // A file input cannot be cleared by value, so it is remounted instead.
   const [fileKey, setFileKey] = useState(0)
-  const [scheduled, setScheduled] = useState(spec?.scheduleEnabled ?? false)
-  const [interval, setIntervalValue] = useState(String(spec?.intervalMinutes ?? MIN_INTERVAL_MINUTES))
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<ApikerSpecSource | null>(null)
+  // Schedule edits live in a draft tied to one source; switching rows drops them.
+  const [scheduleDraft, setScheduleDraft] = useState<{ id: string; enabled: boolean; interval: string } | null>(null)
 
+  const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
+  const draft = scheduleDraft !== null && scheduleDraft.id === selected?.id ? scheduleDraft : null
+  const scheduled = draft?.enabled ?? selected?.scheduleEnabled ?? false
+  const interval = draft?.interval ?? String(selected?.intervalMinutes ?? MIN_INTERVAL_MINUTES)
   const minutes = Number(interval)
   const intervalValid = Number.isInteger(minutes) && minutes >= MIN_INTERVAL_MINUTES
-  const error = failure ?? spec?.lastError
-  const scheduleChanged = spec !== null
-    && (scheduled !== spec.scheduleEnabled || (scheduled && minutes !== spec.intervalMinutes))
-  const dirty = scheduleChanged || url !== "" || file !== null
+  const scheduleChanged = selected !== null
+    && (scheduled !== selected.scheduleEnabled || (scheduled && minutes !== selected.intervalMinutes))
 
+  const dirty = url !== "" || file !== null || scheduleChanged
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
 
-  const perform = async (kind: "import" | "reimport" | "schedule", action: () => Promise<unknown>) => {
+  const perform = async (kind: typeof busy, action: () => Promise<unknown>) => {
     setBusy(kind)
     setFailure(null)
     try {
@@ -71,100 +105,165 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
     if (!url.trim() && !file) return setFailure("Enter an openapi.json URL or choose a file")
     // The endpoint requires a name that nothing displays, so one is derived.
     const done = await perform("import", () =>
-      apikerApi.importOpenApi(moduleId, spec?.title ?? moduleName, url.trim(), file))
-    if (done) {
-      clearImport()
-      setReplacing(false)
-    }
+      apikerApi.importOpenApi(moduleId, specs[0]?.title ?? moduleName, url.trim(), file))
+    if (done) clearImport()
+  }
+
+  const resolve = async () => {
+    const done = await perform("resolve", () => apikerApi.resolveSources(moduleId))
+    if (done) setScheduleDraft(null)
+  }
+
+  const move = async (spec: ApikerSpecSource, by: -1 | 1) => {
+    const ids = movedIds(specs.map((s) => s.id), spec.id, by)
+    if (ids === specs.map((s) => s.id)) return
+    await perform("order", () => apikerApi.reorderSources(moduleId, ids))
+  }
+
+  const remove = async (spec: ApikerSpecSource) => {
+    const done = await perform("delete", () => apikerApi.deleteSource(spec.id))
+    if (done && selectedId === spec.id) setSelectedId(null)
+  }
+
+  const saveSchedule = () => {
+    if (!selected) return
+    void perform("schedule", async () => {
+      await apikerApi.setSchedule(selected.id, scheduled, intervalValid ? minutes : MIN_INTERVAL_MINUTES)
+      setScheduleDraft(null)
+    })
   }
 
   const id = `apiker-source-${moduleId}`
-  const showImport = spec === null || replacing
+  const used = specs.find((s) => s.lastStatus === "ok") ?? null
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      {spec ? (
-        <div className="flex flex-col gap-3">
-          <div className="rounded-md bg-muted/50 px-3 py-2">
-            <p className="text-sm wrap-anywhere">
-              {spec.kind === "url" ? spec.url : `File ${spec.originalFileName ?? "openapi.json"}`}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {spec.operationCount} {spec.operationCount === 1 ? "operation" : "operations"} · last run{" "}
-              {formatTime(spec.lastRunAt)}
-            </p>
-          </div>
-          {!showImport && (
-            <>
-              {error && <p role="alert" className="text-sm text-destructive">Last import failed: {error}</p>}
-              <div className="flex flex-wrap gap-2">
-                {spec.kind === "url" && (
-                  <Button
-                    className="cursor-pointer"
-                    disabled={busy !== null}
-                    onClick={() => void perform("reimport", () => apikerApi.reimport(spec.id))}
-                  >
-                    <RefreshCw className={busy === "reimport" ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
-                    {busy === "reimport" ? "Reimporting" : "Reimport"}
-                  </Button>
-                )}
-                <Button variant="outline" className="cursor-pointer" onClick={() => setReplacing(true)}>
-                  {spec.kind === "url" ? "Change source" : "Reimport from a new source"}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
+      {specs.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Not bound to a spec document. Import one to get its endpoints and to be able to reimport it later.
+          No spec source yet. Import one to get its endpoints; you can add more later and order them.
         </p>
-      )}
-
-      {showImport && (
-        <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void importSource() }}>
-          {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
-          <Label htmlFor={`${id}-url`} className="text-xs font-normal text-muted-foreground">openapi.json URL</Label>
-          <Input
-            id={`${id}-url`}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://.../openapi.json"
-          />
-          <Label htmlFor={`${id}-file`} className="text-xs font-normal text-muted-foreground">or a .json file</Label>
-          <Input
-            key={fileKey}
-            id={`${id}-file`}
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-          <p className="text-xs text-muted-foreground">
-            OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.x JSON is accepted.{spec && " This replaces the module's current source."}
-          </p>
-          <div className="flex justify-end gap-2">
-            {spec && (
-              <Button
-                type="button"
-                variant="outline"
-                className="cursor-pointer"
-                onClick={() => { clearImport(); setFailure(null); setReplacing(false) }}
-              >
-                Cancel
-              </Button>
-            )}
-            <Button type="submit" className="cursor-pointer" disabled={busy !== null}>
-              {busy === "import" ? "Importing" : "Import spec"}
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              Tried top-down: the first source that fetches and parses is used, the rest are skipped.
+            </p>
+            <Button
+              className="cursor-pointer"
+              disabled={busy !== null}
+              onClick={() => void resolve()}
+            >
+              <RefreshCw className={busy === "resolve" ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
+              {busy === "resolve" ? "Resolving" : "Resolve chain"}
             </Button>
           </div>
-        </form>
+          {used && (
+            <p className="text-xs text-muted-foreground">
+              In use now: {used.title ?? used.url ?? used.originalFileName ?? used.id}.
+            </p>
+          )}
+          <ol className="flex flex-col gap-1.5">
+            {specs.map((spec, index) => (
+              <li
+                key={spec.id}
+                className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
+              >
+                <span className="w-4 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm"
+                  title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
+                  onClick={() => setSelectedId(spec.id)}
+                >
+                  {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                  </span>
+                </button>
+                {statusBadge(spec)}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="cursor-pointer"
+                  disabled={busy !== null || index === 0}
+                  title="Move up"
+                  aria-label={`Move ${spec.id} up`}
+                  onClick={() => void move(spec, -1)}
+                >
+                  <ArrowUp aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="cursor-pointer"
+                  disabled={busy !== null || index === specs.length - 1}
+                  title="Move down"
+                  aria-label={`Move ${spec.id} down`}
+                  onClick={() => void move(spec, 1)}
+                >
+                  <ArrowDown aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="cursor-pointer text-muted-foreground"
+                  disabled={busy !== null}
+                  title="Delete source"
+                  aria-label={`Delete ${spec.id}`}
+                  onClick={() => setDeleting(spec)}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ol>
+          {specs.some((s) => s.lastError) && (
+            <p role="alert" className="text-sm text-destructive">
+              Last error: {specs.find((s) => s.lastError)?.lastError}
+            </p>
+          )}
+        </div>
       )}
 
-      {spec?.kind === "url" && (
+      <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void importSource() }}>
+        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
+        <Label htmlFor={`${id}-url`} className="text-xs font-normal text-muted-foreground">Add a source - openapi.json URL</Label>
+        <Input
+          id={`${id}-url`}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://.../openapi.json"
+        />
+        <Label htmlFor={`${id}-file`} className="text-xs font-normal text-muted-foreground">or a .json file</Label>
+        <Input
+          key={fileKey}
+          id={`${id}-file`}
+          type="file"
+          accept=".json,application/json"
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+        <p className="text-xs text-muted-foreground">
+          OpenAPI 3.x, Swagger 2.0 or Postman Collection v2.x JSON is accepted. A new source is added after the existing ones; reorder it above if it should be tried first.
+        </p>
+        <div className="flex justify-end">
+          <Button type="submit" className="cursor-pointer" disabled={busy !== null}>
+            {busy === "import" ? "Importing" : "Import spec"}
+          </Button>
+        </div>
+      </form>
+
+      {selected?.kind === "url" && (
         <div className="flex flex-col gap-3 border-t pt-4">
+          <p className="text-xs text-muted-foreground">
+            Schedule of {selected.title ?? selected.url ?? selected.id}. Last run {formatTime(selected.lastRunAt)}.
+          </p>
           <Label className="cursor-pointer justify-between font-normal">
             Auto reimport
-            <Switch className="cursor-pointer" checked={scheduled} onCheckedChange={setScheduled} />
+            <Switch
+              className="cursor-pointer"
+              checked={scheduled}
+              onCheckedChange={(enabled) => setScheduleDraft({ id: selected.id, enabled, interval })}
+            />
           </Label>
           <div className="flex flex-wrap items-center gap-2">
             <Label className="font-normal">
@@ -176,7 +275,7 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
                 value={interval}
                 disabled={!scheduled}
                 aria-invalid={scheduled && !intervalValid}
-                onChange={(e) => setIntervalValue(e.target.value)}
+                onChange={(e) => setScheduleDraft({ id: selected.id, enabled: scheduled, interval: e.target.value })}
               />
               minutes
             </Label>
@@ -184,19 +283,42 @@ export function ModuleSource({ moduleId, moduleName, spec, onChanged, onDirtyCha
               variant="outline"
               className="ml-auto cursor-pointer"
               disabled={busy !== null || !scheduleChanged || (scheduled && !intervalValid)}
-              onClick={() => void perform("schedule", () =>
-                apikerApi.setSchedule(spec.id, scheduled, intervalValid ? minutes : MIN_INTERVAL_MINUTES))}
+              onClick={saveSchedule}
             >
               Save schedule
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {spec.scheduleEnabled
-              ? `Next run ${formatTime(spec.nextRunAt)}. Host rules apply to automatic runs.`
+            {selected.scheduleEnabled
+              ? `Next run ${formatTime(selected.nextRunAt)}. Host rules apply to automatic runs.`
               : `Off. Minimum interval is ${MIN_INTERVAL_MINUTES} minutes.`}
           </p>
         </div>
       )}
+
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete source {deleting?.title ?? deleting?.url ?? deleting?.originalFileName ?? deleting?.id}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its payload file is removed from the chain. The requests it generated stay until the next resolve.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer"
+              onClick={() => {
+                const target = deleting
+                setDeleting(null)
+                if (target) void remove(target)
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

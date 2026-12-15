@@ -50,6 +50,7 @@ import {
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
+import { CurlView } from "./CurlView"
 import { EndpointTabList } from "./EndpointTabList"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
@@ -99,7 +100,7 @@ export function Apiker() {
   const [presetsByRequest, setPresetsByRequest] = useState<Record<string, ApikerPreset[]>>({})
   const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
   const [environmentsByModule, setEnvironmentsByModule] = useState<Record<string, ApikerEnvironment[]>>({})
-  const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource | null>>({})
+  const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource[]>>({})
   const [moduleById, setModuleById] = useState<Record<string, ApikerModule | undefined>>({})
   // Module tabs with unsaved edits, and the one waiting for a discard answer.
   const [dirtyModules, setDirtyModules] = useState<ReadonlySet<string>>(() => new Set())
@@ -110,6 +111,9 @@ export function Apiker() {
   // first and offers a preset instead, which keeps the request synced.
   const [confirmingDuplicate, setConfirmingDuplicate] = useState(false)
   const [presetName, setPresetName] = useState("")
+  // The last sent request as curl, and whether its tab is shown, per request tab.
+  const [curlByTab, setCurlByTab] = useState<Record<string, string>>({})
+  const [curlViewByTab, setCurlViewByTab] = useState<Record<string, boolean>>({})
   const [approvals, setApprovals] = useState<ApikerApproval[]>([])
   const [windows, setWindows] = useState<ApikerAutoAllow[]>([])
   const [approvalsOpen, setApprovalsOpen] = useState(false)
@@ -260,7 +264,7 @@ export function Apiker() {
       }))
       setRequestsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.requests ?? []])))
       setEnvironmentsByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.environments ?? []])))
-      setSpecByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.specSource ?? null])))
+      setSpecByModule(Object.fromEntries(details.map(([id, d]) => [id, d?.specSources ?? []])))
       setModuleById(Object.fromEntries(details.map(([id, d]) => [id, d?.module])))
 
       // A reimport can remove or rename operations, so open tabs follow the new
@@ -582,20 +586,26 @@ export function Apiker() {
   const activeRequest = rootTab?.moduleId
     ? requestsByModule[rootTab.moduleId]?.find((r) => r.id === rootTab.id)
     : undefined
+  // The source this request was generated from, if any.
+  const activeSource = activeRequest?.specSourceId
+    ? specByModule[activeRequest.moduleId]?.find((s) => s.id === activeRequest.specSourceId)
+    : undefined
   // A URL-sourced spec refreshes on a schedule and would overwrite a hand
   // edit, so only manual requests, file-sourced spec items and Playground
   // entries may edit their stored path. The server enforces the same rule.
   const pathEditable = !rootTab?.moduleId
-    || (activeRequest !== undefined && (activeRequest.source !== "openapi" || specByModule[activeRequest.moduleId]?.kind === "file"))
+    || (activeRequest !== undefined && (activeRequest.source !== "openapi" || activeSource?.kind === "file"))
   // Duplicating a generated item always detaches the copy, but only a
   // URL-sourced spec would have kept updating the original unattended -- that
   // is the loss the confirmation names.
   const duplicateNeedsConfirm = activeRequest !== undefined
     && activeRequest.source === "openapi"
-    && specByModule[activeRequest.moduleId]?.kind === "url"
+    && activeSource?.kind === "url"
   const activeInputs = activeTab && activeStep
     ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
     : null
+  // The Curl tab only shows once this request has been sent at least once.
+  const curlShown = rootTab !== null && curlViewByTab[rootTab.id] === true && curlByTab[rootTab.id] !== undefined
 
   const duplicateRequest = async () => {
     if (!activeTab || !rootTab) return
@@ -637,6 +647,14 @@ export function Apiker() {
     if (!activeTab || !rootTab || !activeStep || !activeInputs) return
     const id = activeTab.id
     const values = buildRun(activeStep.pathOrUrl, activeInputs, showsBody(activeStep), activeStep.body)
+    // The Curl tab follows this send: the server resolves the same values the
+    // run gets. A failed preview must not block the run.
+    try {
+      const preview = await apikerApi.curlPreview(rootTab.id, values, chosenMatch?.environment.name ?? null)
+      setCurlByTab((prev) => ({ ...prev, [rootTab.id]: preview.curl }))
+    } catch (e) {
+      console.warn("Could not build the curl preview", e)
+    }
     setSendingTabs((prev) => new Set(prev).add(id))
     setResultByTab((prev) => without(prev, id))
     let outcome: ApikerRunResult
@@ -775,7 +793,7 @@ export function Apiker() {
                 const collapsible = node.children.length > 0 || requests.length > 0
                 const collapsed = collapsedModules.has(node.id)
                 const Chevron = collapsed ? ChevronRight : ChevronDown
-                const importFailed = Boolean(specByModule[node.id]?.lastError)
+                const importFailed = Boolean(specByModule[node.id]?.some((s) => s.lastError))
                 return (
                   <div key={node.id} className="flex flex-col gap-1">
                     <div className="group/module flex shrink-0 items-center gap-0.5" style={{ paddingLeft: depth * 16 }}>
@@ -889,7 +907,7 @@ export function Apiker() {
                       tree={tree}
                       childCount={ids.length - 1}
                       endpointCount={ids.reduce((sum, id) => sum + (requestsByModule[id]?.length ?? 0), 0)}
-                      spec={specByModule[owner.id] ?? null}
+                      specs={specByModule[owner.id] ?? []}
                       inherited={inheritedHeaders(owner.id, moduleById, owner.headers ?? [])}
                       environments={environmentsByModule[owner.id] ?? []}
                       effective={effective}
@@ -910,10 +928,18 @@ export function Apiker() {
                   activeId={activeTab.parentId === rootTab.id ? activeTab.id : null}
                   runningIds={sendingTabs}
                   requestRunning={sendingTabs.has(rootTab.id)}
-                  onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
+                  curl={curlByTab[rootTab.id]}
+                  curlActive={curlShown}
+                  onSelectCurl={() => setCurlViewByTab((prev) => ({ ...prev, [rootTab.id]: true }))}
+                  onSelect={(childId) => {
+                    setCurlViewByTab((prev) => ({ ...prev, [rootTab.id]: false }))
+                    setActiveTabId(childId ?? rootTab.id)
+                  }}
                   onClose={closeTab}
                 />
-                {activeStep && activeInputs ? (
+                {curlShown ? (
+                  <CurlView curl={curlByTab[rootTab.id] ?? ""} />
+                ) : activeStep && activeInputs ? (
                   <RequestPanel
                     caption={`${rootTab.moduleId
                       ? (flatten(tree).find(({ node }) => node.id === rootTab.moduleId)?.node.name ?? rootTab.moduleId)

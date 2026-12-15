@@ -25,6 +25,8 @@ export type ApikerRequest = {
   name: string
   source: string
   steps: ApikerStep[]
+  /** The spec source this generated request came from, if any. */
+  specSourceId?: string | null
   /** "/"-separated folder path taken from the spec, if any. */
   folder: string | null
 }
@@ -51,6 +53,8 @@ export type ApikerSpecSource = {
   title: string | null
   version: string | null
   operationCount: number
+  /** Position in the module's fallback chain; lower is tried first. */
+  sortOrder: number
   scheduleEnabled: boolean
   intervalMinutes: number | null
   nextRunAt: string | null
@@ -147,6 +151,7 @@ export const apikerApi = {
       module: ApikerModule
       requests: ApikerRequest[]
       environments: ApikerEnvironment[]
+      specSources: ApikerSpecSource[]
       specSource: ApikerSpecSource | null
     }>(`/api/apiker/modules/${encodeURIComponent(id)}`),
   /** Replaces the module's whole environment set. */
@@ -159,6 +164,18 @@ export const apikerApi = {
   reimport: (specId: string) =>
     apiFetch<ApikerSpecSource>(
       `/api/apiker/spec-sources/${encodeURIComponent(specId)}/refresh`, { method: "POST" }),
+  /** Tries the module's sources top-down and returns the outcome plus every source. */
+  resolveSources: (moduleId: string) =>
+    apiFetch<{ used: string | null; error: string | null; sources: ApikerSpecSource[] }>(
+      `/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/resolve`, { method: "POST" }),
+  reorderSources: (moduleId: string, ids: string[]) =>
+    apiFetch<ApikerSpecSource[]>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/order`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }),
+  deleteSource: (specId: string) =>
+    apiFetch<{ deleted: string }>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}`, { method: "DELETE" }),
   setSchedule: (specId: string, enabled: boolean, intervalMinutes: number) =>
     apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/schedule`, {
       method: "PUT",
@@ -212,6 +229,17 @@ export const apikerApi = {
     env: string | null,
   ) =>
     apiFetch<ApikerRunResult>("/api/apiker/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId, ...values, env }),
+    }),
+  /** The same resolution a run performs, as a curl command with secrets masked. */
+  curlPreview: (
+    requestId: string,
+    values: { body: string | null; query: Record<string, string>; variables: Record<string, string> },
+    env: string | null,
+  ) =>
+    apiFetch<{ curl: string }>("/api/apiker/run/curl", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ requestId, ...values, env }),

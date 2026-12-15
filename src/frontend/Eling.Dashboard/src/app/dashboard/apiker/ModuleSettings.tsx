@@ -29,7 +29,8 @@ type Props = {
   tree: ApikerNode[]
   childCount: number
   endpointCount: number
-  spec: ApikerSpecSource | null
+  /** The module's sources, highest priority first. */
+  specs: ApikerSpecSource[]
   inherited: InheritedGroup[]
   environments: ApikerEnvironment[]
   effective: EffectiveEnvironment | null
@@ -42,14 +43,14 @@ type Props = {
 
 /** A module's settings tab. Every section stays mounted, so switching keeps unsaved edits. */
 export function ModuleSettings({
-  module, tree, childCount, endpointCount, spec, inherited, environments, effective, inheritedFrom,
+  module, tree, childCount, endpointCount, specs, inherited, environments, effective, inheritedFrom,
   onChanged, onDelete, onDirtyChange, initialSection, onSectionChange,
 }: Props) {
   // A module that groups other modules does not take a spec of its own. One that
-  // already has a binding keeps the section, or it could no longer be managed.
-  const hasSource = childCount === 0 || spec !== null
+  // already has a source keeps the section, or it could no longer be managed.
+  const hasSource = childCount === 0 || specs.length > 0
   const [chosen, setSection] = useState<ModuleSection>(
-    () => initialSection ?? (spec?.lastError ? "source" : "general"))
+    () => initialSection ?? (specs.some((s) => s.lastError) ? "source" : "general"))
   const section = chosen === "source" && !hasSource ? "general" : chosen
   const [dirty, setDirty] = useState<Partial<Record<ModuleSection, boolean>>>({})
 
@@ -81,7 +82,7 @@ export function ModuleSettings({
               onClick={() => { setSection(id); onSectionChange(id) }}
             >
               {SECTION_LABELS[id]}
-              {id === "source" && spec?.lastError && (
+              {id === "source" && specs.some((s) => s.lastError) && (
                 <>
                   <span className="size-2 rounded-full bg-destructive" aria-hidden="true" />
                   <span className="sr-only">(last import failed)</span>
@@ -117,10 +118,10 @@ export function ModuleSettings({
           {hasSource && (
             <div hidden={section !== "source"}>
               <ModuleSource
-                key={`${spec?.id ?? ""}:${spec?.kind ?? ""}`}
+                key={`${module.id}:${specs.map((s) => s.id).join(",")}`}
                 moduleId={module.id}
                 moduleName={module.name}
-                spec={spec}
+                specs={specs}
                 onChanged={onChanged}
                 onDirtyChange={markSource}
               />
