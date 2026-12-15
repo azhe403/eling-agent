@@ -270,6 +270,27 @@ public sealed class DatabaseRefusalElasticsearchTests : IAsyncLifetime
         Assert.Contains("es_search", error.Message);
     }
 
+    [Fact]
+    public async Task AgentQuery_ForAnEsConnection_NamesElasticsearchAndTheEsTools()
+    {
+        // The MCP tool path: db_query on an ES connection refuses like the REST
+        // route and db_get_schema do, instead of failing in the adapter factory
+        // with a message that names neither the provider nor the ES tools.
+        var id = await RegisterConnection("es@local", DatabaseProvider.Elasticsearch, "http://127.0.0.1:9200/");
+
+        var tool = new DatabaseQueryTool(
+            _store,
+            new DatabaseReadService(new JsonDatabaseReadCache(Path.Combine(_root, "cache"))),
+            logger: NullLogger<DatabaseQueryTool>.Instance);
+
+        var thrown = await Record.ExceptionAsync(() => tool.QueryAsync(id, "SELECT 1"));
+
+        var error = Assert.IsType<InvalidOperationException>(thrown);
+        Assert.Contains("Elasticsearch", error.Message);
+        Assert.Contains("es_mapping", error.Message);
+        Assert.Contains("es_search", error.Message);
+    }
+
     private async Task<string> RegisterConnection(string name, DatabaseProvider provider, string connectionString)
     {
         var connection = DatabaseConnection.Create(

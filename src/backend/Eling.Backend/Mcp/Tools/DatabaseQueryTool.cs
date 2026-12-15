@@ -54,6 +54,15 @@ public sealed class DatabaseQueryTool
             throw new InvalidOperationException(RedisRequirement.NotSql(row, "use redis_scan"));
         }
 
+        if (row.Provider == DatabaseProvider.Elasticsearch)
+        {
+            // The same refusal the REST /query route and db_get_schema give:
+            // without it the agent only sees a generic "query failed" from the
+            // adapter factory, which names neither the provider nor the tools.
+            throw new InvalidOperationException(
+                ElasticsearchRequirement.NotSql(row, "use es_mapping / es_search"));
+        }
+
         if (string.IsNullOrWhiteSpace(database)
             && DatabaseConnectionStringFactory.IsServerLevel(row.Provider, row.ConnectionString))
         {
