@@ -6,12 +6,14 @@ import { Ellipsis, Filter, Plus, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 import { apikerApi, type ApikerHeaderResolution, type ApikerModule } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
-import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, type ConditionEntry, type HeaderDraft, type InheritedGroup } from "./header-text"
+import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, MATCH_MODES, modeLabel, type ConditionEntry, type HeaderDraft, type InheritedGroup, type MatchMode } from "./header-text"
 
 type Props = {
   module: ApikerModule
@@ -19,6 +21,8 @@ type Props = {
   inherited: InheritedGroup[]
   /** The active environment, whose conditions decide what is sent. */
   environmentName: string | null
+  /** Every environment name known here and on the ancestors, for suggestions. */
+  environmentNames: string[]
   onChanged: () => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
@@ -28,17 +32,22 @@ type ValueEdit = { key: string; value: string; failure: string | null }
 type ConditionEdit = {
   key: string
   entries: { only: ConditionEntry[]; except: ConditionEntry[] }
-  drafts: { only: string; except: string }
+  drafts: {
+    only: { name: string; mode: MatchMode }
+    except: { name: string; mode: MatchMode }
+  }
 }
 
 /** Remounted after each save, so the rows start from the stored headers. */
-export function ModuleHeaders({ module, inherited, environmentName, onChanged, onDirtyChange }: Props) {
+export function ModuleHeaders({ module, inherited, environmentName, environmentNames, onChanged, onDirtyChange }: Props) {
   const [rows, setRows] = useState<EditableHeader[]>(() =>
     headersToDraft(module.headers).map((header, index) => ({ ...header, key: `header-${index}` })))
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [edit, setEdit] = useState<ValueEdit | null>(null)
   const [condition, setCondition] = useState<ConditionEdit | null>(null)
+  // A short line under the condition lists, e.g. a refused duplicate.
+  const [conditionNote, setConditionNote] = useState<string | null>(null)
   // What the backend says a request of this module sends or skips right now.
   const [resolution, setResolution] = useState<ApikerHeaderResolution | null>(null)
 
@@ -61,20 +70,32 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
   }
 
   // Appends the typed environment to one condition list of the open dialog.
-  const addConditionEntry = (kind: "only" | "except") =>
-    setCondition((current) => {
-      if (!current) return current
-      const name = current.drafts[kind].trim()
-      if (!name) return current
-      const exists = current.entries[kind].some((entry) => entry.name.toLowerCase() === name.toLowerCase())
-      return {
-        ...current,
-        entries: exists
-          ? current.entries
-          : { ...current.entries, [kind]: [...current.entries[kind], { name, contains: false }] },
-        drafts: { ...current.drafts, [kind]: "" },
-      }
+  const addConditionEntry = (kind: "only" | "except") => {
+    if (!condition) return
+    const name = condition.drafts[kind].name.trim()
+    const mode = condition.drafts[kind].mode
+    if (!name) return
+    if (condition.entries[kind].some((entry) =>
+      entry.name.toLowerCase() === name.toLowerCase() && entry.mode === mode)) {
+      setConditionNote(`${name} (${modeLabel(mode)}) is already in the list.`)
+      return
+    }
+    setConditionNote(null)
+    setCondition({
+      ...condition,
+      entries: { ...condition.entries, [kind]: [...condition.entries[kind], { name, mode }] },
+      drafts: { ...condition.drafts, [kind]: { name: "", mode } },
     })
+  }
+
+  const patchEntry = (kind: "only" | "except", index: number, patch: Partial<ConditionEntry>) =>
+    setCondition((current) => current && ({
+      ...current,
+      entries: {
+        ...current.entries,
+        [kind]: current.entries[kind].map((entry, at) => (at === index ? { ...entry, ...patch } : entry)),
+      },
+    }))
 
   const applyEdit = () => {
     if (edit === null) return
@@ -203,11 +224,14 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
                       row.onlyIn || row.exceptIn ? "text-foreground" : "text-muted-foreground"}`}
                     title="Environment condition"
                     aria-label={`Condition for header ${row.name || "unnamed"}`}
-                    onClick={() => setCondition({
-                      key: row.key,
-                      entries: { only: row.onlyIn ?? [], except: row.exceptIn ?? [] },
-                      drafts: { only: "", except: "" },
-                    })}
+                    onClick={() => {
+                      setConditionNote(null)
+                      setCondition({
+                        key: row.key,
+                        entries: { only: row.onlyIn ?? [], except: row.exceptIn ?? [] },
+                        drafts: { only: { name: "", mode: "exact" }, except: { name: "", mode: "exact" } },
+                      })
+                    }}
                   >
                     <Filter className="size-3" aria-hidden="true" />
                     {conditionLabel({ onlyInEnvironments: row.onlyIn, exceptInEnvironments: row.exceptIn }) ?? "always"}
@@ -289,9 +313,8 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
             <DialogHeader>
               <DialogTitle>Header condition</DialogTitle>
               <DialogDescription>
-                Restrict this header to some environments, or keep it out of others. An entry
-                matches the environment name exactly unless switched to contains
-                (case-insensitive). Exclusions win.
+                Choose where this header is sent. Only in sends it just in the environments you
+                list; Except in keeps it out of them. If an environment is in both, Except in wins.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4">
@@ -303,24 +326,28 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
                   {condition.entries[kind].length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {condition.entries[kind].map((entry, index) => (
-                        <span key={`${entry.name}:${index}`} className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-xs">
-                          {entry.name}
-                          <button
-                            type="button"
-                            className="cursor-pointer text-muted-foreground hover:text-foreground"
-                            title="Switch between exact and contains"
-                            aria-label={`Match ${entry.name} ${entry.contains ? "exactly" : "by contains"}`}
-                            onClick={() => setCondition((current) => current && ({
-                              ...current,
-                              entries: {
-                                ...current.entries,
-                                [kind]: current.entries[kind].map((item, at) =>
-                                  at === index ? { ...item, contains: !item.contains } : item),
-                              },
-                            }))}
-                          >
-                            {entry.contains ? "contains" : "exact"}
-                          </button>
+                        <span key={`${entry.name}:${entry.mode}:${index}`} className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
+                          <span className="font-mono">{entry.name}</span>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={<button type="button" className="cursor-pointer text-muted-foreground underline decoration-dotted hover:text-foreground" />}
+                              aria-label={`Match mode for ${entry.name}`}
+                              title="Change how this name matches"
+                            >
+                              ({modeLabel(entry.mode)})
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              {MATCH_MODES.map((option) => (
+                                <DropdownMenuItem
+                                  key={option.value}
+                                  className="cursor-pointer"
+                                  onClick={() => patchEntry(kind, index, { mode: option.value })}
+                                >
+                                  {option.label}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                           <button
                             type="button"
                             className="cursor-pointer text-muted-foreground hover:text-destructive"
@@ -339,23 +366,47 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
                       ))}
                     </div>
                   )}
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <Input
                       id={`apiker-condition-${kind}`}
-                      value={condition.drafts[kind]}
-                      placeholder="Staging"
-                      className="h-8"
+                      list={`apiker-condition-${kind}-names`}
+                      value={condition.drafts[kind].name}
+                      placeholder="Environment name"
+                      className="h-8 min-w-0 flex-1 basis-40"
                       onChange={(e) => setCondition((current) => current && ({
                         ...current,
-                        drafts: { ...current.drafts, [kind]: e.target.value },
+                        drafts: { ...current.drafts, [kind]: { ...current.drafts[kind], name: e.target.value } },
                       }))}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addConditionEntry(kind) } }}
                     />
+                    <datalist id={`apiker-condition-${kind}-names`}>
+                      {environmentNames.map((name) => <option key={name} value={name} />)}
+                    </datalist>
+                    <Select
+                      value={condition.drafts[kind].mode}
+                      onValueChange={(mode) => setCondition((current) => current && ({
+                        ...current,
+                        drafts: { ...current.drafts, [kind]: { ...current.drafts[kind], mode: mode as MatchMode } },
+                      }))}
+                    >
+                      <SelectTrigger className="w-36 cursor-pointer" aria-label="Match mode">
+                        <SelectValue>
+                          {() => MATCH_MODES.find((option) => option.value === condition.drafts[kind].mode)?.label ?? "Exact match"}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MATCH_MODES.map((option) => (
+                          <SelectItem key={option.value} value={option.value} className="cursor-pointer">
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     <Button
                       type="button"
                       variant="outline"
                       className="cursor-pointer"
-                      disabled={condition.drafts[kind].trim().length === 0}
+                      disabled={condition.drafts[kind].name.trim().length === 0}
                       onClick={() => addConditionEntry(kind)}
                     >
                       Add
@@ -363,9 +414,11 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
                   </div>
                 </div>
               ))}
+              {conditionNote && <p className="text-xs text-amber-600 dark:text-amber-400">{conditionNote}</p>}
               <p className="text-xs text-muted-foreground">
-                Entries match by exact name by default; contains lets &apos;Internal&apos; match
-                &apos;develop Internal&apos; too.
+                Names are matched ignoring case. Exact match needs the whole name; Starts with,
+                Ends with and Contains match part of it - for example Ends with {'"'}Internal{'"'}
+                covers {'"'}develop Internal{'"'} too.
               </p>
             </div>
             <DialogFooter>

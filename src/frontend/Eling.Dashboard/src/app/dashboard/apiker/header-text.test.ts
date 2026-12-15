@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { conditionLabel, draftIsDirty, draftToHeaders, formatHeaders, headerValueHasLineBreak, headersToDraft, inheritedHeaders, parseHeaders } from "./header-text"
+import { conditionLabel, draftIsDirty, type HeaderDraft, draftToHeaders, formatHeaders, headerValueHasLineBreak, headersToDraft, inheritedHeaders, parseHeaders } from "./header-text"
 
 describe("parseHeaders", () => {
   it("reads one header per line and keeps colons inside the value", () => {
@@ -163,28 +163,28 @@ describe("header conditions", () => {
   it("round-trips a condition through the draft", () => {
     const stored = [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }]
     const draft = headersToDraft(stored)
-    expect(draft).toEqual([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }])
+    expect(draft).toEqual([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", mode: "exact" }] }])
     expect(draftToHeaders(draft)).toEqual([
-      { name: "X-A", value: "1", enabled: true, onlyInEnvironments: [{ name: "Staging" }] },
+      { name: "X-A", value: "1", enabled: true, onlyInEnvironments: [{ name: "Staging", mode: "exact" }] },
     ])
   })
 
   it("keeps several entries and their contains mode", () => {
-    const draft = [{
+    const draft: HeaderDraft[] = [{
       name: "X-A", value: "1", enabled: true,
-      onlyIn: [{ name: "Local", contains: false }, { name: "Internal", contains: true }],
+      onlyIn: [{ name: "Local", mode: "exact" }, { name: "Internal", mode: "contains" }],
     }]
     expect(draftToHeaders(draft)).toEqual([{
       name: "X-A", value: "1", enabled: true,
-      onlyInEnvironments: [{ name: "Local" }, { name: "Internal", contains: true }],
+      onlyInEnvironments: [{ name: "Local", mode: "exact" }, { name: "Internal", mode: "contains" }],
     }])
   })
 
   it("keeps an exclusion and omits empty conditions", () => {
-    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, exceptIn: [{ name: "Dev", contains: false }] }])).toEqual([
-      { name: "X-A", value: "1", enabled: true, exceptInEnvironments: [{ name: "Dev" }] },
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, exceptIn: [{ name: "Dev", mode: "exact" }] }])).toEqual([
+      { name: "X-A", value: "1", enabled: true, exceptInEnvironments: [{ name: "Dev", mode: "exact" }] },
     ])
-    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "  ", contains: false }] }])).toEqual([
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "  ", mode: "exact" }] }])).toEqual([
       { name: "X-A", value: "1", enabled: true },
     ])
   })
@@ -192,16 +192,16 @@ describe("header conditions", () => {
   it("marks dirty when only the condition changes", () => {
     expect(draftIsDirty(
       [{ name: "X-A", value: "1" }],
-      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", mode: "exact" }] }],
     )).toBe(true)
     // Switching one entry to contains is a change too.
     expect(draftIsDirty(
-      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }],
-      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: true }] }],
+      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging", mode: "exact" }] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", mode: "contains" }] }],
     )).toBe(true)
     expect(draftIsDirty(
-      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }],
-      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }],
+      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging", mode: "exact" }] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", mode: "exact" }] }],
     )).toBe(false)
   })
 

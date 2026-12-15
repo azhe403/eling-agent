@@ -112,6 +112,10 @@ export function ModuleSettings({
               module={module}
               inherited={inherited}
               environmentName={effective?.environment.name ?? null}
+              environmentNames={[...new Set([
+                ...environments.map((environment) => environment.name),
+                ...(effective ? [effective.environment.name] : []),
+              ])]}
               onChanged={onChanged}
               onDirtyChange={markHeaders}
             />

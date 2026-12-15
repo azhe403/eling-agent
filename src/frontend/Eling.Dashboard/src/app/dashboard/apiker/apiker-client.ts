@@ -44,7 +44,9 @@ export type ApikerEnvironment = {
 
 export type ApikerEnvironmentMatch = {
   name: string
-  /** Case-insensitive contains instead of an exact name. */
+  /** How the name matches; absent means exact. */
+  mode?: "exact" | "contains" | "startsWith" | "endsWith"
+  /** The older form of the contains mode. */
   contains?: boolean
 }
 
@@ -53,7 +55,7 @@ export type ApikerHeader = {
   value: string
   /** A disabled header is kept but not sent. */
   enabled?: boolean
-  /** Apply only in these environments; empty means everywhere. Exact unless an entry says contains. */
+  /** Apply only in these environments; empty means everywhere. */
   onlyInEnvironments?: ApikerEnvironmentMatch[] | null
   /** Never apply in these environments; wins over onlyInEnvironments. */
   exceptInEnvironments?: ApikerEnvironmentMatch[] | null

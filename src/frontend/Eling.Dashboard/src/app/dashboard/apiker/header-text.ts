@@ -35,7 +35,27 @@ export function headerValueHasLineBreak(value: string): boolean {
   return /[\r\n]/.test(value)
 }
 
-export type ConditionEntry = { name: string; contains: boolean }
+export type MatchMode = "exact" | "contains" | "startsWith" | "endsWith"
+
+export type ConditionEntry = { name: string; mode: MatchMode }
+
+/** The mode choices with plain labels, shared by the chip menu and the Add row. */
+export const MATCH_MODES: Array<{ value: MatchMode; label: string }> = [
+  { value: "exact", label: "Exact match" },
+  { value: "contains", label: "Contains text" },
+  { value: "startsWith", label: "Starts with" },
+  { value: "endsWith", label: "Ends with" },
+]
+
+/** The short form for chips and badges: "exact", "ends with", ... */
+export function modeLabel(mode: MatchMode): string {
+  return mode === "startsWith" ? "starts with" : mode === "endsWith" ? "ends with" : mode
+}
+
+/** The mode of a stored entry, reading the older contains boolean. */
+export function entryMode(entry: { mode?: MatchMode; contains?: boolean }): MatchMode {
+  return entry.mode ?? (entry.contains ? "contains" : "exact")
+}
 
 export type HeaderDraft = {
   name: string
@@ -47,8 +67,10 @@ export type HeaderDraft = {
   exceptIn?: ConditionEntry[]
 }
 
-const formatEntry = (entry: { name: string; contains?: boolean }) =>
-  entry.contains ? `${entry.name} (contains)` : entry.name
+const formatEntry = (entry: { name: string; mode?: MatchMode; contains?: boolean }) => {
+  const mode = entryMode(entry)
+  return mode === "exact" ? entry.name : `${entry.name} (${modeLabel(mode)})`
+}
 
 /** "only: Staging, Internal (contains) · except: Dev" for a conditional header, or null when it always applies. */
 export function conditionLabel(
@@ -60,16 +82,16 @@ export function conditionLabel(
   return parts.length > 0 ? parts.join(" · ") : null
 }
 
-/** A comparable key for a condition list, ignoring case and ordering noise. */
-export function conditionKey(entries?: Array<{ name: string; contains?: boolean }> | null): string {
+/** A comparable key for a condition list, ignoring case. */
+export function conditionKey(entries?: Array<{ name: string; mode?: MatchMode; contains?: boolean }> | null): string {
   return (entries ?? [])
-    .map((entry) => `${entry.name.trim().toLowerCase()}:${entry.contains === true}`)
+    .map((entry) => `${entry.name.trim().toLowerCase()}:${entryMode(entry)}`)
     .join("|")
 }
 
 export function headersToDraft(headers: ApikerHeader[] | null | undefined): HeaderDraft[] {
-  const entries = (list?: Array<{ name: string; contains?: boolean }> | null): ConditionEntry[] | undefined =>
-    list?.length ? list.map((entry) => ({ name: entry.name, contains: entry.contains === true })) : undefined
+  const entries = (list?: Array<{ name: string; mode?: MatchMode; contains?: boolean }> | null): ConditionEntry[] | undefined =>
+    list?.length ? list.map((entry) => ({ name: entry.name, mode: entryMode(entry) })) : undefined
   return (headers ?? []).map((header) => {
     const onlyIn = entries(header.onlyInEnvironments)
     const exceptIn = entries(header.exceptInEnvironments)
@@ -94,7 +116,7 @@ export function draftToHeaders(draft: HeaderDraft[]): ApikerHeader[] | string {
     const toMatch = (list?: ConditionEntry[]) =>
       (list ?? [])
         .filter((entry) => entry.name.trim().length > 0)
-        .map((entry) => (entry.contains ? { name: entry.name.trim(), contains: true } : { name: entry.name.trim() }))
+        .map((entry) => ({ name: entry.name.trim(), mode: entry.mode }))
     const onlyIn = toMatch(row.onlyIn)
     const exceptIn = toMatch(row.exceptIn)
     headers.push({
