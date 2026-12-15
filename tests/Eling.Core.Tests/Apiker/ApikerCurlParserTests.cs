@@ -63,4 +63,36 @@ public class ApikerCurlParserTests
 
         Assert.NotNull(result.Error);
     }
+
+    [Fact]
+    public void Parse_DataFlags_AreUrlEncodedText_AndRepeatedOnesJoin()
+    {
+        var result = ApikerCurlParser.Parse("curl -d a=1 --data-raw b=2 https://x/y");
+
+        Assert.Null(result.Error);
+        Assert.Equal("a=1&b=2", result.Step.Body);
+        Assert.Equal(ApikerBodyType.UrlEncoded, result.Step.BodyType);
+    }
+
+    [Fact]
+    public void Parse_DataUrlencode_NameValue_BecomesAField()
+    {
+        var result = ApikerCurlParser.Parse("curl --data-urlencode 'q=two words' https://x/y");
+
+        Assert.Null(result.Error);
+        Assert.Equal(ApikerBodyType.UrlEncoded, result.Step.BodyType);
+        Assert.Equal([new ApikerFormField("q", "two words")], result.Step.FormFields);
+    }
+
+    [Fact]
+    public void Parse_FormFlags_BecomeMultipartFields_WithFile()
+    {
+        var result = ApikerCurlParser.Parse("curl -F title=hello --form 'upload=@C:/tmp/a.txt' https://x/y");
+
+        Assert.Null(result.Error);
+        Assert.Equal(ApikerBodyType.Multipart, result.Step.BodyType);
+        Assert.Equal(
+            [new ApikerFormField("title", "hello"), new ApikerFormField("upload", "C:/tmp/a.txt", IsFile: true)],
+            result.Step.FormFields);
+    }
 }

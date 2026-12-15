@@ -79,7 +79,8 @@ public sealed class ApikerHttpExecutor
                 using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutSource.CancelAfter(timeout);
                 using var message = new HttpRequestMessage(new HttpMethod(method), uri);
-                if (body is not null) message.Content = BuildContent(body);
+                using var content = BuildContent(body, request.BodyType, request.FormFields);
+                if (content is not null) message.Content = content;
                 foreach (var header in headers)
                 {
                     // .NET refuses content headers such as Content-Type on the request
@@ -130,15 +131,49 @@ public sealed class ApikerHttpExecutor
             _logger?.LogWarning("Apiker request timed out");
             return Failure("request_failed", "the request timed out", stopwatch, timedOut: true);
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or ArgumentException
+            or IOException or UnauthorizedAccessException)
         {
             _logger?.LogWarning(ex, "Apiker request failed");
             return Failure("request_failed", ex.Message, stopwatch);
         }
     }
 
-    private static StringContent BuildContent(string body) =>
-        new(body, Encoding.UTF8, LooksLikeJson(body) ? "application/json" : "text/plain");
+    // The content the body kind asks for. A null kind is data from before form
+    // bodies and keeps the old guess: JSON when the text parses, else text.
+    private static HttpContent? BuildContent(
+        string? body, ApikerBodyType? bodyType, IReadOnlyList<ApikerFormField>? formFields)
+    {
+        var fields = formFields?.Where(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)).ToList() ?? [];
+        switch (bodyType)
+        {
+            case ApikerBodyType.Multipart when fields.Count > 0:
+                var multipart = new MultipartFormDataContent();
+                foreach (var field in fields)
+                {
+                    if (field.IsFile)
+                        multipart.Add(new StreamContent(File.OpenRead(field.Value)),
+                            field.Name, Path.GetFileName(field.Value));
+                    else
+                        multipart.Add(new StringContent(field.Value), field.Name);
+                }
+                return multipart;
+            case ApikerBodyType.UrlEncoded when fields.Count > 0:
+                return new FormUrlEncodedContent(
+                    fields.Select(f => new KeyValuePair<string, string>(f.Name, f.Value)));
+            case ApikerBodyType.UrlEncoded:
+                return body is null ? null : new StringContent(body, Encoding.UTF8, "application/x-www-form-urlencoded");
+            case ApikerBodyType.Json:
+                return body is null ? null : new StringContent(body, Encoding.UTF8, "application/json");
+            case ApikerBodyType.Text:
+                return body is null ? null : new StringContent(body, Encoding.UTF8, "text/plain");
+            case ApikerBodyType.Multipart:
+                // No fields: no parts exist, and a boundary cannot be invented for raw text.
+                return body is null ? null : new StringContent(body, Encoding.UTF8, "text/plain");
+            default:
+                return body is null ? null : new StringContent(body, Encoding.UTF8, LooksLikeJson(body) ? "application/json" : "text/plain");
+        }
+    }
 
     private static bool LooksLikeJson(string body)
     {

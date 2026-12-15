@@ -196,4 +196,77 @@ public class ApikerHttpExecutorTests
         Assert.False(handler.Seen[1].Headers.Contains("Authorization"));
         Assert.False(handler.Seen[1].Headers.Contains("Cookie"));
     }
+
+    [Fact]
+    public async Task Send_UrlEncodedFields_SendsTheFormContentType()
+    {
+        string? mediaType = null;
+        string? sentBody = null;
+        var handler = new FakeHandler((request, _) =>
+        {
+            mediaType = request.Content?.Headers.ContentType?.MediaType;
+            sentBody = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            return Response(HttpStatusCode.OK);
+        });
+        var request = new ApikerResolvedRequest("https://api.example.com/x", "POST", [], null,
+            ApikerBodyType.UrlEncoded,
+            [new ApikerFormField("a", "1"), new ApikerFormField("b", "two words"), new ApikerFormField("off", "x", Enabled: false)]);
+
+        await new ApikerHttpExecutor(handler).SendAsync(request, Config(), null, null, null);
+
+        Assert.Equal("application/x-www-form-urlencoded", mediaType);
+        Assert.Equal("a=1&b=two+words", sentBody);
+    }
+
+    [Fact]
+    public async Task Send_MultipartFields_SendTextAndFileParts()
+    {
+        var file = Path.GetTempFileName();
+        await File.WriteAllTextAsync(file, "file-content");
+        try
+        {
+            string? mediaType = null;
+            string? sentBody = null;
+            var handler = new FakeHandler((request, _) =>
+            {
+                mediaType = request.Content?.Headers.ContentType?.MediaType;
+                sentBody = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                return Response(HttpStatusCode.OK);
+            });
+            var request = new ApikerResolvedRequest("https://api.example.com/x", "POST", [], null,
+                ApikerBodyType.Multipart,
+                [new ApikerFormField("title", "hello"), new ApikerFormField("upload", file, IsFile: true)]);
+
+            await new ApikerHttpExecutor(handler).SendAsync(request, Config(), null, null, null);
+
+            Assert.Equal("multipart/form-data", mediaType);
+            Assert.Contains("title", sentBody);
+            Assert.Contains("hello", sentBody);
+            Assert.Contains(Path.GetFileName(file), sentBody);
+            Assert.Contains("file-content", sentBody);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Send_AnExplicitKind_SetsItsContentType()
+    {
+        var seen = new List<string?>();
+        var handler = new FakeHandler((request, _) =>
+        {
+            seen.Add(request.Content?.Headers.ContentType?.MediaType);
+            return Response(HttpStatusCode.OK);
+        });
+        var executor = new ApikerHttpExecutor(handler);
+
+        await executor.SendAsync(new ApikerResolvedRequest("https://api.example.com/x", "POST", [], "{\"a\":1}", ApikerBodyType.Json), Config(), null, null, null);
+        await executor.SendAsync(new ApikerResolvedRequest("https://api.example.com/x", "POST", [], "plain", ApikerBodyType.Text), Config(), null, null, null);
+        // No kind keeps the old guess.
+        await executor.SendAsync(new ApikerResolvedRequest("https://api.example.com/x", "POST", [], "{\"a\":1}"), Config(), null, null, null);
+
+        Assert.Equal(["application/json", "text/plain", "application/json"], seen);
+    }
 }

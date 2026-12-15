@@ -58,4 +58,29 @@ public class ApikerCurlBuilderTests
 
         Assert.DoesNotContain("--data-raw", ApikerCurlBuilder.Build(request));
     }
+
+    [Fact]
+    public void Build_UrlEncodedFields_RenderOneDataFlag()
+    {
+        var request = new ApikerResolvedRequest("https://x/y", "POST", [], null, ApikerBodyType.UrlEncoded,
+            [new ApikerFormField("a", "1"), new ApikerFormField("b", "two words"), new ApikerFormField("off", "x", Enabled: false)]);
+
+        var curl = ApikerCurlBuilder.Build(request);
+
+        Assert.Contains("-d 'a=1&b=two+words'", curl);
+        Assert.DoesNotContain("off", curl);
+    }
+
+    [Fact]
+    public void Build_MultipartFields_RenderFormFlags()
+    {
+        var request = new ApikerResolvedRequest("https://x/y", "POST", [], null, ApikerBodyType.Multipart,
+            [new ApikerFormField("a", "1"), new ApikerFormField("f", "C:/tmp/x.txt", IsFile: true)]);
+
+        var curl = ApikerCurlBuilder.Build(request);
+
+        Assert.Contains("-F 'a=1'", curl);
+        Assert.Contains("-F 'f=@C:/tmp/x.txt'", curl);
+        Assert.DoesNotContain("--data-raw", curl);
+    }
 }

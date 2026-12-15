@@ -314,4 +314,37 @@ public class ApikerResolverTests
 
         Assert.DoesNotContain(result.Headers, h => h.Name == "X-A");
     }
+
+    [Fact]
+    public void Resolve_FormFields_ExplicitValuesWin_AndVariablesSubstitute()
+    {
+        var snapshot = Snapshot([Module("m1")], []);
+        var request = new ApikerRequest("r1", "m1", "item",
+            [new ApikerHttpStep("http", "POST", "/x", [], "stored", ApikerBodyType.UrlEncoded,
+                [new ApikerFormField("stored", "s")])],
+            "manual", null, null, Stamp, Stamp);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null, null, null,
+            new Dictionary<string, string> { ["id"] = "7" },
+            ApikerBodyType.Multipart, [new ApikerFormField("item{{id}}", "v{{id}}")]);
+
+        Assert.Equal(ApikerBodyType.Multipart, result.BodyType);
+        Assert.Equal([new ApikerFormField("item7", "v7")], result.FormFields);
+        Assert.Equal("stored", result.Body);
+    }
+
+    [Fact]
+    public void Resolve_WithoutExplicitFormValues_KeepsTheStoredOnes()
+    {
+        var snapshot = Snapshot([Module("m1")], []);
+        var request = new ApikerRequest("r1", "m1", "item",
+            [new ApikerHttpStep("http", "POST", "/x", [], null, ApikerBodyType.UrlEncoded,
+                [new ApikerFormField("a", "1")])],
+            "manual", null, null, Stamp, Stamp);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null, null, null, null);
+
+        Assert.Equal(ApikerBodyType.UrlEncoded, result.BodyType);
+        Assert.Equal([new ApikerFormField("a", "1")], result.FormFields);
+    }
 }

@@ -61,7 +61,9 @@ public static partial class ApikerRequestResolver
         string? envName,
         IReadOnlyDictionary<string, string>? query,
         string? body,
-        IReadOnlyDictionary<string, string>? variables)
+        IReadOnlyDictionary<string, string>? variables,
+        ApikerBodyType? bodyType = null,
+        IReadOnlyList<ApikerFormField>? formFields = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var step = request.Steps.Count > 0 ? request.Steps[0] : new ApikerHttpStep("http", "GET", "", [], null);
@@ -86,14 +88,25 @@ public static partial class ApikerRequestResolver
         headers = LastOfEachName(headers);
 
         var effectiveBody = body ?? step.Body;
+        // An explicit value (run call or preset) replaces the stored one; null keeps it.
+        var effectiveBodyType = bodyType ?? step.BodyType;
+        var effectiveFields = formFields ?? step.FormFields;
         if (variables is { Count: > 0 })
         {
             url = Substitute(url, variables);
             effectiveBody = effectiveBody is null ? null : Substitute(effectiveBody, variables);
             headers = headers.Select(h => h with { Value = Substitute(h.Value, variables) }).ToList();
+            effectiveFields = effectiveFields?
+                .Select(field => field with
+                {
+                    Name = Substitute(field.Name, variables),
+                    Value = Substitute(field.Value, variables),
+                })
+                .ToList();
         }
 
-        return new ApikerResolvedRequest(DropUnfilledQuery(url), step.Method, headers, effectiveBody);
+        return new ApikerResolvedRequest(DropUnfilledQuery(url), step.Method, headers, effectiveBody,
+            effectiveBodyType, effectiveFields);
     }
 
     private static List<ApikerHeader> LastOfEachName(List<ApikerHeader> headers)

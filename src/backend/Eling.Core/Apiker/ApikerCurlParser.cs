@@ -21,6 +21,9 @@ public static class ApikerCurlParser
             var method = "GET";
             string? url = null;
             string? body = null;
+            ApikerBodyType? bodyType = null;
+            var formFields = new List<ApikerFormField>();
+            var sawForm = false;
             var headers = new List<ApikerHeader>();
             var unsupported = new List<string>();
 
@@ -50,7 +53,42 @@ public static class ApikerCurlParser
                     case "--data":
                     case "--data-raw":
                     case "--data-binary":
-                        if (++i < tokens.Count) body = tokens[i];
+                        // curl concatenates repeated data flags with "&" and sends
+                        // them as a form post unless a header says otherwise.
+                        if (++i < tokens.Count)
+                        {
+                            body = body is null ? tokens[i] : body + "&" + tokens[i];
+                            bodyType = ApikerBodyType.UrlEncoded;
+                        }
+                        break;
+                    case "--data-urlencode":
+                        if (++i < tokens.Count)
+                        {
+                            bodyType = ApikerBodyType.UrlEncoded;
+                            var pair = tokens[i];
+                            var at = pair.IndexOf('=');
+                            // "name=value" becomes a field; the other curl forms
+                            // (name@file, a bare value) stay raw text.
+                            if (at > 0) formFields.Add(new ApikerFormField(pair[..at], pair[(at + 1)..]));
+                            else body = body is null ? pair : body + "&" + pair;
+                        }
+                        break;
+                    case "-F":
+                    case "--form":
+                        if (++i < tokens.Count)
+                        {
+                            sawForm = true;
+                            var pair = tokens[i];
+                            var at = pair.IndexOf('=');
+                            if (at > 0)
+                            {
+                                var content = pair[(at + 1)..];
+                                // "name=@path" sends the file at path as the part.
+                                formFields.Add(content.StartsWith('@')
+                                    ? new ApikerFormField(pair[..at], content[1..], IsFile: true)
+                                    : new ApikerFormField(pair[..at], content));
+                            }
+                        }
                         break;
                     default:
                         if (token.StartsWith('-'))
@@ -68,7 +106,10 @@ public static class ApikerCurlParser
             if (url is null)
                 return new ApikerCurlParseResult(EmptyStep(), unsupported, "curl command has no url");
 
-            var step = new ApikerHttpStep("http", method, url, headers, body);
+            // A mixed command cannot be one step: -F wins over -d, as documented.
+            if (sawForm) bodyType = ApikerBodyType.Multipart;
+            var step = new ApikerHttpStep("http", method, url, headers, body, bodyType,
+                formFields.Count > 0 ? formFields : null);
             return new ApikerCurlParseResult(step, unsupported, null);
         }
         catch (Exception)
