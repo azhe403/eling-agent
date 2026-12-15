@@ -5,8 +5,10 @@ namespace Eling.Core.Apiker;
 
 /// <summary>
 /// Reads a condition list from any shape it has been stored in: one plain
-/// string, an array of strings (both exact matches), or an array of
-/// <see cref="ApikerEnvironmentMatch"/> objects. Always writes objects.
+/// string, an array of strings (both exact matches), or an array of objects.
+/// An object carries <c>name</c> and either <c>mode</c>
+/// (<c>exact</c>, <c>contains</c>, <c>startsWith</c>, <c>endsWith</c>) or the
+/// older <c>contains</c> boolean. Always writes <c>{ name, mode }</c>.
 /// </summary>
 public sealed class EnvironmentMatchListJsonConverter : JsonConverter<IReadOnlyList<ApikerEnvironmentMatch>>
 {
@@ -34,21 +36,33 @@ public sealed class EnvironmentMatchListJsonConverter : JsonConverter<IReadOnlyL
             if (reader.TokenType != JsonTokenType.StartObject) continue;
 
             string? entryName = null;
-            var contains = false;
+            var mode = ApikerMatchMode.Exact;
             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
                 if (reader.TokenType != JsonTokenType.PropertyName) continue;
                 var property = reader.GetString();
                 reader.Read();
                 if (string.Equals(property, "name", StringComparison.OrdinalIgnoreCase))
+                {
                     entryName = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                }
+                else if (string.Equals(property, "mode", StringComparison.OrdinalIgnoreCase)
+                    && reader.TokenType == JsonTokenType.String)
+                {
+                    mode = ParseMode(reader.GetString());
+                }
                 else if (string.Equals(property, "contains", StringComparison.OrdinalIgnoreCase)
                     && reader.TokenType is JsonTokenType.True or JsonTokenType.False)
-                    contains = reader.GetBoolean();
+                {
+                    // Older files wrote the contains mode as a boolean.
+                    if (reader.GetBoolean()) mode = ApikerMatchMode.Contains;
+                }
                 else
+                {
                     reader.Skip();
+                }
             }
-            if (!string.IsNullOrWhiteSpace(entryName)) list.Add(new ApikerEnvironmentMatch(entryName.Trim(), contains));
+            if (!string.IsNullOrWhiteSpace(entryName)) list.Add(new ApikerEnvironmentMatch(entryName.Trim(), mode));
         }
         return list;
     }
@@ -60,9 +74,25 @@ public sealed class EnvironmentMatchListJsonConverter : JsonConverter<IReadOnlyL
         {
             writer.WriteStartObject();
             writer.WriteString("name", entry.Name);
-            writer.WriteBoolean("contains", entry.Contains);
+            writer.WriteString("mode", ModeName(entry.Mode));
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
     }
+
+    private static ApikerMatchMode ParseMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        "contains" => ApikerMatchMode.Contains,
+        "startswith" => ApikerMatchMode.StartsWith,
+        "endswith" => ApikerMatchMode.EndsWith,
+        _ => ApikerMatchMode.Exact,
+    };
+
+    private static string ModeName(ApikerMatchMode mode) => mode switch
+    {
+        ApikerMatchMode.Contains => "contains",
+        ApikerMatchMode.StartsWith => "startsWith",
+        ApikerMatchMode.EndsWith => "endsWith",
+        _ => "exact",
+    };
 }

@@ -6,16 +6,13 @@ namespace Eling.Core.Tests.Apiker;
 
 public class ApikerHeaderConditionsTests
 {
+    private static ApikerEnvironmentMatch Match(string name, ApikerMatchMode mode = ApikerMatchMode.Exact) =>
+        new(name, mode);
+
     private static ApikerHeader Header(
-        string[]? only = null,
-        string[]? except = null,
-        string[]? onlyContains = null,
-        string[]? exceptContains = null) =>
-        new("X-Test", "v", true,
-            [.. (only ?? []).Select(name => new ApikerEnvironmentMatch(name)),
-             .. (onlyContains ?? []).Select(name => new ApikerEnvironmentMatch(name, Contains: true))],
-            [.. (except ?? []).Select(name => new ApikerEnvironmentMatch(name)),
-             .. (exceptContains ?? []).Select(name => new ApikerEnvironmentMatch(name, Contains: true))]);
+        ApikerEnvironmentMatch[]? only = null,
+        ApikerEnvironmentMatch[]? except = null) =>
+        new("X-Test", "v", true, only, except);
 
     [Fact]
     public void AnUnconditionalHeaderAppliesEverywhere_IncludingNoEnvironment()
@@ -25,66 +22,43 @@ public class ApikerHeaderConditionsTests
     }
 
     [Fact]
-    public void OnlyIn_AppliesToTheNamedEnvironment_CaseInsensitively()
+    public void Exact_IsTheDefault_AndDoesNotMatchASubstring()
     {
-        var header = Header(only: ["Staging"]);
+        var header = Header(only: [Match("Internal")]);
 
-        Assert.True(ApikerHeaderConditions.Applies(header, "staging"));
-        Assert.False(ApikerHeaderConditions.Applies(header, "Development"));
-        // Nothing active: no name matches, so a restricted header is left out.
+        Assert.True(ApikerHeaderConditions.Applies(header, "internal"));
+        Assert.False(ApikerHeaderConditions.Applies(header, "develop Internal"));
+        Assert.False(ApikerHeaderConditions.Applies(header, "Staging Internal"));
         Assert.False(ApikerHeaderConditions.Applies(header, null));
+    }
+
+    [Fact]
+    public void EveryModeMatchesCaseInsensitively()
+    {
+        Assert.True(ApikerHeaderConditions.Applies(Header(only: [Match("INTERNAL", ApikerMatchMode.Contains)]), "develop internal"));
+        Assert.True(ApikerHeaderConditions.Applies(Header(only: [Match("develop", ApikerMatchMode.StartsWith)]), "DEVELOP Internal"));
+        Assert.True(ApikerHeaderConditions.Applies(Header(only: [Match("Internal", ApikerMatchMode.EndsWith)]), "develop INTERNAL"));
+
+        Assert.False(ApikerHeaderConditions.Applies(Header(only: [Match("Internal", ApikerMatchMode.StartsWith)]), "develop Internal"));
+        Assert.False(ApikerHeaderConditions.Applies(Header(only: [Match("Internal", ApikerMatchMode.EndsWith)]), "Internal Staging"));
     }
 
     [Fact]
     public void SeveralIncludes_AnyMatchApplies()
     {
-        var header = Header(only: ["Local", "Internal"]);
+        var header = Header(only: [Match("Local"), Match("Internal", ApikerMatchMode.Contains)]);
 
         Assert.True(ApikerHeaderConditions.Applies(header, "Local"));
-        Assert.True(ApikerHeaderConditions.Applies(header, "internal"));
+        Assert.True(ApikerHeaderConditions.Applies(header, "Staging Internal"));
         Assert.False(ApikerHeaderConditions.Applies(header, "Dev"));
-        Assert.False(ApikerHeaderConditions.Applies(header, null));
     }
 
     [Fact]
-    public void SeveralExcludes_AnyMatchWins()
+    public void ExclusionWins_InEveryMode()
     {
-        var header = Header(only: ["Local", "Internal"], except: ["Internal", "Staging"]);
-
-        Assert.False(ApikerHeaderConditions.Applies(header, "Internal"));
-        Assert.False(ApikerHeaderConditions.Applies(header, "Staging"));
-        Assert.True(ApikerHeaderConditions.Applies(header, "Local"));
-        // An exclusion alone applies everywhere except its names.
-        Assert.True(ApikerHeaderConditions.Applies(Header(except: ["Dev", "Staging"]), "Local"));
-        Assert.False(ApikerHeaderConditions.Applies(Header(except: ["Dev", "Staging"]), "Dev"));
-    }
-
-    [Fact]
-    public void Contains_MatchesAVariantName_ForIncludeAndExclude()
-    {
-        var include = Header(onlyContains: ["Internal"]);
-        Assert.True(ApikerHeaderConditions.Applies(include, "develop Internal"));
-        Assert.True(ApikerHeaderConditions.Applies(include, "STAGING internal"));
-        Assert.False(ApikerHeaderConditions.Applies(include, "Local"));
-
-        var exclude = Header(exceptContains: ["Internal"]);
-        Assert.False(ApikerHeaderConditions.Applies(exclude, "develop Internal"));
-        Assert.True(ApikerHeaderConditions.Applies(exclude, "Local"));
-    }
-
-    [Fact]
-    public void Exact_IsTheDefault_AndDoesNotMatchASubstring()
-    {
-        var header = Header(only: ["Internal"]);
-
-        Assert.False(ApikerHeaderConditions.Applies(header, "develop Internal"));
-        Assert.True(ApikerHeaderConditions.Applies(header, "Internal"));
-    }
-
-    [Fact]
-    public void ExclusionWins_EvenWhenItIsTheContainsEntry()
-    {
-        var header = Header(onlyContains: ["Internal"], exceptContains: ["Staging"]);
+        var header = Header(
+            only: [Match("Internal", ApikerMatchMode.Contains)],
+            except: [Match("Staging", ApikerMatchMode.StartsWith)]);
 
         Assert.False(ApikerHeaderConditions.Applies(header, "Staging Internal"));
         Assert.True(ApikerHeaderConditions.Applies(header, "develop Internal"));
@@ -93,36 +67,28 @@ public class ApikerHeaderConditionsTests
     [Fact]
     public void ABlankNameNeverMatches()
     {
-        Assert.False(ApikerHeaderConditions.Applies(Header(onlyContains: ["  "]), "anything"));
+        Assert.False(ApikerHeaderConditions.Applies(Header(only: [Match("  ", ApikerMatchMode.Contains)]), "anything"));
     }
 
     [Fact]
-    public void SkipReason_NamesTheCondition()
+    public void SkipReason_NamesTheMode()
     {
         Assert.Null(ApikerHeaderConditions.SkipReason(Header(), "Dev"));
-        Assert.Contains("excluded in Dev", ApikerHeaderConditions.SkipReason(Header(except: ["Dev"]), "Dev"));
-        Assert.Contains("not Staging", ApikerHeaderConditions.SkipReason(Header(only: ["Prod"]), "Staging"));
-        Assert.Contains("no environment", ApikerHeaderConditions.SkipReason(Header(only: ["Prod"]), null));
-        Assert.Contains("(contains)", ApikerHeaderConditions.SkipReason(Header(onlyContains: ["Internal"]), "Local"));
+        Assert.Contains("excluded in Dev",
+            ApikerHeaderConditions.SkipReason(Header(except: [Match("Dev")]), "Dev"));
+        Assert.Contains("not Staging",
+            ApikerHeaderConditions.SkipReason(Header(only: [Match("Prod")]), "Staging"));
+        Assert.Contains("no environment",
+            ApikerHeaderConditions.SkipReason(Header(only: [Match("Prod")]), null));
+        Assert.Contains("(ends with)",
+            ApikerHeaderConditions.SkipReason(Header(only: [Match("Internal", ApikerMatchMode.EndsWith)]), "Local"));
     }
 
     [Fact]
     public void AHeaderWrittenBeforeLists_SingleString_StillLoadsAsExact()
     {
-        const string json = """
-        {
-          "Modules": [{
-            "Id": "m1", "Name": "M", "ParentId": null, "Description": null, "SortOrder": 0,
-            "CreatedAt": "2026-01-01T00:00:00+00:00", "UpdatedAt": "2026-01-01T00:00:00+00:00",
-            "Headers": [{ "Name": "X-A", "Value": "1", "Enabled": true, "OnlyInEnvironments": "Staging" }]
-          }],
-          "Requests": [], "Environments": [], "SpecSources": [], "ScratchEntries": []
-        }
-        """;
+        var header = Load("""{ "Name": "X-A", "Value": "1", "OnlyInEnvironments": "Staging" }""");
 
-        var snapshot = JsonSerializer.Deserialize(json, ApikerJsonContext.Default.ApikerSnapshot)!;
-
-        var header = Assert.Single(snapshot.Modules[0].Headers!);
         Assert.Equal(new ApikerEnvironmentMatch("Staging"), Assert.Single(header.OnlyInEnvironments!));
         Assert.True(ApikerHeaderConditions.Applies(header, "Staging"));
         Assert.False(ApikerHeaderConditions.Applies(header, "develop Staging"));
@@ -131,35 +97,60 @@ public class ApikerHeaderConditionsTests
     [Fact]
     public void AnArrayOfPlainNames_LoadsAsExactMatches()
     {
-        const string json = """
-        {
-          "Modules": [{
-            "Id": "m1", "Name": "M", "ParentId": null, "Description": null, "SortOrder": 0,
-            "CreatedAt": "2026-01-01T00:00:00+00:00", "UpdatedAt": "2026-01-01T00:00:00+00:00",
-            "Headers": [{ "Name": "X-A", "Value": "1", "OnlyInEnvironments": ["Local", "Internal"] }]
-          }],
-          "Requests": [], "Environments": [], "SpecSources": [], "ScratchEntries": []
-        }
-        """;
+        var header = Load("""{ "Name": "X-A", "Value": "1", "OnlyInEnvironments": ["Local", "Internal"] }""");
 
-        var snapshot = JsonSerializer.Deserialize(json, ApikerJsonContext.Default.ApikerSnapshot)!;
-
-        var header = Assert.Single(snapshot.Modules[0].Headers!);
         Assert.Equal(
             [new ApikerEnvironmentMatch("Local"), new ApikerEnvironmentMatch("Internal")],
             header.OnlyInEnvironments);
     }
 
     [Fact]
-    public void WritesConditionsAsObjects()
+    public void TheOlderContainsBoolean_StillLoadsAsContains()
+    {
+        var header = Load("""{ "Name": "X-A", "Value": "1", "OnlyInEnvironments": [{ "name": "Internal", "contains": true }] }""");
+
+        Assert.Equal(new ApikerEnvironmentMatch("Internal", ApikerMatchMode.Contains),
+            Assert.Single(header.OnlyInEnvironments!));
+        Assert.True(ApikerHeaderConditions.Applies(header, "develop Internal"));
+    }
+
+    [Fact]
+    public void AStoredMode_LoadsAsThatMode()
+    {
+        var header = Load("""{ "Name": "X-A", "Value": "1", "ExceptInEnvironments": [{ "name": "Internal", "mode": "endsWith" }] }""");
+
+        Assert.Equal(new ApikerEnvironmentMatch("Internal", ApikerMatchMode.EndsWith),
+            Assert.Single(header.ExceptInEnvironments!));
+        Assert.False(ApikerHeaderConditions.Applies(header, "develop Internal"));
+    }
+
+    [Fact]
+    public void WritesConditionsAsNameAndMode()
     {
         var module = new ApikerModule("m1", "M", null, null, 0, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
-            [Header(only: ["Local"], onlyContains: ["Internal"])]);
+            [Header(only: [Match("Local"), Match("Internal", ApikerMatchMode.StartsWith)])]);
 
         var json = JsonSerializer.Serialize(module, ApikerJsonContext.Default.ApikerModule);
 
         Assert.Contains("\"OnlyInEnvironments\": [", json, StringComparison.Ordinal);
         Assert.Contains("\"name\": \"Local\"", json, StringComparison.Ordinal);
-        Assert.Contains("\"contains\": true", json, StringComparison.Ordinal);
+        Assert.Contains("\"mode\": \"startsWith\"", json, StringComparison.Ordinal);
+    }
+
+    // One module carrying the header, read through the persisted JSON context.
+    private static ApikerHeader Load(string headerJson)
+    {
+        var json = $$"""
+        {
+          "Modules": [{
+            "Id": "m1", "Name": "M", "ParentId": null, "Description": null, "SortOrder": 0,
+            "CreatedAt": "2026-01-01T00:00:00+00:00", "UpdatedAt": "2026-01-01T00:00:00+00:00",
+            "Headers": [{{headerJson}}]
+          }],
+          "Requests": [], "Environments": [], "SpecSources": [], "ScratchEntries": []
+        }
+        """;
+        var snapshot = JsonSerializer.Deserialize(json, ApikerJsonContext.Default.ApikerSnapshot)!;
+        return Assert.Single(snapshot.Modules[0].Headers!);
     }
 }

@@ -18,7 +18,7 @@ public sealed record ApikerHeader(
     string Name,
     string Value,
     bool Enabled = true,
-    /// <summary>Apply only when the active environment matches one of these; empty means every environment. Each entry is exact unless it asks for contains.</summary>
+    /// <summary>Apply only when the active environment matches one of these; empty means every environment. Each entry matches by its mode: exact (default), contains, starts with or ends with.</summary>
     [property: JsonConverter(typeof(EnvironmentMatchListJsonConverter))]
     IReadOnlyList<ApikerEnvironmentMatch>? OnlyInEnvironments = null,
     /// <summary>Never apply when the active environment matches one of these; wins over <see cref="OnlyInEnvironments"/>.</summary>

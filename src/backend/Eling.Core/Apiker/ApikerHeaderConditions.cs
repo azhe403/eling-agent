@@ -10,9 +10,9 @@ namespace Eling.Core.Apiker;
 ///    environment matches one of it. With no active environment nothing
 ///    matches, so it is skipped.
 /// 3. Otherwise applied everywhere.
-/// An entry matches exactly by default, or as a case-insensitive contains when
-/// it says so; a blank name never matches. A header with no condition always
-/// applies, exactly as before conditions existed.
+/// Each entry matches by its mode - exact (default), contains, starts with or
+/// ends with, all case-insensitive - and a blank name never matches. A header
+/// with no condition always applies, exactly as before conditions existed.
 /// </summary>
 public static class ApikerHeaderConditions
 {
@@ -38,16 +38,32 @@ public static class ApikerHeaderConditions
             : $"only in {names}, and no environment is active";
     }
 
-    /// <summary>"Local, Internal (contains)" for the condition editor and messages.</summary>
+    /// <summary>"Local, Internal (ends with)" for the condition editor and messages.</summary>
     public static string Format(IReadOnlyList<ApikerEnvironmentMatch> entries) =>
-        string.Join(", ", entries.Select(entry => entry.Contains ? $"{entry.Name} (contains)" : entry.Name));
+        string.Join(", ", entries.Select(entry => entry.Mode == ApikerMatchMode.Exact
+            ? entry.Name
+            : $"{entry.Name} ({ModeLabel(entry.Mode)})"));
+
+    /// <summary>The plain words for a mode, shared by the editor and messages.</summary>
+    public static string ModeLabel(ApikerMatchMode mode) => mode switch
+    {
+        ApikerMatchMode.Contains => "contains",
+        ApikerMatchMode.StartsWith => "starts with",
+        ApikerMatchMode.EndsWith => "ends with",
+        _ => "exact",
+    };
 
     private static bool Matches(ApikerEnvironmentMatch entry, string? environmentName)
     {
         var name = entry.Name?.Trim() ?? "";
-        if (name.Length == 0 || environmentName is not { Length: > 0 } active) return false;
-        return entry.Contains
-            ? active.Contains(name, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(name, active.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (name.Length == 0 || environmentName is not { Length: > 0 } given) return false;
+        var active = given.Trim();
+        return entry.Mode switch
+        {
+            ApikerMatchMode.Contains => active.Contains(name, StringComparison.OrdinalIgnoreCase),
+            ApikerMatchMode.StartsWith => active.StartsWith(name, StringComparison.OrdinalIgnoreCase),
+            ApikerMatchMode.EndsWith => active.EndsWith(name, StringComparison.OrdinalIgnoreCase),
+            _ => string.Equals(name, active, StringComparison.OrdinalIgnoreCase),
+        };
     }
 }
