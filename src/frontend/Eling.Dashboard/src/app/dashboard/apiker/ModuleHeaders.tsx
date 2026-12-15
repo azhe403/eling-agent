@@ -1,18 +1,17 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Ellipsis, Filter, Plus, Trash2 } from "lucide-react"
+import { Ellipsis, Filter, Plus, Trash2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 import { apikerApi, type ApikerHeaderResolution, type ApikerModule } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
-import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, type HeaderDraft, type InheritedGroup } from "./header-text"
+import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, type ConditionEntry, type HeaderDraft, type InheritedGroup } from "./header-text"
 
 type Props = {
   module: ApikerModule
@@ -26,7 +25,11 @@ type Props = {
 
 type EditableHeader = HeaderDraft & { key: string }
 type ValueEdit = { key: string; value: string; failure: string | null }
-type ConditionEdit = { key: string; mode: "always" | "only" | "except"; environment: string }
+type ConditionEdit = {
+  key: string
+  entries: { only: ConditionEntry[]; except: ConditionEntry[] }
+  drafts: { only: string; except: string }
+}
 
 /** Remounted after each save, so the rows start from the stored headers. */
 export function ModuleHeaders({ module, inherited, environmentName, onChanged, onDirtyChange }: Props) {
@@ -56,6 +59,22 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
     setFailure(null)
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
   }
+
+  // Appends the typed environment to one condition list of the open dialog.
+  const addConditionEntry = (kind: "only" | "except") =>
+    setCondition((current) => {
+      if (!current) return current
+      const name = current.drafts[kind].trim()
+      if (!name) return current
+      const exists = current.entries[kind].some((entry) => entry.name.toLowerCase() === name.toLowerCase())
+      return {
+        ...current,
+        entries: exists
+          ? current.entries
+          : { ...current.entries, [kind]: [...current.entries[kind], { name, contains: false }] },
+        drafts: { ...current.drafts, [kind]: "" },
+      }
+    })
 
   const applyEdit = () => {
     if (edit === null) return
@@ -186,12 +205,12 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
                     aria-label={`Condition for header ${row.name || "unnamed"}`}
                     onClick={() => setCondition({
                       key: row.key,
-                      mode: row.onlyIn ? "only" : row.exceptIn ? "except" : "always",
-                      environment: row.onlyIn ?? row.exceptIn ?? "",
+                      entries: { only: row.onlyIn ?? [], except: row.exceptIn ?? [] },
+                      drafts: { only: "", except: "" },
                     })}
                   >
                     <Filter className="size-3" aria-hidden="true" />
-                    {row.onlyIn ? `only:${row.onlyIn}` : row.exceptIn ? `except:${row.exceptIn}` : "always"}
+                    {conditionLabel({ onlyInEnvironments: row.onlyIn, exceptInEnvironments: row.exceptIn }) ?? "always"}
                   </Button>
                 <Button
                   type="button"
@@ -270,41 +289,84 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
             <DialogHeader>
               <DialogTitle>Header condition</DialogTitle>
               <DialogDescription>
-                Apply this header everywhere, only in some environments, or everywhere except some.
-                The active environment decides it when a request is sent.
+                Restrict this header to some environments, or keep it out of others. An entry
+                matches the environment name exactly unless switched to contains
+                (case-insensitive). Exclusions win.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-3">
-              <div className="grid gap-1">
-                <Label htmlFor="apiker-condition-mode" className="text-xs font-normal text-muted-foreground">When</Label>
-                <Select
-                  value={condition.mode}
-                  onValueChange={(mode) => setCondition({ ...condition, mode: mode as ConditionEdit["mode"] })}
-                >
-                  <SelectTrigger id="apiker-condition-mode" className="w-full cursor-pointer">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="always" className="cursor-pointer">Always apply</SelectItem>
-                    <SelectItem value="only" className="cursor-pointer">Only in an environment</SelectItem>
-                    <SelectItem value="except" className="cursor-pointer">Except in an environment</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {condition.mode !== "always" && (
-                <div className="grid gap-1">
-                  <Label htmlFor="apiker-condition-env" className="text-xs font-normal text-muted-foreground">Environment name</Label>
-                  <Input
-                    id="apiker-condition-env"
-                    value={condition.environment}
-                    placeholder="Staging"
-                    onChange={(e) => setCondition({ ...condition, environment: e.target.value })}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Matched by name, ignoring case. An exclusion wins over an inclusion.
-                  </p>
+            <div className="grid gap-4">
+              {(["only", "except"] as const).map((kind) => (
+                <div key={kind} className="grid gap-1.5">
+                  <Label htmlFor={`apiker-condition-${kind}`} className="text-xs font-normal text-muted-foreground">
+                    {kind === "only" ? "Only in" : "Except in"}
+                  </Label>
+                  {condition.entries[kind].length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {condition.entries[kind].map((entry, index) => (
+                        <span key={`${entry.name}:${index}`} className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-xs">
+                          {entry.name}
+                          <button
+                            type="button"
+                            className="cursor-pointer text-muted-foreground hover:text-foreground"
+                            title="Switch between exact and contains"
+                            aria-label={`Match ${entry.name} ${entry.contains ? "exactly" : "by contains"}`}
+                            onClick={() => setCondition((current) => current && ({
+                              ...current,
+                              entries: {
+                                ...current.entries,
+                                [kind]: current.entries[kind].map((item, at) =>
+                                  at === index ? { ...item, contains: !item.contains } : item),
+                              },
+                            }))}
+                          >
+                            {entry.contains ? "contains" : "exact"}
+                          </button>
+                          <button
+                            type="button"
+                            className="cursor-pointer text-muted-foreground hover:text-destructive"
+                            aria-label={`Remove ${entry.name}`}
+                            onClick={() => setCondition((current) => current && ({
+                              ...current,
+                              entries: {
+                                ...current.entries,
+                                [kind]: current.entries[kind].filter((_, at) => at !== index),
+                              },
+                            }))}
+                          >
+                            <X className="size-3" aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-1.5">
+                    <Input
+                      id={`apiker-condition-${kind}`}
+                      value={condition.drafts[kind]}
+                      placeholder="Staging"
+                      className="h-8"
+                      onChange={(e) => setCondition((current) => current && ({
+                        ...current,
+                        drafts: { ...current.drafts, [kind]: e.target.value },
+                      }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addConditionEntry(kind) } }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="cursor-pointer"
+                      disabled={condition.drafts[kind].trim().length === 0}
+                      onClick={() => addConditionEntry(kind)}
+                    >
+                      Add
+                    </Button>
+                  </div>
                 </div>
-              )}
+              ))}
+              <p className="text-xs text-muted-foreground">
+                Entries match by exact name by default; contains lets &apos;Internal&apos; match
+                &apos;develop Internal&apos; too.
+              </p>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setCondition(null)}>
@@ -313,12 +375,8 @@ export function ModuleHeaders({ module, inherited, environmentName, onChanged, o
               <Button
                 type="button"
                 className="cursor-pointer"
-                disabled={condition.mode !== "always" && condition.environment.trim().length === 0}
                 onClick={() => {
-                  change(condition.key, {
-                    onlyIn: condition.mode === "only" ? condition.environment.trim() : "",
-                    exceptIn: condition.mode === "except" ? condition.environment.trim() : "",
-                  })
+                  change(condition.key, { onlyIn: condition.entries.only, exceptIn: condition.entries.except })
                   setCondition(null)
                 }}
               >

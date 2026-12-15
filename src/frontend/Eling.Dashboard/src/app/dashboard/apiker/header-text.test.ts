@@ -161,19 +161,30 @@ describe("header enable/disable", () => {
 
 describe("header conditions", () => {
   it("round-trips a condition through the draft", () => {
-    const stored = [{ name: "X-A", value: "1", onlyInEnvironments: ["Staging"] }]
+    const stored = [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }]
     const draft = headersToDraft(stored)
-    expect(draft).toEqual([{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }])
+    expect(draft).toEqual([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }])
     expect(draftToHeaders(draft)).toEqual([
-      { name: "X-A", value: "1", enabled: true, onlyInEnvironments: ["Staging"] },
+      { name: "X-A", value: "1", enabled: true, onlyInEnvironments: [{ name: "Staging" }] },
     ])
   })
 
+  it("keeps several entries and their contains mode", () => {
+    const draft = [{
+      name: "X-A", value: "1", enabled: true,
+      onlyIn: [{ name: "Local", contains: false }, { name: "Internal", contains: true }],
+    }]
+    expect(draftToHeaders(draft)).toEqual([{
+      name: "X-A", value: "1", enabled: true,
+      onlyInEnvironments: [{ name: "Local" }, { name: "Internal", contains: true }],
+    }])
+  })
+
   it("keeps an exclusion and omits empty conditions", () => {
-    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, exceptIn: "Dev" }])).toEqual([
-      { name: "X-A", value: "1", enabled: true, exceptInEnvironments: ["Dev"] },
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, exceptIn: [{ name: "Dev", contains: false }] }])).toEqual([
+      { name: "X-A", value: "1", enabled: true, exceptInEnvironments: [{ name: "Dev" }] },
     ])
-    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, onlyIn: "  " }])).toEqual([
+    expect(draftToHeaders([{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "  ", contains: false }] }])).toEqual([
       { name: "X-A", value: "1", enabled: true },
     ])
   })
@@ -181,25 +192,32 @@ describe("header conditions", () => {
   it("marks dirty when only the condition changes", () => {
     expect(draftIsDirty(
       [{ name: "X-A", value: "1" }],
-      [{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }],
+    )).toBe(true)
+    // Switching one entry to contains is a change too.
+    expect(draftIsDirty(
+      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: true }] }],
     )).toBe(true)
     expect(draftIsDirty(
-      [{ name: "X-A", value: "1", onlyInEnvironments: ["Staging"] }],
-      [{ name: "X-A", value: "1", enabled: true, onlyIn: "Staging" }],
+      [{ name: "X-A", value: "1", onlyInEnvironments: [{ name: "Staging" }] }],
+      [{ name: "X-A", value: "1", enabled: true, onlyIn: [{ name: "Staging", contains: false }] }],
     )).toBe(false)
   })
 
   it("labels a conditional header, and nothing for an unconditional one", () => {
     expect(conditionLabel({})).toBeNull()
-    expect(conditionLabel({ onlyInEnvironments: ["Staging"] })).toBe("only: Staging")
-    expect(conditionLabel({ onlyInEnvironments: ["Staging"], exceptInEnvironments: ["Dev", "Prod"] }))
-      .toBe("only: Staging · except: Dev, Prod")
+    expect(conditionLabel({ onlyInEnvironments: [{ name: "Staging" }] })).toBe("only: Staging")
+    expect(conditionLabel({
+      onlyInEnvironments: [{ name: "Staging" }, { name: "Internal", contains: true }],
+      exceptInEnvironments: [{ name: "Dev" }, { name: "Prod" }],
+    })).toBe("only: Staging, Internal (contains) · except: Dev, Prod")
   })
 
   it("keeps conditions when the text editor rewrites the same name", () => {
-    const previous = [{ name: "X-A", value: "1", exceptInEnvironments: ["Dev"] }]
+    const previous = [{ name: "X-A", value: "1", exceptInEnvironments: [{ name: "Dev" }] }]
     expect(parseHeaders("x-a: 2", previous)).toEqual([
-      { name: "x-a", value: "2", enabled: true, exceptInEnvironments: ["Dev"] },
+      { name: "x-a", value: "2", enabled: true, exceptInEnvironments: [{ name: "Dev" }] },
     ])
   })
 })
