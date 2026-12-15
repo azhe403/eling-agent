@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Eling.Backend.Bootstrap;
 using Eling.Backend.Controllers;
 using Eling.Backend.Dtos;
 using Eling.Core.Projects;
@@ -32,6 +33,8 @@ public sealed class CoordinatorControllerTests : IAsyncLifetime
     private HttpClient _client = null!;
     private RuntimeRegistry _registry = null!;
     private JsonWorkspaceRegistry _workspaces = null!;
+    private DashboardOwnerLeaseStore _leaseStore = null!;
+    private string _leasePath = null!;
 
     public async Task InitializeAsync()
     {
@@ -47,10 +50,16 @@ public sealed class CoordinatorControllerTests : IAsyncLifetime
             userScope,
             workspaces: _workspaces);
 
+        // The port badges read the machine-wide owner lease file; every test
+        // in this class gets a temp copy so none of them sees the real machine.
+        _leasePath = Path.Combine(_root, "dashboard-owner-lease.json");
+        _leaseStore = new DashboardOwnerLeaseStore(_leasePath);
+
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(_registry);
+        builder.Services.AddSingleton(_leaseStore);
         builder.Services.AddSingleton(new MemoryChangeBroadcaster());
         builder.Services.AddSingleton(new Eling.Core.Workspaces.WorkspaceExpansionStore(
             Path.Combine(_root, "workspace-expansion.json")));
@@ -529,5 +538,77 @@ public sealed class CoordinatorControllerTests : IAsyncLifetime
         {
             await holder.DisposeAsync();
         }
+    }
+
+    private static int[] PortsOf(JsonElement entry) =>
+        entry.TryGetProperty("ownedDashboardPorts", out var ports) && ports.ValueKind == JsonValueKind.Array
+            ? ports.EnumerateArray().Select(p => p.GetInt32()).ToArray()
+            : [];
+
+    /// <summary>
+    /// Ownership is a machine-wide fact in the lease file: a workspace running
+    /// both eling (4317) and eling dev (4417) carries both ports on one card,
+    /// each on the runtime whose PID holds it.
+    /// </summary>
+    [Fact]
+    public async Task AllProcesses_MarksEveryLeaseHolderWithItsOwnPort()
+    {
+        var workspace = Workspace("two-ports");
+        await _leaseStore.TryAcquireAsync(4317, 704, startTicks: 0);
+        await _leaseStore.TryAcquireAsync(4417, 501, startTicks: 0);
+        _registry.Register(Registration(workspace, 704));
+        _registry.Register(Registration(workspace, 501));
+
+        var all = await GetAsync("/api/coordinator/runtimes?allProcesses=true");
+
+        var byPid = all.ToDictionary(e => e.GetProperty("processId").GetInt32());
+        Assert.Equal(new[] { 4317 }, PortsOf(byPid[704]));
+        Assert.Equal(new[] { 4417 }, PortsOf(byPid[501]));
+    }
+
+    /// <summary>
+    /// A lease whose heartbeat is past the hard grace belongs to a dead owner:
+    /// it must be swept, not attached to whichever process reused its PID.
+    /// </summary>
+    [Fact]
+    public async Task AllProcesses_DropsStaleLeaseInsteadOfMarkingItsPid()
+    {
+        var workspace = Workspace("stale-lease");
+        _registry.Register(Registration(workspace, 704));
+        await File.WriteAllTextAsync(_leasePath, """
+            {"leases":[{"leaseId":"01STALE","port":4417,"processId":704,"processStartTicks":0,
+            "since":"2026-01-01T00:00:00+00:00","lastHeartbeat":"2026-01-01T00:00:00+00:00","ttlSeconds":30}]}
+            """);
+
+        var entries = await GetAsync("/api/coordinator/runtimes?allProcesses=true");
+
+        Assert.Empty(PortsOf(Assert.Single(entries)));
+    }
+
+    /// <summary>
+    /// The extra badges are informational: an unreadable lease file must not
+    /// fail the runtime list, and the serving process still marks itself.
+    /// </summary>
+    [Fact]
+    public async Task GetRuntimesAsync_UnreadableLeaseFile_KeepsTheServingOwnerFields()
+    {
+        var workspace = Workspace("lease-unreadable");
+        _registry.Register(Registration(workspace, Environment.ProcessId));
+        var unreadable = new DashboardOwnerLeaseStore(
+            _leasePath,
+            readFile: _ => throw new IOException("lease file unreadable"));
+        var controller = new CoordinatorController(
+            _registry,
+            new MemoryChangeBroadcaster(),
+            new Eling.Core.Workspaces.WorkspaceExpansionStore(Path.Combine(_root, "expansion.json")),
+            leaseStore: unreadable);
+
+        var response = await controller.GetRuntimesAsync(allProcesses: true);
+
+        var ok = Assert.IsType<OkObjectResult>(response.Result);
+        var entry = Assert.Single(Assert.IsAssignableFrom<IReadOnlyCollection<RuntimeInfoDto>>(ok.Value));
+        Assert.True(entry.IsDashboardOwner);
+        Assert.Equal(DashboardPort.Resolve(), entry.DashboardPort);
+        Assert.Null(entry.OwnedDashboardPorts);
     }
 }

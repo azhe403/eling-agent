@@ -44,9 +44,12 @@ public sealed class CoordinatorController(
     MemoryChangeBroadcaster broadcaster,
     WorkspaceExpansionStore expansionStore,
     ProcessMetricsTracker? metricsTracker = null,
-    ILogger<CoordinatorController>? logger = null) : ControllerBase
+    ILogger<CoordinatorController>? logger = null,
+    DashboardOwnerLeaseStore? leaseStore = null) : ControllerBase
 {
     private readonly ILogger<CoordinatorController>? _logger = logger;
+    private readonly DashboardOwnerLeaseStore _leaseStore =
+        leaseStore ?? new DashboardOwnerLeaseStore(DashboardOwnerLeaseStore.DefaultFilePath);
     /// <summary>
     /// Registered runtimes. With <paramref name="includeRegistered"/> the result
     /// also contains workspaces whose process has exited; those carry
@@ -100,6 +103,8 @@ public sealed class CoordinatorController(
             ? await registry.AliveOrRegisteredAsync(cancellationToken, allProcesses)
             : registry.Alive(allProcesses);
 
+        var ownedPortsByPid = await ReadOwnedPortsAsync(cancellationToken);
+
         var dtos = runtimes.Select(r =>
         {
             var isOwner = r.ProcessId > 0 && r.ProcessId == Environment.ProcessId;
@@ -108,6 +113,7 @@ public sealed class CoordinatorController(
                 IsDashboardOwner = isOwner,
                 DashboardPort = isOwner ? DashboardPort.Resolve() : null,
                 RepositoryRoot = ResolveRepositoryRoot(r),
+                OwnedDashboardPorts = ownedPortsByPid.GetValueOrDefault(r.ProcessId),
             };
             if (r.IsAlive && r.ProcessId > 0 && metricsTracker is not null)
             {
@@ -143,6 +149,31 @@ public sealed class CoordinatorController(
         if (string.IsNullOrWhiteSpace(root) || root == "UserScope") return null;
 
         return GitRepositoryResolver.ResolveRepositoryRoot(root);
+    }
+
+    /// <summary>
+    /// Ports held per process, from the machine-wide owner lease file.
+    /// Best-effort: an unreadable file must never fail the runtime list - it
+    /// only loses the extra badges, while the serving process still marks
+    /// itself through <c>isDashboardOwner</c>/<c>dashboardPort</c>.
+    /// </summary>
+    private async Task<Dictionary<int, int[]>> ReadOwnedPortsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var leases = await _leaseStore.ReadAllAsync(cancellationToken);
+            return leases
+                .Where(l => l.ProcessId > 0)
+                .GroupBy(l => l.ProcessId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(l => l.Port).Distinct().Order().ToArray());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogDebug(ex, "Could not read dashboard owner leases; port badges fall back to the serving process only.");
+            return [];
+        }
     }
 
     /// <summary>

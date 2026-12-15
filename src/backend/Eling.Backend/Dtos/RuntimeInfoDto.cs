@@ -42,6 +42,11 @@ namespace Eling.Backend.Dtos;
 /// worktree of one repository reports the same value, so a client can group
 /// the checkouts of a repository under it.
 /// </param>
+/// <param name="OwnedDashboardPorts">
+/// Dashboard ports this process holds, from the machine-wide owner lease file
+/// (eling and eling dev can run side by side). Null when it holds none or the
+/// lease file could not be read.
+/// </param>
 public sealed record RuntimeInfoDto(
     int ProcessId,
     string HeadScopeRoot,
@@ -57,7 +62,13 @@ public sealed record RuntimeInfoDto(
     double? CpuPercent = null,
     bool IsDashboardOwner = false,
     int? DashboardPort = null,
-    string? RepositoryRoot = null)
+    string? RepositoryRoot = null,
+    /// <summary>
+    /// Dashboard ports this process holds, read from the machine-wide owner
+    /// lease file - one workspace can run both eling (4317) and eling dev
+    /// (4417). Null when it holds none, or when the lease file was unreadable.
+    /// </summary>
+    IReadOnlyList<int>? OwnedDashboardPorts = null)
 {
     public static RuntimeInfoDto From(RuntimeInfo runtime) => new(
         runtime.ProcessId,
