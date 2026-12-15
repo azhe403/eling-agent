@@ -183,9 +183,9 @@ public class MemoryToolsTests
 
         var result = await tool.GetByIdAsync(memory.Id.ToString());
 
-        Assert.NotNull(result);
-        Assert.Equal(memory.Id.ToString(), result!.Id);
-        Assert.Equal("Hello world", result.Content);
+        Assert.NotNull(result.Single);
+        Assert.Equal(memory.Id.ToString(), result.Single!.Id);
+        Assert.Equal("Hello world", result.Single.Content);
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class MemoryToolsTests
 
         var result = await tool.GetByIdAsync(missingId);
 
-        Assert.Null(result);
+        Assert.Null(result.Single);
     }
 
     [Theory]
@@ -221,6 +221,91 @@ public class MemoryToolsTests
         await Assert.ThrowsAsync<ArgumentException>(() => tool.GetByIdAsync("not-a-valid-ulid"));
     }
 
+    // ---------- MemoryReadTool.GetByIdAsync (multi-id) ----------
+
+    [Fact]
+    public async Task GetByIdAsync_WithIds_MixedFoundAndNotFound_ReturnsPerIdResults()
+    {
+        var service = new FakeMemoryService();
+        var found = new Memory(MemoryType.Fact, "present");
+        var missing = MemoryId.NewId();
+        service.Items[found.Id] = found;
+        var tool = new MemoryReadTool(service);
+
+        var result = await tool.GetByIdAsync(ids: new[] { found.Id.ToString(), missing.ToString() });
+
+        Assert.NotNull(result.Batch);
+        Assert.Equal(2, result.Batch!.Results.Count);
+        Assert.True(result.Batch.Results[0].Found);
+        Assert.Equal(found.Id.ToString(), result.Batch.Results[0].Id);
+        Assert.False(result.Batch.Results[1].Found);
+        Assert.Contains(missing.ToString(), result.Batch.NotFound);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WithIds_ContainsMalformedId_MalformedIsErrorEntry()
+    {
+        var service = new FakeMemoryService();
+        var found = new Memory(MemoryType.Fact, "present");
+        service.Items[found.Id] = found;
+        var tool = new MemoryReadTool(service);
+
+        var result = await tool.GetByIdAsync(ids: new[] { found.Id.ToString(), "not-a-valid-ulid" });
+
+        Assert.Contains("not-a-valid-ulid", result.Batch!.Errors);
+        Assert.Single(result.Batch.Results, r => r.Found);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WithDuplicateIds_EvaluatesOncePerUnique()
+    {
+        var service = new FakeMemoryService();
+        var found = new Memory(MemoryType.Fact, "present");
+        service.Items[found.Id] = found;
+        var tool = new MemoryReadTool(service);
+
+        var result = await tool.GetByIdAsync(ids: new[] { found.Id.ToString(), found.Id.ToString() });
+
+        Assert.Equal(2, result.Batch!.Results.Count);
+        Assert.All(result.Batch.Results, r => Assert.True(r.Found));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_IdAndIdsBothProvided_ThrowsArgumentException()
+    {
+        var service = new FakeMemoryService();
+        var tool = new MemoryReadTool(service);
+        var someId = MemoryId.NewId().ToString();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            tool.GetByIdAsync(id: someId, ids: new[] { someId }));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_Over50Ids_ThrowsArgumentException()
+    {
+        var service = new FakeMemoryService();
+        var tool = new MemoryReadTool(service);
+        var ids = Enumerable.Repeat(MemoryId.NewId().ToString(), 51).ToList();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            tool.GetByIdAsync(ids: ids));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WithoutIds_SinglePathUnchanged()
+    {
+        var service = new FakeMemoryService();
+        var found = new Memory(MemoryType.Fact, "present");
+        service.Items[found.Id] = found;
+        var tool = new MemoryReadTool(service);
+
+        var result = await tool.GetByIdAsync(found.Id.ToString());
+
+        Assert.NotNull(result.Single);
+        Assert.Equal(found.Id.ToString(), result.Single!.Id);
+    }
+
     // ---------- MemoryWriteTool.DeleteAsync ----------
 
     [Fact]
@@ -233,7 +318,7 @@ public class MemoryToolsTests
 
         var result = await tool.DeleteAsync(memory.Id.ToString());
 
-        Assert.True(result);
+        Assert.True(result.Single);
         Assert.Empty(service.Items);
     }
 
@@ -246,7 +331,7 @@ public class MemoryToolsTests
 
         var result = await tool.DeleteAsync(missingId);
 
-        Assert.False(result);
+        Assert.False(result.Single);
     }
 
     [Theory]
@@ -268,6 +353,140 @@ public class MemoryToolsTests
         var tool = new MemoryWriteTool(service);
 
         await Assert.ThrowsAsync<ArgumentException>(() => tool.DeleteAsync("not-a-valid-ulid"));
+    }
+
+    // ---------- MemoryWriteTool.DeleteAsync (multi-id) ----------
+
+    private sealed class CountingNotifier : IMemoryChangeNotifier
+    {
+        public int NotifyCount { get; private set; }
+
+        public Task NotifyAsync(string reason = "mutation", CancellationToken cancellationToken = default)
+        {
+            NotifyCount++;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithIds_MixedDeletedAndMissing_ReturnsPerIdResults()
+    {
+        var service = new FakeMemoryService();
+        var present = new Memory(MemoryType.Fact, "to delete");
+        var missing = MemoryId.NewId();
+        service.Items[present.Id] = present;
+        var tool = new MemoryWriteTool(service);
+
+        var result = await tool.DeleteAsync(ids: new[] { present.Id.ToString(), missing.ToString() });
+
+        Assert.NotNull(result.Batch);
+        Assert.True(result.Batch!.Results[0].Deleted);
+        Assert.False(result.Batch.Results[1].Deleted);
+        Assert.Contains(missing.ToString(), result.Batch.NotDeleted);
+        Assert.Empty(service.Items);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithIds_NoneDeleted_SkipsNotifyAndRebuild()
+    {
+        var service = new FakeMemoryService();
+        var notifier = new CountingNotifier();
+        var tool = new MemoryWriteTool(service, notifier: notifier);
+        var missing = MemoryId.NewId();
+
+        var result = await tool.DeleteAsync(ids: new[] { missing.ToString() });
+
+        Assert.False(result.Batch!.IndexRebuilt);
+        Assert.Empty(result.Batch.Deleted);
+        Assert.Equal(0, notifier.NotifyCount);
+        Assert.False(service.RebuildIndexCalled);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithIds_AtLeastOneDeleted_NotifyAndRebuildExactlyOnce()
+    {
+        var service = new FakeMemoryService();
+        var notifier = new CountingNotifier();
+        var a = new Memory(MemoryType.Fact, "a");
+        var b = new Memory(MemoryType.Fact, "b");
+        service.Items[a.Id] = a;
+        service.Items[b.Id] = b;
+        var tool = new MemoryWriteTool(service, notifier: notifier);
+
+        var result = await tool.DeleteAsync(ids: new[] { a.Id.ToString(), b.Id.ToString() });
+
+        Assert.Equal(1, notifier.NotifyCount);
+        Assert.True(service.RebuildIndexCalled);
+        Assert.Equal(2, result.Batch!.Deleted.Count);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithIds_MalformedIdIsErrorEntry()
+    {
+        var service = new FakeMemoryService();
+        var a = new Memory(MemoryType.Fact, "a");
+        service.Items[a.Id] = a;
+        var tool = new MemoryWriteTool(service);
+
+        var result = await tool.DeleteAsync(ids: new[] { a.Id.ToString(), "not-a-valid-ulid" });
+
+        Assert.NotNull(result.Batch!.Results.Single(r => r.Id == "not-a-valid-ulid").Error);
+        Assert.True(result.Batch.Results.Single(r => r.Id == a.Id.ToString()).Deleted);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithIds_NotInRequestedScope_FallsBackAcrossTiersAndReportsScope()
+    {
+        var scoped = new GlobalOnlyDeleteService();
+        var tool = new MemoryWriteTool(scoped);
+        var id = MemoryId.NewId().ToString();
+
+        var result = await tool.DeleteAsync(ids: new[] { id }, scope: "project");
+
+        Assert.True(result.Batch!.Results[0].Deleted);
+        Assert.Equal("global", result.Batch.Results[0].Scope);
+        Assert.Equal(new[] { MemoryScopeKind.Project, MemoryScopeKind.ProjectLocal, MemoryScopeKind.Global }, scoped.TriedScopes);
+    }
+
+    private sealed class GlobalOnlyDeleteService : IScopedMemoryService
+    {
+        public readonly List<MemoryScopeKind> TriedScopes = [];
+
+        public string Cwd => "C:\\fake\\project";
+        public bool Initialized => true;
+        public IMemoryService ProjectService => null!;
+        public IMemoryService GlobalService => null!;
+        public IMemoryService? LocalService => null;
+        public string? ProjectRoot => Cwd;
+        public string? CanonicalRoot => null;
+        public IReadOnlyList<string> ChainRoots => [];
+        public bool IsInitialized => Initialized;
+        public bool HasOwnScope => Initialized;
+
+        public Task<bool> DeleteAsync(MemoryReference reference)
+        {
+            TriedScopes.Add(reference.Scope);
+            return Task.FromResult(reference.Scope == MemoryScopeKind.Global);
+        }
+
+        public Task RebuildIndexAsync(string? scope = null) => Task.CompletedTask;
+        public Task RebuildProjectIndexAsync(string projectRoot) => Task.CompletedTask;
+
+        public string ResolveAncestorProjectRoot(string projectName) => throw new NotImplementedException();
+        public Task<ScopedMemorySaveResult> SaveAsync(Memory memory, string? scope = null) => throw new NotImplementedException();
+        public Task<ScopedMemorySaveResult> SaveToProjectAsync(Memory memory, string targetProjectRoot) => throw new NotImplementedException();
+        public Task<ScopedMemory?> GetByIdAsync(MemoryReference reference) => throw new NotImplementedException();
+        public Task<ScopedMemory?> GetByIdAsync(MemoryId id, string? scope) => throw new NotImplementedException();
+        public Task<IReadOnlyCollection<ScopedMemory>> ListAsync(string? scope = null, MemoryStatus? status = null) => throw new NotImplementedException();
+        public Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null) => throw new NotImplementedException();
+        public Task<ScopedMemory?> UpdateAsync(MemoryReference reference, string? content = null, MemoryType? type = null, string[]? tags = null, string? source = null, MemoryStatus? status = null) => throw new NotImplementedException();
+        public Task<ScopedMemory?> CopyToProjectAsync(MemoryReference source, string targetProjectRoot) => throw new NotImplementedException();
+        public Task<ScopedMemory?> CopyToGlobalAsync(MemoryReference source) => throw new NotImplementedException();
+        public Task<ScopedMemory?> MoveToProjectAsync(MemoryReference source, string targetProjectRoot) => throw new NotImplementedException();
+        public Task<ScopedMemory?> MoveToGlobalAsync(MemoryReference source) => throw new NotImplementedException();
+        public Task<ScopedMemory?> PromoteToGlobalAsync(MemoryReference source) => throw new NotImplementedException();
+        public Task<ScopedMemory?> CopyToLocalAsync(MemoryReference source) => throw new NotImplementedException();
+        public Task<ScopedMemory?> MoveToLocalAsync(MemoryReference source) => throw new NotImplementedException();
     }
 
     // ---------- MemoryReadTool.ListAsync ----------
@@ -453,8 +672,8 @@ public class MemoryToolsTests
 
         var result = await read.GetByIdAsync(memory.Id.ToString(), project: "integrations");
 
-        Assert.NotNull(result);
-        Assert.Equal("parent mem", result!.Content);
+        Assert.NotNull(result.Single);
+        Assert.Equal("parent mem", result.Single!.Content);
         Assert.Empty(child.Items);
     }
 
@@ -467,7 +686,7 @@ public class MemoryToolsTests
 
         var deleted = await write.DeleteAsync(memory.Id.ToString(), project: "integrations");
 
-        Assert.True(deleted);
+        Assert.True(deleted.Single);
         Assert.Empty(parent.Items);
         Assert.Empty(child.Items);
         Assert.True(parent.RebuildIndexCalled);

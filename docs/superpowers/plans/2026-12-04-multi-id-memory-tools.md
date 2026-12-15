@@ -168,6 +168,7 @@ public record MemoryGetResult(
 public record MemoryDeleteItem(
     string Id,
     bool Deleted,
+    string? Scope,
     string? Error);
 
 public record MemoryBatchDeleteResponse(
@@ -288,7 +289,41 @@ public async Task DeleteAsync_WithIds_MalformedIdIsErrorEntry()
     Assert.Equal("not-a-valid-ulid", result.Batch!.Results.Single(r => r.Id == "not-a-valid-ulid").Error);
     Assert.True(result.Batch!.Results.Single(r => r.Id == a.Id.ToString()).Deleted);
 }
+
+[Fact]
+public async Task DeleteAsync_WithIds_NotInRequestedScope_FallsBackAcrossTiersAndReportsScope()
+{
+    var scoped = new GlobalOnlyDeleteService();
+    var tool = new MemoryWriteTool(scoped);
+    var id = MemoryId.NewId().ToString();
+
+    var result = await tool.DeleteAsync(ids: new[] { id }, scope: "project");
+
+    Assert.True(result.Batch!.Results[0].Deleted);
+    Assert.Equal("global", result.Batch.Results[0].Scope);
+    Assert.Equal(new[] { MemoryScopeKind.Project, MemoryScopeKind.ProjectLocal, MemoryScopeKind.Global }, scoped.TriedScopes);
+}
 ```
+
+`GlobalOnlyDeleteService` is a fake `IScopedMemoryService` (follow `FakeScopedMemoryService` in `tests/Eling.Backend.Tests/MemoryWriteToolProjectScopeTests.cs` for the member list; everything except `DeleteAsync` throws `NotImplementedException`):
+
+```csharp
+private sealed class GlobalOnlyDeleteService : IScopedMemoryService
+{
+    public readonly List<MemoryScopeKind> TriedScopes = [];
+
+    public Task<bool> DeleteAsync(MemoryReference reference)
+    {
+        TriedScopes.Add(reference.Scope);
+        return Task.FromResult(reference.Scope == MemoryScopeKind.Global);
+    }
+
+    // Cwd, Initialized, ProjectService, GlobalService, LocalService, ProjectRoot,
+    // CanonicalRoot, ChainRoots, IsInitialized, HasOwnScope, RebuildIndexAsync,
+    // RebuildProjectIndexAsync, ResolveAncestorProjectRoot, SaveToProjectAsync,
+    // GetByIdAsync (both overloads), ListAsync, SearchAsync, UpdateAsync,
+    // Copy/Move/Promote variants: NotImplementedException, as in FakeScopedMemoryService.
+}
 
 - [ ] **Step 2: Run the new tests to verify they fail.**
 
@@ -303,6 +338,7 @@ Task 1 step 3 already created `MemoryDeleteItem`, `MemoryBatchDeleteResponse`, a
 public record MemoryDeleteItem(
     string Id,
     bool Deleted,
+    string? Scope,
     string? Error);
 
 public record MemoryBatchDeleteResponse(
@@ -321,8 +357,11 @@ public record MemoryDeleteResult(
 - Extract the current body into `private async Task<bool> DeleteSingleAsync(string id, string scope, string? project)` — same extraction pattern as Task 1 step 4.
 - Signature: `public async Task<MemoryDeleteResult> DeleteAsync(string? id, IReadOnlyList<string>? ids, string scope = "project", string? project = null)` — `id` is now nullable.
 - Same validation as Task 1 (conflict error, cap 50).
-- Single branch (`ids` is null): `return new MemoryDeleteResult(await DeleteSingleAsync(id!, scope, project), null)`.
-- Batch branch (`ids` non-null): dedupe preserving input order; per unique id: `MemoryId.Parse` (catch → error entry with the raw id), then `DeleteSingleAsync(parsedId.ToString(), scope, project)`; collect `Deleted` / `NotDeleted` lists; `Results` in the original input order.
+- Cross-tier resolution helper `private async Task<(bool Deleted, string? Tier)> DeleteResolvingTiersAsync(string id, string scope, string? project)`:
+  - When `project` is non-empty: call `DeleteSingleAsync(id, scope, project)` only (explicit target, no fallback) and report `Scope = project` on success.
+  - Otherwise: tier order = `[scope]` then the rest of `project-local, project, global` (dedup, case-insensitive); call `DeleteSingleAsync(id, tier, null)` for each; first `true` wins and returns that tier; `(false, null)` when none matched.
+- Single branch (`ids` is null): `var r = await DeleteResolvingTiersAsync(id!, scope, project); return new MemoryDeleteResult(r.Deleted, null)`.
+- Batch branch (`ids` non-null): dedupe preserving input order; per unique id: `MemoryId.Parse` (catch → error entry with the raw id), then `DeleteResolvingTiersAsync(parsedId.ToString(), scope, project)`; collect `Deleted` / `NotDeleted` lists and the actual tier per id into `MemoryDeleteItem.Scope`; `Results` in the original input order.
 - Notify + rebuild once, only when `Deleted` is non-empty: `_notifier.NotifyAsync("coordinator")` then `_scoped?.RebuildIndexAsync(scope)` or `_memory.RebuildIndexAsync()` depending on the current branch (mirror the single path's choice). `IndexRebuilt` = whether that rebuild actually ran.
 - Return `new MemoryDeleteResult(false, batch)`.
 

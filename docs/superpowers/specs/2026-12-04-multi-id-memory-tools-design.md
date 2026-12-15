@@ -107,6 +107,23 @@ global resolution in each tool is extracted to a single-id helper; the batch
 path loops over ids calling the same helper. Ancestor-targeting guard
 (`ResolveAncestorProjectRoot`) still runs once per batch, not per id.
 
+### Cross-tier delete (decided 2026-12-04)
+
+Delete never needs a new parameter to reach another tier: the id is the
+decision. For both `id` and `ids`, delete resolution is:
+
+1. Try the tier named by `scope` (default `project`, as today).
+2. If not found, try the remaining tiers in order project-local -> project
+   -> global, and delete the first match.
+3. The batch result reports the actual tier each id was deleted from
+   (`MemoryDeleteItem.Scope`).
+
+This is additive: calls that succeed today hit the same tier first. Calls
+that returned false today may now find a copy in another tier. When the same
+ULID exists as copies in several tiers, only the nearest match is deleted;
+no silent mass deletion. `scope` is not used for lookup on the `ids` path
+beyond this priority rule, and the tool description says so.
+
 ### Touchpoints
 
 - `src/backend/Eling.Backend/Mcp/Tools/MemoryReadTool.cs` — GetByIdAsync

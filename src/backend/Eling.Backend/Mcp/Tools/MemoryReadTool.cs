@@ -42,11 +42,85 @@ public sealed class MemoryReadTool
         _logger = logger;
     }
 
-    [McpServerTool(Name = "memory_get"), Description("Retrieve a memory by its ID. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
-    public async Task<ScopedMemoryDto?> GetByIdAsync(
-        [Description("The ULID of the memory to retrieve")] string id,
+    [McpServerTool(Name = "memory_get"), Description("Retrieve one or more memories by ID. Provide 'id' for a single memory or 'ids' for a batch (max 50), not both. Per-id failures in a batch are reported in the result, never thrown. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
+    public async Task<MemoryGetResult> GetByIdAsync(
+        [Description("The ULID of the memory to retrieve. Use 'ids' for a batch.")] string? id = null,
         [Description("Scope: project, project-local, global, or merged. Defaults to 'project' — but saves now default to 'project-local', so pass scope explicitly or use 'merged' to reach memories regardless of tier.")] string scope = "project",
-        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null)
+        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null,
+        [Description("Batch: the ULIDs to retrieve (max 50). Provide this OR 'id', not both. Malformed or missing ids are reported per id in the result.")] IReadOnlyList<string>? ids = null)
+    {
+        try
+        {
+            var hasId = !string.IsNullOrWhiteSpace(id);
+            var hasIds = ids is { Count: > 0 };
+            if (hasId && hasIds)
+            {
+                throw new ArgumentException("Provide 'id' or 'ids', not both.", nameof(id));
+            }
+            if (!hasId && !hasIds)
+            {
+                throw new ArgumentException("Provide 'id' or 'ids'.", nameof(id));
+            }
+            if (hasIds && ids!.Count > MaxBatchIds)
+            {
+                throw new ArgumentException($"At most {MaxBatchIds} ids per call. {ids.Count} supplied.", nameof(ids));
+            }
+            if (hasIds)
+            {
+                return new MemoryGetResult(null, await GetByIdsAsync(ids!, scope, project));
+            }
+
+            return new MemoryGetResult(await GetByIdSingleAsync(id!, scope, project), null);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "memory_get threw an exception (id={Id}, scope={Scope}, project={Project}, ids={IdCount})", id, scope, project, ids?.Count);
+            throw;
+        }
+    }
+
+    private const int MaxBatchIds = 50;
+
+    private async Task<MemoryBatchGetResponse> GetByIdsAsync(IReadOnlyList<string> ids, string scope, string? project)
+    {
+        var cache = new Dictionary<string, MemoryGetItem>(StringComparer.Ordinal);
+        var results = new List<MemoryGetItem>(ids.Count);
+        foreach (var raw in ids)
+        {
+            var key = raw ?? string.Empty;
+            if (!cache.TryGetValue(key, out var item))
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                {
+                    item = new MemoryGetItem(key, false, null, "Id cannot be empty.");
+                }
+                else
+                {
+                    try
+                    {
+                        var memoryId = MemoryId.Parse(key);
+                        var memory = await GetByIdSingleAsync(memoryId.ToString(), scope, project);
+                        item = new MemoryGetItem(key, memory is not null, memory, null);
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or FormatException)
+                    {
+                        item = new MemoryGetItem(key, false, null, ex.Message);
+                    }
+                }
+
+                cache[key] = item;
+            }
+
+            results.Add(item);
+        }
+
+        return new MemoryBatchGetResponse(
+            results,
+            results.Where(r => !r.Found && r.Error is null).Select(r => r.Id).ToList(),
+            results.Where(r => r.Error is not null).Select(r => r.Id).ToList());
+    }
+
+    private async Task<ScopedMemoryDto?> GetByIdSingleAsync(string id, string scope, string? project)
     {
         try
         {

@@ -189,74 +189,243 @@ public sealed class MemoryWriteTool
         }
     }
 
-    [McpServerTool(Name = "memory_delete"), Description("Delete a memory by its ID. Returns true if the memory was deleted, false if it was not found. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
-    public async Task<bool> DeleteAsync(
-        [Description("The ULID of the memory to delete")] string id,
-        [Description("Scope: project, project-local, or global. Defaults to 'project' — but saves now default to 'project-local', so pass scope explicitly ('project-local') to delete a project-local memory by ID.")] string scope = "project",
-        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null)
+    [McpServerTool(Name = "memory_delete"), Description("Delete one or more memories by ID. Provide 'id' for a single memory or 'ids' for a batch (max 50), not both. An id is looked up in the requested scope first, then across project-local, project and global, so you do not need to know which tier holds it; when the same id exists in several tiers only the nearest match is deleted. Returns a bool for a single id and per-id results (with the scope actually deleted from) for a batch. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
+    public async Task<MemoryDeleteResult> DeleteAsync(
+        [Description("The ULID of the memory to delete. Use 'ids' for a batch.")] string? id = null,
+        [Description("Scope: project, project-local, or global. Tried first for each id; the other scopes are tried after it when the id is not found there. Defaults to 'project'.")] string scope = "project",
+        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null,
+        [Description("Batch: the ULIDs to delete (max 50). Provide this OR 'id', not both. Malformed or missing ids are reported per id in the result.")] IReadOnlyList<string>? ids = null)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(id))
+            var hasId = !string.IsNullOrWhiteSpace(id);
+            var hasIds = ids is { Count: > 0 };
+            if (hasId && hasIds)
             {
-                _logger?.LogWarning("memory_delete failed: id is empty");
-                throw new ArgumentException("Id cannot be empty.", nameof(id));
+                throw new ArgumentException("Provide 'id' or 'ids', not both.", nameof(id));
+            }
+            if (!hasId && !hasIds)
+            {
+                throw new ArgumentException("Provide 'id' or 'ids'.", nameof(id));
+            }
+            if (hasIds && ids!.Count > MaxBatchIds)
+            {
+                throw new ArgumentException($"At most {MaxBatchIds} ids per call. {ids.Count} supplied.", nameof(ids));
+            }
+            if (hasIds)
+            {
+                return new MemoryDeleteResult(false, await DeleteByIdsAsync(ids!, scope, project));
             }
 
-            var memoryId = MemoryId.Parse(id);
-            if (HasScoped && _scoped is not null)
-            {
-                if (!string.IsNullOrWhiteSpace(project))
-                {
-                    var targetRoot = _scoped.ResolveAncestorProjectRoot(project);
-                    var targetReference = MemoryReference.ForProject(memoryId, targetRoot);
-                    var targetDeleted = await _scoped.DeleteAsync(targetReference);
-                    _logger?.LogInformation("Deleted memory '{Id}' from ancestor project '{Project}' (result: {Result})", id, project, targetDeleted);
-                    if (targetDeleted)
-                    {
-                        await _notifier.NotifyAsync("coordinator");
-                        await _scoped.RebuildProjectIndexAsync(targetRoot);
-                    }
-                    return targetDeleted;
-                }
-
-                var normalizedDeleteScope = scope.Trim().ToLowerInvariant();
-                var scopeKind = normalizedDeleteScope switch
-                {
-                    "global" => MemoryScopeKind.Global,
-                    "project-local" => MemoryScopeKind.ProjectLocal,
-                    _ => MemoryScopeKind.Project,
-                };
-                var reference = scopeKind switch
-                {
-                    MemoryScopeKind.Global => new MemoryReference(memoryId, scopeKind, null),
-                    MemoryScopeKind.ProjectLocal => MemoryReference.ForProjectLocal(memoryId, _scoped.CanonicalRoot ?? _scoped.ProjectRoot ?? _scoped.Cwd),
-                    _ => new MemoryReference(memoryId, scopeKind, _scoped.ProjectRoot),
-                };
-                var deleted = await _scoped.DeleteAsync(reference);
-                _logger?.LogInformation("Deleted memory '{Id}' scope '{Scope}' (result: {Result})", id, scopeKind, deleted);
-                if (deleted)
-                {
-                    await _notifier.NotifyAsync("coordinator");
-                    await _scoped.RebuildIndexAsync(scope);
-                }
-                return deleted;
-            }
-
-            var result = await _memory.DeleteAsync(memoryId);
-            _logger?.LogInformation("Deleted memory '{Id}' (result: {Result})", id, result);
-            if (result)
-            {
-                await _notifier.NotifyAsync("coordinator");
-                await _memory.RebuildIndexAsync();
-            }
-            return result;
+            return new MemoryDeleteResult(await DeleteSingleAsync(id!, scope, project), null);
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "memory_delete threw an exception (id={Id}, scope={Scope})", id, scope);
+            _logger?.LogError(ex, "memory_delete threw an exception (id={Id}, scope={Scope}, ids={IdCount})", id, scope, ids?.Count);
             throw;
         }
+    }
+
+    private const int MaxBatchIds = 50;
+
+    private async Task<bool> DeleteSingleAsync(string id, string scope, string? project)
+    {
+        var memoryId = MemoryId.Parse(id);
+        string? targetRoot = null;
+        if (HasScoped && _scoped is not null && !string.IsNullOrWhiteSpace(project))
+        {
+            targetRoot = _scoped.ResolveAncestorProjectRoot(project);
+        }
+
+        string? deletedTier = null;
+        bool deleted;
+        if (targetRoot is not null)
+        {
+            deleted = await DeleteCoreAsync(memoryId, scope, targetRoot);
+            deletedTier = deleted ? "project" : null;
+        }
+        else if (HasScoped)
+        {
+            var item = await DeleteByTiersAsync(memoryId, id, scope);
+            deleted = item.Deleted;
+            deletedTier = item.Scope;
+        }
+        else
+        {
+            deleted = await DeleteCoreAsync(memoryId, scope, null);
+            deletedTier = deleted ? NormalizeScope(scope) : null;
+        }
+
+        _logger?.LogInformation("Deleted memory '{Id}' scope '{Scope}' project '{Project}' (result: {Result})", id, scope, project, deleted);
+        if (deleted)
+        {
+            await _notifier.NotifyAsync("coordinator");
+            if (HasScoped && _scoped is not null)
+            {
+                if (targetRoot is not null)
+                {
+                    await _scoped.RebuildProjectIndexAsync(targetRoot);
+                }
+                else
+                {
+                    await _scoped.RebuildIndexAsync(deletedTier);
+                }
+            }
+            else
+            {
+                await _memory.RebuildIndexAsync();
+            }
+        }
+        return deleted;
+    }
+
+    private async Task<MemoryBatchDeleteResponse> DeleteByIdsAsync(IReadOnlyList<string> ids, string scope, string? project)
+    {
+        string? targetRoot = null;
+        if (HasScoped && _scoped is not null && !string.IsNullOrWhiteSpace(project))
+        {
+            targetRoot = _scoped.ResolveAncestorProjectRoot(project);
+        }
+
+        var cache = new Dictionary<string, MemoryDeleteItem>(StringComparer.Ordinal);
+        var results = new List<MemoryDeleteItem>(ids.Count);
+        var tiersTouched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in ids)
+        {
+            var key = raw ?? string.Empty;
+            if (!cache.TryGetValue(key, out var item))
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                {
+                    item = new MemoryDeleteItem(key, false, null, "Id cannot be empty.");
+                }
+                else
+                {
+                    try
+                    {
+                        var memoryId = MemoryId.Parse(key);
+                        if (targetRoot is not null)
+                        {
+                            var deleted = await DeleteCoreAsync(memoryId, scope, targetRoot);
+                            if (deleted)
+                            {
+                                tiersTouched.Add("project");
+                            }
+                            item = new MemoryDeleteItem(key, deleted, deleted ? project : null, null);
+                        }
+                        else if (!HasScoped)
+                        {
+                            var deleted = await DeleteCoreAsync(memoryId, scope, null);
+                            item = new MemoryDeleteItem(key, deleted, deleted ? NormalizeScope(scope) : null, null);
+                        }
+                        else
+                        {
+                            item = await DeleteByTiersAsync(memoryId, key, scope);
+                            if (item.Deleted && item.Scope is not null)
+                            {
+                                tiersTouched.Add(item.Scope);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or FormatException)
+                    {
+                        item = new MemoryDeleteItem(key, false, null, ex.Message);
+                    }
+                }
+
+                cache[key] = item;
+            }
+
+            results.Add(item);
+        }
+
+        var indexRebuilt = false;
+        if (results.Any(r => r.Deleted))
+        {
+            await _notifier.NotifyAsync("coordinator");
+            if (HasScoped && _scoped is not null)
+            {
+                if (targetRoot is not null)
+                {
+                    await _scoped.RebuildProjectIndexAsync(targetRoot);
+                }
+                else
+                {
+                    await _scoped.RebuildIndexAsync(tiersTouched.Count == 1 ? tiersTouched.First() : "merged");
+                }
+            }
+            else
+            {
+                await _memory.RebuildIndexAsync();
+            }
+            indexRebuilt = true;
+        }
+
+        return new MemoryBatchDeleteResponse(
+            results,
+            results.Where(r => r.Deleted).Select(r => r.Id).ToList(),
+            results.Where(r => !r.Deleted && r.Error is null).Select(r => r.Id).ToList(),
+            indexRebuilt);
+    }
+
+    private async Task<MemoryDeleteItem> DeleteByTiersAsync(MemoryId memoryId, string rawId, string requestedScope)
+    {
+        var requested = NormalizeScope(requestedScope);
+        var order = new List<string> { requested };
+        foreach (var tier in new[] { "project-local", "project", "global" })
+        {
+            if (!order.Contains(tier, StringComparer.OrdinalIgnoreCase))
+            {
+                order.Add(tier);
+            }
+        }
+
+        foreach (var tier in order)
+        {
+            if (await DeleteCoreAsync(memoryId, tier, null))
+            {
+                return new MemoryDeleteItem(rawId, true, tier, null);
+            }
+        }
+
+        return new MemoryDeleteItem(rawId, false, null, null);
+    }
+
+    private async Task<bool> DeleteCoreAsync(MemoryId memoryId, string scope, string? ancestorRoot)
+    {
+        if (HasScoped && _scoped is not null)
+        {
+            if (ancestorRoot is not null)
+            {
+                return await _scoped.DeleteAsync(MemoryReference.ForProject(memoryId, ancestorRoot));
+            }
+
+            var scopeKind = NormalizeScope(scope) switch
+            {
+                "global" => MemoryScopeKind.Global,
+                "project-local" => MemoryScopeKind.ProjectLocal,
+                _ => MemoryScopeKind.Project,
+            };
+            var reference = scopeKind switch
+            {
+                MemoryScopeKind.Global => new MemoryReference(memoryId, scopeKind, null),
+                MemoryScopeKind.ProjectLocal => MemoryReference.ForProjectLocal(memoryId, _scoped.CanonicalRoot ?? _scoped.ProjectRoot ?? _scoped.Cwd),
+                _ => new MemoryReference(memoryId, scopeKind, _scoped.ProjectRoot),
+            };
+            return await _scoped.DeleteAsync(reference);
+        }
+
+        return await _memory.DeleteAsync(memoryId);
+    }
+
+    private static string NormalizeScope(string? scope)
+    {
+        return (scope ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "global" => "global",
+            "project-local" => "project-local",
+            _ => "project",
+        };
     }
 }
 
