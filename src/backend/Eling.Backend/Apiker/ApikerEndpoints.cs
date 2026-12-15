@@ -538,6 +538,26 @@ public static class ApikerEndpoints
 
         group.MapDelete("/presets/{id}", (string id, JsonApikerStore store) =>
             ApikerPresetsStore.Delete(store.StorageDirectory, id) ? Results.Ok() : Results.NotFound("preset not found"));
+        // A parsed curl saved into a module as a manual request. It is not part
+        // of any spec document, so a reimport or resolve never owns it.
+        group.MapPost("/modules/{id}/requests/curl", (string id, ApikerScratchRequest req, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            if (string.IsNullOrWhiteSpace(req.Name)) return Results.BadRequest("name is required");
+            var parsed = ApikerCurlParser.Parse(req.Command);
+            if (parsed.Error is not null) return Results.BadRequest(parsed.Error);
+            var now = DateTimeOffset.UtcNow;
+            var name = req.Name.Trim();
+            var suffix = 2;
+            while (store.GetSnapshot().Requests.Any(r => r.ModuleId == id
+                && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+                name = $"{req.Name.Trim()}-{suffix++}";
+            var request = new ApikerRequest("req-" + Guid.NewGuid().ToString("N")[..12], id, name,
+                [parsed.Step], "manual", null, null, now, now);
+            store.Update(current => current with { Requests = [.. current.Requests, request] });
+            return Results.Ok(request);
+        });
+
         group.MapPost("/scratchpad/parse", (ApikerScratchRequest req) =>
         {
             var result = ApikerCurlParser.Parse(req.Command);

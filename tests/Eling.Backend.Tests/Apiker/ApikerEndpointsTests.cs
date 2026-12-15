@@ -505,6 +505,36 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ImportCurlIntoModule_CreatesAManualRequest()
+    {
+        var module = await CreateModule("CurlModule", null);
+        var response = await _client!.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests/curl",
+            new ApikerScratchRequest("lint", "curl https://example.test/x -H 'Accept: application/json'"), WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal("manual", created!.Source);
+        Assert.Null(created.SpecSourceId);
+        Assert.Equal("lint", created.Name);
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        Assert.Equal(1, detail.GetProperty("requests").GetArrayLength());
+
+        // A repeated name gets a suffix instead of a clash.
+        var again = await _client.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests/curl",
+            new ApikerScratchRequest("lint", "curl https://example.test/y"), WebJson);
+        var second = await again.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal("lint-2", second!.Name);
+
+        var bad = await _client.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests/curl",
+            new ApikerScratchRequest("x", "wget https://x"), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        var missing = await _client.PostAsJsonAsync("/api/apiker/modules/nope/requests/curl",
+            new ApikerScratchRequest("x", "curl https://x"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",
