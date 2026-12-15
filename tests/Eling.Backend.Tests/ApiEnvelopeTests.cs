@@ -18,6 +18,7 @@ namespace Eling.Backend.Tests;
 /// </summary>
 public sealed class ApiEnvelopeTests : IAsyncLifetime
 {
+    private readonly CapturingLoggerProvider _logs = new();
     private WebApplication _app = null!;
     private HttpClient _client = null!;
 
@@ -25,6 +26,10 @@ public sealed class ApiEnvelopeTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Services.AddLogging();
+        builder.Services.AddSingleton<ILoggerProvider>(_logs);
+        // The production logger runs at Debug minimum; the test host defaults to
+        // Information, which would filter the record this test pins.
+        builder.Logging.SetMinimumLevel(LogLevel.Debug);
         builder.WebHost.UseTestServer();
         _app = builder.Build();
         _app.UseMiddleware<ApiEnvelopeMiddleware>();
@@ -51,6 +56,15 @@ public sealed class ApiEnvelopeTests : IAsyncLifetime
             context.Response.ContentType = "text/event-stream";
             await context.Response.WriteAsync("data: connected\n\n");
             await context.Response.Body.FlushAsync();
+        });
+        _app.MapGet("/envelope/client-abort", (HttpContext context) =>
+        {
+            // The shape of a reader closing an SSE stream: the request token is
+            // cancelled while the handler is still awaiting it.
+            var cts = new CancellationTokenSource();
+            cts.Cancel();
+            context.RequestAborted = cts.Token;
+            return Task.FromCanceled(cts.Token);
         });
         await _app.StartAsync();
         _client = _app.GetTestClient();
@@ -192,5 +206,50 @@ public sealed class ApiEnvelopeTests : IAsyncLifetime
         res.EnsureSuccessStatusCode();
         var body = await res.Content.ReadAsByteArrayAsync();
         Assert.Empty(body);
+    }
+
+    [Fact]
+    public async Task ClientAbort_IsLoggedAtDebug_AndNotAnsweredWithAnEnvelope()
+    {
+        var res = await _client.GetAsync("/envelope/client-abort");
+
+        // Nobody is waiting for this answer: no 500 envelope is written...
+        Assert.NotEqual(HttpStatusCode.InternalServerError, res.StatusCode);
+        Assert.Equal(string.Empty, await res.Content.ReadAsStringAsync());
+        // ...and the disconnect is not reported as an unhandled-exception warning.
+        Assert.DoesNotContain(_logs.Records, r =>
+            r.Level >= LogLevel.Warning && r.Message.Contains("Unhandled exception"));
+        Assert.Contains(_logs.Records, r =>
+            r.Level == LogLevel.Debug && r.Message.Contains("Request aborted by the client"));
+    }
+
+    private sealed record LogRecord(
+        LogLevel Level,
+        string Message);
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public List<LogRecord> Records { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturingLogger(CapturingLoggerProvider owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+                => owner.Records.Add(new LogRecord(logLevel, formatter(state, exception)));
+        }
     }
 }

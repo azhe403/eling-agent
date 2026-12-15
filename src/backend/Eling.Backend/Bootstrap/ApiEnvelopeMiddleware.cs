@@ -46,6 +46,17 @@ public sealed class ApiEnvelopeMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The caller went away mid-request (an SSE stream closed by its
+            // reader, a page navigated off). Nothing is waiting for an answer,
+            // so this is not a warning and no envelope is written.
+            _logger.LogDebug(
+                "Request aborted by the client ({Method} {Path})",
+                context.Request.Method,
+                context.Request.Path);
+            return;
+        }
         catch (Exception ex)
         {
             if (buffer.Passthrough)
