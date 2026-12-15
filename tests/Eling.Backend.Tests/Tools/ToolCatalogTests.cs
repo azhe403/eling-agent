@@ -57,6 +57,7 @@ public sealed class ToolCatalogTests
     [InlineData("database")]
     [InlineData("skills")]
     [InlineData("docs")]
+    [InlineData("eling")]
     public void MembersOf_KnownGroups_ReturnNonEmptyToolLists(string group)
     {
         var members = ToolCatalog.MembersOf(group);
@@ -76,6 +77,7 @@ public sealed class ToolCatalogTests
             ToolCatalog.SkillsGroup,
             ToolCatalog.DocsGroup,
             ToolCatalog.ApikerGroup,
+            ToolCatalog.ElingGroup,
         };
 
         foreach (var tool in ToolCatalog.All)

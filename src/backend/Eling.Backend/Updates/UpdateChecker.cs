@@ -22,6 +22,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
     private readonly ILogger<UpdateChecker> _logger;
     private readonly string _currentVersion;
     private readonly string _channel;
+    private readonly LastUpdateStore? _lastUpdate;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public UpdateChecker(
@@ -29,7 +30,8 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
         FileUpdateCache cache,
         ILogger<UpdateChecker> logger,
         string currentVersion,
-        string channel = "prerelease")
+        string channel = "prerelease",
+        LastUpdateStore? lastUpdate = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(cache);
@@ -42,6 +44,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
         _logger = logger;
         _currentVersion = currentVersion;
         _channel = channel;
+        _lastUpdate = lastUpdate;
     }
 
     /// <summary>Version stamped into the running assembly, empty when unresolvable.</summary>
@@ -97,11 +100,15 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
                 return cached ?? UnknownStatus();
             }
 
+            // Compare against what is on disk: after a swap the running process
+            // still reports the old version, and the check must not nag about an
+            // update that was just applied. One marker, two consumers.
+            var effectiveVersion = EffectiveVersion();
             var status = new UpdateStatus
             {
                 CurrentVersion = _currentVersion,
                 LatestVersion = candidate.Tag,
-                UpdateAvailable = SemanticVersionCompare.IsNewer(candidate.Tag, _currentVersion),
+                UpdateAvailable = SemanticVersionCompare.IsNewer(candidate.Tag, effectiveVersion),
                 ReleaseUrl = candidate.Url,
                 ReleaseNotes = candidate.Notes,
                 CheckedAt = DateTimeOffset.UtcNow,
@@ -118,6 +125,19 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
+
+    /// <summary>
+    /// The version the check compares against: what is on disk when the marker
+    /// reports a newer install, otherwise the running version.
+    /// </summary>
+    private string EffectiveVersion()
+    {
+        var installed = _lastUpdate?.Read()?.InstalledVersion;
+        return !string.IsNullOrWhiteSpace(installed)
+            && SemanticVersionCompare.IsNewer(installed, _currentVersion)
+            ? installed
+            : _currentVersion;
+    }
 
     private UpdateStatus UnknownStatus()
         => new()

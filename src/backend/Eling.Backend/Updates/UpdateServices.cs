@@ -29,11 +29,35 @@ internal static class UpdateServices
             client.Timeout = UpdateChecker.HttpTimeout;
         });
 
+        services.TryAddSingleton(sp => new LastUpdateStore(
+            userScope,
+            sp.GetService<ILoggerFactory>()?.CreateLogger<LastUpdateStore>()
+                ?? NullLogger<LastUpdateStore>.Instance));
+
+        services.TryAddSingleton(sp => new SelfUpdateEngine(
+            sp.GetRequiredService<GitHubReleaseClient>(),
+            sp.GetRequiredService<LastUpdateStore>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<SelfUpdateEngine>()
+                ?? NullLogger<SelfUpdateEngine>.Instance));
+
+        services.TryAddSingleton(sp => new SelfUpdateCoordinator(
+            sp.GetRequiredService<SelfUpdateEngine>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<SelfUpdateCoordinator>()
+                ?? NullLogger<SelfUpdateCoordinator>.Instance));
+
+        if (!services.Any(d => d.ServiceType == typeof(SelfUpdateStartupService)))
+        {
+            services.AddSingleton<SelfUpdateStartupService>();
+            services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(
+                sp => sp.GetRequiredService<SelfUpdateStartupService>());
+        }
+
         services.TryAddSingleton<IUpdateChecker>(sp => new UpdateChecker(
             sp.GetRequiredService<GitHubReleaseClient>(),
             sp.GetRequiredService<FileUpdateCache>(),
             sp.GetService<ILoggerFactory>()?.CreateLogger<UpdateChecker>()
                 ?? NullLogger<UpdateChecker>.Instance,
-            UpdateChecker.ResolveCurrentVersion()));
+            UpdateChecker.ResolveCurrentVersion(),
+            lastUpdate: sp.GetRequiredService<LastUpdateStore>()));
     }
 }

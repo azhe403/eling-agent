@@ -15,6 +15,7 @@ public static class ToolCatalog
     public const string SkillsGroup = "skills";
     public const string DocsGroup = "docs";
     public const string ApikerGroup = "apiker";
+    public const string ElingGroup = "eling";
 
     public static readonly IReadOnlyList<ToolDefinition> All = new List<ToolDefinition>
     {
@@ -108,6 +109,7 @@ public static class ToolCatalog
         new("apiker_presets", ApikerGroup, "List Apiker preset ids, request ids and names (no inputs)."),
         new("apiker_save_preset", ApikerGroup, "Create or update a named preset for a request's inputs."),
         new("apiker_delete_preset", ApikerGroup, "Delete an Apiker preset by id."),
+        new("self_update", ElingGroup, "Apply the newest Eling backend release in place (restart is a separate, opt-in step; the desktop app is not updated)."),
     }.AsReadOnly();
 
     public static bool Exists(string toolName)

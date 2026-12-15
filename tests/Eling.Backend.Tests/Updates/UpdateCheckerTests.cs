@@ -141,7 +141,30 @@ public sealed class UpdateCheckerTests : IDisposable
         }
     }
 
-    private UpdateChecker NewChecker(string currentVersion, out FakeHandler handler, bool failing = false)
+    [Fact]
+    public async Task CheckNow_MarkerReportsNewerInstalled_StaysQuiet()
+    {
+        // A swap happened but the process was not restarted yet: the check must
+        // compare against what is on disk and stay quiet.
+        Directory.CreateDirectory(_root);
+        var marker = new LastUpdateStore(new UserScope(_root), NullLogger<LastUpdateStore>.Instance);
+        marker.Write(new LastUpdateRecord
+        {
+            InstalledVersion = "0.1.0-pre.32",
+            Status = SelfUpdateStatus.Applied,
+        });
+        var checker = NewChecker("0.1.0-pre.30", out _, marker: marker);
+
+        var status = await checker.CheckNowAsync();
+
+        Assert.False(status.UpdateAvailable);
+    }
+
+    private UpdateChecker NewChecker(
+        string currentVersion,
+        out FakeHandler handler,
+        bool failing = false,
+        LastUpdateStore? marker = null)
     {
         Directory.CreateDirectory(_root);
         handler = new FakeHandler(ReleasesJson, failing);
@@ -152,7 +175,8 @@ public sealed class UpdateCheckerTests : IDisposable
             client,
             NewCache(),
             NullLogger<UpdateChecker>.Instance,
-            currentVersion);
+            currentVersion,
+            lastUpdate: marker);
     }
 
     private FileUpdateCache NewCache() => new(
