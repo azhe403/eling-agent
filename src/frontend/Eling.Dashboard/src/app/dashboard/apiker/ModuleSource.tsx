@@ -157,7 +157,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const used = specs.find((s) => s.lastStatus === "ok") ?? null
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       {specs.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No spec source yet. Import one to get its endpoints; you can add more later and order them.
@@ -186,19 +186,26 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
             {specs.map((spec, index) => (
               <li
                 key={spec.id}
-                className={`flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
+                className={`flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
               >
                 <span className="w-4 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
                 <button
                   type="button"
-                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm"
+                  className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 text-left"
                   title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
                   onClick={() => setSelectedId(spec.id)}
                 >
-                  {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                  <span className="flex w-full min-w-0 items-baseline gap-2">
+                    <span className="truncate text-sm">
+                      {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                    </span>
                   </span>
+                  {spec.kind === "url" && (
+                    <span className="w-full truncate font-mono text-xs text-muted-foreground">{spec.url}</span>
+                  )}
                 </button>
                 {statusBadge(spec)}
                 <Button
