@@ -53,4 +53,42 @@ public class ApikerPresetInputsTests
     {
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => ApikerPresetInputs.Merge("not json", null, null, null));
     }
+
+    [Fact]
+    public void Merge_ReadsTheBodyTypeAndFields()
+    {
+        var merged = ApikerPresetInputs.Merge("""
+            { "bodyType": "multipart",
+              "formFields": [
+                { "name": "a", "value": "1" },
+                { "name": "f", "value": "x.txt", "isFile": true, "enabled": false },
+                { "name": "  " }
+              ] }
+            """, null, null, null);
+
+        Assert.Equal(ApikerBodyType.Multipart, merged.BodyType);
+        Assert.Equal(
+            [new ApikerFormField("a", "1"), new ApikerFormField("f", "x.txt", false, true)],
+            merged.FormFields);
+    }
+
+    [Fact]
+    public void Merge_ExplicitBodyTypeAndFieldsWin()
+    {
+        var merged = ApikerPresetInputs.Merge(
+            """{ "bodyType": "json", "formFields": [{ "name": "a", "value": "1" }] }""",
+            null, null, null, ApikerBodyType.UrlEncoded, [new ApikerFormField("b", "2")]);
+
+        Assert.Equal(ApikerBodyType.UrlEncoded, merged.BodyType);
+        Assert.Equal([new ApikerFormField("b", "2")], merged.FormFields);
+    }
+
+    [Fact]
+    public void Merge_NoFormKeys_LeavesThemUnset()
+    {
+        var merged = ApikerPresetInputs.Merge(Inputs, null, null, null);
+
+        Assert.Null(merged.BodyType);
+        Assert.Null(merged.FormFields);
+    }
 }

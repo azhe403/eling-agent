@@ -5,4 +5,6 @@ public sealed record ApikerResolvedRequest(
     string Url,
     string Method,
     IReadOnlyList<ApikerHeader> Headers,
-    string? Body);
+    string? Body,
+    ApikerBodyType? BodyType = null,
+    IReadOnlyList<ApikerFormField>? FormFields = null);

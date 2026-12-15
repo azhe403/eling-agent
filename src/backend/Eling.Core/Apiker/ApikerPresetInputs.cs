@@ -13,7 +13,9 @@ public static class ApikerPresetInputs
         string inputsJson,
         IReadOnlyDictionary<string, string>? query,
         IReadOnlyDictionary<string, string>? variables,
-        string? body)
+        string? body,
+        ApikerBodyType? bodyType = null,
+        IReadOnlyList<ApikerFormField>? formFields = null)
     {
         using var document = JsonDocument.Parse(inputsJson);
         var root = document.RootElement;
@@ -43,8 +45,26 @@ public static class ApikerPresetInputs
         return new ApikerPresetValues(
             mergedQuery,
             mergedVariables,
-            body ?? (presetBody.Length == 0 ? null : presetBody));
+            body ?? (presetBody.Length == 0 ? null : presetBody),
+            bodyType ?? ApikerBodyTypes.Parse(Text(root, "bodyType")),
+            formFields ?? FormFields(root, "formFields"));
     }
+
+    // Reads the dashboard's body rows; a row without a name is dropped. Null
+    // when the inputs carry no formFields at all, so a preset saved before form
+    // bodies existed keeps the request's own fields; an explicit empty array clears them.
+    private static IReadOnlyList<ApikerFormField>? FormFields(JsonElement root, string property)
+        => root.TryGetProperty(property, out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray()
+                .Where(row => row.ValueKind == JsonValueKind.Object)
+                .Select(row => new ApikerFormField(
+                    Text(row, "name").Trim(),
+                    Text(row, "value"),
+                    !row.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False,
+                    row.TryGetProperty("isFile", out var file) && file.ValueKind == JsonValueKind.True))
+                .Where(field => field.Name.Length > 0)
+                .ToList()
+            : null;
 
     private static IEnumerable<KeyValuePair<string, string>> Pairs(JsonElement root, string property)
         => root.TryGetProperty(property, out var map) && map.ValueKind == JsonValueKind.Object

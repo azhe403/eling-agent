@@ -34,7 +34,12 @@ public sealed record ApikerHttpStep(
     string Method,
     string PathOrUrl,
     IReadOnlyList<ApikerHeader> Headers,
-    string? Body);
+    string? Body,
+    // Null is data from before form bodies: the body text is sent as JSON when it
+    // parses, else as text. FormFields empty and null both mean none.
+    [property: JsonConverter(typeof(ApikerBodyTypeJsonConverter))]
+    ApikerBodyType? BodyType = null,
+    IReadOnlyList<ApikerFormField>? FormFields = null);
 
 /// <summary>A named request owned by a module or generated from a spec.</summary>
 public sealed record ApikerRequest(

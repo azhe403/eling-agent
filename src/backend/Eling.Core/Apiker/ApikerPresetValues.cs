@@ -4,4 +4,6 @@ namespace Eling.Core.Apiker;
 public sealed record ApikerPresetValues(
     IReadOnlyDictionary<string, string> Query,
     IReadOnlyDictionary<string, string> Variables,
-    string? Body);
+    string? Body,
+    ApikerBodyType? BodyType = null,
+    IReadOnlyList<ApikerFormField>? FormFields = null);
