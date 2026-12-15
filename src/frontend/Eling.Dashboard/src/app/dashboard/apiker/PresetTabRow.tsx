@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { LoaderCircle, Terminal, X } from "lucide-react"
+import { LoaderCircle, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -23,11 +23,6 @@ type Props = {
   runningIds: ReadonlySet<string>
   /** Whether the parent request itself is running. */
   requestRunning: boolean
-  /** The last sent request as curl; when set, a read-only Curl tab is offered. */
-  curl?: string
-  /** Whether the Curl tab is the one shown. */
-  curlActive?: boolean
-  onSelectCurl?: () => void
   onSelect: (childId: string | null) => void
   onClose: (childId: string) => void
 }
@@ -37,7 +32,7 @@ type Props = {
  * per open preset. Presets are snapshots, so a sub tab is just another view of
  * the same request with its own inputs.
  */
-export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, curl, curlActive, onSelectCurl, onSelect, onClose }: Props) {
+export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, onSelect, onClose }: Props) {
   const list = useRef<HTMLDivElement>(null)
 
   // Opening a preset from the tree may activate a pill scrolled out of sight.
@@ -52,15 +47,12 @@ export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, cu
     else if (target.right > box.right) strip.scrollLeft += target.right - box.right
   }, [activeId, subTabs.length])
 
-  if (subTabs.length === 0 && curl === undefined) return null
+  if (subTabs.length === 0) return null
 
   return (
     <Tabs
-      value={curlActive ? "curl" : (activeId ?? "main")}
-      onValueChange={(value) => {
-        if (value === "curl") { onSelectCurl?.(); return }
-        onSelect(value === "main" ? null : String(value))
-      }}
+      value={activeId ?? "main"}
+      onValueChange={(value) => onSelect(value === "main" ? null : String(value))}
     >
       <TabsList
         ref={list}
@@ -106,17 +98,6 @@ export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, cu
             </Button>
           </div>
         ))}
-        {curl !== undefined && (
-          <div
-            data-current={curlActive === true}
-            className={cn("flex h-full shrink-0 items-center", curlActive ? ACTIVE : INACTIVE)}
-          >
-            <TabsTrigger value="curl" className={cn(PILL, "gap-1.5 px-2.5")}>
-              <Terminal className="size-3" aria-hidden="true" />
-              Curl
-            </TabsTrigger>
-          </div>
-        )}
       </TabsList>
     </Tabs>
   )

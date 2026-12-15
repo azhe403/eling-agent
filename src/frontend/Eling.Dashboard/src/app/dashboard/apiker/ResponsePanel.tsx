@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { Copy } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -89,7 +90,40 @@ function statusColor(status: number) {
 
 const BLOCK = "max-h-[50svh] overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
 
-export function ResponsePanel({ result }: { result: ApikerRunResult }) {
+/** The sent request as curl, read-only, with a copy button. */
+function CurlTab({ curl }: { curl: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(curl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch (error) {
+      console.warn("Could not copy the curl command", error)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          The request as it was sent, resolved with the environment, variables and preset.
+        </p>
+        <Button type="button" variant="outline" size="sm" className="cursor-pointer gap-1.5" onClick={() => void copy()}>
+          <Copy aria-hidden="true" /> {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <CodeEditor label="Actual request curl" language="plaintext" height={editorHeight(curl)} value={curl} />
+    </div>
+  )
+}
+
+/**
+ * The outcome of one run. `curl` is the request that was actually sent: it is
+ * offered as a tab beside Body and Headers, and also on a failed run, where it
+ * is often the only useful thing to see.
+ */
+export function ResponsePanel({ result, curl }: { result: ApikerRunResult; curl?: string }) {
   // Response-body viewing mode in Monaco: pretty-printed JSON or the body exactly as received.
   const [mode, setMode] = useState<"pretty" | "raw">("pretty")
   if (!result.ok) {
@@ -101,6 +135,16 @@ export function ResponsePanel({ result }: { result: ApikerRunResult }) {
         <CardContent className="flex flex-col gap-1">
           <p role="alert" className="text-sm text-destructive wrap-anywhere">{result.error}</p>
           <p className="text-xs text-muted-foreground">No response after {result.durationMs} ms.</p>
+          {curl !== undefined && (
+            <Tabs defaultValue="curl" className="mt-2">
+              <TabsList>
+                <TabsTrigger value="curl" className="cursor-pointer text-xs">Actual request</TabsTrigger>
+              </TabsList>
+              <TabsContent value="curl">
+                <CurlTab curl={curl} />
+              </TabsContent>
+            </Tabs>
+          )}
         </CardContent>
       </Card>
     )
@@ -124,6 +168,9 @@ export function ResponsePanel({ result }: { result: ApikerRunResult }) {
           <TabsList>
             <TabsTrigger value="body" className="cursor-pointer text-xs">Body</TabsTrigger>
             <TabsTrigger value="headers" className="cursor-pointer text-xs">Headers ({headers.length})</TabsTrigger>
+            {curl !== undefined && (
+              <TabsTrigger value="curl" className="cursor-pointer text-xs">Actual request</TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="body" className="flex flex-col gap-2">
             {result.bodyTruncated && (
@@ -175,6 +222,11 @@ export function ResponsePanel({ result }: { result: ApikerRunResult }) {
               ))}
             </dl>
           </TabsContent>
+          {curl !== undefined && (
+            <TabsContent value="curl">
+              <CurlTab curl={curl} />
+            </TabsContent>
+          )}
         </Tabs>
       </CardContent>
     </Card>

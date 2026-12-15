@@ -50,7 +50,6 @@ import {
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
-import { CurlView } from "./CurlView"
 import { EndpointTabList } from "./EndpointTabList"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
@@ -111,9 +110,8 @@ export function Apiker() {
   // first and offers a preset instead, which keeps the request synced.
   const [confirmingDuplicate, setConfirmingDuplicate] = useState(false)
   const [presetName, setPresetName] = useState("")
-  // The last sent request as curl, and whether its tab is shown, per request tab.
+  // The last sent request as curl, per request tab; the response panel shows it.
   const [curlByTab, setCurlByTab] = useState<Record<string, string>>({})
-  const [curlViewByTab, setCurlViewByTab] = useState<Record<string, boolean>>({})
   const [approvals, setApprovals] = useState<ApikerApproval[]>([])
   const [windows, setWindows] = useState<ApikerAutoAllow[]>([])
   const [approvalsOpen, setApprovalsOpen] = useState(false)
@@ -604,8 +602,6 @@ export function Apiker() {
   const activeInputs = activeTab && activeStep
     ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
     : null
-  // The Curl tab only shows once this request has been sent at least once.
-  const curlShown = rootTab !== null && curlViewByTab[rootTab.id] === true && curlByTab[rootTab.id] !== undefined
 
   const duplicateRequest = async () => {
     if (!activeTab || !rootTab) return
@@ -928,18 +924,10 @@ export function Apiker() {
                   activeId={activeTab.parentId === rootTab.id ? activeTab.id : null}
                   runningIds={sendingTabs}
                   requestRunning={sendingTabs.has(rootTab.id)}
-                  curl={curlByTab[rootTab.id]}
-                  curlActive={curlShown}
-                  onSelectCurl={() => setCurlViewByTab((prev) => ({ ...prev, [rootTab.id]: true }))}
-                  onSelect={(childId) => {
-                    setCurlViewByTab((prev) => ({ ...prev, [rootTab.id]: false }))
-                    setActiveTabId(childId ?? rootTab.id)
-                  }}
+                  onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
                   onClose={closeTab}
                 />
-                {curlShown ? (
-                  <CurlView curl={curlByTab[rootTab.id] ?? ""} />
-                ) : activeStep && activeInputs ? (
+                {activeStep && activeInputs ? (
                   <RequestPanel
                     caption={`${rootTab.moduleId
                       ? (flatten(tree).find(({ node }) => node.id === rootTab.moduleId)?.node.name ?? rootTab.moduleId)
@@ -957,7 +945,11 @@ export function Apiker() {
                   <p className="text-sm text-muted-foreground">Loading this endpoint.</p>
                 )}
                 {resultByTab[activeTab.id] && (
-                  <ResponsePanel key={activeTab.id} result={resultByTab[activeTab.id]} />
+                  <ResponsePanel
+                    key={activeTab.id}
+                    result={resultByTab[activeTab.id]}
+                    curl={curlByTab[rootTab.id]}
+                  />
                 )}
               </TabsContent>
               )}
