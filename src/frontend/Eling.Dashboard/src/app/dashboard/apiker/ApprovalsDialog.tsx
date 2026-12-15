@@ -13,33 +13,30 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 import type { ApikerApproval, ApikerAutoAllow } from "./apiker-client"
+import { minutesLeft, windowMethodLabel } from "./auto-allow"
 import { MethodName } from "./MethodLabel"
 
 type Props = {
   approvals: ApikerApproval[]
-  /** Modules whose non-delete requests currently pass without asking. */
+  /** Temporary allow windows, one per module and method. */
   windows: ApikerAutoAllow[]
   moduleNames: Record<string, string>
   /** Resolves when the server accepted the answer. */
   onDecide: (id: string, approve: boolean, allowMinutes?: number) => Promise<void>
-  onRevoke: (moduleId: string) => Promise<void>
+  onRevoke: (moduleId: string, method?: string | null) => Promise<void>
   onClose: () => void
 }
 
 const WINDOWS = [
   { value: "0", label: "Only this request" },
-  { value: "5", label: "Also allow this module for 5 min" },
-  { value: "15", label: "Also allow this module for 15 min" },
-  { value: "30", label: "Also allow this module for 30 min" },
-  { value: "60", label: "Also allow this module for 1 h" },
+  { value: "5", minutes: 5 },
+  { value: "15", minutes: 15 },
+  { value: "30", minutes: 30 },
+  { value: "60", minutes: 60 },
 ] as const
 
 function secondsAgo(iso: string) {
   return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
-}
-
-function minutesLeft(iso: string) {
-  return Math.max(1, Math.ceil((new Date(iso).getTime() - Date.now()) / 60000))
 }
 
 /** What an agent wants to send, with the choice to let it or not. */
@@ -67,7 +64,7 @@ export function ApprovalsDialog({ approvals, windows, moduleNames, onDecide, onR
           <DialogTitle>Agent requests</DialogTitle>
           <DialogDescription>
             An agent is waiting to send these. It gives up after about a minute, and an answer after that has no effect.
-            A delete always asks.
+            Each method has its own temporary allow window.
           </DialogDescription>
         </DialogHeader>
 
@@ -97,19 +94,23 @@ export function ApprovalsDialog({ approvals, windows, moduleNames, onDecide, onR
                   </pre>
                 )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {!isDelete && (
-                    <Select
-                      value={chosen[approval.id] ?? "0"}
-                      onValueChange={(value) => setChosen((c) => ({ ...c, [approval.id]: value ?? "0" }))}
-                    >
-                      <SelectTrigger className="w-64 cursor-pointer" aria-label="How long to allow this module">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {WINDOWS.map((w) => <SelectItem key={w.value} value={w.value}>{w.label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  )}
+                  <Select
+                    value={chosen[approval.id] ?? "0"}
+                    onValueChange={(value) => setChosen((c) => ({ ...c, [approval.id]: value ?? "0" }))}
+                  >
+                    <SelectTrigger className="w-64 cursor-pointer" aria-label="How long to allow this method">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {WINDOWS.map((w) => (
+                        <SelectItem key={w.value} value={w.value}>
+                          {"minutes" in w
+                            ? `Also allow ${approval.method.toUpperCase()} for ${w.minutes === 60 ? "1 h" : `${w.minutes} min`}`
+                            : w.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button
                     variant="outline"
                     className="cursor-pointer"
@@ -137,15 +138,16 @@ export function ApprovalsDialog({ approvals, windows, moduleNames, onDecide, onR
             <h3 className="text-sm font-medium">Allowed without asking</h3>
             <ul className="flex flex-col gap-2">
               {windows.map((w) => (
-                <li key={w.moduleId} className="flex items-center gap-2 rounded-lg border p-2 text-sm">
+                <li key={`${w.moduleId}:${w.method ?? ""}`} className="flex items-center gap-2 rounded-lg border p-2 text-sm">
                   <span className="min-w-0 flex-1 truncate">{moduleNames[w.moduleId] ?? w.moduleId}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">{minutesLeft(w.expiresAt)} min left · not for deletes</span>
+                  <span className="font-mono text-xs text-muted-foreground">{windowMethodLabel(w)}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{minutesLeft(w.expiresAt)} min left</span>
                   <Button
                     variant="outline"
                     size="sm"
                     className="cursor-pointer"
-                    disabled={busy === w.moduleId}
-                    onClick={() => void run(w.moduleId, () => onRevoke(w.moduleId))}
+                    disabled={busy === `${w.moduleId}:${w.method ?? ""}`}
+                    onClick={() => void run(`${w.moduleId}:${w.method ?? ""}`, () => onRevoke(w.moduleId, w.method))}
                   >
                     Stop
                   </Button>

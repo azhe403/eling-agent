@@ -339,8 +339,8 @@ export function Apiker() {
     await loadApprovals()
   }
 
-  const revokeWindow = async (moduleId: string) => {
-    await apikerApi.revokeAutoAllow(moduleId)
+  const revokeWindow = async (moduleId: string, method?: string | null) => {
+    await apikerApi.revokeAutoAllow(moduleId, method)
     await loadApprovals()
   }
 
