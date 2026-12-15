@@ -240,9 +240,11 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     }
   }
 
-  // A known non-running job is rerun with its stored command + working directory.
+  // A known job is rerun with its stored command + working directory. Restart
+  // stops a running job first, so only Start needs the non-running guard.
   const rerun = async (kind: "start" | "restart") => {
-    if (!selected || busy || selected.status === "Running") return
+    if (!selected || busy) return
+    if (kind === "start" && selected.status === "Running") return
     setBusy(true)
     try {
       if (kind === "start") await startJob(selected.id)
@@ -400,7 +402,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => void stop()}>
                   Stop
                 </Button>
-                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("restart")}>
+                <Button variant="outline" size="sm" disabled={!selected || busy} onClick={() => setConfirmAction("restart")}>
                   Restart
                 </Button>
                 <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => void forget()}>
@@ -421,6 +423,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
             <AlertDialogTitle>{confirmAction === "start" ? "Start job?" : "Restart job?"}</AlertDialogTitle>
             <AlertDialogDescription>
               The stored command will run again and side effects can repeat.{" "}
+              {selected?.status === "Running" ? "The running process is stopped first. " : ""}
               {confirmAction === "start" ? "Starting" : "Restarting"} a known job does not reverse prior side effects.
             </AlertDialogDescription>
           </AlertDialogHeader>

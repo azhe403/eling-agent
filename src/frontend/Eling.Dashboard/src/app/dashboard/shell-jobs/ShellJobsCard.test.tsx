@@ -534,13 +534,29 @@ describe("ShellJobsCard", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", true)
   })
 
-  it("a selected running job enables Stop, disables Start and Restart", async () => {
+  it("a selected running job enables Stop and Restart, disables Start", async () => {
     render(<ShellJobsCard />)
     await selectJob()
 
     expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", false)
     expect(screen.getByRole("button", { name: "Start" })).toHaveProperty("disabled", true)
-    expect(screen.getByRole("button", { name: "Restart" })).toHaveProperty("disabled", true)
+    expect(screen.getByRole("button", { name: "Restart" })).toHaveProperty("disabled", false)
+  })
+
+  it("Restart on a running job says the process is stopped first and sends the request", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    expect(screen.getByRole("alertdialog").textContent).toContain("The running process is stopped first.")
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
   })
 
   it("Start opens confirmation; Cancel does not call restart; Confirm calls /api/shell/jobs/a/restart", async () => {
