@@ -76,7 +76,7 @@ public class WorkspaceViewModelTests
             return Json("""{}""");
         });
 
-        var vm = new FoldersViewModel(CreateClient(handler), NullLogger<FoldersViewModel>.Instance)
+        var vm = new FoldersViewModel(CreateClient(handler), new ElingInstance("local", "This PC", null), NullLogger<FoldersViewModel>.Instance)
         {
             ApiLoadRetryAttempts = 1,
             ApiLoadRetryDelay = TimeSpan.FromMilliseconds(1)

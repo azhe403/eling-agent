@@ -130,6 +130,8 @@ public sealed class InstanceContextFactoryTests : IDisposable
         Assert.NotSame(localContext.Api, remoteContext.Api);
         Assert.Equal("http://127.0.0.1:4417", localContext.Api.BaseUrl);
         Assert.Equal("http://192.168.1.10:4417", remoteContext.Api.BaseUrl);
+        Assert.NotSame(localContext.Memory, remoteContext.Memory);
+        Assert.Same(localContext.Memory, localContext.Memory);
     }
 
     [Fact]

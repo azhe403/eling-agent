@@ -13,10 +13,14 @@ namespace Eling.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    private static readonly string[] PanelNames =
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel"];
+
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
     private readonly ILogger<MainWindow>? _logger;
     private readonly DispatcherTimer _saveDebounceTimer;
+    private Control? _currentPanel;
     private bool _restoring;
     private bool _closeToTrayPromptOpen;
 
@@ -41,99 +45,129 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         _saveDebounceTimer = CreateSaveTimer();
 
-        if (Application.Current is App app && app.Services is not null)
+        if (Application.Current is App { Services: not null } app)
         {
-            this.FindControl<ChatView>("ChatPanel")?.DataContext =
-                app.Services.GetRequiredService<ChatViewModel>();
-            var foldersVm = app.Services.GetRequiredService<FoldersViewModel>();
-            this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = foldersVm;
-            var codebaseVm = app.Services.GetRequiredService<CodebaseViewModel>();
-            this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = codebaseVm;
-            var approvalsVm = app.Services.GetRequiredService<ApprovalsViewModel>();
-            this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = approvalsVm;
             this.FindControl<SettingsView>("SettingsPanel")?.DataContext =
                 app.Services.GetRequiredService<SettingsViewModel>();
 
-            if (_viewModel is not null)
-            {
-                var vm = _viewModel;
-                vm.OnWorkspaceRefreshRequested += () =>
-                {
-                    _ = foldersVm.LoadAsync();
-                    _ = codebaseVm.RefreshAsync();
-                };
-            }
-
-            // The Workspaces page's Codebase button now lands on the native page
-            // with that workspace selected, instead of opening a browser.
-            foldersVm.OpenCodebaseRequested += root =>
-            {
-                ShowOnly(this.FindControl<Control>("CodebasePanel"));
-                codebaseVm.FocusWorkspace(root);
-            };
+            _viewModel.ActiveContextChanged += BindActiveContext;
+            BindActiveContext();
         }
 
         RestoreWindowBounds();
     }
 
+    /// <summary>
+    /// Points every page panel at the active instance's view models and
+    /// re-attaches the per-context wiring (the Workspaces page's Codebase
+    /// button). Runs on startup and after every instance switch.
+    /// </summary>
+    private void BindActiveContext()
+    {
+        // The outgoing context's page timers must not keep polling an
+        // instance that is no longer active; the incoming page restarts its own.
+        if (this.FindControl<Control>("ApprovalsPanel")?.DataContext is ApprovalsViewModel previousApprovals)
+        {
+            previousApprovals.StopPolling();
+        }
+
+        if (this.FindControl<Control>("WorkspacesPanel")?.DataContext is FoldersViewModel previousFolders)
+        {
+            previousFolders.StopLiveRefresh();
+            previousFolders.OpenCodebaseRequested -= OnOpenCodebaseRequested;
+        }
+
+        var context = _viewModel?.ActiveContext;
+
+        this.FindControl<ChatView>("ChatPanel")?.DataContext = context?.Chat;
+        var folders = context?.Folders;
+        this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = folders;
+        this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = context?.Codebase;
+        this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = context?.Approvals;
+        this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
+        this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
+
+        // The Workspaces page's Codebase button lands on the native page with
+        // that workspace selected. The handler reads the current context; the
+        // previous instance's view model was detached above.
+        folders?.OpenCodebaseRequested += OnOpenCodebaseRequested;
+
+        if (_currentPanel is not null)
+        {
+            ShowOnly(_currentPanel);
+        }
+    }
+
+    private void OnOpenCodebaseRequested(string root)
+    {
+        if (_viewModel?.ActiveContext is not { } context)
+        {
+            return;
+        }
+
+        ShowOnly(this.FindControl<Control>("CodebasePanel"));
+        context.Codebase.FocusWorkspace(root);
+    }
+
     private void ShowOnly(Control? panel)
     {
-        foreach (var name in new[] { "ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel" })
+        _currentPanel = panel;
+        foreach (var name in PanelNames)
         {
             if (this.FindControl<Control>(name) is { } control)
-                control.IsVisible = control == panel;
+                control.IsVisible = ReferenceEquals(control, panel);
         }
 
         if (_viewModel is not null)
         {
-            _viewModel.ActiveSection =
-                panel == this.FindControl<Control>("ChatPanel") ? "chat"
-                : panel == this.FindControl<Control>("WorkspacesPanel") ? "workspaces"
-                : panel == this.FindControl<Control>("CodebasePanel") ? "codebase"
-                : panel == this.FindControl<Control>("ApprovalsPanel") ? "approvals"
-                : panel == this.FindControl<Control>("ToolsPanel") ? "tools"
-                : panel == this.FindControl<Control>("MemoryPanel") ? "memories"
-                : "settings";
+            _viewModel.ActiveSection = panel?.Name switch
+            {
+                "ChatPanel" => "chat",
+                "WorkspacesPanel" => "workspaces",
+                "CodebasePanel" => "codebase",
+                "ApprovalsPanel" => "approvals",
+                "ToolsPanel" => "tools",
+                "MemoryPanel" => "memories",
+                "SettingsPanel" => "settings",
+                _ => _viewModel.ActiveSection,
+            };
         }
 
-        if (this.FindControl<Control>("ApprovalsPanel")?.DataContext is ApprovalsViewModel approvals)
+        if (_viewModel?.ActiveContext is { } context)
         {
-            if (panel == this.FindControl<Control>("ApprovalsPanel"))
+            if (ReferenceEquals(panel, this.FindControl<Control>("ApprovalsPanel")))
             {
-                _ = approvals.LoadAsync();
-                approvals.StartPolling();
+                _ = context.Approvals.LoadAsync();
+                context.Approvals.StartPolling();
             }
             else
             {
-                approvals.StopPolling();
+                context.Approvals.StopPolling();
             }
-        }
 
-        if (this.FindControl<Control>("WorkspacesPanel")?.DataContext is FoldersViewModel folders)
-        {
-            if (panel == this.FindControl<Control>("WorkspacesPanel"))
+            if (ReferenceEquals(panel, this.FindControl<Control>("WorkspacesPanel")))
             {
-                folders.StartLiveRefresh();
+                context.Folders.StartLiveRefresh();
             }
             else
             {
-                folders.StopLiveRefresh();
+                context.Folders.StopLiveRefresh();
+            }
+
+            if (ReferenceEquals(panel, this.FindControl<Control>("ChatPanel")))
+            {
+                _ = context.Chat.LoadAsync();
+            }
+            else if (ReferenceEquals(panel, this.FindControl<Control>("MemoryPanel")))
+            {
+                _ = context.Memory.LoadMemoriesAsync();
             }
         }
 
-        if (panel == this.FindControl<Control>("ChatPanel"))
+        if (ReferenceEquals(panel, this.FindControl<Control>("SettingsPanel")) &&
+            this.FindControl<SettingsView>("SettingsPanel")?.DataContext is SettingsViewModel settingsVm)
         {
-            if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel chatVm)
-            {
-                _ = chatVm.LoadAsync();
-            }
-        }
-        else if (panel == this.FindControl<Control>("SettingsPanel"))
-        {
-            if (this.FindControl<SettingsView>("SettingsPanel")?.DataContext is SettingsViewModel settingsVm)
-            {
-                _ = settingsVm.LoadAsync();
-            }
+            _ = settingsVm.LoadAsync();
         }
     }
 
@@ -157,6 +191,38 @@ public partial class MainWindow : Window
 
     private void SidebarSettings_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("SettingsPanel"));
+
+    private void InstanceRow_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: InstanceRowViewModel row })
+        {
+            _viewModel?.Instances.Activate(row);
+        }
+    }
+
+    private void ToggleAddInstance_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not null)
+        {
+            _viewModel.Instances.IsAddFormOpen = !_viewModel.Instances.IsAddFormOpen;
+        }
+    }
+
+    private void AddInstance_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var instances = _viewModel.Instances;
+        if (instances.AddInstance(instances.NewInstanceName, instances.NewInstanceAddress) is null)
+        {
+            instances.NewInstanceName = "";
+            instances.NewInstanceAddress = "";
+            instances.IsAddFormOpen = false;
+        }
+    }
 
     private async void CopyMemoryId_Click(object? sender, RoutedEventArgs e)
     {

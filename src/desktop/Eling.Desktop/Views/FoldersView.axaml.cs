@@ -68,9 +68,17 @@ public partial class FoldersView : UserControl
                 return null;
             }
 
-            var apiClient = app.Services.GetRequiredService<ElingApiClient>();
-            var loggerFactory = app.Services.GetRequiredService<ILoggerFactory>();
-            browser.DataContext = new HostBrowseViewModel(apiClient, loggerFactory.CreateLogger<HostBrowseViewModel>());
+            // The browse dialog belongs to the active instance's context: its
+            // API client is scoped to that instance, so it cannot come from the
+            // root provider any more.
+            var activeContext = app.Services.GetRequiredService<MainViewModel>().ActiveContext;
+            if (activeContext is null)
+            {
+                folders.StatusText = "Browse failed: no active instance.";
+                return null;
+            }
+
+            browser.DataContext = activeContext.HostBrowse;
 
             _ = Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
             {

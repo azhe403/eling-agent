@@ -25,7 +25,8 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
     private const int LadderMax = 20000;
 
     private readonly ElingApiClient _apiClient;
-    private readonly BackendSupervisor _backendSupervisor;
+    private readonly InstanceAddress _address;
+    private readonly ElingInstance _instance;
     private readonly ILogger<CodebaseViewModel> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -70,7 +71,8 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
 
     public CodebaseViewModel(
         ElingApiClient apiClient,
-        BackendSupervisor backendSupervisor,
+        InstanceAddress address,
+        ElingInstance instance,
         CodebaseFileViewModel fileViewer,
         ILogger<CodebaseViewModel> logger,
         ILoggerFactory loggerFactory,
@@ -78,7 +80,8 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
         Func<Action, bool>? uiDispatcher = null)
     {
         _apiClient = apiClient;
-        _backendSupervisor = backendSupervisor;
+        _address = address;
+        _instance = instance;
         _logger = logger;
         _loggerFactory = loggerFactory;
         _settingsStore = settingsStore;
@@ -467,7 +470,7 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
 
     private void RestoreUiState()
     {
-        var state = _settingsStore?.GetCodebaseUiState();
+        var state = _settingsStore?.GetCodebaseUiState(_instance.Id);
         _limit = state?.Limit is > 0 ? state.Limit : 20;
         _restoredRebuildJobId = state?.RebuildJobId;
         foreach (var tab in state?.Tabs ?? [])
@@ -560,7 +563,7 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
                 tab.Query,
                 tab.SearchScope,
                 tab.AllSelected,
-                tab.SelectedRoots.ToArray())).ToArray()));
+                tab.SelectedRoots.ToArray())).ToArray()), _instance.Id);
     }
 
     // ----- Stats and result limit ----------------------------------------
@@ -1049,9 +1052,8 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
     private void EnsureRebuildStream()
     {
         if (_rebuildStream is not null) return;
-        var baseUrl = _backendSupervisor.BaseUrl ?? "http://127.0.0.1:4417";
         _rebuildStream = new CodebaseRebuildStream(
-            baseUrl,
+            _address.Current,
             _loggerFactory.CreateLogger<CodebaseRebuildStream>());
         _rebuildStream.ProgressChanged += progress =>
             _uiDispatcher(() => ApplyRebuildProgress(progress));

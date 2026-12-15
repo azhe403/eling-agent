@@ -120,11 +120,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public WorkspaceGroupMode GetWorkspaceGroupMode()
+    public WorkspaceGroupMode GetWorkspaceGroupMode(string? instanceId = null)
     {
         try
         {
-            return GetActiveUiState(ReadMigratedDocument())?.WorkspaceGroupMode is { } mode &&
+            return GetUiState(ReadMigratedDocument(), instanceId)?.WorkspaceGroupMode is { } mode &&
                 Enum.IsDefined(mode)
                 ? mode
                 : WorkspaceGroupMode.Repo;
@@ -136,11 +136,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public void SetWorkspaceGroupMode(WorkspaceGroupMode mode)
+    public void SetWorkspaceGroupMode(WorkspaceGroupMode mode, string? instanceId = null)
     {
         try
         {
-            UpdateActiveUiState(state => state with { WorkspaceGroupMode = mode });
+            UpdateUiState(instanceId, state => state with { WorkspaceGroupMode = mode });
         }
         catch (Exception ex)
         {
@@ -174,11 +174,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public MemoryUiState? GetMemoryUiState()
+    public MemoryUiState? GetMemoryUiState(string? instanceId = null)
     {
         try
         {
-            return GetActiveUiState(ReadMigratedDocument())?.MemoryUi;
+            return GetUiState(ReadMigratedDocument(), instanceId)?.MemoryUi;
         }
         catch (Exception ex)
         {
@@ -187,11 +187,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public void SetMemoryUiState(MemoryUiState state)
+    public void SetMemoryUiState(MemoryUiState state, string? instanceId = null)
     {
         try
         {
-            UpdateActiveUiState(current => current with { MemoryUi = state });
+            UpdateUiState(instanceId, current => current with { MemoryUi = state });
         }
         catch (Exception ex)
         {
@@ -199,11 +199,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public WorkspaceSortState GetWorkspaceSort()
+    public WorkspaceSortState GetWorkspaceSort(string? instanceId = null)
     {
         try
         {
-            return GetActiveUiState(ReadMigratedDocument())?.WorkspaceSort ??
+            return GetUiState(ReadMigratedDocument(), instanceId)?.WorkspaceSort ??
                 new WorkspaceSortState(WorkspaceSortKey.Name, false);
         }
         catch (Exception ex)
@@ -213,11 +213,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public void SetWorkspaceSort(WorkspaceSortState state)
+    public void SetWorkspaceSort(WorkspaceSortState state, string? instanceId = null)
     {
         try
         {
-            UpdateActiveUiState(current => current with { WorkspaceSort = state });
+            UpdateUiState(instanceId, current => current with { WorkspaceSort = state });
         }
         catch (Exception ex)
         {
@@ -229,11 +229,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     /// The codebase page's UI state: search tabs, the active tab, the result
     /// limit and the running rebuild job. Null until the page has saved once.
     /// </summary>
-    public CodebaseUiState? GetCodebaseUiState()
+    public CodebaseUiState? GetCodebaseUiState(string? instanceId = null)
     {
         try
         {
-            return GetActiveUiState(ReadMigratedDocument())?.CodebaseUi;
+            return GetUiState(ReadMigratedDocument(), instanceId)?.CodebaseUi;
         }
         catch (Exception ex)
         {
@@ -242,11 +242,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public void SetCodebaseUiState(CodebaseUiState state)
+    public void SetCodebaseUiState(CodebaseUiState state, string? instanceId = null)
     {
         try
         {
-            UpdateActiveUiState(current => current with { CodebaseUi = state });
+            UpdateUiState(instanceId, current => current with { CodebaseUi = state });
         }
         catch (Exception ex)
         {
@@ -394,20 +394,21 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
             : instances.FirstOrDefault()?.Id ?? string.Empty;
     }
 
-    private static InstanceUiState? GetActiveUiState(SettingsDocument document) =>
-        document.InstanceUiStates?.GetValueOrDefault(ResolveActiveInstanceId(document));
+    private static InstanceUiState? GetUiState(SettingsDocument document, string? instanceId) =>
+        document.InstanceUiStates?.GetValueOrDefault(instanceId ?? ResolveActiveInstanceId(document));
 
     /// <summary>
-    /// Applies one UI-state change to the active instance. Re-reads the document
-    /// first so a concurrent writer's fields are never dropped.
+    /// Applies one UI-state change to one instance (the active one when no id is
+    /// given). Re-reads the document first so a concurrent writer's fields are
+    /// never dropped.
     /// </summary>
-    private void UpdateActiveUiState(Func<InstanceUiState, InstanceUiState> update)
+    private void UpdateUiState(string? instanceId, Func<InstanceUiState, InstanceUiState> update)
     {
         var document = ReadMigratedDocument();
-        var instanceId = ResolveActiveInstanceId(document);
+        var target = instanceId ?? ResolveActiveInstanceId(document);
         var states = document.InstanceUiStates ?? new Dictionary<string, InstanceUiState>();
-        var current = states.GetValueOrDefault(instanceId) ?? new InstanceUiState(null, null, null, null);
-        states[instanceId] = update(current);
+        var current = states.GetValueOrDefault(target) ?? new InstanceUiState(null, null, null, null);
+        states[target] = update(current);
         WriteDocument(document with { InstanceUiStates = states });
     }
 

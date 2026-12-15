@@ -126,13 +126,24 @@ public class CodebaseViewModelTests
             HttpClientFactory = () => new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:1/") }
         };
 
+    private sealed class FakeLocalBackend : ILocalBackend
+    {
+        public Task<string?> ProbeAsync(int[] ports, CancellationToken ct) =>
+            Task.FromResult<string?>("http://127.0.0.1:4417");
+
+        public Task<string> EnsureRunningAsync(CancellationToken ct) =>
+            Task.FromResult("http://127.0.0.1:4417");
+    }
+
     private static CodebaseViewModel CreateViewModel(HttpMessageHandler handler)
     {
         var api = CreateClient(handler);
         var viewer = new CodebaseFileViewModel(api, NullLogger<CodebaseFileViewModel>.Instance);
+        var instance = new ElingInstance("local", "This PC", null);
         return new CodebaseViewModel(
             api,
-            new BackendSupervisor(NullLogger<BackendSupervisor>.Instance),
+            new InstanceAddress(new InstanceConnection(instance, new FakeLocalBackend())),
+            instance,
             viewer,
             NullLogger<CodebaseViewModel>.Instance,
             NullLoggerFactory.Instance,
@@ -264,7 +275,7 @@ public class CodebaseViewModelTests
     public async Task ViewCodebase_FromWorkspaces_RequestsNativeNavigation()
     {
         var handler = new RecordingHandler(request => Task.FromResult(Respond(request)));
-        var folders = new FoldersViewModel(CreateClient(handler), NullLogger<FoldersViewModel>.Instance);
+        var folders = new FoldersViewModel(CreateClient(handler), new ElingInstance("local", "This PC", null), NullLogger<FoldersViewModel>.Instance);
         await folders.LoadAsync();
         Assert.NotEmpty(folders.Workspaces);
 

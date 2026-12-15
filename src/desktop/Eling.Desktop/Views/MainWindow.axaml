@@ -20,7 +20,7 @@
 
             <!-- Left sidebar: dashboard-style navigation -->
             <Border Grid.Column="0" Background="#141416" BorderBrush="#252528" BorderThickness="0,0,1,0">
-                <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,*,Auto">
+                <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,Auto,*,Auto">
 
                     <!-- Brand -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="14,16,10,14">
@@ -33,8 +33,48 @@
                         </StackPanel>
                     </StackPanel>
 
+                    <!-- Instance switcher: the active backend plus the add form -->
+                    <StackPanel Grid.Row="1" Spacing="4" Margin="8,0,8,10">
+                        <ItemsControl ItemsSource="{Binding Instances.Items}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:InstanceRowViewModel">
+                                    <Button Classes="nav" Classes.active="{Binding IsActive}"
+                                            Click="InstanceRow_Click"
+                                            Padding="10,6"
+                                            ToolTip.Tip="{Binding AddressDisplay}">
+                                        <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                                            <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                                                     Fill="{Binding StatusColor}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSidebarExpanded}"/>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button Classes="subtle" Click="ToggleAddInstance_Click" HorizontalAlignment="Left" Padding="6,2"
+                                IsVisible="{Binding IsSidebarExpanded}" ToolTip.Tip="Add instance">
+                            <TextBlock Text="+ Add instance" FontSize="11" Foreground="#9ca3af"/>
+                        </Button>
+
+                        <StackPanel Spacing="4" IsVisible="{Binding Instances.IsAddFormOpen}">
+                            <TextBox Text="{Binding Instances.NewInstanceName}" PlaceholderText="Name"
+                                     FontSize="11" Padding="8,4"/>
+                            <TextBox Text="{Binding Instances.NewInstanceAddress}" PlaceholderText="http://host:4417"
+                                     FontSize="11" Padding="8,4"/>
+                            <TextBlock Text="{Binding Instances.AddError}" FontSize="10" Foreground="#ef4444"
+                                       TextWrapping="Wrap"
+                                       IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                            <Button Content="Add" Click="AddInstance_Click" FontSize="11" Padding="10,4"
+                                    HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </StackPanel>
+
                     <!-- Nav -->
-                    <StackPanel Grid.Row="1" Spacing="2" Margin="8,0">
+                    <StackPanel Grid.Row="2" Spacing="2" Margin="8,0">
                         <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="💬" FontSize="14" VerticalAlignment="Center"/>
@@ -80,7 +120,7 @@
                     </StackPanel>
 
                     <!-- Footer: connection status text -->
-                    <StackPanel Grid.Row="2" Spacing="8" Margin="10,8,10,12">
+                    <StackPanel Grid.Row="3" Spacing="8" Margin="10,8,10,12">
                         <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="#6b7280"
                                    TextWrapping="Wrap" MaxLines="2"
                                    ToolTip.Tip="{Binding ConnectionDetails}"
@@ -153,6 +193,9 @@
                                         <SolidColorBrush Color="{Binding SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
                                     </Ellipse.Fill>
                                 </Ellipse>
+                                <TextBlock Text="{Binding Instances.ActiveRow.Name}" FontSize="10" Foreground="#e5e7eb"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="·" FontSize="10" Foreground="#6b7280" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding SseStatus}" FontSize="10" Foreground="#9ca3af"
                                            VerticalAlignment="Center"/>
                             </StackPanel>
@@ -176,8 +219,8 @@
                     <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApprovalsView x:Name="ApprovalsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
-                    <Grid x:Name="MemoryPanel" IsVisible="False">
-                        <Grid.ColumnDefinitions>280,*</Grid.ColumnDefinitions>
+                    <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">
+                        <Grid x:DataType="vm:MemoryViewModel" ColumnDefinitions="280,*">
                         <!-- Workspace picker: the dashboard's scope panel, cloned -->
                         <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="0,0,1,0" Padding="10,12">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -232,7 +275,7 @@
                                                         Padding="0,1" Background="Transparent">
                                                     <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
                                                         <Button Grid.Column="0" Content="{Binding ChevronGlyph}"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleWorkspaceExpansionCommand}"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.ToggleWorkspaceExpansionCommand}"
                                                                 CommandParameter="{Binding}"
                                                                 Classes="subtle" Padding="0" Width="14" FontSize="9"
                                                                 Foreground="#9ca3af"
@@ -241,7 +284,7 @@
                                                         <CheckBox Grid.Column="1"
                                                                   IsChecked="{Binding CheckState, Mode=OneWay}"
                                                                   IsThreeState="False"
-                                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleWorkspaceGroupCommand}"
+                                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.ToggleWorkspaceGroupCommand}"
                                                                   CommandParameter="{Binding}"
                                                                   Padding="0" VerticalAlignment="Center"
                                                                   Cursor="Hand"
@@ -251,7 +294,7 @@
                                                         <Button Grid.Column="3" Classes="workspace-label"
                                                                 ToolTip.Tip="{Binding Path}"
                                                                 IsVisible="{Binding CanSelectOnly}"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectOnlyWorkspaceCommand}"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.SelectOnlyWorkspaceCommand}"
                                                                 CommandParameter="{Binding Row}">
                                                             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"
                                                                        TextWrapping="NoWrap" VerticalAlignment="Center"/>
@@ -292,10 +335,10 @@
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Ellipse Width="8" Height="8" VerticalAlignment="Center">
                                         <Ellipse.Fill>
-                                            <SolidColorBrush Color="{Binding SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
+                                            <SolidColorBrush Color="{Binding $parent[Window].((vm:MainViewModel)DataContext).SseStatus, Converter={x:Static conv:SseStatusColorConverter.Instance}}"/>
                                         </Ellipse.Fill>
                                     </Ellipse>
-                                    <TextBlock Text="{Binding SseStatus}" FontSize="11" Foreground="#9ca3af"
+                                    <TextBlock Text="{Binding $parent[Window].((vm:MainViewModel)DataContext).SseStatus}" FontSize="11" Foreground="#9ca3af"
                                                VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
@@ -438,34 +481,34 @@
                                                 <Button Content="↑ Promote" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#142e1f" Foreground="#4ade80" BorderBrush="#1f4a30" BorderThickness="1"
                                                         IsVisible="{Binding IsProjectScope}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromptPromoteCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.PromptPromoteCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Promote memory to Global scope"/>
                                                 <Button Content="↓ Project" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#14263b" Foreground="#60a5fa" BorderBrush="#1e3a5f" BorderThickness="1"
                                                         IsVisible="{Binding IsGlobalScope}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromptCopyCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.PromptCopyCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Copy or move memory to a Project"/>
                                                 <Button Content="📁 Shared" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#14263b" Foreground="#60a5fa" BorderBrush="#1e3a5f" BorderThickness="1"
                                                         IsVisible="{Binding IsLocalScope}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).MoveTierCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.MoveTierCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Move to Shared (committed with the repo)"/>
                                                 <Button Content="💻 Local" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#2a1f3d" Foreground="#a78bfa" BorderBrush="#3d2b5a" BorderThickness="1"
                                                         IsVisible="{Binding IsProjectScope}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).MoveTierCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.MoveTierCommand}"
                                                         CommandParameter="{Binding}"
                                                         ToolTip.Tip="Move to Local (machine-only, leaves shared)"/>
                                                 <Button Content="✏ Edit" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#262626" Foreground="#9ca3af" BorderThickness="0"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartEditCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.StartEditCommand}"
                                                         CommandParameter="{Binding}"/>
                                                 <Button Content="🗑 Delete" FontSize="11" Padding="8,4" CornerRadius="4"
                                                         Background="#331818" Foreground="#ef4444" BorderThickness="0"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromptDeleteCommand}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.PromptDeleteCommand}"
                                                         CommandParameter="{Binding}"/>
                                             </StackPanel>
 
@@ -512,6 +555,7 @@
                         </ListBox>
                     </Grid>
                     </Grid>
+                    </Grid>
                     <views:SettingsView x:Name="SettingsPanel" IsVisible="False" DataContext="{x:Null}" />
                 </Grid>
             </Grid>
@@ -519,9 +563,9 @@
         </Grid>
 
         <!-- Create Memory Modal -->
-        <Border Classes="modal-overlay" IsVisible="{Binding ShowCreateDialog}">
-            <Border Classes="modal">
-                <StackPanel Spacing="12">
+        <Border Classes="modal-overlay" IsVisible="{Binding ActiveContext.Memory.ShowCreateDialog, FallbackValue=False}">
+            <Border Classes="modal" DataContext="{Binding ActiveContext.Memory}">
+                <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Create New Memory" FontSize="16" FontWeight="Bold"/>
                     <TextBlock Text="Content" FontSize="12" Foreground="#9ca3af"/>
                     <TextBox Text="{Binding CreateContent}" AcceptsReturn="True" Height="220" MinHeight="220" TextWrapping="Wrap"/>
@@ -564,7 +608,7 @@
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="10" Foreground="#d1d5db"/>
                                         <Button Content="✕" FontSize="8" Padding="2,0" Classes="subtle"
-                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveCreateTagCommand}"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.RemoveCreateTagCommand}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
                                 </Border>
@@ -581,9 +625,9 @@
         </Border>
 
         <!-- Edit Memory Modal -->
-        <Border Classes="modal-overlay" IsVisible="{Binding EditingMemory, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <Border Classes="modal">
-                <StackPanel Spacing="12">
+        <Border Classes="modal-overlay" IsVisible="{Binding ActiveContext.Memory.EditingMemory, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <Border Classes="modal" DataContext="{Binding ActiveContext.Memory}">
+                <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Edit Memory" FontSize="16" FontWeight="Bold"/>
                     <TextBlock Text="Content" FontSize="12" Foreground="#9ca3af"/>
                     <TextBox Text="{Binding EditContent}" AcceptsReturn="True" Height="220" MinHeight="220" TextWrapping="Wrap"/>
@@ -620,7 +664,7 @@
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <TextBlock Text="{Binding StringFormat='#{0}'}" FontSize="10" Foreground="#d1d5db"/>
                                         <Button Content="✕" FontSize="8" Padding="2,0" Classes="subtle"
-                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveEditTagCommand}"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.RemoveEditTagCommand}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
                                 </Border>
@@ -637,9 +681,9 @@
         </Border>
 
         <!-- Delete Confirmation Modal -->
-        <Border Classes="modal-overlay" IsVisible="{Binding DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <Border Classes="modal danger" Width="480">
-                <StackPanel Spacing="12">
+        <Border Classes="modal-overlay" IsVisible="{Binding ActiveContext.Memory.DeleteTarget, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <Border Classes="modal danger" Width="480" DataContext="{Binding ActiveContext.Memory}">
+                <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Delete Memory?" FontSize="16" FontWeight="Bold" Foreground="#ef4444"/>
                     <TextBlock Text="This action will permanently delete this memory from storage disk. This cannot be undone."
                                FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap"/>
@@ -656,9 +700,9 @@
         </Border>
 
         <!-- Promote to Global Modal -->
-        <Border Classes="modal-overlay" IsVisible="{Binding PromoteTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <Border Classes="modal" Width="520">
-                <StackPanel Spacing="12">
+        <Border Classes="modal-overlay" IsVisible="{Binding ActiveContext.Memory.PromoteTarget, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <Border Classes="modal" Width="520" DataContext="{Binding ActiveContext.Memory}">
+                <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Promote to Global Scope" FontSize="16" FontWeight="Bold"/>
                     <TextBlock Text="Choose promotion mode for this memory:" FontSize="12" Foreground="#9ca3af"/>
                     <Border Background="#141414" BorderBrush="#2e2e2e" BorderThickness="1" CornerRadius="6" Padding="10">
@@ -678,9 +722,9 @@
         </Border>
 
         <!-- Copy/Demote to Project Modal -->
-        <Border Classes="modal-overlay" IsVisible="{Binding CopyTarget, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <Border Classes="modal" Width="520">
-                <StackPanel Spacing="12">
+        <Border Classes="modal-overlay" IsVisible="{Binding ActiveContext.Memory.CopyTarget, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+            <Border Classes="modal" Width="520" DataContext="{Binding ActiveContext.Memory}">
+                <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Copy/Move to Project" FontSize="16" FontWeight="Bold"/>
                     <TextBlock Text="Target Project" FontSize="12" Foreground="#9ca3af"/>
                     <ComboBox ItemsSource="{Binding Workspaces}" SelectedItem="{Binding CopyTargetWorkspace}"

@@ -17,8 +17,8 @@ namespace Eling.Desktop.ViewModels;
 public class FoldersViewModel : ViewModelBase
 {
     private readonly ElingApiClient _apiClient;
+    private readonly ElingInstance _instance;
     private readonly ILogger<FoldersViewModel> _logger;
-    private readonly MainViewModel? _mainViewModel;
     private readonly DesktopSettingsStore? _settingsStore;
 
     private string _selectedRoot = "";
@@ -158,7 +158,7 @@ public class FoldersViewModel : ViewModelBase
     /// </summary>
     private void ApplySort()
     {
-        _settingsStore?.SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(SortKey, SortFlipped));
+        _settingsStore?.SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(SortKey, SortFlipped), _instance.Id);
         var sorted = WorkspaceSorter.Sort(Workspaces, SortKey, SortFlipped);
         Workspaces.Clear();
         foreach (var workspace in sorted) Workspaces.Add(workspace);
@@ -183,15 +183,15 @@ public class FoldersViewModel : ViewModelBase
 
     public FoldersViewModel(
         ElingApiClient apiClient,
+        ElingInstance instance,
         ILogger<FoldersViewModel> logger,
-        MainViewModel? mainViewModel = null,
         DesktopSettingsStore? settingsStore = null)
     {
         _apiClient = apiClient;
+        _instance = instance;
         _logger = logger;
-        _mainViewModel = mainViewModel;
         _settingsStore = settingsStore;
-        if (settingsStore?.GetWorkspaceSort() is { } sort)
+        if (settingsStore?.GetWorkspaceSort(_instance.Id) is { } sort)
         {
             _sortKey = sort.Key;
             _sortFlipped = sort.Flipped;
@@ -202,15 +202,6 @@ public class FoldersViewModel : ViewModelBase
         RemoveRootCommand = ReactiveCommand.CreateFromTask<string?>(target => RemoveRootAsync(target));
         RefreshCommand = ReactiveCommand.CreateFromTask(() => LoadAsync());
         SwitchWorkspaceCommand = ReactiveCommand.CreateFromTask<string>(root => SwitchWorkspaceAsync(root));
-
-        this.WhenAnyValue(x => x.StatusText)
-            .Subscribe(text =>
-            {
-                if (!string.IsNullOrEmpty(text) && _mainViewModel != null)
-                {
-                    _mainViewModel.StatusText = text;
-                }
-            });
 
         SetFilterCommand = ReactiveCommand.Create<string>(status => FilterStatus = status);
         SetGroupModeCommand = ReactiveCommand.Create<string>(mode =>

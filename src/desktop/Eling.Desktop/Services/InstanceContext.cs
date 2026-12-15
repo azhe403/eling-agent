@@ -45,6 +45,8 @@ public sealed class InstanceContext : IDisposable
 
     public HostBrowseViewModel HostBrowse => _provider.GetRequiredService<HostBrowseViewModel>();
 
+    public MemoryViewModel Memory => _provider.GetRequiredService<MemoryViewModel>();
+
     public string SseStatus => _sseStatus;
 
     public event Action<string>? SseStatusChanged;
@@ -70,16 +72,21 @@ public sealed class InstanceContext : IDisposable
         }
 
         var sse = new SseClient(address, _provider.GetRequiredService<ILogger<SseClient>>());
+        sse.OnMemoryChanged += () =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Memory.LoadMemoriesAsync());
         sse.OnRuntimesChanged += () =>
-        {
-            _ = Folders.LoadAsync();
-            _ = Codebase.RefreshAsync();
-        };
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _ = Folders.LoadAsync();
+                _ = Codebase.RefreshAsync();
+                _ = Memory.LoadWorkspacesAsync();
+            });
         sse.OnCodebaseChanged += () =>
-        {
-            _ = Folders.LoadAsync();
-            _ = Codebase.RefreshAsync();
-        };
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _ = Folders.LoadAsync();
+                _ = Codebase.RefreshAsync();
+            });
         sse.OnStatusChanged += status =>
         {
             _sseStatus = status;

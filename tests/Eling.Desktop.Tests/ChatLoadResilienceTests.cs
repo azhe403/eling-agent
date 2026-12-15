@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Eling.Desktop.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -156,7 +157,7 @@ public class ChatLoadResilienceTests
 
             return Json("""{"entries":[]}""");
         });
-        var vm = new FoldersViewModel(CreateClient(handler), NullLogger<FoldersViewModel>.Instance)
+        var vm = new FoldersViewModel(CreateClient(handler), new ElingInstance("local", "This PC", null), NullLogger<FoldersViewModel>.Instance)
         {
             ApiLoadRetryAttempts = 6,
             ApiLoadRetryDelay = TimeSpan.FromMilliseconds(1)

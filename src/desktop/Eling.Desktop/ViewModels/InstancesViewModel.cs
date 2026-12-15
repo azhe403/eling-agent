@@ -126,6 +126,9 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     /// <summary>Raised when the active row changes, including when the active row is removed.</summary>
     public event Action<InstanceRowViewModel>? ActiveChanged;
 
+    /// <summary>Raised after a remote row is removed, so its instance context can be disposed.</summary>
+    public event Action<ElingInstance>? InstanceRemoved;
+
     /// <summary>Adds a remote instance. Null on success, otherwise the validation error.</summary>
     public string? AddInstance(string name, string address)
     {
@@ -205,6 +208,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         }
 
         Persist();
+        InstanceRemoved?.Invoke(row.Model);
         return null;
     }
 

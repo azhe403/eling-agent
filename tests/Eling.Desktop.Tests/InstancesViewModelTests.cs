@@ -162,6 +162,20 @@ public sealed class InstancesViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Remove_RaisesInstanceRemoved_ForTheRemovedEntry()
+    {
+        using var vm = CreateViewModel();
+        Assert.Null(vm.AddInstance("Rumah", "http://192.168.1.10:4417"));
+        var remote = Assert.Single(vm.Items, r => r.Model.Name == "Rumah");
+        var removed = new List<ElingInstance>();
+        vm.InstanceRemoved += instance => removed.Add(instance);
+
+        vm.RemoveInstance(remote);
+
+        Assert.Same(remote.Model, Assert.Single(removed));
+    }
+
+    [Fact]
     public void Activate_RaisesActiveChanged_AndPersists()
     {
         using var vm = CreateViewModel();
