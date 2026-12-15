@@ -17,7 +17,25 @@ export type ApikerNode = {
   children: ApikerNode[]
 }
 
-export type ApikerStep = { method: string; pathOrUrl: string; body: string | null }
+export type ApikerBodyType = "json" | "text" | "urlencoded" | "multipart"
+
+export type ApikerFormField = {
+  name: string
+  value: string
+  /** A disabled row is kept but not sent. */
+  enabled?: boolean
+  /** Multipart only: value is a file path sent as the part. */
+  isFile?: boolean
+}
+
+export type ApikerStep = {
+  method: string
+  pathOrUrl: string
+  body: string | null
+  /** Null is old data: the body text is sent as JSON when it parses, else as text. */
+  bodyType?: ApikerBodyType | null
+  formFields?: ApikerFormField[] | null
+}
 
 export type ApikerRequest = {
   id: string
@@ -273,7 +291,13 @@ export const apikerApi = {
     ),
   run: (
     requestId: string,
-    values: { body: string | null; query: Record<string, string>; variables: Record<string, string> },
+    values: {
+      body: string | null
+      bodyType?: ApikerBodyType | null
+      formFields?: ApikerFormField[] | null
+      query: Record<string, string>
+      variables: Record<string, string>
+    },
     env: string | null,
   ) =>
     apiFetch<ApikerRunResult>("/api/apiker/run", {
@@ -284,7 +308,13 @@ export const apikerApi = {
   /** The same resolution a run performs, as a curl command with secrets masked. */
   curlPreview: (
     requestId: string,
-    values: { body: string | null; query: Record<string, string>; variables: Record<string, string> },
+    values: {
+      body: string | null
+      bodyType?: ApikerBodyType | null
+      formFields?: ApikerFormField[] | null
+      query: Record<string, string>
+      variables: Record<string, string>
+    },
     env: string | null,
   ) =>
     apiFetch<{ curl: string }>("/api/apiker/run/curl", {

@@ -1,3 +1,8 @@
+import type { ApikerBodyType, ApikerFormField } from "./apiker-client"
+
+/** One editable form row. */
+export type FormFieldInput = { name: string; value: string; enabled: boolean; isFile: boolean }
+
 /** What the user typed for one open endpoint. Kept per tab, never saved. */
 export type RequestInputs = {
   path: Record<string, string>
@@ -14,6 +19,10 @@ export type RequestInputs = {
   /** Free-text description per parameter, keyed like query. */
   queryDesc: Record<string, string>
   body: string
+  /** How the body is sent; null follows the stored step (or the old guess). */
+  bodyType: ApikerBodyType | null
+  /** The rows of an urlencoded or multipart body. */
+  formFields: FormFieldInput[]
 }
 
 /** Whether a parsed query parameter is currently sent. */
@@ -57,8 +66,53 @@ export function parseTemplate(template: string): { pathParams: string[]; queryPa
   return { pathParams: [...new Set([...path.matchAll(PATH_PARAMETER)].map((m) => m[1]))], queryParams }
 }
 
-export function emptyInputs(storedBody: string | null): RequestInputs {
-  return { path: {}, query: {}, queryOff: {}, queryDesc: {}, body: storedBody ?? "" }
+export function emptyInputs(
+  storedBody: string | null,
+  stored?: { bodyType?: ApikerBodyType | null; formFields?: ApikerFormField[] | null } | null,
+): RequestInputs {
+  return {
+    path: {}, query: {}, queryOff: {}, queryDesc: {},
+    body: storedBody ?? "",
+    bodyType: stored?.bodyType ?? null,
+    formFields: (stored?.formFields ?? []).map((field) => ({
+      name: field.name,
+      value: field.value,
+      enabled: field.enabled !== false,
+      isFile: field.isFile === true,
+    })),
+  }
+}
+
+const BODY_TYPES: readonly ApikerBodyType[] = ["json", "text", "urlencoded", "multipart"]
+
+function bodyTypeOf(value: unknown): ApikerBodyType | null {
+  return typeof value === "string" && (BODY_TYPES as readonly string[]).includes(value)
+    ? value as ApikerBodyType
+    : null
+}
+
+function formFieldsOf(value: unknown): FormFieldInput[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((row) => {
+    if (row === null || typeof row !== "object") return []
+    const entry = row as Record<string, unknown>
+    if (typeof entry.name !== "string") return []
+    return [{
+      name: entry.name,
+      value: typeof entry.value === "string" ? entry.value : "",
+      enabled: entry.enabled !== false,
+      isFile: entry.isFile === true,
+    }]
+  })
+}
+
+/** Changes one form row, or drops it when it is removed. */
+export function patchFormField(inputs: RequestInputs, index: number, patch: Partial<FormFieldInput>): RequestInputs {
+  return { ...inputs, formFields: inputs.formFields.map((field, at) => (at === index ? { ...field, ...patch } : field)) }
+}
+
+export function removeFormField(inputs: RequestInputs, index: number): RequestInputs {
+  return { ...inputs, formFields: inputs.formFields.filter((_, at) => at !== index) }
 }
 
 /** Extra query parameters the user added beyond the template's placeholders, in typed order. */
@@ -136,6 +190,25 @@ function booleanRecord(value: unknown): Record<string, boolean> {
 }
 
 /**
+ * Reads one stored inputs object - a tab's or a preset's - dropping anything
+ * that is not a well-formed entry. A stored entry that predates a field gets
+ * its empty default, so a shape change never makes the panel throw.
+ */
+export function parseInputsObject(value: unknown): RequestInputs | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null
+  const entry = value as Record<string, unknown>
+  return {
+    path: stringRecord(entry.path),
+    query: stringRecord(entry.query),
+    queryOff: booleanRecord(entry.queryOff),
+    queryDesc: stringRecord(entry.queryDesc),
+    body: typeof entry.body === "string" ? entry.body : "",
+    bodyType: bodyTypeOf(entry.bodyType),
+    formFields: formFieldsOf(entry.formFields),
+  }
+}
+
+/**
  * Reads the inputs remembered for this page, dropping anything that is not a
  * well-formed entry. A stored entry that predates a field gets its empty
  * default, so a shape change never makes the panel throw.
@@ -151,15 +224,8 @@ export function parseStoredInputs(raw: string | null): Record<string, RequestInp
 
   return Object.fromEntries(
     Object.entries(stored as Record<string, unknown>).flatMap(([tabId, entry]) => {
-      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return []
-      const value = entry as Record<string, unknown>
-      return [[tabId, {
-        path: stringRecord(value.path),
-        query: stringRecord(value.query),
-        queryOff: booleanRecord(value.queryOff),
-        queryDesc: stringRecord(value.queryDesc),
-        body: typeof value.body === "string" ? value.body : "",
-      } satisfies RequestInputs]]
+      const inputs = parseInputsObject(entry)
+      return inputs === null ? [] : [[tabId, inputs]]
     }))
 }
 
@@ -208,5 +274,5 @@ export function buildRun(template: string, inputs: RequestInputs, showBody: bool
   ]) as Record<string, string>
   // Null means "use the stored body"; an emptied stored body must stay empty.
   const body = !showBody || (inputs.body === "" && !storedBody) ? null : inputs.body
-  return { variables, query, body }
+  return { variables, query, body, bodyType: inputs.bodyType, formFields: inputs.formFields }
 }

@@ -60,7 +60,7 @@ import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
-import { buildRun, emptyInputs, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
+import { buildRun, emptyInputs, parseInputsObject, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
 import { PresetTabRow } from "./PresetTabRow"
 import { RequestPanel, showsBody } from "./RequestPanel"
 import { childTabId, fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
@@ -444,10 +444,12 @@ export function Apiker() {
     setModulesOpen(false)
   }
 
-  const storedBody = (requestId: string): string | null =>
-    Object.values(requestsByModule).flat().find((r) => r.id === requestId)?.steps[0]?.body
-    ?? scratchpad.find((e) => e.id === requestId)?.steps[0]?.body
+  const storedStep = (requestId: string) =>
+    Object.values(requestsByModule).flat().find((r) => r.id === requestId)?.steps[0]
+    ?? scratchpad.find((e) => e.id === requestId)?.steps[0]
     ?? null
+
+  const storedBody = (requestId: string): string | null => storedStep(requestId)?.body ?? null
 
   const savePreset = async (requestId: string, name: string) => {
     // The preset keeps what the user is looking at: a sub tab of this request
@@ -456,7 +458,7 @@ export function Apiker() {
     const snapshotId = active && (active.id === requestId || active.parentId === requestId)
       ? active.id
       : requestId
-    const inputs = inputsByTab[snapshotId] ?? emptyInputs(storedBody(requestId))
+    const inputs = inputsByTab[snapshotId] ?? emptyInputs(storedBody(requestId), storedStep(requestId))
     try {
       await presetsApi.save(requestId, name, JSON.stringify(inputs))
       await load()
@@ -468,11 +470,10 @@ export function Apiker() {
   const openPreset = (preset: ApikerPreset) => {
     try {
       const parsed = JSON.parse(preset.inputs) as Record<string, unknown>
+      const stored = parseInputsObject(parsed)
       const inputs: RequestInputs = {
-        path: parsed.path && typeof parsed.path === "object" ? parsed.path as Record<string, string> : {},
-        query: parsed.query && typeof parsed.query === "object" ? parsed.query as Record<string, string> : {},
-        queryOff: parsed.queryOff && typeof parsed.queryOff === "object" ? parsed.queryOff as Record<string, boolean> : {},
-        queryDesc: parsed.queryDesc && typeof parsed.queryDesc === "object" ? parsed.queryDesc as Record<string, string> : {},
+        ...(stored ?? emptyInputs(storedBody(preset.requestId), storedStep(preset.requestId))),
+        // An old preset carries no body, so the stored one shows instead.
         body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
       }
       const childId = childTabId(preset.requestId, preset.id)

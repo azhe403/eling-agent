@@ -45,6 +45,8 @@ describe("buildRun", () => {
       variables: { item_id: "7" },
       query: { verbose: "true" },
       body: null,
+      bodyType: null,
+      formFields: [],
     })
   })
 
@@ -74,12 +76,12 @@ describe("remembering the inputs", () => {
 
   it("fills a field an older entry did not have, and drops one it no longer has", () => {
     const restored = parseStoredInputs(JSON.stringify({ "req-1": { path: { a: "1" }, extra: "b=2", body: "" } }))
-    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, queryDesc: {}, body: "" })
+    expect(restored["req-1"]).toEqual({ path: { a: "1" }, query: {}, queryOff: {}, queryDesc: {}, body: "", bodyType: null, formFields: [] })
   })
 
   it("drops an entry that is not an object", () => {
     expect(parseStoredInputs(JSON.stringify({ "req-1": null, "req-2": { body: "x" } }))).toEqual({
-      "req-2": { path: {}, query: {}, queryOff: {}, queryDesc: {}, body: "x" },
+      "req-2": { path: {}, query: {}, queryOff: {}, queryDesc: {}, body: "x", bodyType: null, formFields: [] },
     })
   })
 })
@@ -164,5 +166,52 @@ describe("check/uncheck all", () => {
     expect(off.queryOff).toEqual({ elsewhere: true, verbose: true, page: true })
     const on = setAllQueryOn(off, ["verbose", "page"], true)
     expect(on.queryOff).toEqual({ elsewhere: true })
+  })
+})
+
+describe("form body inputs", () => {
+  it("round-trips the body type and rows through storage", () => {
+    const inputs = {
+      ...emptyInputs(null),
+      bodyType: "multipart" as const,
+      formFields: [
+        { name: "title", value: "hello", enabled: true, isFile: false },
+        { name: "upload", value: "C:/tmp/a.txt", enabled: false, isFile: true },
+      ],
+    }
+
+    const stored = parseStoredInputs(serializeInputs({ tab1: inputs }))
+
+    expect(stored.tab1).toEqual(inputs)
+  })
+
+  it("drops malformed rows and unknown body types", () => {
+    const stored = parseStoredInputs(JSON.stringify({
+      tab1: { bodyType: "graphql", formFields: [{ name: "a", value: "1" }, { value: "no name" }, "x"] },
+    }))
+
+    expect(stored.tab1.bodyType).toBeNull()
+    expect(stored.tab1.formFields).toEqual([{ name: "a", value: "1", enabled: true, isFile: false }])
+  })
+
+  it("seeds the inputs from the stored step", () => {
+    const inputs = emptyInputs("raw", { bodyType: "urlencoded", formFields: [{ name: "a", value: "1" }] })
+
+    expect(inputs.body).toBe("raw")
+    expect(inputs.bodyType).toBe("urlencoded")
+    expect(inputs.formFields).toEqual([{ name: "a", value: "1", enabled: true, isFile: false }])
+  })
+
+  it("buildRun passes the type and rows", () => {
+    const inputs = {
+      ...emptyInputs(null),
+      bodyType: "urlencoded" as const,
+      formFields: [{ name: "a", value: "1", enabled: true, isFile: false }],
+    }
+
+    expect(buildRun(spec, inputs, true, null)).toMatchObject({
+      bodyType: "urlencoded",
+      formFields: inputs.formFields,
+    })
   })
 })

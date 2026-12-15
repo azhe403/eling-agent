@@ -8,13 +8,14 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 
-import type { ApikerEnvironment, ApikerStep } from "./apiker-client"
+import type { ApikerBodyType, ApikerEnvironment, ApikerStep } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
 import { MethodName } from "./MethodLabel"
-import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
+import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, patchFormField, previewUrl, removeFormField, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -252,6 +253,96 @@ function QueryParamsTable({ template, inputs, onChange }: {
   )
 }
 
+const BODY_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "auto", label: "Auto" },
+  { value: "json", label: "JSON" },
+  { value: "text", label: "Text" },
+  { value: "urlencoded", label: "Form URL-encoded" },
+  { value: "multipart", label: "Multipart form" },
+]
+
+/**
+ * The rows of an urlencoded or multipart body: send switch, name, value and a
+ * file switch for multipart. The rows are the body, so no text editor shows
+ * beside them.
+ */
+function FormFieldsTable({ inputs, onChange, allowFiles }: {
+  inputs: RequestInputs
+  onChange: (inputs: RequestInputs) => void
+  allowFiles: boolean
+}) {
+  const grid = allowFiles
+    ? "grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.5fr)_4rem_1.25rem] items-center gap-2"
+    : "grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.5fr)_1.25rem] items-center gap-2"
+
+  return (
+    <div className="grid gap-1.5">
+      <div className={`${grid} min-h-8 border-b pb-1 text-xs text-muted-foreground`}>
+        <span />
+        <span>Name</span>
+        <span>Value</span>
+        {allowFiles && <span>File</span>}
+        <span />
+      </div>
+      {inputs.formFields.map((field, index) => (
+        <div key={index} className={`${grid} border-b border-border/50 pb-1`}>
+          <Checkbox
+            checked={field.enabled}
+            onCheckedChange={(checked) => onChange(patchFormField(inputs, index, { enabled: Boolean(checked) }))}
+            aria-label={`Send ${field.name || `field ${index + 1}`}`}
+            className="border-muted-foreground/40"
+          />
+          <Input
+            value={field.name}
+            onChange={(e) => onChange(patchFormField(inputs, index, { name: e.target.value }))}
+            placeholder="name"
+            className="h-7 font-mono text-xs"
+            aria-label={`Field ${index + 1} name`}
+          />
+          <Input
+            value={field.value}
+            onChange={(e) => onChange(patchFormField(inputs, index, { value: e.target.value }))}
+            placeholder={field.isFile ? "C:/path/to/file" : "value"}
+            className="h-7 font-mono text-xs"
+            aria-label={`Field ${index + 1} value`}
+          />
+          {allowFiles && (
+            <label className="flex cursor-pointer items-center gap-1 text-xs text-muted-foreground select-none">
+              <Checkbox
+                checked={field.isFile}
+                onCheckedChange={(checked) => onChange(patchFormField(inputs, index, { isFile: Boolean(checked) }))}
+                aria-label={`Field ${index + 1} is a file`}
+                className="border-muted-foreground/40"
+              />
+              file
+            </label>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-6 cursor-pointer text-muted-foreground"
+            title="Remove field"
+            aria-label={`Remove field ${index + 1}`}
+            onClick={() => onChange(removeFormField(inputs, index))}
+          >
+            <Trash2 className="size-3" aria-hidden="true" />
+          </Button>
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="w-fit cursor-pointer gap-1.5 text-xs text-muted-foreground"
+        onClick={() => onChange({ ...inputs, formFields: [...inputs.formFields, { name: "", value: "", enabled: true, isFile: false }] })}
+      >
+        <Plus aria-hidden="true" /> Add a field
+      </Button>
+    </div>
+  )
+}
+
 type Props = {
   /** Where the request lives and what it is called. */
   caption: string
@@ -362,30 +453,71 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
           {showsBody(step) && (() => {
             // Beautify is offered only when the body already parses as JSON.
             const prettyBody = prettyJson(inputs.body)
+            const isForm = inputs.bodyType === "urlencoded" || inputs.bodyType === "multipart"
+            const setBodyType = (value: string | null) => {
+              const next = value === null || value === "auto" ? null : value as ApikerBodyType
+              const form = next === "urlencoded" || next === "multipart"
+              onChange({
+                ...inputs,
+                bodyType: next,
+                // A form starts with one row so there is something to type in.
+                formFields: form && inputs.formFields.length === 0
+                  ? [{ name: "", value: "", enabled: true, isFile: false }]
+                  : inputs.formFields,
+              })
+            }
             return (
             <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label>Body</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="cursor-pointer gap-1.5"
-                  disabled={prettyBody === null}
-                  title={prettyBody === null ? "The body is not valid JSON" : "Format the JSON body"}
-                  onClick={() => { if (prettyBody !== null) onChange({ ...inputs, body: prettyBody }) }}
-                >
-                  <Braces aria-hidden="true" /> Beautify
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="apiker-body-type">Body</Label>
+                  <Select value={inputs.bodyType ?? "auto"} onValueChange={setBodyType}>
+                    <SelectTrigger id="apiker-body-type" className="w-48 cursor-pointer" aria-label="Body type">
+                      <SelectValue>
+                        {() => BODY_TYPE_OPTIONS.find((option) => option.value === (inputs.bodyType ?? "auto"))?.label}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BODY_TYPE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value} className="cursor-pointer">
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {!isForm && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="cursor-pointer gap-1.5"
+                    disabled={prettyBody === null}
+                    title={prettyBody === null ? "The body is not valid JSON" : "Format the JSON body"}
+                    onClick={() => { if (prettyBody !== null) onChange({ ...inputs, body: prettyBody }) }}
+                  >
+                    <Braces aria-hidden="true" /> Beautify
+                  </Button>
+                )}
               </div>
-              <CodeEditor
-                label="Request body"
-                height={240}
-                value={inputs.body}
-                onChange={(body) => onChange({ ...inputs, body })}
-                onSubmit={() => { if (!sending && url !== null && missing.length === 0) onSend() }}
-              />
-              <p className="text-xs text-muted-foreground">Ctrl+Enter sends.</p>
+              {isForm ? (
+                <FormFieldsTable
+                  inputs={inputs}
+                  onChange={onChange}
+                  allowFiles={inputs.bodyType === "multipart"}
+                />
+              ) : (
+                <>
+                  <CodeEditor
+                    label="Request body"
+                    height={240}
+                    value={inputs.body}
+                    onChange={(body) => onChange({ ...inputs, body })}
+                    onSubmit={() => { if (!sending && url !== null && missing.length === 0) onSend() }}
+                  />
+                  <p className="text-xs text-muted-foreground">Ctrl+Enter sends.</p>
+                </>
+              )}
             </div>
             )
           })()}
