@@ -1,5 +1,6 @@
 import { AppSidebar } from "@/components/app-sidebar"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
+import { UpdateBanner } from "@/components/update/update-banner"
 import { SidebarInset } from "@/components/ui/sidebar"
 import { InlineScript } from "@/components/inline-script"
 import { getSidebarBodyScript } from "@/lib/sidebar-state"
@@ -18,7 +19,10 @@ export default function DashboardLayout({
           Inert on client-side navigations; React owns the attributes after hydration. */}
       <InlineScript html={getSidebarBodyScript()} />
       <SidebarInset>
-        <NotificationProvider>{children}</NotificationProvider>
+        <NotificationProvider>
+          <UpdateBanner />
+          {children}
+        </NotificationProvider>
       </SidebarInset>
     </DashboardSidebar>
   )
