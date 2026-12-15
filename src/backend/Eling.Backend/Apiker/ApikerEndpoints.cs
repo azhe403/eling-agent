@@ -125,6 +125,38 @@ public static class ApikerEndpoints
             return Results.Ok(new { module, requests, environments = envs, specSources = spec, specSource = spec.FirstOrDefault() });
         });
 
+        // Which headers this module would send with the chosen environment, and
+        // which its condition leaves out. The dashboard reads this instead of
+        // re-implementing the rules.
+        group.MapGet("/modules/{id}/headers", (string id, string? env, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var module = snapshot.Modules.FirstOrDefault(m => m.Id == id);
+            if (module is null) return Results.NotFound("module not found");
+            var environment = ApikerRequestResolver.EffectiveEnvironment(snapshot, id, env);
+            var envName = environment?.Name;
+
+            var chain = new List<ApikerModule>();
+            for (var at = module; at is not null && !chain.Contains(at); at = snapshot.Modules.FirstOrDefault(m => m.Id == at.ParentId))
+                chain.Add(at);
+
+            var applied = new List<object>();
+            var skipped = new List<object>();
+            void Add(string owner, IEnumerable<ApikerHeader>? headers)
+            {
+                foreach (var header in headers ?? [])
+                {
+                    if (!header.Enabled) continue;
+                    var reason = ApikerHeaderConditions.SkipReason(header, envName);
+                    if (reason is null) applied.Add(new { owner, header });
+                    else skipped.Add(new { owner, header, reason });
+                }
+            }
+            foreach (var owner in chain) Add(owner.Name, owner.Headers);
+            if (environment is not null) Add(environment.Name, environment.Headers);
+            return Results.Ok(new { environment = envName, applied, skipped });
+        });
+
         group.MapPut("/modules/{id}", (string id, ApikerModuleRequest req, JsonApikerStore store) =>
         {
             var snapshot = store.GetSnapshot();

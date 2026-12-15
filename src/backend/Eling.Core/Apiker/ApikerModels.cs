@@ -15,7 +15,11 @@ public sealed record ApikerModule(
 public sealed record ApikerHeader(
     string Name,
     string Value,
-    bool Enabled = true);
+    bool Enabled = true,
+    /// <summary>Apply only when the active environment has one of these names; empty means every environment.</summary>
+    IReadOnlyList<string>? OnlyInEnvironments = null,
+    /// <summary>Never apply when the active environment has one of these names; wins over <see cref="OnlyInEnvironments"/>.</summary>
+    IReadOnlyList<string>? ExceptInEnvironments = null);
 
 /// <summary>
 /// One step of a request. Version one accepts exactly one step, of kind "http".

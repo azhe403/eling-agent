@@ -479,6 +479,32 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ModuleHeaders_ReportsAppliedAndSkippedForTheEnvironment()
+    {
+        var module = await CreateModule("HeaderCond", null);
+        var now = DateTimeOffset.UtcNow;
+        (await _client!.PutAsJsonAsync($"/api/apiker/modules/{module.Id}/environments",
+            new ApikerEnvironmentsRequest([
+                new ApikerEnvironment("env-1", module.Id, "Staging", "https://api.example.com",
+                    [new ApikerHeader("X-Env-Only-Dev", "4", true, ["Dev"])], true, now, now),
+            ]), WebJson)).EnsureSuccessStatusCode();
+        await UpdateModule(module.Id, new ApikerModuleRequest(module.Name, null, null,
+            [new ApikerHeader("X-Always", "1"), new ApikerHeader("X-Only-Staging", "2", true, ["Staging"])]));
+
+        var staging = await _client.GetFromJsonAsync<JsonElement>(
+            $"/api/apiker/modules/{module.Id}/headers?env=Staging", WebJson);
+
+        Assert.Equal("Staging", staging.GetProperty("environment").GetString());
+        var applied = staging.GetProperty("applied").EnumerateArray()
+            .Select(e => e.GetProperty("header").GetProperty("name").GetString()).ToList();
+        var skipped = staging.GetProperty("skipped").EnumerateArray()
+            .Select(e => e.GetProperty("header").GetProperty("name").GetString()).ToList();
+        Assert.Contains("X-Always", applied);
+        Assert.Contains("X-Only-Staging", applied);
+        Assert.Contains("X-Env-Only-Dev", skipped);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",

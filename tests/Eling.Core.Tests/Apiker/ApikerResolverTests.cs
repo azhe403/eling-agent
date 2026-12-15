@@ -52,6 +52,67 @@ public class ApikerResolverTests
     }
 
     [Fact]
+    public void Resolve_ConditionalHeadersFollowTheActiveEnvironment()
+    {
+        var module = Module("m1") with
+        {
+            Headers =
+            [
+                new ApikerHeader("X-Always", "1"),
+                new ApikerHeader("X-Only-Staging", "2", true, ["Staging"]),
+                new ApikerHeader("X-Except-Staging", "3", true, null, ["Staging"]),
+            ],
+        };
+        var staging = Env("e1", "m1", "Staging", "https://api.example.com", true) with
+        {
+            Headers = [new ApikerHeader("X-Env-Prod-Only", "4", true, ["Prod"])],
+        };
+        var dev = Env("e2", "m1", "Dev", "https://api.example.com") with
+        {
+            Headers = [new ApikerHeader("X-Env-Dev-Only", "5", true, ["Dev"])],
+        };
+        var snapshot = Snapshot([module], [staging, dev]);
+        var request = Request("/x") with
+        {
+            Steps = [new ApikerHttpStep("http", "GET", "/x",
+                [new ApikerHeader("X-Step-Dev-Only", "5", true, ["Dev"])], null)],
+        };
+
+        var inStaging = ApikerRequestResolver.Resolve(snapshot, request, "Staging", null, null, null)
+            .Headers.Select(h => h.Name).ToList();
+        var inDev = ApikerRequestResolver.Resolve(snapshot, request, "Dev", null, null, null)
+            .Headers.Select(h => h.Name).ToList();
+
+        Assert.Contains("X-Always", inStaging);
+        Assert.Contains("X-Only-Staging", inStaging);
+        Assert.DoesNotContain("X-Except-Staging", inStaging);
+        Assert.DoesNotContain("X-Env-Dev-Only", inStaging);
+        Assert.DoesNotContain("X-Env-Prod-Only", inStaging);
+        Assert.DoesNotContain("X-Step-Dev-Only", inStaging);
+
+        Assert.Contains("X-Always", inDev);
+        Assert.DoesNotContain("X-Only-Staging", inDev);
+        Assert.Contains("X-Except-Staging", inDev);
+        Assert.Contains("X-Env-Dev-Only", inDev);
+        Assert.DoesNotContain("X-Env-Prod-Only", inDev);
+        Assert.Contains("X-Step-Dev-Only", inDev);
+    }
+
+    [Fact]
+    public void Resolve_ConditionWithoutAnActiveEnvironment_IsSkipped()
+    {
+        var module = Module("m1") with
+        {
+            Headers = [new ApikerHeader("X-Only-Prod", "1", true, ["Prod"])],
+        };
+        var snapshot = Snapshot([module], []);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, Request("https://x.test/y"), null, null, null, null);
+
+        Assert.DoesNotContain("X-Only-Prod", result.Headers.Select(h => h.Name));
+    }
+
+    [Fact]
     public void Resolve_QueryOverridesSpecPlaceholder()
     {
         var snapshot = Snapshot([Module("m1")], [Env("e1", "m1", "dev", "https://api.example.com", true)]);
