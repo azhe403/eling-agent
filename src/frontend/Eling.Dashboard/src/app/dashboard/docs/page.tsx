@@ -11,7 +11,9 @@ export const metadata: Metadata = {
 function DocsLoading() {
   return (
     <div className="flex min-h-0 w-full flex-1 overflow-hidden">
-      <div aria-hidden className="hidden w-72 shrink-0 flex-col gap-2 self-start border-r p-3 lg:flex">
+      {/* Mirrors the loaded layout: the workspace tree only appears from 2xl
+          (WORKSPACE_PANEL_BREAKPOINT); below it the toolbar picker shows. */}
+      <div aria-hidden className="hidden w-72 shrink-0 flex-col gap-2 self-start border-r p-3 2xl:flex">
         {Array.from({ length: 6 }).map((_, i) => (
           <Skeleton key={i} className="h-7 w-full" />
         ))}

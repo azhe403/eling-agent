@@ -38,7 +38,7 @@ import { WorkspaceSelect } from "@/components/workspaces/workspace-select"
 import { selectAll, selectOnly, toggleRoots, type WorkspaceSelection } from "@/components/workspaces/selection"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { loadPageParam, savePageParam, usePersistedState, useResumePageParams } from "@/lib/persisted-state"
-import { XL_BREAKPOINT } from "@/lib/constants"
+import { WORKSPACE_PANEL_BREAKPOINT, XL_BREAKPOINT } from "@/lib/constants"
 import { apiFetch, ApiError } from "@/lib/api"
 import type {
   DocListItem,
@@ -391,6 +391,9 @@ export function DocsList() {
   )
 
   const wide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
+  // The full workspace tree is a very-wide-screen surface; below it the same
+  // scope is reachable through the compact picker in the toolbar.
+  const workspaceSidebar = useMediaQuery(`(min-width: ${WORKSPACE_PANEL_BREAKPOINT}px)`)
   const panelOpen = wide && (selectedListItem !== null || createMode)
   const mainColClass = panelOpen
     ? "flex h-full min-h-0 w-[420px] shrink-0 flex-col gap-4 overflow-y-auto p-4 pt-0"
@@ -444,15 +447,17 @@ export function DocsList() {
       </DashboardHeader>
 
       <div className="flex min-h-0 w-full flex-1 overflow-hidden">
-        <WorkspaceScopePanel
-          rows={workspaceRows}
-          selection={workspaceSelection}
-          onSelectAll={() => applyWorkspaceSelection(selectAll())}
-          onSelectOnly={(root) => applyWorkspaceSelection(selectOnly(root))}
-          onToggleRoots={(roots) => applyWorkspaceSelection(toggleRoots(workspaceSelection, roots, allRoots))}
-        />
+        {workspaceSidebar && (
+          <WorkspaceScopePanel
+            rows={workspaceRows}
+            selection={workspaceSelection}
+            onSelectAll={() => applyWorkspaceSelection(selectAll())}
+            onSelectOnly={(root) => applyWorkspaceSelection(selectOnly(root))}
+            onToggleRoots={(roots) => applyWorkspaceSelection(toggleRoots(workspaceSelection, roots, allRoots))}
+          />
+        )}
         <div className={mainColClass}>
-          <div className="px-4 pt-2 lg:hidden">
+          <div className={workspaceSidebar ? "hidden" : "px-4 pt-2"}>
             <WorkspaceSelect
               rows={workspaceRows}
               selection={workspaceSelection}

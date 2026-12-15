@@ -74,16 +74,14 @@ vi.mock("@/components/workspaces/workspace-select", () => ({
   WorkspaceSelect: () => <div>Workspace select</div>,
 }))
 
-describe("DocsList unified surface", () => {
-  beforeEach(() => {
-    nav.searchParams = new URLSearchParams()
-    nav.replace.mockClear()
-    localStorage.clear()
-    vi.mocked(apiFetch).mockClear()
-    Object.defineProperty(window, "matchMedia", {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: false,
+/** Answers each `(min-width: Npx)` query from one viewport width. */
+function mockViewport(width: number) {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => {
+      const min = /min-width:\s*(\d+)px/.exec(query)
+      return {
+        matches: min ? width >= Number(min[1]) : false,
         media: query,
         onchange: null,
         addEventListener: vi.fn(),
@@ -91,8 +89,18 @@ describe("DocsList unified surface", () => {
         addListener: vi.fn(),
         removeListener: vi.fn(),
         dispatchEvent: vi.fn(),
-      })),
-    })
+      }
+    }),
+  })
+}
+
+describe("DocsList unified surface", () => {
+  beforeEach(() => {
+    nav.searchParams = new URLSearchParams()
+    nav.replace.mockClear()
+    localStorage.clear()
+    vi.mocked(apiFetch).mockClear()
+    mockViewport(1920)
   })
 
   it("shows the workspace sidebar, a server-side sort control and a relative-time badge", async () => {
@@ -153,6 +161,7 @@ describe("DocsList unified surface", () => {
   })
 
   it("restores an open detail from the persisted doc param", async () => {
+    mockViewport(982)
     nav.searchParams = new URLSearchParams("doc=01j00000000000000000000000")
 
     render(<DocsList />)
@@ -164,5 +173,17 @@ describe("DocsList unified surface", () => {
       )
     })
     expect(screen.getByRole("dialog")).toBeDefined()
+    expect(screen.getByText("Workspace select")).toBeDefined()
+    expect(screen.queryByRole("navigation", { name: "Workspace scope" })).toBeNull()
+  })
+
+  it("collapses the workspace tree into the picker on laptop widths", async () => {
+    mockViewport(1350)
+
+    render(<DocsList />)
+
+    await screen.findByText("Example Spec")
+    expect(screen.queryByRole("navigation", { name: "Workspace scope" })).toBeNull()
+    expect(screen.getByText("Workspace select")).toBeDefined()
   })
 })

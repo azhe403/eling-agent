@@ -18,3 +18,9 @@ export const COMPACT_BREAKPOINT = 1024
 // gate (useMediaQuery) and the `xl:` Tailwind classes are two encodings of
 // this one number — keep them in sync through here.
 export const XL_BREAKPOINT = 1280
+
+// Matches Tailwind `2xl` (1536px): only at/above it does a page with a detail
+// sidebar render the full workspace tree beside the content. Below it the tree
+// collapses into the compact `WorkspaceSelect` picker, so the list and the
+// detail keep their room on laptop-sized screens.
+export const WORKSPACE_PANEL_BREAKPOINT = 1536
