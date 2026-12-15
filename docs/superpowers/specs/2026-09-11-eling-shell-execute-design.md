@@ -192,6 +192,7 @@ CliWrap handles cross-platform process execution, streaming pipes, and process-t
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `command` | string | yes | — | Shell command line to run (e.g. `git status`, `dotnet build`). |
+| `description` | string | yes | — | One sentence on what the command is for. |
 | `workingDirectory` | string | no | `.` | Directory to run in. Relative to cwd or absolute; must be under cwd or an active whitelist path (unless boundary restriction is disabled). |
 | `timeoutMs` | int | no | `120000` | Timeout in milliseconds, clamped to `[1000, 600000]`. |
 | `maxOutputBytes` | int | no | `65536` | Per-stream output cap in bytes, clamped to `[1024, 1048576]`. |

@@ -31,4 +31,16 @@ public sealed class ShellToolsRegistrationTests
         Assert.NotNull(attribute);
         Assert.Equal("shell_execute", attribute!.Name);
     }
+
+    [Fact]
+    public void ExecuteAsync_RequiresDescription()
+    {
+        var parameter = typeof(ShellTools)
+            .GetMethod(nameof(ShellTools.ExecuteAsync))!
+            .GetParameters()
+            .Single(p => p.Name == "description");
+
+        Assert.Equal(typeof(string), parameter.ParameterType);
+        Assert.False(parameter.IsOptional);
+    }
 }

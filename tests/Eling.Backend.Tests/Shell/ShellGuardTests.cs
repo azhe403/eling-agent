@@ -160,7 +160,7 @@ public sealed class ShellGuardTests : IDisposable
     {
         Enable("git checkout");
         var guard = _guard.Validate(command, workingDirectory);
-        var executed = await _tools.ExecuteAsync(command, workingDirectory);
+        var executed = await _tools.ExecuteAsync(command, "Run a test command.", workingDirectory);
 
         Assert.False(guard.Ok);
         Assert.Equal(Code(guard), Code(executed));
