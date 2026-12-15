@@ -1,6 +1,6 @@
 # Desktop Multi-Instance Backends Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Let Eling Desktop register several Eling backends ("instances") stored client-side, keep each opened instance's UI state alive, and switch between them from the sidebar.
 
@@ -50,7 +50,7 @@ Likely to bite a real user even though the spec is silent; each gets a test in i
 
 **Rules:** trim the input; empty is rejected with `"Address is required."`; prepend `http://` when no scheme is present; accept only `http`/`https` with a non-empty host; keep port and path; strip one trailing `/`. `SuggestName` returns `Uri.Host`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```csharp
 [Theory]
@@ -72,18 +72,18 @@ public void TryNormalize_RejectsWithMessage(string input)
 public void SuggestName_UsesHost() // "http://192.168.1.10:4417" -> "192.168.1.10"
 ```
 
-- [ ] **Step 2: Run to verify they fail**
+- [x] **Step 2: Run to verify they fail**
 
 Run: `dotnet test tests/Eling.Desktop.Tests/Eling.Desktop.Tests.csproj --filter "FullyQualifiedName~InstanceUrlTests"`
 Expected: FAIL, type does not exist.
 
-- [ ] **Step 3: Implement `ElingInstance` and `InstanceUrl`.**
+- [x] **Step 3: Implement `ElingInstance` and `InstanceUrl`.**
 
-- [ ] **Step 4: Run to verify they pass**
+- [x] **Step 4: Run to verify they pass**
 
 Run the same filter. Expected: PASS.
 
-- [ ] **Step 5: Commit** `feat(desktop): instance descriptor and url normalization`
+- [x] **Step 5: Commit** `feat(desktop): instance descriptor and url normalization`
 
 ---
 
@@ -115,7 +115,7 @@ Run the same filter. Expected: PASS.
 
 **Transitional delegation (removed in Task 8):** the existing `GetMemoryUiState`/`SetMemoryUiState`, `GetWorkspaceSort`/`SetWorkspaceSort`, `GetCodebaseUiState`/`SetCodebaseUiState`, `GetWorkspaceGroupMode`/`SetWorkspaceGroupMode` delegate to the active instance's entry, so the tree keeps building and behaving until call sites pass an instance id explicitly.
 
-- [ ] **Step 1: Write the failing tests** in `DesktopSettingsStoreTests`:
+- [x] **Step 1: Write the failing tests** in `DesktopSettingsStoreTests`:
 
 ```csharp
 [Fact]
@@ -145,10 +145,10 @@ public void TwoWriters_KeepEachOthersFields()
 // a third store sees both (every write re-reads the document).
 ```
 
-- [ ] **Step 2: Run** `--filter "FullyQualifiedName~DesktopSettingsStoreTests"` → FAIL.
-- [ ] **Step 3: Implement** the new record fields, the migration, the new accessors and the transitional delegation.
-- [ ] **Step 4: Run** → PASS, including the pre-existing tests.
-- [ ] **Step 5: Commit** `feat(desktop): persist instances and per-instance ui state`
+- [x] **Step 2: Run** `--filter "FullyQualifiedName~DesktopSettingsStoreTests"` → FAIL.
+- [x] **Step 3: Implement** the new record fields, the migration, the new accessors and the transitional delegation.
+- [x] **Step 4: Run** → PASS, including the pre-existing tests.
+- [x] **Step 5: Commit** `feat(desktop): persist instances and per-instance ui state`
 
 ---
 
@@ -191,7 +191,7 @@ public sealed class InstanceConnection : IDisposable
 - Local instance: `ResolveAsync(allowSpawn: true)` calls `ILocalBackend.EnsureRunningAsync`; `allowSpawn: false` and every `ProbeAsync` call use `ILocalBackend.ProbeAsync([4417, 4317])` only.
 - `BaseUrl` is the last resolved address; `StatusChanged` fires when `Status` changes.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```csharp
 [Fact]
@@ -231,10 +231,10 @@ private sealed class FakeLocalBackend : ILocalBackend
 
 Remote tests use the `StubHandler : HttpMessageHandler` pattern from `SettingsViewModelTests` with `() => new HttpClient(handler)`.
 
-- [ ] **Step 2: Run** `--filter "FullyQualifiedName~InstanceConnectionTests"` → FAIL.
-- [ ] **Step 3: Implement** `ILocalBackend`, `InstanceStatus`, `InstanceConnection`; make `BackendSupervisor` implement the interface without changing its spawn behaviour.
-- [ ] **Step 4: Run** → PASS. Also run the existing `SseClientTests`/`SseStreamTests` to confirm nothing around the supervisor broke.
-- [ ] **Step 5: Commit** `feat(desktop): probe-only local backend and instance connection`
+- [x] **Step 2: Run** `--filter "FullyQualifiedName~InstanceConnectionTests"` → FAIL.
+- [x] **Step 3: Implement** `ILocalBackend`, `InstanceStatus`, `InstanceConnection`; make `BackendSupervisor` implement the interface without changing its spawn behaviour.
+- [x] **Step 4: Run** → PASS. Also run the existing `SseClientTests`/`SseStreamTests` to confirm nothing around the supervisor broke.
+- [x] **Step 5: Commit** `feat(desktop): probe-only local backend and instance connection`
 
 ---
 
@@ -290,7 +290,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
 
 **Rules:** name required, trimmed, unique case-insensitive, max 64; address required for new rows, normalized via `InstanceUrl`, unique; the local row cannot be removed (`"This PC cannot be removed."`); removing the active row activates the first remaining row; every mutation persists via `SaveInstances`. Adding never activates. `RefreshStatusesAsync` probes all connections and updates rows.
 
-- [ ] **Step 1: Write the failing tests** (`InstancesViewModelTests`, `[Collection(UserScopeCollection.Name)]`, temp `ELING_USER_SCOPE`, fake `ILocalBackend`, stub handler):
+- [x] **Step 1: Write the failing tests** (`InstancesViewModelTests`, `[Collection(UserScopeCollection.Name)]`, temp `ELING_USER_SCOPE`, fake `ILocalBackend`, stub handler):
 
 ```csharp
 [Fact] public void AddInstance_Persists_AndAppears()
@@ -301,10 +301,10 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
 [Fact] public async Task RefreshStatuses_MapsOnlineAndOffline()
 ```
 
-- [ ] **Step 2: Run** `--filter "FullyQualifiedName~InstancesViewModelTests"` → FAIL.
-- [ ] **Step 3: Implement** both classes; commands on the view model are thin wrappers over the methods.
-- [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** `feat(desktop): instances catalog view model`
+- [x] **Step 2: Run** `--filter "FullyQualifiedName~InstancesViewModelTests"` → FAIL.
+- [x] **Step 3: Implement** both classes; commands on the view model are thin wrappers over the methods.
+- [x] **Step 4: Run** → PASS.
+- [x] **Step 5: Commit** `feat(desktop): instances catalog view model`
 
 ---
 
@@ -361,7 +361,7 @@ public sealed class InstanceContextFactory(
 
 **SSE ownership:** `ActivateAsync` resolves the address with spawn allowed for the local instance, creates `SseClient` for it, wires the events to this instance's view models (`memory` → `Memory.LoadMemoriesAsync()`, `runtimes`/`codebase` → `Folders.LoadAsync()` + `Codebase.RefreshAsync()`), and starts it. `DeactivateAsync` stops and disposes the stream. `SseStatusChanged` forwards the stream status.
 
-- [ ] **Step 1: Write the failing tests** (no SSE start in these tests):
+- [x] **Step 1: Write the failing tests** (no SSE start in these tests):
 
 ```csharp
 [Fact] public void GetOrCreate_ReturnsSameContext_ForSameInstance()
@@ -378,10 +378,10 @@ public sealed class InstanceContextFactory(
 
 Construct the factory with a temp `ELING_USER_SCOPE` store, `new BackendSupervisor(NullLogger...)` and a `LoggerFactory`.
 
-- [ ] **Step 2: Run** `--filter "FullyQualifiedName~InstanceContextFactoryTests"` → FAIL.
-- [ ] **Step 3: Implement** the three classes. Resolve page view models lazily through properties (`=> _provider.GetRequiredService<T>()`) so building a context constructs no page view model.
-- [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** `feat(desktop): per-instance service provider and context factory`
+- [x] **Step 2: Run** `--filter "FullyQualifiedName~InstanceContextFactoryTests"` → FAIL.
+- [x] **Step 3: Implement** the three classes. Resolve page view models lazily through properties (`=> _provider.GetRequiredService<T>()`) so building a context constructs no page view model.
+- [x] **Step 4: Run** → PASS.
+- [x] **Step 5: Commit** `feat(desktop): per-instance service provider and context factory`
 
 ---
 
@@ -413,17 +413,17 @@ For this task `Program.cs` passes `() => sp.GetRequiredService<ElingApiClient>()
 - The Provider card keeps its fields and now says "Stored on the active instance."; it calls `activeApi()` instead of a stored client.
 - `SaveAsync` no longer calls `SetBackendUrl`.
 
-- [ ] **Step 1: Update the failing tests** in `SettingsViewModelTests.CreateViewModel`: build the view model with `() => api`, a real `InstancesViewModel` over the temp scope store with a fake local backend, and the existing `StubHandler`. Keep the four existing log-format/close-to-tray tests green; add:
+- [x] **Step 1: Update the failing tests** in `SettingsViewModelTests.CreateViewModel`: build the view model with `() => api`, a real `InstancesViewModel` over the temp scope store with a fake local backend, and the existing `StubHandler`. Keep the four existing log-format/close-to-tray tests green; add:
 
 ```csharp
 [Fact] public void AddInstance_ShowsValidationError_ForDuplicateName()
 [Fact] public async Task Save_WritesTheProvider_ToTheActiveApi()
 ```
 
-- [ ] **Step 2: Run** `--filter "FullyQualifiedName~SettingsViewModelTests"` → FAIL.
-- [ ] **Step 3: Implement** the view-model change and the XAML card.
-- [ ] **Step 4: Run** → PASS; then `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → 0 errors.
-- [ ] **Step 5: Commit** `feat(desktop): instances manager on the settings page`
+- [x] **Step 2: Run** `--filter "FullyQualifiedName~SettingsViewModelTests"` → FAIL.
+- [x] **Step 3: Implement** the view-model change and the XAML card.
+- [x] **Step 4: Run** → PASS; then `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → 0 errors.
+- [x] **Step 5: Commit** `feat(desktop): instances manager on the settings page`
 
 ---
 
@@ -497,13 +497,13 @@ public InstancesViewModel Instances { get; }
 - Remove from the root: `ElingApiClient`, `ChatViewModel`, `FoldersViewModel`, `CodebaseFileViewModel`, `CodebaseViewModel`, `ApprovalsViewModel`, `ToolsViewModel`, `HostBrowseViewModel` (all now come from the instance provider).
 - `SettingsViewModel` factory: `() => sp.GetRequiredService<MainViewModel>().ActiveContext?.Api`.
 
-- [ ] **Step 1: Extract `MemoryViewModel`** by moving the memory members out of `MainViewModel` (list, workspace tree, filters, search, dialogs, commands and their fields and helper methods). Keep behaviour identical; no renames beyond `MainViewModel` → `MemoryViewModel` where the member was memory-only.
-- [ ] **Step 2: Build** `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → fix binding references until 0 errors.
-- [ ] **Step 3: Wire contexts and the switcher** as described above.
-- [ ] **Step 4: Build** → 0 errors.
-- [ ] **Step 5: Run the full desktop suite** `dotnet test tests/Eling.Desktop.Tests/Eling.Desktop.Tests.csproj` → all green (existing counts included).
-- [ ] **Step 6: Manual smoke** (see the checklist in Task 8) - at minimum launch the app, confirm the switcher shows "This PC", the memory page lists memories, and adding a second instance switches without a crash.
-- [ ] **Step 7: Commit** `feat(desktop): multi-instance shell with sidebar switcher`
+- [x] **Step 1: Extract `MemoryViewModel`** by moving the memory members out of `MainViewModel` (list, workspace tree, filters, search, dialogs, commands and their fields and helper methods). Keep behaviour identical; no renames beyond `MainViewModel` → `MemoryViewModel` where the member was memory-only.
+- [x] **Step 2: Build** `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → fix binding references until 0 errors.
+- [x] **Step 3: Wire contexts and the switcher** as described above.
+- [x] **Step 4: Build** → 0 errors.
+- [x] **Step 5: Run the full desktop suite** `dotnet test tests/Eling.Desktop.Tests/Eling.Desktop.Tests.csproj` → all green (existing counts included).
+- [x] **Step 6: Manual smoke** (see the checklist in Task 8) - at minimum launch the app, confirm the switcher shows "This PC", the memory page lists memories, and adding a second instance switches without a crash.
+- [x] **Step 7: Commit** `feat(desktop): multi-instance shell with sidebar switcher`
 
 ---
 
@@ -516,10 +516,10 @@ public InstancesViewModel Instances { get; }
 - Modify: `docs/superpowers/plans/2026-12-14-desktop-multi-instance.md` (tick the steps as they are executed)
 
 **Steps:**
-- [ ] **Step 1:** Remove the eight delegating UI-state accessors and `SetBackendUrl` from the store; update every remaining call site and test.
-- [ ] **Step 2:** Run `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → 0 errors.
-- [ ] **Step 3:** Run the full desktop suite → green.
-- [ ] **Step 4: Manual QA checklist** (QA the desktop build, then rebuild + relaunch it per the standing desktop preference):
+- [x] **Step 1:** Remove the eight delegating UI-state accessors and `SetBackendUrl` from the store; update every remaining call site and test.
+- [x] **Step 2:** Run `dotnet build src/desktop/Eling.Desktop/Eling.Desktop.csproj` → 0 errors.
+- [x] **Step 3:** Run the full desktop suite → green.
+- [x] **Step 4: Manual QA checklist** (QA the desktop build, then rebuild + relaunch it per the standing desktop preference):
   - launch with no settings file: one "This PC" instance, local backend starts as today;
   - add `http://<lan-ip>:4417` of a second machine: dot turns green, switching shows that machine's workspaces and memories;
   - switch back: chat draft and scroll state of the first instance are still there;
@@ -527,7 +527,7 @@ public InstancesViewModel Instances { get; }
   - kill the remote backend: dot turns red within 30 s, activating shows the error state with Retry;
   - restart the app: the last active instance is restored, and a remote active instance does not spawn the local backend;
   - remove the remote instance: it disappears and its UI state entry is gone from `desktop-settings.json`.
-- [ ] **Step 5: Commit** `chore(desktop): clean up single-backend leftovers`
+- [x] **Step 5: Commit** `chore(desktop): clean up single-backend leftovers`
 
 ---
 
@@ -536,3 +536,14 @@ public InstancesViewModel Instances { get; }
 - Tasks 1-5 are additive and can be verified independently. Task 6 depends on Task 4. Task 7 depends on Tasks 1-6. Task 8 closes everything.
 - Recommended execution: subagent-driven, one fresh implementer and reviewer per task; Tasks 7 and 8 need the whole-context reviewer.
 - The pre-commit hook runs the desktop suite for desktop-layer commits; take the commit lease with `ttl_seconds: 1800` for Task 7.
+
+## Execution status (2026-12-15)
+
+All eight tasks were executed and reviewed. Commits: `f6673d6` (1), `3ec0aa1` (2), `5a6c0d0` (3), `38fe802` (4), `7ed5896` (5), `4e87cc9` (6), `5d9bdd2` (7), `7f5d7f1` (8), plus the final-review fix wave `7c38941`.
+
+Parked / known gaps after the final whole-branch review:
+- `MainViewModel` switch-path test: parked - the shell file carries another session's in-progress work.
+- SSE status can stay "connecting" when address resolution fails: parked - `InstanceContext.cs` carries another session's in-progress work.
+- Remaining minor findings are listed in the SDD ledger (`.superpowers/sdd/2026-12-14-desktop-multi-instance/progress.md`).
+
+The fix-wave commit was made through an isolated temporary index (`GIT_INDEX_FILE`) because the shared index held another session's staged files; the shared index was not touched and those files were left exactly as they were.
