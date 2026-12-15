@@ -66,6 +66,20 @@ function parseTags(input: string): string[] {
     .filter((t) => t.length > 0)
 }
 
+/**
+ * What the rename dialog starts from: the base name without the source
+ * namespace (`target-authoring-opencode` -> `target-authoring`), so a small
+ * edit does not retype the whole name.
+ */
+export function renameSeedFor(name: string, upstream: string | undefined, isExternal: boolean): string {
+  if (!isExternal || !upstream) return name
+  const marker = `-${upstream}`
+  const index = name.lastIndexOf(marker)
+  if (index <= 0) return name
+  const tail = name.slice(index + marker.length)
+  return tail === "" || /^-\d+$/.test(tail) ? name.slice(0, index) : name
+}
+
 export function SkillDetailPanel({
   variant = "aside",
   summary,
@@ -353,9 +367,11 @@ export function SkillDetailPanel({
                 size="sm"
                 className="h-9 gap-2 px-3 text-xs"
                 onClick={() => {
-                  // For a sourced skill the index name is namespaced; start
-                  // empty so the user types the real folder name.
-                  setRenameDraft(isExternal ? "" : displayName)
+                  // A sourced index name is namespaced; seed with the base so
+                  // a small edit does not retype it.
+                  setRenameDraft(
+                    renameSeedFor(displayName, summary?.source?.upstream, isExternal),
+                  )
                   setRenameError(null)
                   setRenameOpen(true)
                 }}

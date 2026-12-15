@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 
 import { SkillCard } from "./SkillCard"
-import { SkillDetailPanel } from "./SkillDetailPanel"
+import { renameSeedFor, SkillDetailPanel } from "./SkillDetailPanel"
 import { SkillsList } from "./SkillsList"
 
 vi.mock("@/components/dashboard-header", () => ({
@@ -786,6 +786,13 @@ describe("SkillsList", () => {
     await waitFor(() =>
       expect(state.copyUrls).toEqual([expect.stringContaining("/copy?move=true")]),
     )
+  })
+
+  it("seeds the rename dialog from the base name", () => {
+    expect(renameSeedFor("target-authoring-opencode", "opencode", true)).toBe("target-authoring")
+    expect(renameSeedFor("target-authoring-opencode-2", "opencode", true)).toBe("target-authoring")
+    expect(renameSeedFor("not-namespaced", "opencode", true)).toBe("not-namespaced")
+    expect(renameSeedFor("plain-skill", undefined, false)).toBe("plain-skill")
   })
 
   it("renames a skill from the rename dialog", async () => {
