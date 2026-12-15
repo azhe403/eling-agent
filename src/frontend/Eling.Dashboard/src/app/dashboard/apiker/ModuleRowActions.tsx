@@ -1,0 +1,45 @@
+"use client"
+
+import { FolderPlus, Settings2 } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+
+type Props = {
+  moduleName: string
+  /** Keeps the trigger visible with a red dot while the last import has failed. */
+  importFailed: boolean
+  /** Extra classes from the row: hover reveal, selected state. */
+  className?: string
+  /** Opens the New module dialog with this module as the parent. */
+  onCreateChild: () => void
+  /** Opens (or focuses) this module's settings tab. */
+  onOpenSettings: () => void
+}
+
+/** The gear on a module row: a menu, not a direct jump to the settings tab. */
+export function ModuleRowActions({ moduleName, importFailed, className, onCreateChild, onOpenSettings }: Props) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-sm" />}
+        className={`relative shrink-0 cursor-pointer text-muted-foreground ${className ?? ""}`}
+        title={importFailed ? "Module actions: last import failed" : "Module actions"}
+        aria-label={`Actions for ${moduleName}${importFailed ? " (last import failed)" : ""}`}
+      >
+        <Settings2 className="size-3.5" aria-hidden="true" />
+        {importFailed && (
+          <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-destructive" aria-hidden="true" />
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuItem className="cursor-pointer" onClick={onCreateChild}>
+          <FolderPlus aria-hidden="true" /> New module
+        </DropdownMenuItem>
+        <DropdownMenuItem className="cursor-pointer" onClick={onOpenSettings}>
+          <Settings2 aria-hidden="true" /> Module settings
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, Settings2, ShieldQuestion, Terminal } from "lucide-react"
+import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, ShieldQuestion, Terminal } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useMediaQuery } from "@/hooks/use-media-query"
@@ -53,6 +53,7 @@ import {
 import { EndpointTabList } from "./EndpointTabList"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
+import { ModuleRowActions } from "./ModuleRowActions"
 import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
@@ -144,6 +145,8 @@ export function Apiker() {
   const [resultByTab, setResultByTab] = useState<Record<string, ApikerRunResult>>({})
   const [sendingTabs, setSendingTabs] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
+  /** The last full load failed; the live stream reconnecting retries it. */
+  const loadFailed = useRef(false)
   const [openTabs, setOpenTabs] = useState<OpenTab[]>(
     () => parseStoredTabs(loadPageParam("apiker", "tabs")))
   const [activeTabId, setActiveTabId] = usePersistedState<string>(
@@ -294,8 +297,10 @@ export function Apiker() {
         })
         setSelected((current) => (current !== null && ids.includes(current) ? current : null))
       }
+      loadFailed.current = false
       setLoaded(true)
     } catch (e) {
+      loadFailed.current = true
       setError(e instanceof Error ? e.message : "Failed to load Apiker")
     }
   }, [moduleOrder])
@@ -341,6 +346,11 @@ export function Apiker() {
     let source: EventSource | null = null
     try {
       source = new EventSource("/api/apiker/events")
+      // The backend restarts often in a shared checkout. The stream reconnects
+      // by itself; a page whose first load failed retries when it does.
+      source.onopen = () => {
+        if (loadFailed.current) void load()
+      }
       source.onmessage = (event) => {
         if (event.data === "approvals") void loadApprovals()
         if (event.data !== "changed") return
@@ -727,7 +737,7 @@ export function Apiker() {
                   <DropdownMenuContent align="end" className="w-40">
                     <DropdownMenuItem
                       className="cursor-pointer"
-                      onClick={() => { setError(null); setModuleDialogOpen(true) }}
+                      onClick={() => { setError(null); setNewModuleParent(null); setModuleDialogOpen(true) }}
                     >
                       <FolderPlus aria-hidden="true" />
                       New module
@@ -788,23 +798,22 @@ export function Apiker() {
                       </Button>
                       {/* Shown for the selected row and on hover or focus; always on touch,
                           and while the last import has failed so the dot stays visible. */}
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className={`relative shrink-0 cursor-pointer text-muted-foreground ${
+                      <ModuleRowActions
+                        moduleName={node.name}
+                        importFailed={importFailed}
+                        className={
                           selected === node.id || importFailed
                             ? ""
                             : "opacity-0 group-hover/module:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                        }`}
-                        title={importFailed ? "Module settings: last import failed" : "Module settings"}
-                        aria-label={`Settings for ${node.name}${importFailed ? " (last import failed)" : ""}`}
-                        onClick={() => openTab(moduleTabId(node.id), node.name, node.id)}
-                      >
-                        <Settings2 className="size-3.5" aria-hidden="true" />
-                        {importFailed && (
-                          <span className="absolute top-0.5 right-0.5 size-2 rounded-full bg-destructive" aria-hidden="true" />
-                        )}
-                      </Button>
+                        }
+                        onCreateChild={() => {
+                          setSelected(node.id)
+                          setError(null)
+                          setNewModuleParent(node.id)
+                          setModuleDialogOpen(true)
+                        }}
+                        onOpenSettings={() => openTab(moduleTabId(node.id), node.name, node.id)}
+                      />
                     </div>
                     {!collapsed && (
                       <RequestTree
