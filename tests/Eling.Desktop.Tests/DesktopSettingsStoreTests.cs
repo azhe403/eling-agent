@@ -367,4 +367,57 @@ public sealed class DesktopSettingsStoreTests : IDisposable
         Assert.Null(bounds);
         Assert.Null(closeToTray);
     }
+
+    [Fact]
+    public void CorruptFile_IsNotOverwrittenByMigration()
+    {
+        // Arrange
+        var dir = Path.Combine(_scopeDir, "config");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "desktop-settings.json");
+        File.WriteAllText(path, "{oops");
+
+        // Act - a migrating read must not rewrite a file it could not parse
+        Store().GetInstances();
+
+        // Assert - the corrupt content survives for manual recovery
+        Assert.Equal("{oops", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void RemoveInstanceUiState_DropsOnlyThatEntry()
+    {
+        // Arrange
+        var store = Store();
+        store.SetInstanceUiState("instance-1", new DesktopSettingsStore.InstanceUiState(
+            null, null, null, WorkspaceGroupMode.Folder));
+        store.SetInstanceUiState("instance-2", new DesktopSettingsStore.InstanceUiState(
+            null, null, null, WorkspaceGroupMode.Repo));
+
+        // Act
+        store.RemoveInstanceUiState("instance-1");
+
+        // Assert
+        Assert.Null(Store().GetInstanceUiState("instance-1"));
+        Assert.NotNull(Store().GetInstanceUiState("instance-2"));
+    }
+
+    [Fact]
+    public void SetInstanceUiState_MergesFieldsInsteadOfReplacing()
+    {
+        // Arrange
+        const string id = "instance-1";
+        var store = Store();
+        store.SetInstanceUiState(id, new DesktopSettingsStore.InstanceUiState(
+            new DesktopSettingsStore.MemoryUiState(true, [], "All", "all", false), null, null, null));
+
+        // Act - a different page saves its own field
+        store.SetInstanceUiState(id, new DesktopSettingsStore.InstanceUiState(
+            null, new DesktopSettingsStore.WorkspaceSortState(WorkspaceSortKey.Name, true), null, null));
+
+        // Assert - the earlier field survives
+        var state = Store().GetInstanceUiState(id);
+        Assert.NotNull(state?.MemoryUi);
+        Assert.NotNull(state?.WorkspaceSort);
+    }
 }

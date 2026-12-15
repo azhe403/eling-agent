@@ -69,6 +69,28 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>Drops one instance's saved UI state when that instance is removed.</summary>
+    public void RemoveInstanceUiState(string instanceId)
+    {
+        try
+        {
+            var current = ReadMigratedDocument(out var readFailed);
+            if (readFailed || current.InstanceUiStates is null)
+            {
+                return;
+            }
+
+            var remaining = current.InstanceUiStates
+                .Where(pair => !string.Equals(pair.Key, instanceId, StringComparison.Ordinal))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            WriteDocument(current with { InstanceUiStates = remaining });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to remove instance UI state");
+        }
+    }
+
     /// <summary>One instance's UI state, or null until that instance has saved something.</summary>
     public InstanceUiState? GetInstanceUiState(string instanceId)
     {
@@ -87,10 +109,23 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     {
         try
         {
-            var current = ReadMigratedDocument();
+            var current = ReadMigratedDocument(out var readFailed);
+            if (readFailed)
+            {
+                // Writing from a defaults document would silently drop the other pages' state.
+                return;
+            }
+
+            // Merge field by field: a page saving one field never clears the others.
+            var stored = current.InstanceUiStates?.GetValueOrDefault(instanceId);
+            var merged = new InstanceUiState(
+                state.MemoryUi ?? stored?.MemoryUi,
+                state.WorkspaceSort ?? stored?.WorkspaceSort,
+                state.CodebaseUi ?? stored?.CodebaseUi,
+                state.WorkspaceGroupMode ?? stored?.WorkspaceGroupMode);
             WriteDocument(current with
             {
-                InstanceUiStates = WithInstanceState(current.InstanceUiStates, instanceId, state),
+                InstanceUiStates = WithInstanceState(current.InstanceUiStates, instanceId, merged),
             });
         }
         catch (Exception ex)
@@ -214,9 +249,17 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     /// Reads the document, migrating the legacy single-backend shape first when
     /// no instance list is stored yet.
     /// </summary>
-    private SettingsDocument ReadMigratedDocument()
+    private SettingsDocument ReadMigratedDocument() => ReadMigratedDocument(out _);
+
+    private SettingsDocument ReadMigratedDocument(out bool readFailed)
     {
-        var document = ReadDocument();
+        var document = ReadDocument(out readFailed);
+        if (readFailed)
+        {
+            // Never migrate over - and overwrite - a file that failed to parse.
+            return document;
+        }
+
         return document.Instances is { Count: > 0 } ? document : Migrate(document);
     }
 
@@ -277,8 +320,11 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
 
     private static string NewInstanceId() => Ulid.NewUlid().ToString().ToLowerInvariant();
 
-    private SettingsDocument ReadDocument()
+    private SettingsDocument ReadDocument() => ReadDocument(out _);
+
+    private SettingsDocument ReadDocument(out bool readFailed)
     {
+        readFailed = false;
         try
         {
             var path = SettingsPath();
@@ -293,6 +339,7 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to read desktop settings");
+            readFailed = true;
             return new SettingsDocument(null, null);
         }
     }

@@ -26,6 +26,7 @@ public class SettingsViewModel : ViewModelBase
     private bool _isLogFormatBusy;
     private bool _closeToTray;
     private InstanceRowViewModel? _selectedInstance;
+    private InstanceRowViewModel? _removePending;
 
     public string ProviderBaseUrl { get => _providerBaseUrl; set => this.RaiseAndSetIfChanged(ref _providerBaseUrl, value); }
     public string ApiKey { get => _apiKey; set => this.RaiseAndSetIfChanged(ref _apiKey, value); }
@@ -220,6 +221,15 @@ public class SettingsViewModel : ViewModelBase
             return;
         }
 
+        // Removing a configured backend cannot be undone, so the first click asks.
+        if (!ReferenceEquals(_removePending, row))
+        {
+            _removePending = row;
+            StatusText = $"Click Remove again to confirm removing \"{row.Name}\".";
+            return;
+        }
+
+        _removePending = null;
         var error = Instances.RemoveInstance(row);
         if (error is not null)
         {

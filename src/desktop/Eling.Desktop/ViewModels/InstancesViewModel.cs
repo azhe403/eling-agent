@@ -30,6 +30,8 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     private readonly Func<HttpClient>? _httpClientFactory;
     private readonly Func<Action, bool> _uiDispatcher;
     private readonly List<InstanceConnection> _connections = [];
+    private readonly DispatcherTimer _statusTimer;
+    private bool _isRefreshingStatuses;
 
     private InstanceRowViewModel? _activeRow;
     private bool _isAddFormOpen;
@@ -64,6 +66,12 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
             Dispatcher.UIThread.Post(action);
             return false;
         });
+
+        // The dots must reflect a backend that dies or comes up later, so the
+        // catalog re-probes on its own instead of only at startup.
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _statusTimer.Tick += (_, _) => _ = RefreshStatusesGuardedAsync();
+        _statusTimer.Start();
 
         var activeId = _settings.GetActiveInstanceId();
         foreach (var instance in _settings.GetInstances())
@@ -193,6 +201,15 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
             return null;
         }
 
+        var connection = _connections.FirstOrDefault(c => c.Instance.Id == row.Model.Id);
+        if (connection is not null)
+        {
+            _connections.Remove(connection);
+            connection.Dispose();
+        }
+
+        _settings.RemoveInstanceUiState(row.Model.Id);
+
         if (ReferenceEquals(row, _activeRow))
         {
             var next = Items.FirstOrDefault();
@@ -240,6 +257,29 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         }
     }
 
+    /// <summary>The 30 s timer tick: one refresh at a time, and never an unobserved failure.</summary>
+    private async Task RefreshStatusesGuardedAsync()
+    {
+        if (_isRefreshingStatuses)
+        {
+            return;
+        }
+
+        _isRefreshingStatuses = true;
+        try
+        {
+            await RefreshStatusesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Periodic instance status refresh failed");
+        }
+        finally
+        {
+            _isRefreshingStatuses = false;
+        }
+    }
+
     /// <summary>Probes every connection and updates each row's status dot.</summary>
     public async Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
     {
@@ -260,6 +300,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
 
     public void Dispose()
     {
+        _statusTimer.Stop();
         foreach (var connection in _connections)
         {
             connection.Dispose();
