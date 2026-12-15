@@ -129,25 +129,15 @@ public static class ShellEndpoints
             await ShellJobLogStream.WriteAsync(context, store, id, tail ?? 200, logger, context.RequestAborted);
         }).ExcludeFromDescription();
 
-        // Rerun a known, non-running job with its stored command + working directory.
-        // Re-runs all five ShellGuard gates; no arbitrary command, no create route,
-        // and the old record is left untouched while a new ShellJobRecord is created.
-        group.MapPost("/jobs/{id}/restart", (string id, HttpContext context, ShellJobStore store, ShellGuard guard, ShellJobLauncher launcher) =>
+        // Rerun a known job with its stored command + working directory. A running
+        // job is stopped first (identity-checked, whole tree), so Restart never
+        // needs a separate Stop. Re-runs all five ShellGuard gates; no arbitrary
+        // command, no create route, and a new ShellJobRecord is created while the
+        // old one is marked Stopped.
+        group.MapPost("/jobs/{id}/restart", (string id, HttpContext context, ShellJobStore store, ShellGuard guard, ShellJobLauncher launcher, ShellProcessProbe probe) =>
         {
             try
             {
-                var record = store.Get(id);
-                if (record is null)
-                {
-                    return Results.NotFound();
-                }
-
-                if (record.Status == ShellJobStatus.Running)
-                {
-                    return Results.Conflict($"Job {id} is already {record.Status}.");
-                }
-
-                // Re-read the latest record immediately before launching.
                 var current = store.Get(id);
                 if (current is null)
                 {
@@ -156,7 +146,28 @@ public static class ShellEndpoints
 
                 if (current.Status == ShellJobStatus.Running)
                 {
-                    return Results.Conflict($"Job {id} is already {current.Status}.");
+                    if (probe.Check(current.Pid, current.ProcessStartTicks) != ShellProcessState.Live)
+                    {
+                        return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
+                    }
+
+                    probe.KillTree(current.Pid);
+                    WaitForExit(probe, current.Pid, current.ProcessStartTicks);
+                    // Unconditional like the stop route: the store reconciles the
+                    // killed pid to Lost before this body runs, and the stop was ours.
+                    store.Update(id, record => record with
+                    {
+                        Status = ShellJobStatus.Stopped,
+                        FinishedAt = record.FinishedAt ?? DateTimeOffset.UtcNow,
+                        StopReason = "restarted"
+                    });
+
+                    // Re-read after the stop so the rerun uses the reconciled record.
+                    current = store.Get(id);
+                    if (current is null)
+                    {
+                        return Results.NotFound();
+                    }
                 }
 
                 // A job from another workspace was accepted when it was created; this
@@ -271,6 +282,24 @@ public static class ShellEndpoints
 
     private static IResult Problem(Exception ex)
         => Results.Problem(statusCode: 500, title: "Shell job store operation failed.", detail: ex.Message);
+
+    /// <summary>
+    /// Bounded wait after the kill, so a restarted job does not race the tree it
+    /// just terminated for the same port. A pid that outlives the window is left
+    /// to reconciliation instead of blocking the request forever.
+    /// </summary>
+    private static void WaitForExit(ShellProcessProbe probe, int pid, long startTicks)
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            if (probe.Check(pid, startTicks) != ShellProcessState.Live)
+            {
+                return;
+            }
+
+            Thread.Sleep(100);
+        }
+    }
 
     /// <summary>
     /// ShellGuard refusal for restart: policy and invalid-input failures. The

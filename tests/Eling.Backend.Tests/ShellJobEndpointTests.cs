@@ -311,15 +311,21 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task Restart_RunningJob_Is409_AndNoSecondRecord()
+    public async Task Restart_RunningJob_StopsItFirstThenStartsANewOne()
     {
         EnableShell();
-        Seed("running", ShellJobStatus.Running, Environment.ProcessId, workingDirectory: WorkspaceRoot());
+        using var child = new LongChild();
+        Seed("running", ShellJobStatus.Running, child.Pid, workingDirectory: WorkspaceRoot());
 
         var response = await _client!.PostAsync("/api/shell/jobs/running/restart", content: null);
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Single(_store!.List());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var old = _store!.Get("running")!;
+        Assert.Equal(ShellJobStatus.Stopped, old.Status);
+        Assert.Equal("restarted", old.StopReason);
+        Assert.Equal(2, _store.List().Count);
+        var created = Parse(await response.Content.ReadAsStringAsync());
+        Assert.NotEqual("running", created.GetProperty("id").GetString());
     }
 
     [Fact]
