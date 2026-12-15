@@ -116,6 +116,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsApprovalsActive));
             this.RaisePropertyChanged(nameof(IsAuditActive));
             this.RaisePropertyChanged(nameof(IsToolsActive));
+            this.RaisePropertyChanged(nameof(IsJudgeActive));
             this.RaisePropertyChanged(nameof(IsSettingsActive));
             this.RaisePropertyChanged(nameof(ActiveSectionTitle));
         }
@@ -130,6 +131,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         "approvals" => "Approvals",
         "audit" => "Audit Trail",
         "tools" => "Tools",
+        "judge" => "Judge",
         "settings" => "Settings",
         _ => "Eling",
     };
@@ -141,6 +143,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsApprovalsActive => ActiveSection == "approvals";
     public bool IsAuditActive => ActiveSection == "audit";
     public bool IsToolsActive => ActiveSection == "tools";
+    public bool IsJudgeActive => ActiveSection == "judge";
     public bool IsSettingsActive => ActiveSection == "settings";
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ToggleSidebarCommand { get; }

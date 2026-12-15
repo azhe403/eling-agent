@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -86,6 +86,7 @@ public partial class MainWindow : Window
         this.FindControl<ApprovalsView>("ApprovalsPanel")?.DataContext = context?.Approvals;
         this.FindControl<AuditTrailView>("AuditTrailPanel")?.DataContext = context?.Audit;
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
+        this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
 
         // The Workspaces page's Codebase button lands on the native page with
@@ -129,6 +130,7 @@ public partial class MainWindow : Window
                 "ApprovalsPanel" => "approvals",
                 "AuditTrailPanel" => "audit",
                 "ToolsPanel" => "tools",
+                "JudgePanel" => "judge",
                 "MemoryPanel" => "memories",
                 "SettingsPanel" => "settings",
                 _ => _viewModel.ActiveSection,
@@ -164,6 +166,10 @@ public partial class MainWindow : Window
             {
                 _ = context.Memory.LoadMemoriesAsync();
             }
+            else if (ReferenceEquals(panel, this.FindControl<Control>("JudgePanel")))
+            {
+                _ = context.Judge.LoadAsync();
+            }
 
             if (ReferenceEquals(panel, this.FindControl<Control>("AuditTrailPanel")))
             {
@@ -195,6 +201,9 @@ public partial class MainWindow : Window
 
     private void SidebarTools_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ToolsPanel"));
+
+    private void SidebarJudge_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("JudgePanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

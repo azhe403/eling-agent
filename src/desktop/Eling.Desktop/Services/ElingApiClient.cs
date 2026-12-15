@@ -995,6 +995,111 @@ public sealed class ElingApiClient
         return null;
     }
 
+    public async Task<JudgeConfigDto?> GetJudgeConfigAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/judge/config";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<JudgeConfigDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetJudgeConfig", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the judge configuration");
+        }
+
+        return null;
+    }
+
+    public async Task<JudgeConfigDto?> UpdateJudgeConfigAsync(
+        bool enabled,
+        string? baseUrl,
+        string? model,
+        string? apiKey,
+        int timeoutSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/judge/config";
+        try
+        {
+            using var client = GetClient();
+            var payload = new { enabled, baseUrl, model, apiKey, timeoutSeconds };
+            var response = await client.PutAsJsonAsync(url, payload, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<JudgeConfigDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateJudgeConfig", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating the judge configuration");
+        }
+
+        return null;
+    }
+
+    public async Task<IReadOnlyList<string>?> FetchJudgeModelsAsync(
+        string? baseUrl,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/judge/models";
+        try
+        {
+            using var client = GetClient();
+            var payload = new { baseUrl, apiKey };
+            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await ReadEnvelopeAsync<JudgeModelListDto>(response, cancellationToken);
+                return result?.Models ?? [];
+            }
+
+            await WarnOnFailureAsync("FetchJudgeModels", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching judge provider models");
+        }
+
+        return null;
+    }
+
+    public async Task<JudgeTestResultDto?> TestJudgeConnectionAsync(
+        string? baseUrl,
+        string? model,
+        string? apiKey,
+        CancellationToken cancellationToken = default)
+    {
+        const string url = "api/judge/test";
+        try
+        {
+            using var client = GetClient();
+            var payload = new { baseUrl, model, apiKey };
+            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<JudgeTestResultDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("TestJudgeConnection", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing the judge provider");
+        }
+
+        return null;
+    }
+
     public async Task<ApprovalSnapshotDto?> GetApprovalsAsync(CancellationToken cancellationToken = default)
     {
         const string url = "api/db-approvals";
