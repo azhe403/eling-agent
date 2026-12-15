@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using CliWrap.Buffered;
+using Eling.Backend.Shell;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Eling.Backend.Bootstrap;
@@ -90,22 +92,22 @@ internal static class FrontendDevSpawner
     /// </summary>
     private sealed class FrontendSession
     {
-        public Task? Running { get; set; }
+        public int ConsecutiveFailures { get; set; }
+
+        /// <summary>Consecutive rounds whose root probe answered 5xx.</summary>
+        public int ConsecutiveServerErrors { get; set; }
 
         /// <summary>
-        /// The root process of the tree this backend spawned, as reported by
-        /// CliWrap. Killing this PID with its whole tree is what actually
-        /// releases port 4427: the socket belongs to a deep grandchild
-        /// (<c>cmd -&gt; pnpm -&gt; cmd -&gt; pnpm -&gt; next dev -&gt; node</c>),
-        /// and killing only the leaf leaves the wrappers alive holding the
-        /// port.
+        /// Consecutive rounds where 4427 answered but no live tracked job owned
+        /// it - an orphan from a job reconciled to Lost, or a manual server.
         /// </summary>
-        public int? RootProcessId { get; set; }
+        public int ConsecutiveUntrackedOwners { get; set; }
 
-        /// <summary>When the current spawn was started, for the grace period.</summary>
-        public DateTimeOffset? SpawnedAt { get; set; }
-
-        public int ConsecutiveFailures { get; set; }
+        /// <summary>
+        /// Whether the entry route was already requested in the background for
+        /// the current spawn, so Next.js compiled it before the first visit.
+        /// </summary>
+        public bool Prewarmed { get; set; }
 
         /// <summary>Consecutive probe rounds where 4427 listened but never answered.</summary>
         public int ConsecutiveSilentProbes { get; set; }
@@ -118,10 +120,27 @@ internal static class FrontendDevSpawner
         public bool RespondedSinceSpawn { get; set; }
     }
 
-    public static void TrySpawn(ProjectContext context, int backendPort, ILogger logger, CancellationToken cancellationToken = default)
+    public static void TrySpawn(
+        ProjectContext context,
+        int backendPort,
+        ILogger logger,
+        IServiceProvider services,
+        CancellationToken cancellationToken = default)
     {
         var repoRoot = DevModeDetector.FindRepoRootWithPnpm();
         if (repoRoot is null) return;
+
+        var spawner = FrontendReconcile.ResolveSpawner(
+            Environment.GetEnvironmentVariable("ELING_DASHBOARD_SPAWNER"));
+        logger.LogInformation("Frontend dev spawner: {Spawner}", spawner);
+
+        IFrontendProcessHome home = spawner == FrontendSpawner.ShellJob
+            ? new ShellJobFrontendProcessHome(
+                services.GetRequiredService<ShellJobStore>(),
+                services.GetRequiredService<ShellJobLauncher>(),
+                services.GetRequiredService<ShellProcessProbe>(),
+                repoRoot)
+            : new CliWrapFrontendProcessHome(repoRoot);
 
         // Declared and constructed before the lock so the lambda below captures
         // a non-null local: a nullable captured by a closure is a real way for
@@ -145,7 +164,7 @@ internal static class FrontendDevSpawner
         {
             try
             {
-                await ReconcileLoopAsync(repoRoot, backendPort, logger, cancellationToken);
+                await ReconcileLoopAsync(home, backendPort, logger, cancellationToken);
             }
             finally
             {
@@ -163,7 +182,11 @@ internal static class FrontendDevSpawner
         }, CancellationToken.None);
     }
 
-    private static async Task ReconcileLoopAsync(string repoRoot, int backendPort, ILogger logger, CancellationToken cancellationToken)
+    private static async Task ReconcileLoopAsync(
+        IFrontendProcessHome home,
+        int backendPort,
+        ILogger logger,
+        CancellationToken cancellationToken)
     {
         var session = new FrontendSession();
 
@@ -171,7 +194,7 @@ internal static class FrontendDevSpawner
         {
             try
             {
-                var delay = await ReconcileOnceAsync(session, repoRoot, backendPort, logger, cancellationToken);
+                var delay = await ReconcileOnceAsync(session, home, backendPort, logger, cancellationToken);
                 await Task.Delay(delay, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -196,14 +219,37 @@ internal static class FrontendDevSpawner
 
     private static async Task<TimeSpan> ReconcileOnceAsync(
         FrontendSession session,
-        string repoRoot,
+        IFrontendProcessHome home,
         int backendPort,
         ILogger logger,
         CancellationToken cancellationToken)
     {
+        // Idempotent: reattaches after a backend restart and picks up a job
+        // restarted from the Shell Jobs page. Never adopts right after Stop -
+        // the record is already Stopped then.
+        home.Adopt(logger);
+
         var listening = await DevModeDetector.IsPortListeningAsync(FrontendPort, cancellationToken: cancellationToken);
-        var responding = listening && await ProbeRespondsAsync(cancellationToken);
-        var starting = IsStarting(session);
+        var status = listening ? await ProbeStatusAsync(cancellationToken) : null;
+        var responding = status is not null;
+        var starting = IsStarting(session, home);
+
+        // A 5xx answer proves the process is alive but says nothing about
+        // whether it can recover: only the job log can tell a wedge from a
+        // compile error (see the hard restart below).
+        if (status is >= 500)
+            session.ConsecutiveServerErrors++;
+        else
+            session.ConsecutiveServerErrors = 0;
+
+        // Next.js compiles a route on its first request. Warm the entry route
+        // in the background once per spawn so the first visit does not pay for
+        // it - only for a detached job, where the loop owns 4427.
+        if (home.TracksDetachedJob && listening && responding && !session.Prewarmed)
+        {
+            session.Prewarmed = true;
+            _ = PrewarmAsync(logger);
+        }
 
         // [healthcheck] A frontend that has answered at least once has come up.
         // From then on, silence is a hang - not a slow first compile - so the
@@ -229,6 +275,42 @@ internal static class FrontendDevSpawner
 
         var action = FrontendReconcile.Decide(
             listening, responding, starting, session.ConsecutiveSilentProbes);
+
+        // 5xx for a whole streak plus a Turbopack fatal in the job's own log is
+        // the one case the probe cannot distinguish from a compile error. Force
+        // the normal restart path, but clear the build cache before the respawn.
+        var hardRestart = false;
+        if (action == FrontendAction.None
+            && FrontendReconcile.ShouldHardRestart(session.ConsecutiveServerErrors, home.IsWedged(logger)))
+        {
+            logger.LogWarning(
+                "[healthcheck] port {Port} answered 5xx for {Rounds} rounds and the job log shows a Turbopack fatal; forcing a clean restart",
+                FrontendPort, session.ConsecutiveServerErrors);
+            action = FrontendAction.Restart;
+            hardRestart = true;
+        }
+
+        // The registry row can be Lost while the node tree still answers, or a
+        // server may have been started by hand: the port is healthy but no live
+        // job owns it, so adoption can never find it. Take it over after a
+        // short streak instead of trusting the port.
+        if (listening && responding && !home.IsAlive)
+            session.ConsecutiveUntrackedOwners++;
+        else
+            session.ConsecutiveUntrackedOwners = 0;
+
+        if (action == FrontendAction.None
+            && home.TracksDetachedJob
+            && FrontendReconcile.ShouldTakeOverUntrackedOwner(
+                listening, responding, home.IsAlive, session.ConsecutiveUntrackedOwners))
+        {
+            logger.LogWarning(
+                "[healthcheck] port {Port} answered while no live tracked job owned it for {Rounds} rounds; taking over the untracked server",
+                FrontendPort, session.ConsecutiveUntrackedOwners);
+            action = FrontendAction.Restart;
+            hardRestart = status is >= 500;
+            session.ConsecutiveUntrackedOwners = 0;
+        }
 
         // [healthcheck] The streak is what separates "still compiling" from
         // "hung". Until it is proven, the frontend is left alone and re-probed
@@ -265,7 +347,7 @@ internal static class FrontendDevSpawner
         // as long as the child does. Without it a slow compile that outlived
         // the grace period got a second pnpm spawned next to it, which is the
         // EADDRINUSE race this whole loop exists to avoid.
-        var childAlive = session.Running is { IsCompleted: false };
+        var childAlive = home.IsAlive;
         if (childAlive && action == FrontendAction.Start)
             action = FrontendAction.None;
 
@@ -285,10 +367,10 @@ internal static class FrontendDevSpawner
         }
         else
         {
-            await ApplyActionAsync(session, action, repoRoot, backendPort, logger, cancellationToken);
+            await ApplyActionAsync(session, home, action, backendPort, logger, cancellationToken, hardRestart);
         }
 
-        return NextDelay(session, action, starting);
+        return NextDelay(session, home, action, starting);
     }
 
     /// <summary>
@@ -305,24 +387,25 @@ internal static class FrontendDevSpawner
     /// Without this, a frontend that served and then wedged would stay
     /// untouchable for the whole grace window.
     /// </remarks>
-    private static bool IsStarting(FrontendSession session)
+    private static bool IsStarting(FrontendSession session, IFrontendProcessHome home)
     {
-        if (session.Running is not { IsCompleted: false } || session.SpawnedAt is not { } spawnedAt)
+        if (!home.IsAlive || home.StartedAt is not { } startedAt)
             return false;
 
         if (session.RespondedSinceSpawn)
             return false;
 
-        return DateTimeOffset.UtcNow - spawnedAt < StartupGracePeriod;
+        return DateTimeOffset.UtcNow - startedAt < StartupGracePeriod;
     }
 
     private static async Task ApplyActionAsync(
         FrontendSession session,
+        IFrontendProcessHome home,
         FrontendAction action,
-        string repoRoot,
         int backendPort,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool hardRestart = false)
     {
         if (action == FrontendAction.Restart)
         {
@@ -335,7 +418,7 @@ internal static class FrontendDevSpawner
         // deep grandchild of this tree, so killing the leaf leaves the pnpm
         // wrappers alive and the port still bound - which is how the respawn
         // turned into EADDRINUSE.
-        KillOwnSpawn(session, logger);
+        home.Stop(logger);
 
         // Killing our tree is the planned path and normally releases 4427
         // right here. Looking for port owners after that only found nothing
@@ -367,13 +450,10 @@ internal static class FrontendDevSpawner
                 "[healthcheck] port {Port} still bound after the kill; aborting the respawn and retrying next round",
                 FrontendPort);
 
-            // Forget the spawn we just killed. Without this the session still
-            // looks like "starting" for the rest of the grace period, and
-            // every round in that window resets the silent streak - so the hang
-            // would not be re-detected until the grace period expires.
-            session.SpawnedAt = null;
-            session.RootProcessId = null;
-            session.Running = null;
+            // The spawn we just killed must not keep the session looking
+            // "starting" for the rest of the grace period: every round in that
+            // window resets the silent streak, so the hang would not be
+            // re-detected until the grace period expires.
             session.RespondedSinceSpawn = false;
             session.ConsecutiveSilentProbes = 0;
             session.ConsecutiveFailures = 0;
@@ -387,7 +467,20 @@ internal static class FrontendDevSpawner
         // process is shutting down.
         cancellationToken.ThrowIfCancellationRequested();
 
-        StartFrontend(session, repoRoot, backendPort, logger);
+        if (hardRestart)
+        {
+            // The port is free and the old server is gone, so the cache can be
+            // removed without racing a writer.
+            home.ClearBuildCache(logger);
+            session.ConsecutiveServerErrors = 0;
+        }
+
+        // A new spawn starts a fresh grace window: the previous one may have
+        // answered, and that must not shield the new process from the startup
+        // policy - two silent probes would kill it mid-compile.
+        session.RespondedSinceSpawn = false;
+        session.Prewarmed = false;
+        home.Start(backendPort, logger);
         session.ConsecutiveFailures++;
     }
 
@@ -422,7 +515,7 @@ internal static class FrontendDevSpawner
         return false;
     }
 
-    private static TimeSpan NextDelay(FrontendSession session, FrontendAction action, bool starting)
+    private static TimeSpan NextDelay(FrontendSession session, IFrontendProcessHome home, FrontendAction action, bool starting)
     {
         // Poll fast while our own spawn comes up, whatever the decision was.
         if (starting)
@@ -432,65 +525,11 @@ internal static class FrontendDevSpawner
             return HealthyPollInterval;
 
         // Still running but not finished starting: wait, do not spawn again.
-        if (session.Running is { IsCompleted: false })
+        if (home.IsAlive)
             return StartupPollInterval;
 
         return FrontendReconcile.WithJitter(
             FrontendReconcile.RestartDelayAfter(session.ConsecutiveFailures));
-    }
-
-    private static void StartFrontend(FrontendSession session, string repoRoot, int backendPort, ILogger logger)
-    {
-        logger.LogInformation(
-            "spawning pnpm dev:frontend via CliWrap at {RepoRoot} -> port {Port} (backend {BackendPort})",
-            repoRoot, FrontendPort, backendPort);
-
-        session.SpawnedAt = DateTimeOffset.UtcNow;
-        session.RespondedSinceSpawn = false;
-
-        // Capture the root PID of the tree we are about to create. CliWrap
-        // reports it once the process starts, and it is the only handle that
-        // can take the whole tree down - see KillOwnSpawn.
-        var rootProcessId = 0;
-        var stderrTail = new FrontendStderrTail();
-        session.Running = CliWrap.Cli.Wrap("pnpm")
-            .WithArguments("dev:frontend")
-            .WithWorkingDirectory(repoRoot)
-            .WithEnvironmentVariables(env => env.Set("ELING_BACKEND_PORT", backendPort.ToString()))
-            .WithStandardOutputPipe(CliWrap.PipeTarget.ToDelegate(line => logger.LogInformation("[pnpm-dev] {Line}", line)))
-            .WithStandardErrorPipe(CliWrap.PipeTarget.ToDelegate(line =>
-            {
-                // Raw stderr stays available at DEBUG. Structural lines (blank
-                // lines, braces, stack-frame markers) carry no information and
-                // used to become several WARN records per dev-server error.
-                if (FrontendReconcile.IsNoisyStderrLine(line)) return;
-                stderrTail.Record(line);
-                logger.LogDebug("[pnpm-dev:err] {Line}", line);
-            }))
-            .ExecuteAsync(
-                _ => { },
-                configureProcess: process => rootProcessId = process.Id)
-            .Task;
-
-        session.RootProcessId = rootProcessId > 0 ? rootProcessId : null;
-
-        // The spawn task is deliberately not awaited - the loop has to stay free
-        // to probe - so its failure has to be observed here or the exception is
-        // lost. One warning with the last meaningful stderr line replaces the
-        // per-line flood that used to bury it.
-        _ = session.Running.ContinueWith(
-            task =>
-            {
-                var last = stderrTail.Last;
-                var detail = string.IsNullOrEmpty(last) ? "" : $"; last stderr: {last}";
-                logger.LogWarning(
-                    "pnpm dev:frontend exited ({Status}); the reconcile loop will handle it{Detail}",
-                    task.Exception?.GetBaseException().Message ?? task.Status.ToString(),
-                    detail);
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
     }
 
     /// <summary>
@@ -501,62 +540,49 @@ internal static class FrontendDevSpawner
     /// thing that is unwell.
     /// </summary>
     /// <remarks>
-    /// Any answer counts, not just a success status: <c>/</c> is a 307 and a
-    /// route with a compile error answers 500, and both prove the server is
-    /// alive and serving. Restarting on those would kill a working server and
-    /// recompile the same error forever.
+    /// Any answer counts as alive, not just a success status: <c>/</c> is a 307
+    /// and a route with a compile error answers 500, and both prove the server
+    /// is alive and serving. The status code is returned rather than a bool so
+    /// the hard-restart rule (§3.8) can tell a persistent 5xx from silence
+    /// without changing what counts as "responding".
     /// </remarks>
-    private static async Task<bool> ProbeRespondsAsync(CancellationToken cancellationToken)
+    private static async Task<int?> ProbeStatusAsync(CancellationToken cancellationToken)
     {
         try
         {
             using var response = await HttpClient.GetAsync($"http://127.0.0.1:{FrontendPort}/", cancellationToken);
-            return true;
+            return (int)response.StatusCode;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // Probe failure is expected control flow (frontend down/starting); caller treats false as "not responding".
-            return false;
+            // Probe failure is expected control flow (frontend down/starting); caller treats null as "not responding".
+            return null;
         }
     }
 
     /// <summary>
-    /// Kills the process tree this backend spawned, starting from its root.
+    /// A second client for the warm-up request: the probe client refuses
+    /// redirects and times out in seconds, while compiling /dashboard can take
+    /// minutes on a cold cache.
     /// </summary>
-    /// <remarks>
-    /// This is the only kill that reliably releases port 4427. The listening
-    /// socket belongs to a node process several levels down
-    /// (<c>cmd -&gt; pnpm -&gt; cmd -&gt; pnpm -&gt; next dev -&gt; node</c>), so
-    /// killing the process that netstat names as the port owner takes down the
-    /// leaf and leaves every wrapper above it running - the port stays bound
-    /// and the respawn dies with EADDRINUSE. Killing the root we started
-    /// takes the whole chain with it.
-    /// <para>
-    /// The root PID comes from CliWrap itself rather than from netstat, because
-    /// netstat reports PID 0 for the listening socket on this machine, which
-    /// is why the old lookup found nothing to kill.
-    /// </para>
-    /// </remarks>
-    private static void KillOwnSpawn(FrontendSession session, ILogger logger)
-    {
-        if (session.RootProcessId is not { } rootPid || rootPid <= 0) return;
+    private static readonly HttpClient PrewarmClient = new() { Timeout = TimeSpan.FromMinutes(3) };
 
+    /// <summary>
+    /// Requests the entry route once so Next.js compiles it before a person
+    /// opens the dashboard. Fire-and-forget: the loop must stay free to probe,
+    /// and a failed warm-up only means the first visit compiles it instead.
+    /// </summary>
+    private static async Task PrewarmAsync(ILogger logger)
+    {
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById(rootPid);
-            logger.LogInformation(
-                "[healthcheck] killing the frontend tree we spawned: pid={Pid} ({Name})",
-                rootPid, process.ProcessName);
-            process.Kill(entireProcessTree: true);
-        }
-        catch (ArgumentException)
-        {
-            // The tree is already gone - nothing to kill.
-            logger.LogDebug("[healthcheck] the frontend tree we spawned (pid={Pid}) is already gone", rootPid);
+            logger.LogInformation("[prewarm] compiling the dashboard entry route in the background");
+            using var response = await PrewarmClient.GetAsync($"http://127.0.0.1:{FrontendPort}/dashboard");
+            logger.LogInformation("[prewarm] /dashboard answered {Status}", (int)response.StatusCode);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "[healthcheck] failed to kill the frontend tree we spawned (pid={Pid})", rootPid);
+            logger.LogWarning(ex, "[prewarm] /dashboard did not answer; the first visit will compile it");
         }
     }
 

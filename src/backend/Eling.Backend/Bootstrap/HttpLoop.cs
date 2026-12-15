@@ -122,7 +122,7 @@ public static class HttpLoop
                 if (isDevMode)
                 {
                     var feLogger = loggerFactory.CreateLogger("Eling.Backend.FrontendDev");
-                    TrySpawnPnpmFrontend(context, dashboardPort, feLogger, cancellationToken);
+                    TrySpawnPnpmFrontend(context, dashboardPort, feLogger, app.Services, cancellationToken);
                 }
 
                 // A shutdown OR a heartbeat loss during startup must not bind
@@ -513,7 +513,8 @@ public static class HttpLoop
         ProjectContext context,
         int backendPort,
         ILogger logger,
+        IServiceProvider services,
         CancellationToken cancellationToken = default
     )
-        => FrontendDevSpawner.TrySpawn(context, backendPort, logger, cancellationToken);
+        => FrontendDevSpawner.TrySpawn(context, backendPort, logger, services, cancellationToken);
 }

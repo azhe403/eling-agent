@@ -201,4 +201,52 @@ public sealed class FrontendReconcileTests
         // A surviving holder is the case the netstat lookup exists for.
         Assert.True(FrontendReconcile.IsPortOwnerKillNeeded(portStillListening: true));
     }
+
+    [Theory]
+    [InlineData("backend", true)]
+    [InlineData("BACKEND", true)]
+    [InlineData("shell-job", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("garbage", false)]
+    public void ResolveSpawner_Matrix(string? raw, bool expectBackend)
+    {
+        // The legacy path is opt-in: an unknown value must never select it by
+        // accident, because the flag doubles as the revert switch.
+        var spawner = FrontendReconcile.ResolveSpawner(raw);
+
+        Assert.Equal(expectBackend, spawner == FrontendSpawner.Backend);
+    }
+
+    [Theory]
+    [InlineData(0, true, false)]
+    [InlineData(2, true, false)]
+    [InlineData(3, false, false)]
+    [InlineData(3, true, true)]
+    [InlineData(5, true, true)]
+    public void ShouldHardRestart_NeedsBothTheStreakAndTheWedgeSignal(int streak, bool wedged, bool expected)
+    {
+        // A 500 alone can be a compile error, which a restart cannot fix; the
+        // Turbopack fatal in the job log is what proves the wedge.
+        var restart = FrontendReconcile.ShouldHardRestart(streak, wedged);
+
+        Assert.Equal(expected, restart);
+    }
+
+    [Theory]
+    [InlineData(true, true, false, 1, false)]
+    [InlineData(true, true, false, 2, true)]
+    [InlineData(true, true, true, 5, false)]
+    [InlineData(true, false, false, 5, false)]
+    [InlineData(false, false, false, 5, false)]
+    public void ShouldTakeOverUntrackedOwner_NeedsAnAnsweringPortNoLiveJobAndAStreak(
+        bool listening, bool responding, bool homeAlive, int rounds, bool expected)
+    {
+        // Without a live tracked job the registry cannot prove who owns 4427;
+        // two rounds keep a job handover from being mistaken for an orphan.
+        var takeOver = FrontendReconcile.ShouldTakeOverUntrackedOwner(
+            listening, responding, homeAlive, rounds);
+
+        Assert.Equal(expected, takeOver);
+    }
 }

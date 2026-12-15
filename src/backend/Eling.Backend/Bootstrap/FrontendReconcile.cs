@@ -107,6 +107,44 @@ internal static class FrontendReconcile
             || raw.Equals("yes", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
+    /// Reads the ELING_DASHBOARD_SPAWNER environment variable.
+    /// </summary>
+    public static FrontendSpawner ResolveSpawner(string? raw) =>
+        raw?.Trim().ToLowerInvariant() == "backend" ? FrontendSpawner.Backend : FrontendSpawner.ShellJob;
+
+    /// <summary>
+    /// Consecutive 5xx answers from the root probe before a wedged server is
+    /// hard-restarted. One 500 can be an ordinary compile error, which a
+    /// restart cannot fix; three in a row plus a Turbopack fatal in the job log
+    /// is the wedge the probe cannot see by status alone.
+    /// </summary>
+    internal const int HardRestartAfterServerErrors = 3;
+
+    /// <summary>
+    /// Whether the loop should force a clean restart: the server answered 5xx
+    /// for the whole streak AND its own log proves a Turbopack fatal. The log
+    /// signal is required so a compile error never turns into a restart loop.
+    /// </summary>
+    public static bool ShouldHardRestart(int consecutiveServerErrors, bool wedged) =>
+        wedged && consecutiveServerErrors >= HardRestartAfterServerErrors;
+
+    /// <summary>
+    /// Consecutive rounds a responding port may be owned by no live tracked job
+    /// before the loop takes it over. Two rounds keep a job handover (old owner
+    /// dying, replacement starting) from being mistaken for an orphan.
+    /// </summary>
+    internal const int UntrackedOwnerTakeoverAfterRounds = 2;
+
+    /// <summary>
+    /// Whether the loop should take over a port that answers but is not served
+    /// by the job it tracks: an orphan whose registry row reconciled to Lost
+    /// (wrapper pid died, node tree survived) or a server started by hand.
+    /// </summary>
+    public static bool ShouldTakeOverUntrackedOwner(
+        bool portListening, bool responding, bool homeAlive, int consecutiveRounds) =>
+        portListening && responding && !homeAlive && consecutiveRounds >= UntrackedOwnerTakeoverAfterRounds;
+
+    /// <summary>
     /// Whether a dev-server stderr line carries no information on its own.
     /// </summary>
     /// <remarks>
