@@ -13,10 +13,12 @@ type Props = {
   /** Null places the module at the root. */
   value: string | null
   onChange: (value: string | null) => void
+  /** What the null choice is called; "Root" for a module parent. */
+  rootLabel?: string
 }
 
-export function ParentSelect({ id, options, value, onChange }: Props) {
-  const label = options.find((o) => o.id === value)?.name ?? "Root"
+export function ParentSelect({ id, options, value, onChange, rootLabel = "Root" }: Props) {
+  const label = options.find((o) => o.id === value)?.name ?? rootLabel
 
   return (
     <Select value={value ?? ROOT} onValueChange={(next) => onChange(!next || next === ROOT ? null : next)}>
@@ -24,7 +26,7 @@ export function ParentSelect({ id, options, value, onChange }: Props) {
         <SelectValue>{() => label}</SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
-        <SelectItem value={ROOT} className="cursor-pointer">Root</SelectItem>
+        <SelectItem value={ROOT} className="cursor-pointer">{rootLabel}</SelectItem>
         {options.map((option) => (
           <SelectItem key={option.id} value={option.id} className="cursor-pointer">
             <span style={{ paddingLeft: option.depth * 12 }}>{option.name}</span>

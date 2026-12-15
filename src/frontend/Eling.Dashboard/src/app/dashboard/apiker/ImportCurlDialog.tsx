@@ -14,44 +14,53 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
+import { CurlCommandEditor } from "./CurlCommandEditor"
+import { ParentSelect } from "./ParentSelect"
+
+export type CurlTargetModule = {
+  id: string
+  name: string
+  /** 0-based nesting depth, for the indented picker. */
+  depth: number
+  /** The module is linked to at least one spec source. */
+  hasSpec: boolean
+}
+
 type Props = {
-  /** The module selected in the sidebar; null offers the Playground only. */
-  moduleId: string | null
-  moduleName: string | null
-  /** Whether that module is linked to at least one spec source. */
-  moduleHasSource: boolean
+  /** Every module the command may be saved into, with its spec link. */
+  modules: CurlTargetModule[]
+  /** The target chosen when the dialog opened; null starts on the Playground. */
+  initialModuleId: string | null
   /** The last failure, from the page's shared error line. */
   failure: string | null
   /** Resolves when the import was accepted; a rejection is shown through failure. */
-  onImport: (target: "playground" | "module", name: string, command: string) => Promise<void>
+  onImport: (targetModuleId: string | null, name: string, command: string) => Promise<void>
   onClose: () => void
 }
 
 /**
- * Imports a curl command either into the Playground or, when a module is
- * selected, into that module as a manual request. A manual request in a module
- * linked to a spec does not come from the document, so that target warns and
- * asks for confirmation first.
+ * Imports a curl command into the Playground or into a module as a manual
+ * request. A manual request in a module linked to a spec does not come from the
+ * document, so that target warns and asks for confirmation first.
  */
-export function ImportCurlDialog({ moduleId, moduleName, moduleHasSource, failure, onImport, onClose }: Props) {
+export function ImportCurlDialog({ modules, initialModuleId, failure, onImport, onClose }: Props) {
   const [name, setName] = useState("")
   const [command, setCommand] = useState("")
-  const [intoModule, setIntoModule] = useState(false)
+  const [target, setTarget] = useState<string | null>(initialModuleId)
   const [confirming, setConfirming] = useState(false)
   const [localFailure, setLocalFailure] = useState<string | null>(null)
 
-  const targetModule = intoModule && moduleId !== null
+  const targetModule = target === null ? null : (modules.find((m) => m.id === target) ?? null)
   // Only a manual request that lands in a spec-linked module can drift from the source.
-  const needsWarning = targetModule && moduleHasSource
+  const needsWarning = targetModule?.hasSpec === true
 
   const send = async () => {
     setConfirming(false)
-    await onImport(targetModule ? "module" : "playground", name.trim(), command.trim())
+    await onImport(targetModule?.id ?? null, name.trim(), command.trim())
   }
 
   const submit = () => {
@@ -75,9 +84,7 @@ export function ImportCurlDialog({ moduleId, moduleName, moduleHasSource, failur
           <DialogHeader>
             <DialogTitle>Import curl</DialogTitle>
             <DialogDescription>
-              {moduleId === null
-                ? "The command is saved as a Playground entry, not in a module."
-                : "Save the command to the Playground, or to the selected module as a manual request."}
+              Save the command to the Playground, or to a module as a manual request.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -89,23 +96,16 @@ export function ImportCurlDialog({ moduleId, moduleName, moduleHasSource, failur
               onChange={(e) => { setLocalFailure(null); setName(e.target.value) }}
               placeholder="lint"
             />
-            <Label htmlFor="apiker-curl-command" className="text-xs font-normal text-muted-foreground">curl command</Label>
-            <Input
-              id="apiker-curl-command"
-              value={command}
-              onChange={(e) => { setLocalFailure(null); setCommand(e.target.value) }}
-              placeholder="curl -X GET https://..."
+            <Label className="text-xs font-normal text-muted-foreground">curl command</Label>
+            <CurlCommandEditor value={command} onChange={(next) => { setLocalFailure(null); setCommand(next) }} />
+            <Label htmlFor="apiker-curl-target" className="text-xs font-normal text-muted-foreground">Save to</Label>
+            <ParentSelect
+              id="apiker-curl-target"
+              options={modules.map((module) => ({ id: module.id, name: module.name, depth: module.depth }))}
+              value={target}
+              onChange={(moduleId) => setTarget(moduleId)}
+              rootLabel="Playground"
             />
-            {moduleId !== null && (
-              <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
-                <Checkbox
-                  checked={intoModule}
-                  onCheckedChange={(checked) => setIntoModule(Boolean(checked))}
-                  aria-label={`Add to ${moduleName ?? "the module"} instead of the Playground`}
-                />
-                Add to {moduleName ?? "the module"} instead of the Playground
-              </label>
-            )}
             {needsWarning && (
               <p
                 role="alert"
@@ -113,9 +113,9 @@ export function ImportCurlDialog({ moduleId, moduleName, moduleHasSource, failur
               >
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  {moduleName} is linked to an OpenAPI source. A manual request is not part of that
-                  document: it is inconsistent with the source, and a reimport or chain resolve can
-                  overwrite or lose it.
+                  {targetModule.name} is linked to an OpenAPI source. A manual request is not part of
+                  that document: it is inconsistent with the source, and a reimport or chain resolve
+                  can overwrite or lose it.
                 </span>
               </p>
             )}
@@ -132,7 +132,7 @@ export function ImportCurlDialog({ moduleId, moduleName, moduleHasSource, failur
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Add a manual request to {moduleName}?</AlertDialogTitle>
+            <AlertDialogTitle>Add a manual request to {targetModule?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               The module is linked to an OpenAPI source and this request does not come from it.
               It can become inconsistent with the source and may be overwritten or lost on the

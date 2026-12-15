@@ -1,6 +1,6 @@
 "use client"
 
-import { FolderPlus, Settings2 } from "lucide-react"
+import { FolderPlus, Settings2, Terminal } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -15,12 +15,14 @@ type Props = {
   canCreateChild?: boolean
   /** Opens the New module dialog with this module as the parent. */
   onCreateChild: () => void
+  /** Opens the Import curl dialog targeting this module. */
+  onImportCurl: () => void
   /** Opens (or focuses) this module's settings tab. */
   onOpenSettings: () => void
 }
 
 /** The gear on a module row: a menu, not a direct jump to the settings tab. */
-export function ModuleRowActions({ moduleName, importFailed, className, canCreateChild = true, onCreateChild, onOpenSettings }: Props) {
+export function ModuleRowActions({ moduleName, importFailed, className, canCreateChild = true, onCreateChild, onImportCurl, onOpenSettings }: Props) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -40,6 +42,9 @@ export function ModuleRowActions({ moduleName, importFailed, className, canCreat
             <FolderPlus aria-hidden="true" /> New module
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem className="cursor-pointer" onClick={onImportCurl}>
+          <Terminal aria-hidden="true" /> Import curl
+        </DropdownMenuItem>
         <DropdownMenuItem className="cursor-pointer" onClick={onOpenSettings}>
           <Settings2 aria-hidden="true" /> Module settings
         </DropdownMenuItem>

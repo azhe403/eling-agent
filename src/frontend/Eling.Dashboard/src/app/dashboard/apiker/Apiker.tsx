@@ -121,6 +121,8 @@ export function Apiker() {
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
   const [curlDialogOpen, setCurlDialogOpen] = useState(false)
+  // The target the curl dialog starts on; null is the Playground.
+  const [curlInitialModule, setCurlInitialModule] = useState<string | null>(null)
   // Inputs, results and in-flight runs all belong to one tab, so nothing typed
   // or received for one endpoint can show up on, or be sent with, another.
   // What was typed is kept on the server per tab, so a reload or another
@@ -387,11 +389,12 @@ export function Apiker() {
     }
   }
 
-  // Curl goes either to the Playground or, when a module is selected, into it
-  // as a manual request; the dialog warns first when that module has a spec.
-  const importCurl = async (target: "playground" | "module", name: string, command: string) => {
+  // Curl goes either to the Playground or into a module as a manual request;
+  // the dialog warns first when that module has a spec. The module a dialog was
+  // opened from is only its starting target.
+  const importCurl = async (targetModuleId: string | null, name: string, command: string) => {
     try {
-      if (target === "module" && selected) await apikerApi.importCurlToModule(selected, name, command)
+      if (targetModuleId) await apikerApi.importCurlToModule(targetModuleId, name, command)
       else await apikerApi.importCurl(name, command)
       setError(null)
       setCurlDialogOpen(false)
@@ -755,7 +758,7 @@ export function Apiker() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer"
-                      onClick={() => { setError(null); setCurlDialogOpen(true) }}
+                      onClick={() => { setError(null); setCurlInitialModule(null); setCurlDialogOpen(true) }}
                     >
                       <Terminal aria-hidden="true" />
                       Import curl
@@ -822,6 +825,12 @@ export function Apiker() {
                           setError(null)
                           setNewModuleParent(node.id)
                           setModuleDialogOpen(true)
+                        }}
+                        onImportCurl={() => {
+                          setSelected(node.id)
+                          setError(null)
+                          setCurlInitialModule(node.id)
+                          setCurlDialogOpen(true)
                         }}
                         // A child would sit one level deeper than this row.
                         canCreateChild={canNestUnder(depth)}
@@ -990,12 +999,16 @@ export function Apiker() {
 
       {curlDialogOpen && (
         <ImportCurlDialog
-          moduleId={selected}
-          moduleName={selected ? (flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? selected) : null}
-          moduleHasSource={selected !== null && (specByModule[selected]?.length ?? 0) > 0}
+          modules={flatten(tree).map(({ node, depth }) => ({
+            id: node.id,
+            name: node.name,
+            depth,
+            hasSpec: (specByModule[node.id]?.length ?? 0) > 0,
+          }))}
+          initialModuleId={curlInitialModule}
           failure={error}
           onImport={importCurl}
-          onClose={() => { setCurlDialogOpen(false); setError(null) }}
+          onClose={() => { setCurlDialogOpen(false); setCurlInitialModule(null); setError(null) }}
         />
       )}
 
