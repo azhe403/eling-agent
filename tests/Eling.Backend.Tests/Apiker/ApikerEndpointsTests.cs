@@ -440,6 +440,45 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task SpecSourceUrl_EditsAUrlSource_AndValidates()
+    {
+        var module = await CreateModule("UrlEdit", null);
+        await ImportPingFromFile(module.Id);
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var specId = detail.GetProperty("specSources")[0].GetProperty("id").GetString()!;
+
+        // A file source has no URL to edit.
+        var fileEdit = await _client.PutAsJsonAsync($"/api/apiker/spec-sources/{specId}/url",
+            new ApikerSourceUrlRequest("https://new.example.com/openapi.json"), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, fileEdit.StatusCode);
+
+        var store = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+            .GetRequiredService<JsonApikerStore>(_app!.Services);
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources.Select(s => s with
+            {
+                Kind = "url",
+                Url = "https://old.example.com/openapi.json",
+            }).ToList(),
+        });
+
+        var response = await _client.PutAsJsonAsync($"/api/apiker/spec-sources/{specId}/url",
+            new ApikerSourceUrlRequest("https://new.example.com/openapi.json"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson);
+        Assert.Equal("https://new.example.com/openapi.json", updated!.Url);
+
+        var invalid = await _client.PutAsJsonAsync($"/api/apiker/spec-sources/{specId}/url",
+            new ApikerSourceUrlRequest("not a url"), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/spec-sources/nope/url",
+            new ApikerSourceUrlRequest("https://x.test/a"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",

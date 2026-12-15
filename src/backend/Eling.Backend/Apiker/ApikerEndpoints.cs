@@ -274,6 +274,24 @@ public static class ApikerEndpoints
             }
         });
 
+        // A source's URL can be corrected in place; the requests change only on
+        // the next resolve, so an edit never silently rewrites the workspace.
+        group.MapPut("/spec-sources/{id}/url", (string id, ApikerSourceUrlRequest req, JsonApikerStore store) =>
+        {
+            var url = (req.Url ?? "").Trim();
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                return Results.BadRequest("url must be absolute http or https");
+            var source = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            if (source is null) return Results.NotFound("spec source not found");
+            if (source.Kind != "url") return Results.BadRequest("only URL-sourced specs have a URL");
+            var updated = source with { Url = url, UpdatedAt = DateTimeOffset.UtcNow };
+            store.Update(current => current with
+            {
+                SpecSources = current.SpecSources.Select(s => s.Id == id ? updated : s).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
         group.MapDelete("/spec-sources/{id}", (string id, JsonApikerStore store) =>
             ApikerImportService.Delete(store, id)
                 ? Results.Ok(new { deleted = id })

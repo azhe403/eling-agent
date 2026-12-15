@@ -66,3 +66,7 @@ public sealed record ApikerCurlPreview(
 /// <summary>The priority order of a module's spec sources, highest first.</summary>
 public sealed record ApikerSourceOrderRequest(
     IReadOnlyList<string> Ids);
+
+/// <summary>The new URL of a URL-sourced spec.</summary>
+public sealed record ApikerSourceUrlRequest(
+    string Url);
