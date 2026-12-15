@@ -72,6 +72,7 @@ import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-
 import { ResponsePanel } from "./ResponsePanel"
 import { ApprovalsDialog } from "./ApprovalsDialog"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
+import { useAutoRetry } from "./use-auto-retry"
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
@@ -151,6 +152,8 @@ export function Apiker() {
   const [error, setError] = useState<string | null>(null)
   /** The last full load failed; the live stream reconnecting retries it. */
   const loadFailed = useRef(false)
+  /** Consecutive failed loads, the step of the retry backoff. */
+  const [loadFailures, setLoadFailures] = useState(0)
   const [openTabs, setOpenTabs] = useState<OpenTab[]>(
     () => parseStoredTabs(loadPageParam("apiker", "tabs")))
   const [activeTabId, setActiveTabId] = usePersistedState<string>(
@@ -302,12 +305,17 @@ export function Apiker() {
         setSelected((current) => (current !== null && ids.includes(current) ? current : null))
       }
       loadFailed.current = false
+      setLoadFailures(0)
       setLoaded(true)
     } catch (e) {
       loadFailed.current = true
+      setLoadFailures((count) => count + 1)
       setError(e instanceof Error ? e.message : "Failed to load Apiker")
     }
   }, [moduleOrder])
+
+  // A failed load retries on a doubling delay; a success clears the ladder.
+  const recovery = useAutoRetry(loadFailures, () => void load())
 
   useEffect(() => {
     const id = setTimeout(() => void load(), 0)
@@ -353,7 +361,10 @@ export function Apiker() {
       // The backend restarts often in a shared checkout. The stream reconnects
       // by itself; a page whose first load failed retries when it does.
       source.onopen = () => {
-        if (loadFailed.current) void load()
+        if (!loadFailed.current) return
+        // The stream is back: retry now instead of waiting out the backoff.
+        setLoadFailures(0)
+        void load()
       }
       source.onmessage = (event) => {
         if (event.data === "approvals") void loadApprovals()
@@ -880,6 +891,16 @@ export function Apiker() {
           )}
           {error && !moduleDialogOpen && !curlDialogOpen && (
             <p className="text-sm text-destructive">{error}</p>
+          )}
+          {loadFailures > 0 && !moduleDialogOpen && !curlDialogOpen && (
+            <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+              <span className="text-muted-foreground">
+                Retrying automatically (attempt {recovery.attempt})…
+              </span>
+              <Button size="sm" variant="outline" className="cursor-pointer" onClick={recovery.retryNow}>
+                Retry now
+              </Button>
+            </div>
           )}
 
           {!activeTab && (
