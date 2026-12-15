@@ -39,6 +39,14 @@ namespace Eling.Backend.Mcp.Tools;
 /// propagates.
 /// </para>
 /// <para>
+/// When <paramref name="total_timeout_seconds"/> is omitted, the wait limit is
+/// derived from the active lease itself: the longest remaining TTL among the
+/// foreign commit leases, plus one poll interval so the post-expiry sweep is
+/// observed. The limit is fixed at the first poll that sees a foreign lease,
+/// so a holder that keeps heartbeating past it ends the wait with a red
+/// verdict and its holder info rather than blocking forever.
+/// </para>
+/// <para>
 /// Green means the store reported no foreign live lease at poll time. The
 /// store's read path treats I/O and lock failures as "no leases", so under a
 /// broken store a green may result from a failed read rather than a genuinely
@@ -75,7 +83,7 @@ public sealed class CommitWaitTool
     [McpServerTool(Name = "commit_wait"), Description("Wait server-side until no other session holds a live commit lease on this checkout and branch, then return green. Returns { verdict: 'green' | 'red', waited_seconds, holder?: {...} }. Green ends the wait without taking the lease - call commit_lease next. Red means the timeout elapsed while another session still holds the slot: stop and report the holder. branch is optional and is discovered via git when omitted.")]
     public async Task<string> WaitAsync(
         [Description("The caller's stable identifier. Any non-blank string of at least 24 characters you choose - a slug, a UUID, or your host's session id; pass the same value on every call. If your identifier carries a date, put the date FIRST (e.g. 2026-11-15-...), never last, so plain lexical sorting matches chronological order. The format is not validated.")] string caller_id,
-        [Description("Give up after this many seconds and return red. Default 180.")] double total_timeout_seconds = 180,
+        [Description("Give up after this many seconds and return red. Optional; when omitted the limit is the active lease's remaining TTL plus one poll interval, so the wait lasts as long as the slot can plausibly stay held.")] double? total_timeout_seconds = null,
         [Description("First poll interval in seconds; doubles each poll, capped at 20 (values above 20 are clamped to 20). Default 5.")] double initial_interval_seconds = 5,
         [Description("Current branch of the checkout. Optional; discovered via git when omitted. Pass it to skip discovery (e.g. when git is unavailable).")] string? branch = null,
         CancellationToken cancellationToken = default)
@@ -85,7 +93,8 @@ public sealed class CommitWaitTool
             return CommitLeaseToolHelpers.Serialize(new CommitWaitError(CommitLeaseToolHelpers.CallerIdTooShortMessage(caller_id)));
         }
 
-        if (!double.IsFinite(total_timeout_seconds) || total_timeout_seconds <= 0)
+        if (total_timeout_seconds is { } explicitTimeout
+            && (!double.IsFinite(explicitTimeout) || explicitTimeout <= 0))
         {
             return CommitLeaseToolHelpers.Serialize(new CommitWaitError("total_timeout_seconds must be a finite number greater than 0."));
         }
@@ -108,7 +117,11 @@ public sealed class CommitWaitTool
             // reported waited_seconds are about real elapsed time, while the
             // TimeProvider keeps freshness semantics of lease ages deterministic.
             var started = Stopwatch.GetTimestamp();
-            var timeout = TimeSpan.FromSeconds(total_timeout_seconds);
+            // Null until a foreign lease is seen: with no explicit limit the
+            // wait window is derived from the lease's own remaining TTL.
+            TimeSpan? timeout = total_timeout_seconds is { } explicitSeconds
+                ? TimeSpan.FromSeconds(explicitSeconds)
+                : null;
             var delay = TimeSpan.FromSeconds(initial_interval_seconds);
             if (delay > MaxPollInterval) delay = MaxPollInterval;
 
@@ -136,7 +149,21 @@ public sealed class CommitWaitTool
                     });
                 }
 
-                if (elapsed >= timeout)
+                // Derived limit, fixed at the first poll that sees a foreign
+                // lease: the longest remaining TTL plus one poll interval, so
+                // the wait covers the moment the lease can expire and be
+                // swept, and no longer. A holder that heartbeats past it ends
+                // the wait red with holder info instead of blocking forever.
+                if (timeout is null)
+                {
+                    var now = _timeProvider.GetUtcNow();
+                    var longestRemaining = foreignCommitLeases
+                        .Select(lease => RemainingLifetime(lease, now))
+                        .Max();
+                    timeout = longestRemaining + delay;
+                }
+
+                if (elapsed >= timeout.Value)
                 {
                     return CommitLeaseToolHelpers.Serialize(new CommitWaitResult
                     {
@@ -146,7 +173,7 @@ public sealed class CommitWaitTool
                     });
                 }
 
-                var remaining = timeout - elapsed;
+                var remaining = timeout.Value - elapsed;
                 var sleep = delay < remaining ? delay : remaining;
                 await Task.Delay(sleep, cancellationToken);
                 delay = delay + delay > MaxPollInterval ? MaxPollInterval : delay + delay;
@@ -169,6 +196,13 @@ public sealed class CommitWaitTool
 
     private static double WaitedSeconds(TimeSpan elapsed)
         => Math.Round(elapsed.TotalSeconds, 3);
+
+    /// <summary>How long the lease can stay live without another heartbeat; never negative.</summary>
+    private static TimeSpan RemainingLifetime(CommitLeaseRecord lease, DateTimeOffset now)
+    {
+        var remaining = TimeSpan.FromSeconds(lease.TtlSeconds) - (now - lease.LastHeartbeat);
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
 
     private static HolderInfo HolderInfoOf(CommitLeaseRecord holder, DateTimeOffset now)
         => new()

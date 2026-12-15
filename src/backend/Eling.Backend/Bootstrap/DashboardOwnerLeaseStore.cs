@@ -112,6 +112,21 @@ public sealed class DashboardOwnerLeaseStore
         }));
 
     /// <summary>
+    /// Every live lease in the file. The workspaces page shows all dashboard
+    /// ports a workspace holds (eling and eling dev side by side), so a reader
+    /// needs ownership across processes, not for one port. Sweeps stale records
+    /// under the gate exactly like <see cref="ReadAsync"/>.
+    /// </summary>
+    public Task<IReadOnlyList<DashboardOwnerLease>> ReadAllAsync(CancellationToken ct = default)
+        => Task.FromResult(WithGate<IReadOnlyList<DashboardOwnerLease>>(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var data = LoadCore();
+            if (SweepStaleLocked(data, _timeProvider.GetUtcNow())) SaveCore(data);
+            return data.Leases.ToList();
+        }));
+
+    /// <summary>
     /// Extends the heartbeat only for the exact holder: lease id, PID and start
     /// ticks must all match, and the lease must not have passed its hard grace.
     /// </summary>

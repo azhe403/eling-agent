@@ -131,6 +131,40 @@ public sealed class CommitWaitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task NoExplicitTimeout_WaitsOutTheHolderRemainingTtl()
+    {
+        using var store = NewStore();
+        var cwd = Checkout("a");
+        // The manual clock is frozen, so this lease never goes stale during the
+        // wait: the wait limit has to come from its 2s TTL, not a fixed default.
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", intent: "about to expire", ttlSeconds: 2);
+        var tool = NewTool(store, cwd);
+
+        var result = await tool.WaitAsync("ses_test_1_000000000000000000000", initial_interval_seconds: 0.05, branch: "main");
+
+        using var doc = JsonDocument.Parse(result);
+        Assert.Equal("red", doc.RootElement.GetProperty("verdict").GetString());
+        var waited = doc.RootElement.GetProperty("waited_seconds").GetDouble();
+        Assert.InRange(waited, 1.5, 10.0);
+        Assert.Equal("about to expire", doc.RootElement.GetProperty("holder").GetProperty("intent").GetString());
+    }
+
+    [Fact]
+    public async Task ExplicitTimeout_StillCapsTheWait_DespiteALongHolderTtl()
+    {
+        using var store = NewStore();
+        var cwd = Checkout("a");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", ttlSeconds: 1800);
+        var tool = NewTool(store, cwd);
+
+        var result = await tool.WaitAsync("ses_test_1_000000000000000000000", total_timeout_seconds: 0.3, initial_interval_seconds: 0.05, branch: "main");
+
+        using var doc = JsonDocument.Parse(result);
+        Assert.Equal("red", doc.RootElement.GetProperty("verdict").GetString());
+        Assert.InRange(doc.RootElement.GetProperty("waited_seconds").GetDouble(), 0.25, 5.0);
+    }
+
+    [Fact]
     public async Task OwnLease_DoesNotBlock()
     {
         using var store = NewStore();
