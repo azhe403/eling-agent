@@ -42,15 +42,21 @@ export type ApikerEnvironment = {
   updatedAt: string
 }
 
+export type ApikerEnvironmentMatch = {
+  name: string
+  /** Case-insensitive contains instead of an exact name. */
+  contains?: boolean
+}
+
 export type ApikerHeader = {
   name: string
   value: string
   /** A disabled header is kept but not sent. */
   enabled?: boolean
-  /** Apply only in these environments (by name); empty means everywhere. */
-  onlyInEnvironments?: string[] | null
+  /** Apply only in these environments; empty means everywhere. Exact unless an entry says contains. */
+  onlyInEnvironments?: ApikerEnvironmentMatch[] | null
   /** Never apply in these environments; wins over onlyInEnvironments. */
-  exceptInEnvironments?: string[] | null
+  exceptInEnvironments?: ApikerEnvironmentMatch[] | null
 }
 
 export type ApikerHeaderResolution = {
@@ -237,6 +243,13 @@ export const apikerApi = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folder }),
+    }),
+  /** Saves a parsed curl into a module as a manual request. */
+  importCurlToModule: (moduleId: string, name: string, command: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/requests/curl`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, command }),
     }),
   importCurl: (name: string, command: string) =>
     apiFetch<ApikerScratchEntry>("/api/apiker/scratchpad", {

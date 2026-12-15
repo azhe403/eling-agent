@@ -51,6 +51,7 @@ import {
   type ApikerSpecSource,
 } from "./apiker-client"
 import { EndpointTabList } from "./EndpointTabList"
+import { ImportCurlDialog } from "./ImportCurlDialog"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ModuleRowActions } from "./ModuleRowActions"
@@ -118,8 +119,6 @@ export function Apiker() {
   const knownApprovals = useRef<ReadonlySet<string>>(new Set())
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
-  const [curlName, setCurlName] = useState("")
-  const [curlCommand, setCurlCommand] = useState("")
   const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
   const [curlDialogOpen, setCurlDialogOpen] = useState(false)
   // Inputs, results and in-flight runs all belong to one tab, so nothing typed
@@ -388,15 +387,12 @@ export function Apiker() {
     }
   }
 
-  const importCurl = async () => {
-    if (!curlName.trim() || !curlCommand.trim()) {
-      setError("Enter a name and a curl command")
-      return
-    }
+  // Curl goes either to the Playground or, when a module is selected, into it
+  // as a manual request; the dialog warns first when that module has a spec.
+  const importCurl = async (target: "playground" | "module", name: string, command: string) => {
     try {
-      await apikerApi.importCurl(curlName.trim(), curlCommand.trim())
-      setCurlName("")
-      setCurlCommand("")
+      if (target === "module" && selected) await apikerApi.importCurlToModule(selected, name, command)
+      else await apikerApi.importCurl(name, command)
       setError(null)
       setCurlDialogOpen(false)
       await load()
@@ -992,37 +988,16 @@ export function Apiker() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={curlDialogOpen} onOpenChange={setCurlDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Import curl</DialogTitle>
-            <DialogDescription>
-              The command is saved as a Playground entry, not in a module.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-2">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Label htmlFor="apiker-curl-name" className="text-xs font-normal text-muted-foreground">Scratch name</Label>
-            <Input
-              id="apiker-curl-name"
-              value={curlName}
-              onChange={(e) => setCurlName(e.target.value)}
-              placeholder="lint"
-            />
-            <Label htmlFor="apiker-curl-command" className="text-xs font-normal text-muted-foreground">curl command</Label>
-            <Input
-              id="apiker-curl-command"
-              value={curlCommand}
-              onChange={(e) => setCurlCommand(e.target.value)}
-              placeholder="curl -X GET https://..."
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCurlDialogOpen(false)} className="cursor-pointer">Cancel</Button>
-            <Button onClick={() => void importCurl()} className="cursor-pointer">Import curl</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {curlDialogOpen && (
+        <ImportCurlDialog
+          moduleId={selected}
+          moduleName={selected ? (flatten(tree).find(({ node }) => node.id === selected)?.node.name ?? selected) : null}
+          moduleHasSource={selected !== null && (specByModule[selected]?.length ?? 0) > 0}
+          failure={error}
+          onImport={importCurl}
+          onClose={() => { setCurlDialogOpen(false); setError(null) }}
+        />
+      )}
 
       {approvalsOpen && (
         <ApprovalsDialog

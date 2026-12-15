@@ -97,6 +97,14 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                 onClick={() => onOpen(request)}
               >
                 <span className="truncate">{request.name}</span>
+                {request.source !== "openapi" && (
+                  <span
+                    className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                    title="Not from the spec document"
+                  >
+                    manual
+                  </span>
+                )}
                 {runningIds.has(request.id) && (
                   <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
                 )}
