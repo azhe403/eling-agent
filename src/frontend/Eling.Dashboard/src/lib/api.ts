@@ -48,13 +48,51 @@ const isEnvelope = (body: unknown): body is { code: string; message: string; dat
   "data" in body
 
 /**
+ * Statuses a backend that is still coming back can answer; safe to retry.
+ * 500 is included because a failed Next dev proxy answers exactly that while
+ * the backend restarts - only GET/HEAD are retried, so a real 500 still shows.
+ */
+const RETRYABLE_STATUSES = new Set([500, 502, 503, 504])
+
+/** Wait before attempt n+1: short enough to ride out a backend restart. */
+const RETRY_DELAYS_MS = [250, 500, 1000]
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/**
+ * fetch with a short retry ladder for the one failure worth retrying: the
+ * backend or its proxy being briefly unreachable (a restart, a reconnect).
+ * Only GET/HEAD are retried - a mutation may already have reached the server,
+ * so repeating it could double its effect. A definitive answer, including 4xx
+ * and 500, is returned at once.
+ */
+async function fetchWithRetry(path: string, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? "GET").toUpperCase()
+  const retryable = method === "GET" || method === "HEAD"
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(path, init)
+      if (!retryable || !RETRYABLE_STATUSES.has(res.status) || attempt >= RETRY_DELAYS_MS.length) {
+        return res
+      }
+      // Consume the body so the connection is released before the retry.
+      await res.text()
+    } catch (error) {
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length || init?.signal?.aborted) throw error
+    }
+    await sleep(RETRY_DELAYS_MS[attempt])
+  }
+}
+
+/**
  * Reads one API response. Throws ApiError on any non-2xx (message from the
  * envelope's root message, code from its root code or generic by status);
  * on a 2xx whose body is not the envelope, throws ApiError with code
  * "invalid_response". On 204 or an empty 2xx body, resolves `undefined`.
  */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
+  const res = await fetchWithRetry(path, init)
   const text = await res.text()
   let body: unknown = null
   if (text.length > 0) {
