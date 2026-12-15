@@ -59,23 +59,23 @@ public class ApikerResolverTests
             Headers =
             [
                 new ApikerHeader("X-Always", "1"),
-                new ApikerHeader("X-Only-Staging", "2", true, ["Staging"]),
-                new ApikerHeader("X-Except-Staging", "3", true, null, ["Staging"]),
+                new ApikerHeader("X-Only-Staging", "2", true, [new ApikerEnvironmentMatch("Staging")]),
+                new ApikerHeader("X-Except-Staging", "3", true, null, [new ApikerEnvironmentMatch("Staging")]),
             ],
         };
         var staging = Env("e1", "m1", "Staging", "https://api.example.com", true) with
         {
-            Headers = [new ApikerHeader("X-Env-Prod-Only", "4", true, ["Prod"])],
+            Headers = [new ApikerHeader("X-Env-Prod-Only", "4", true, [new ApikerEnvironmentMatch("Prod")])],
         };
         var dev = Env("e2", "m1", "Dev", "https://api.example.com") with
         {
-            Headers = [new ApikerHeader("X-Env-Dev-Only", "5", true, ["Dev"])],
+            Headers = [new ApikerHeader("X-Env-Dev-Only", "5", true, [new ApikerEnvironmentMatch("Dev")])],
         };
         var snapshot = Snapshot([module], [staging, dev]);
         var request = Request("/x") with
         {
             Steps = [new ApikerHttpStep("http", "GET", "/x",
-                [new ApikerHeader("X-Step-Dev-Only", "5", true, ["Dev"])], null)],
+                [new ApikerHeader("X-Step-Dev-Only", "5", true, [new ApikerEnvironmentMatch("Dev")])], null)],
         };
 
         var inStaging = ApikerRequestResolver.Resolve(snapshot, request, "Staging", null, null, null)
@@ -103,7 +103,7 @@ public class ApikerResolverTests
     {
         var module = Module("m1") with
         {
-            Headers = [new ApikerHeader("X-Only-Prod", "1", true, ["Prod"])],
+            Headers = [new ApikerHeader("X-Only-Prod", "1", true, [new ApikerEnvironmentMatch("Prod")])],
         };
         var snapshot = Snapshot([module], []);
 

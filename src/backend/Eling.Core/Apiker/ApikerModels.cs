@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Eling.Core.Apiker;
 
 /// <summary>A module in the Apiker tree. A null ParentId means a root.</summary>
@@ -16,10 +18,12 @@ public sealed record ApikerHeader(
     string Name,
     string Value,
     bool Enabled = true,
-    /// <summary>Apply only when the active environment has one of these names; empty means every environment.</summary>
-    IReadOnlyList<string>? OnlyInEnvironments = null,
-    /// <summary>Never apply when the active environment has one of these names; wins over <see cref="OnlyInEnvironments"/>.</summary>
-    IReadOnlyList<string>? ExceptInEnvironments = null);
+    /// <summary>Apply only when the active environment matches one of these; empty means every environment. Each entry is exact unless it asks for contains.</summary>
+    [property: JsonConverter(typeof(EnvironmentMatchListJsonConverter))]
+    IReadOnlyList<ApikerEnvironmentMatch>? OnlyInEnvironments = null,
+    /// <summary>Never apply when the active environment matches one of these; wins over <see cref="OnlyInEnvironments"/>.</summary>
+    [property: JsonConverter(typeof(EnvironmentMatchListJsonConverter))]
+    IReadOnlyList<ApikerEnvironmentMatch>? ExceptInEnvironments = null);
 
 /// <summary>
 /// One step of a request. Version one accepts exactly one step, of kind "http".

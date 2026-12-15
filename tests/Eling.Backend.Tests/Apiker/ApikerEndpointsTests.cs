@@ -486,10 +486,10 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         (await _client!.PutAsJsonAsync($"/api/apiker/modules/{module.Id}/environments",
             new ApikerEnvironmentsRequest([
                 new ApikerEnvironment("env-1", module.Id, "Staging", "https://api.example.com",
-                    [new ApikerHeader("X-Env-Only-Dev", "4", true, ["Dev"])], true, now, now),
+                    [new ApikerHeader("X-Env-Only-Dev", "4", true, [new ApikerEnvironmentMatch("Dev")])], true, now, now),
             ]), WebJson)).EnsureSuccessStatusCode();
         await UpdateModule(module.Id, new ApikerModuleRequest(module.Name, null, null,
-            [new ApikerHeader("X-Always", "1"), new ApikerHeader("X-Only-Staging", "2", true, ["Staging"])]));
+            [new ApikerHeader("X-Always", "1"), new ApikerHeader("X-Only-Staging", "2", true, [new ApikerEnvironmentMatch("Staging")])]));
 
         var staging = await _client.GetFromJsonAsync<JsonElement>(
             $"/api/apiker/modules/{module.Id}/headers?env=Staging", WebJson);
