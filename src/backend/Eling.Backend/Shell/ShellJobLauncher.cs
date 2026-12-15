@@ -32,29 +32,37 @@ public sealed class ShellJobLauncher
         string command,
         string directory,
         IReadOnlyDictionary<string, string>? environment = null,
-        string? tag = null)
+        string? tag = null,
+        string? restartOf = null,
+        bool appendLog = false)
     {
         var variables = environment ?? new Dictionary<string, string>();
-        var id = Guid.NewGuid().ToString("N");
-        var record = new ShellJobRecord
-        {
-            Id = id,
-            Command = command,
-            WorkingDirectory = directory,
-            Status = ShellJobStatus.Running,
-            StartedAt = DateTimeOffset.UtcNow,
-            LogPath = Path.Combine(_shellStore.JobDirectory, $"{id}.log"),
-            ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit"),
-            Tag = tag
-        };
+        var id = restartOf ?? Guid.NewGuid().ToString("N");
+        var record = restartOf is null
+            ? new ShellJobRecord
+            {
+                Id = id,
+                Command = command,
+                WorkingDirectory = directory,
+                Status = ShellJobStatus.Running,
+                StartedAt = DateTimeOffset.UtcNow,
+                LogPath = Path.Combine(_shellStore.JobDirectory, $"{id}.log"),
+                ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit"),
+                Tag = tag
+            }
+            : _shellStore.Get(restartOf) ?? throw new KeyNotFoundException($"Unknown job {restartOf}.");
 
         // Record before launch: a crash in the gap still leaves a traceable row
-        // that reconciliation can resolve to Lost.
-        _shellStore.Add(record);
+        // that reconciliation can resolve to Lost. A supervisor restart reuses
+        // the existing row, so one service keeps one record.
+        if (restartOf is null)
+        {
+            _shellStore.Add(record);
+        }
 
         try
         {
-            var invocation = WriteScript(id, command, record.LogPath, record.ExitCodePath);
+            var invocation = WriteScript(id, command, record.LogPath, record.ExitCodePath, appendLog);
             var pidSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             var cli = Cli.Wrap(invocation.Shell)
@@ -95,7 +103,15 @@ public sealed class ShellJobLauncher
             var launched = _shellStore.Update(id, current => current with
             {
                 Pid = pid,
-                ProcessStartTicks = startTicks
+                ProcessStartTicks = startTicks,
+                // A supervisor restart reuses the row: the previous outcome
+                // must not leak into the new run, or the next tick would read
+                // it as stopped and start a second process.
+                Status = ShellJobStatus.Running,
+                StartedAt = restartOf is null ? current.StartedAt : DateTimeOffset.UtcNow,
+                FinishedAt = null,
+                ExitCode = null,
+                StopReason = null,
             });
 
             // Keeping the task alive prevents a finalizer from disposing the
@@ -140,24 +156,25 @@ public sealed class ShellJobLauncher
     /// escaping, and the shell itself opens the log so the dashboard can tail
     /// it while the job is running. No pipe is owned by the backend.
     /// </summary>
-    private ShellCommandInvocation WriteScript(string id, string command, string logPath, string exitPath)
+    private ShellCommandInvocation WriteScript(string id, string command, string logPath, string exitPath, bool append = false)
     {
         var scriptPath = Path.Combine(
             _shellStore.JobDirectory,
             OperatingSystem.IsWindows() ? $"{id}.cmd" : $"{id}.sh");
 
+        var redirect = append ? ">>" : ">";
         string arguments;
         if (OperatingSystem.IsWindows())
         {
             File.WriteAllText(scriptPath,
-                $"({command}) >\"{logPath}\" 2>&1{Environment.NewLine}" +
+                $"({command}) {redirect}\"{logPath}\" 2>&1{Environment.NewLine}" +
                 $"(echo %ERRORLEVEL%)>\"{exitPath}\"{Environment.NewLine}");
             arguments = $"/c \"\"{scriptPath}\"\"";
             return new ShellCommandInvocation(ShellExecutable, arguments);
         }
 
         File.WriteAllText(scriptPath,
-            $"{{ {command}; }} >\"{logPath}\" 2>&1{Environment.NewLine}" +
+            $"{{ {command}; }} {redirect}\"{logPath}\" 2>&1{Environment.NewLine}" +
             $"printf '%s' \"$?\" > \"{exitPath}\"{Environment.NewLine}");
         arguments = $"\"{scriptPath}\"";
         return File.Exists("/usr/bin/setsid")

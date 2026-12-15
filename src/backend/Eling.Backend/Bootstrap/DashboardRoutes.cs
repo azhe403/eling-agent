@@ -6,6 +6,7 @@ using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
 using Eling.Backend.Notifications;
 using Eling.Backend.Services;
+using Eling.Backend.Shell;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,6 +70,9 @@ public static class DashboardRoutes
         app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
         app.Services.GetService<NotificationFileWatcher>()?.Start();
         app.Services.GetService<DocsDirWatcher>()?.Start();
+        // Restart policies: starts and restores policy jobs, adopts the ones
+        // still running, and restarts them after an exit.
+        app.Services.GetService<ShellJobSupervisor>()?.Start();
 
         app.MapGet("/health", () => Results.Ok(HealthPayload()));
         // The same probe under /api, because that is the only prefix the

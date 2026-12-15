@@ -11,6 +11,7 @@ using Eling.Backend.Identity;
 using Eling.Backend.Mcp;
 using Eling.Backend.Notifications;
 using Eling.Backend.Services;
+using Eling.Backend.Shell;
 using Eling.Backend.Updates;
 using Eling.Core;
 using Eling.Core.Approval;
@@ -303,6 +304,14 @@ public static class DashboardServices
             services.AddSingleton(sp => new CommitLeaseFileWatcher(
                 sp.GetRequiredService<MemoryChangeBroadcaster>(),
                 logger: sp.GetService<ILogger<CommitLeaseFileWatcher>>()));
+
+            // One supervisor per machine enforces the restart policies; it is
+            // started by DashboardRoutes in owner mode only.
+            services.AddSingleton(sp => new ShellJobSupervisor(
+                sp.GetRequiredService<ShellJobStore>(),
+                sp.GetRequiredService<ShellJobLauncher>(),
+                sp.GetRequiredService<ShellGuard>(),
+                sp.GetService<ILogger<ShellJobSupervisor>>()));
 
             // Mirrors what AppServices.Create and the MCP host do when the
             // dashboard port is known: anything in this process that injects

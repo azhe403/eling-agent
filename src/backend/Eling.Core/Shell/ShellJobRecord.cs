@@ -22,4 +22,7 @@ public sealed record ShellJobRecord
 
     /// <summary>A free label from the caller, shown in the job list. Never a secret.</summary>
     public string? Tag { get; init; }
+
+    /// <summary>Whether the supervisor starts and restarts this job on its own.</summary>
+    public ShellJobRestartPolicy RestartPolicy { get; init; }
 }
