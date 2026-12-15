@@ -53,7 +53,7 @@ export function EndpointTabList({ tabs, activeId, runningIds, onClose }: Props) 
       ref={list}
       variant="line"
       aria-label="Open endpoints"
-      className="w-full justify-start gap-0 overflow-x-auto overflow-y-hidden border-b p-0 [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-10"
+      className="sticky top-0 z-30 w-full justify-start gap-0 overflow-x-auto overflow-y-hidden border-b bg-background p-0 [scrollbar-width:none] group-data-[orientation=horizontal]/tabs:h-10"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId

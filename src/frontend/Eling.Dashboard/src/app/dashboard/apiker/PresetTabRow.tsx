@@ -58,7 +58,7 @@ export function PresetTabRow({ subTabs, activeId, runningIds, requestRunning, on
         ref={list}
         variant="line"
         aria-label="Preset tabs"
-        className="h-8 w-full justify-start gap-0 overflow-x-auto overflow-y-hidden rounded-none border-b bg-muted/40 p-0 [scrollbar-width:none]"
+        className="sticky top-10 z-20 h-8 w-full justify-start gap-0 overflow-x-auto overflow-y-hidden rounded-none border-b bg-muted p-0 [scrollbar-width:none]"
       >
         <div
           data-current={activeId === null}
