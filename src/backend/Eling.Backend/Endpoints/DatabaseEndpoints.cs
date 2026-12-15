@@ -1,6 +1,7 @@
 using Eling.Backend.Bootstrap;
 using Eling.Backend.Database;
 using Eling.Backend.Dtos;
+using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
 using Eling.Core.Database.Adapters;
@@ -8,6 +9,7 @@ using Eling.Core.Database.Browse;
 using Eling.Core.Database.SqlCompletion;
 using StackExchange.Redis;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using System.Globalization;
 
 namespace Eling.Backend.Endpoints;
@@ -171,6 +173,18 @@ public static class DatabaseEndpoints
                 // The pooled ES client still points at the old credentials
                 // too, so it goes with the edited row as well.
                 esClientCache.Invalidate(id);
+                // A standing auto-allow was scoped to the connection a person
+                // approved. A changed target, environment or operation
+                // permission must not inherit it, and waiting requests for the
+                // old shape expire with it (db-write design, auto-allow).
+                if (!string.Equals(existing.ConnectionString, connStr, StringComparison.Ordinal)
+                    || existing.Environment != env
+                    || existing.AllowAgentInsert != allowAgentInsert
+                    || existing.AllowAgentUpdate != allowAgentUpdate
+                    || existing.AllowAgentDelete != allowAgentDelete)
+                {
+                    ClearApprovals(httpContext, id);
+                }
                 return Results.Ok(ToView(updated));
             }
             catch (ArgumentException ex)
@@ -191,6 +205,9 @@ public static class DatabaseEndpoints
             redisPool.Invalidate(id);
             // Same for the pooled ES client.
             esClientCache.Invalidate(id);
+            // And any auto-allow or waiting request the deleted connection
+            // left in the shared approval queue.
+            ClearApprovals(httpContext, id);
             return Results.NoContent();
         });
 
@@ -825,7 +842,7 @@ public static class DatabaseEndpoints
                     Query = req.Sql,
                     Verb = classification.MutationVerb
                 }, ct);
-                return Results.BadRequest(classification.Reason);
+                return Results.BadRequest(QueryRefusal(classification));
             }
 
             var maxRows = req.MaxRows;
@@ -1164,6 +1181,60 @@ public static class DatabaseEndpoints
             logger.LogWarning(ex, "Elasticsearch test failed for {Id}", connection.Id);
             return new DatabaseTestResponse(false, "connection failed", 0);
         }
+    }
+
+    /// <summary>
+    /// Drops a connection's standing auto-allow and expires its waiting
+    /// requests after the connection was deleted, or its target, environment
+    /// or operation permissions changed: a grant covers the connection a
+    /// person approved, not whatever the row becomes afterwards.
+    ///
+    /// <para>
+    /// Best-effort: the approval store is optional in minimal hosts, and the
+    /// registry write already succeeded, so a queue failure is logged instead
+    /// of turning a saved edit into an error. A leftover grant is bounded by
+    /// its expiry, and the write pipeline re-checks the connection anyway.
+    /// </para>
+    /// </summary>
+    private static void ClearApprovals(HttpContext context, string connectionId)
+    {
+        var approvals = context.RequestServices.GetService<IToolApprovalStore>();
+        if (approvals is null) return;
+
+        try
+        {
+            approvals.RevokeGrant(connectionId);
+            foreach (var request in approvals.Pending())
+            {
+                if (string.Equals(request.ConnectionId, connectionId, StringComparison.Ordinal))
+                {
+                    approvals.Expire(request.Id);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            context.RequestServices.GetService<ILoggerFactory>()
+                ?.CreateLogger("Database")
+                .LogWarning(ex, "Could not clear approvals for changed connection {Id}", connectionId);
+        }
+    }
+
+    /// <summary>
+    /// Why the read-only /query route refused a statement. A recognized
+    /// mutation classifies with no reason, and an empty 400 body tells the
+    /// client nothing - so the answer names the verb and the route that does
+    /// take writes.
+    /// </summary>
+    private static string QueryRefusal(SqlClassification classification)
+    {
+        if (!string.IsNullOrWhiteSpace(classification.Reason)) return classification.Reason;
+        if (classification.MutationVerb is { } verb)
+        {
+            return $"'{verb}' is a mutation statement; use POST /api/databases/{{id}}/mutate";
+        }
+
+        return "statement is not a recognized read-only query";
     }
 
     /// <summary>
