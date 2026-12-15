@@ -128,6 +128,25 @@ public sealed class ToolApprovalStoreTests
     }
 
     [Fact]
+    public void Claim_Refuses_A_Different_Requester()
+    {
+        // Arrange
+        using var temp = new TempWorkspace();
+        var time = new ManualTimeProvider(T0);
+        var store = new ToolApprovalStore(temp.Root, time);
+        store.Create(Request("req-1", T0, requesterId: "pid:1"));
+        Assert.True(store.Decide("req-1", approve: true, approval: "manual"));
+
+        // A different process cannot take it, and the state is untouched.
+        Assert.False(store.Claim("req-1", "pid:2"));
+        Assert.Equal(ToolApprovalStatus.Approved, store.Find("req-1")!.Status);
+
+        // The process that filed it can.
+        Assert.True(store.Claim("req-1", "pid:1"));
+        Assert.Equal(ToolApprovalStatus.Executing, store.Find("req-1")!.Status);
+    }
+
+    [Fact]
     public void Expire_Leaves_A_Record_That_Cannot_Be_Approved()
     {
         // Arrange
@@ -390,7 +409,8 @@ public sealed class ToolApprovalStoreTests
         string id,
         DateTimeOffset createdAt,
         DateTimeOffset? heartbeatAt = null,
-        string status = ToolApprovalStatus.Pending) => new(
+        string status = ToolApprovalStatus.Pending,
+        string? requesterId = null) => new(
             Id: id,
             Kind: ToolApprovalKind.Redis,
             Operation: "redis.set",
@@ -403,7 +423,8 @@ public sealed class ToolApprovalStoreTests
             CreatedAt: createdAt,
             HeartbeatAt: heartbeatAt ?? createdAt,
             DecidedAt: null,
-            Approval: null);
+            Approval: null,
+            RequesterId: requesterId);
 
     /// <summary>
     /// A clock the test moves by hand, so staleness and retention are exact

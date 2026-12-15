@@ -150,7 +150,7 @@ public sealed class ToolApprovalStore : IToolApprovalStore
         return decided;
     }
 
-    public bool Claim(string id)
+    public bool Claim(string id, string? requesterId = null)
     {
         if (string.IsNullOrWhiteSpace(id)) return false;
 
@@ -159,6 +159,13 @@ public sealed class ToolApprovalStore : IToolApprovalStore
         {
             var index = IndexOf(document, id);
             if (index < 0 || document.Requests[index].Status != ToolApprovalStatus.Approved) return false;
+
+            // Only the process that filed the request may claim it. A request
+            // written before the field existed has no identity to compare,
+            // so it keeps the old behaviour.
+            var stored = document.Requests[index].RequesterId;
+            if (!string.IsNullOrEmpty(stored) && !string.Equals(stored, requesterId, StringComparison.Ordinal))
+                return false;
 
             // Approved -> executing happens once; a second claim finds
             // executing and is refused.

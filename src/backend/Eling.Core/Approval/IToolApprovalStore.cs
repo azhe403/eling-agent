@@ -42,9 +42,10 @@ public interface IToolApprovalStore
 
     /// <summary>
     /// Moves an approved request to executing: true exactly once. Only the
-    /// process that created the request is meant to claim it.
+    /// process that created the request is meant to claim it; when the request
+    /// records a requester, a different one is refused.
     /// </summary>
-    bool Claim(string id);
+    bool Claim(string id, string? requesterId = null);
 
     /// <summary>Marks an executing request done; any other state is a no-op.</summary>
     void Complete(string id);

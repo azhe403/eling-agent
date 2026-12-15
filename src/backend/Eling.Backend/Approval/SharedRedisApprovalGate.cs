@@ -67,11 +67,19 @@ public sealed class SharedRedisApprovalGate : IRedisApprovalGate
             CreatedAt: now,
             HeartbeatAt: now,
             DecidedAt: null,
-            Approval: null);
+            Approval: null,
+            RequesterId: RequesterId());
 
         var outcome = await _gate.RequestAsync(queued, ct);
         return Map(outcome);
     }
+
+    /// <summary>
+    /// The identity of the process filing the request. The approval file is
+    /// shared by every process on the machine, so the claim check compares
+    /// this value rather than trusting that a ULID stayed secret.
+    /// </summary>
+    private static string RequesterId() => $"pid:{Environment.ProcessId}";
 
     /// <summary>
     /// The queue's answer in the pipeline's terms: a denial and an expiry both
