@@ -404,6 +404,26 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task RunCurl_FormFields_OverrideTheStoredBody()
+    {
+        var entry = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("pad-form", "curl -d a=1 https://example.test/x"), WebJson))
+            .Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+
+        var response = await _client.PostAsJsonAsync("/api/apiker/run/curl",
+            new ApikerRunRequest(RequestId: entry!.Id,
+                BodyType: ApikerBodyType.Multipart,
+                FormFields: [new ApikerFormField("title", "hello"), new ApikerFormField("upload", "C:/tmp/a.txt", IsFile: true)]),
+            WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await response.Content.ReadFromJsonAsync<ApikerCurlPreview>(WebJson);
+        Assert.Contains("-F 'title=hello'", preview!.Curl);
+        Assert.Contains("-F 'upload=@C:/tmp/a.txt'", preview.Curl);
+        Assert.DoesNotContain("--data-raw", preview.Curl);
+    }
+
+    [Fact]
     public async Task SpecSources_Reorder_Delete_AndResolveWithoutAUrl()
     {
         var module = await CreateModule("OrderModule", null);

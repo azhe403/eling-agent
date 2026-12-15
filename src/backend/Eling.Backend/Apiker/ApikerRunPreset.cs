@@ -12,7 +12,9 @@ public static class ApikerRunPreset
         string preset,
         IReadOnlyDictionary<string, string>? query,
         IReadOnlyDictionary<string, string>? variables,
-        string? body)
+        string? body,
+        ApikerBodyType? bodyType = null,
+        IReadOnlyList<ApikerFormField>? formFields = null)
     {
         var found = ApikerPresetsStore.Find(presets, requestId, preset);
         if (found is null)
@@ -21,7 +23,7 @@ public static class ApikerRunPreset
         try
         {
             return new ApikerRunPresetOutcome(
-                ApikerPresetInputs.Merge(found.Inputs, query, variables, body), null, null);
+                ApikerPresetInputs.Merge(found.Inputs, query, variables, body, bodyType, formFields), null, null);
         }
         catch (JsonException ex)
         {

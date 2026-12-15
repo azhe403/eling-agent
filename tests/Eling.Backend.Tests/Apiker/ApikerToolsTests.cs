@@ -233,6 +233,22 @@ public sealed class ApikerToolsTests : IDisposable
         Assert.Equal("invalid_preset", outcome.ErrorCode);
     }
 
+    [Fact]
+    public void ResolveRunPreset_RestoresTheFormBody()
+    {
+        var preset = new ApikerPreset("p1", "r1", "form",
+            """{"bodyType":"multipart","formFields":[{"name":"a","value":"1"},{"name":"f","value":"x.txt","isFile":true}]}""",
+            Stamp, Stamp);
+
+        var outcome = ApikerRunPreset.Resolve([preset], "r1", "form", null, null, null);
+
+        Assert.Null(outcome.ErrorCode);
+        Assert.Equal(ApikerBodyType.Multipart, outcome.Values!.BodyType);
+        Assert.Equal(
+            [new ApikerFormField("a", "1"), new ApikerFormField("f", "x.txt", IsFile: true)],
+            outcome.Values.FormFields);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);

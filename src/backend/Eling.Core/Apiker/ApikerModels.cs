@@ -88,13 +88,3 @@ public sealed record ApikerSpecSource(
     int ConsecutiveFailures = 0,
     /// <summary>Priority in the module's source chain: lower is tried first.</summary>
     int SortOrder = 0);
-
-/// <summary>A curl import in the Scratchpad; it belongs to no module.</summary>
-public sealed record ApikerScratchEntry(
-    string Id,
-    string Name,
-    IReadOnlyList<ApikerHttpStep> Steps,
-    IReadOnlyList<string> UnsupportedFlags,
-    DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt,
-    string? Folder = null);

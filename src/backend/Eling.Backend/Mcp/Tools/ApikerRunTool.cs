@@ -40,6 +40,8 @@ public sealed class ApikerRunTool
         [Description("Environment name, otherwise the module or ancestor default.")] string? env = null,
         [Description("Preset name or id of this request; its inputs fill this call as defaults and explicit arguments win.")] string? preset = null,
         [Description("Replace the stored body for this call only.")] string? body = null,
+        [Description("Body encoding for this call: json, text, urlencoded or multipart. Omit to use the stored kind.")] string? bodyType = null,
+        [Description("Form fields for an urlencoded or multipart body, replacing the stored ones for this call. Each is { name, value, enabled?, file? }; file is multipart only and value is then a file path.")] ApikerFormFieldInput[]? formFields = null,
         [Description("Query parameters for this call.")] Dictionary<string, string>? query = null,
         [Description("Values for {name} path parameters and {{name}} placeholders in the stored request.")] Dictionary<string, string>? variables = null,
         [Description("Required for every method except GET, HEAD and OPTIONS: why this call is needed. A person approves it in the dashboard, and the call waits up to about 50 seconds for the answer.")] string? reason = null,
@@ -65,16 +67,22 @@ public sealed class ApikerRunTool
         if (preset is not null)
         {
             var outcome = ApikerRunPreset.Resolve(
-                ApikerPresetsStore.All(_jsonApikerStore.StorageDirectory), request.Id, preset, query, variables, body);
+                ApikerPresetsStore.All(_jsonApikerStore.StorageDirectory), request.Id, preset, query, variables, body,
+                ApikerBodyTypes.Parse(bodyType), formFields?.Select(f => f.ToField()).ToList());
             if (outcome.Values is null)
                 return new ApikerRunResult(false, 0, "", new Dictionary<string, string>(), null, false, false,
                     0, false, outcome.Error, outcome.ErrorCode);
             query = outcome.Values.Query.Count == 0 ? null : new Dictionary<string, string>(outcome.Values.Query);
             variables = outcome.Values.Variables.Count == 0 ? null : new Dictionary<string, string>(outcome.Values.Variables);
             body = outcome.Values.Body;
+            bodyType = outcome.Values.BodyType is { } type ? ApikerBodyTypes.Name(type) : bodyType;
+            formFields = outcome.Values.FormFields is { } fields
+                ? fields.Select(f => new ApikerFormFieldInput(f.Name, f.Value, f.Enabled, f.IsFile)).ToArray()
+                : formFields;
         }
 
-        var resolved = ApikerRequestResolver.Resolve(snapshot, request, env, query, body, variables);
+        var resolved = ApikerRequestResolver.Resolve(snapshot, request, env, query, body, variables,
+            ApikerBodyTypes.Parse(bodyType), formFields?.Select(f => f.ToField()).ToList());
         if (ApikerApprovalGate.NeedsApproval(resolved.Method))
         {
             var outcome = await _apikerGate.RequestAsync(request.ModuleId, resolved.Method, resolved.Url, resolved.Body, request.Name, reason, ct);

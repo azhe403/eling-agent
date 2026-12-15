@@ -603,7 +603,7 @@ public static class ApikerEndpoints
             if (request is null) return Results.NotFound("request not found");
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
-                req.Query, req.Body, req.Variables);
+                req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
             var result = await executor.SendAsync(resolved, configStore.GetConfig(),
                 req.TimeoutMs, req.MaxResponseBodyBytes, req.MaxRedirects);
             return Results.Ok(result);
@@ -618,7 +618,7 @@ public static class ApikerEndpoints
             if (request is null) return Results.NotFound("request not found");
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
-                req.Query, req.Body, req.Variables);
+                req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
             return Results.Ok(new ApikerCurlPreview(ApikerCurlBuilder.Build(resolved)));
         });
 

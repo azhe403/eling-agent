@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Eling.Core.Apiker;
 
 namespace Eling.Backend.Apiker;
@@ -39,7 +40,22 @@ public sealed record ApikerRunRequest(
     IReadOnlyDictionary<string, string>? Variables = null,
     int? TimeoutMs = null,
     int? MaxResponseBodyBytes = null,
-    int? MaxRedirects = null);
+    int? MaxRedirects = null,
+    // Null keeps the stored body kind; the fields replace the stored ones.
+    [property: JsonConverter(typeof(ApikerBodyTypeJsonConverter))]
+    ApikerBodyType? BodyType = null,
+    IReadOnlyList<ApikerFormField>? FormFields = null);
+
+/// <summary>One form field as the MCP run tool takes it.</summary>
+public sealed record ApikerFormFieldInput(
+    string Name,
+    string Value,
+    bool? Enabled = null,
+    // Multipart only: Value is a file path.
+    bool? File = null)
+{
+    public ApikerFormField ToField() => new(Name ?? "", Value ?? "", Enabled ?? true, File ?? false);
+}
 
 /// <summary>
 /// The remembered per-tab inputs, as the JSON object the dashboard serialized.
