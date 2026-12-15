@@ -76,7 +76,12 @@ export type ApikerApproval = {
 }
 
 /** A module whose agent requests, other than deletes, pass without asking until then. */
-export type ApikerAutoAllow = { moduleId: string; expiresAt: string }
+export type ApikerAutoAllow = {
+  moduleId: string
+  expiresAt: string
+  /** The method the window covers; absent/null on legacy windows (all but DELETE). */
+  method?: string | null
+}
 
 export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[]; folder?: string | null }
 
@@ -168,6 +173,13 @@ export const apikerApi = {
   resolveSources: (moduleId: string) =>
     apiFetch<{ used: string | null; error: string | null; sources: ApikerSpecSource[] }>(
       `/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/resolve`, { method: "POST" }),
+  /** Corrects a URL source in place; requests change only on the next resolve. */
+  updateSourceUrl: (specId: string, url: string) =>
+    apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/url`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }),
   reorderSources: (moduleId: string, ids: string[]) =>
     apiFetch<ApikerSpecSource[]>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/order`, {
       method: "PUT",
@@ -215,8 +227,10 @@ export const apikerApi = {
     }),
   approvals: () => apiFetch<ApikerApproval[]>("/api/apiker/approvals"),
   autoAllow: () => apiFetch<ApikerAutoAllow[]>("/api/apiker/auto-allow"),
-  revokeAutoAllow: (moduleId: string) =>
-    apiFetch<unknown>(`/api/apiker/auto-allow/${encodeURIComponent(moduleId)}`, { method: "DELETE" }),
+  revokeAutoAllow: (moduleId: string, method?: string | null) =>
+    apiFetch<unknown>(
+      `/api/apiker/auto-allow/${encodeURIComponent(moduleId)}${method ? `?method=${encodeURIComponent(method)}` : ""}`,
+      { method: "DELETE" }),
   /** allowMinutes also lets the same module's later non-delete requests through for that long. */
   decide: (id: string, approve: boolean, allowMinutes?: number) =>
     apiFetch<unknown>(

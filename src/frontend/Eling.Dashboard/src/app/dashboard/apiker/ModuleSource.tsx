@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 import { movedIds } from "./source-order"
+import { isHttpUrl } from "./source-detail"
 
 const MIN_INTERVAL_MINUTES = 60
 
@@ -58,7 +59,7 @@ type Props = {
  * that fetches and parses wins.
  */
 export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyChange }: Props) {
-  const [busy, setBusy] = useState<"import" | "resolve" | "schedule" | "order" | "delete" | null>(null)
+  const [busy, setBusy] = useState<"import" | "resolve" | "schedule" | "order" | "delete" | "edit" | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(null)
@@ -67,6 +68,8 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const [deleting, setDeleting] = useState<ApikerSpecSource | null>(null)
   // Schedule edits live in a draft tied to one source; switching rows drops them.
   const [scheduleDraft, setScheduleDraft] = useState<{ id: string; enabled: boolean; interval: string } | null>(null)
+  // The URL being corrected, tied to its source the same way.
+  const [urlEdit, setUrlEdit] = useState<{ id: string; value: string } | null>(null)
 
   const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
   const draft = scheduleDraft !== null && scheduleDraft.id === selected?.id ? scheduleDraft : null
@@ -76,8 +79,10 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const intervalValid = Number.isInteger(minutes) && minutes >= MIN_INTERVAL_MINUTES
   const scheduleChanged = selected !== null
     && (scheduled !== selected.scheduleEnabled || (scheduled && minutes !== selected.intervalMinutes))
+  const urlDraft = urlEdit !== null && urlEdit.id === selected?.id ? urlEdit.value : (selected?.url ?? "")
+  const urlDirty = selected?.kind === "url" && urlDraft.trim() !== (selected?.url ?? "")
 
-  const dirty = url !== "" || file !== null || scheduleChanged
+  const dirty = url !== "" || file !== null || scheduleChanged || urlDirty
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
 
   const perform = async (kind: typeof busy, action: () => Promise<unknown>) => {
@@ -123,6 +128,21 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const remove = async (spec: ApikerSpecSource) => {
     const done = await perform("delete", () => apikerApi.deleteSource(spec.id))
     if (done && selectedId === spec.id) setSelectedId(null)
+  }
+
+  // Corrects the selected source's URL; resolving right after applies it.
+  const saveUrl = async (resolveAfter: boolean) => {
+    if (!selected) return
+    const target = selected.id
+    const value = urlDraft.trim()
+    const done = await perform("edit", async () => {
+      await apikerApi.updateSourceUrl(target, value)
+      if (resolveAfter) await apikerApi.resolveSources(moduleId)
+    })
+    if (done) {
+      setUrlEdit(null)
+      setScheduleDraft(null)
+    }
   }
 
   const saveSchedule = () => {
@@ -221,6 +241,59 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
             <p role="alert" className="text-sm text-destructive">
               Last error: {specs.find((s) => s.lastError)?.lastError}
             </p>
+          )}
+        </div>
+      )}
+
+      {selected && (
+        <div className="flex flex-col gap-3 rounded-md border p-3">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium">Source detail</p>
+              {statusBadge(selected)}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {selected.kind === "url" ? "URL source" : "File source"} · last run {formatTime(selected.lastRunAt)}
+            </p>
+            <p className="font-mono text-xs wrap-anywhere">
+              {selected.kind === "url" ? selected.url : selected.originalFileName ?? "openapi.json"}
+            </p>
+            {selected.lastError && (
+              <p role="alert" className="text-xs text-destructive wrap-anywhere">{selected.lastError}</p>
+            )}
+          </div>
+          {selected.kind === "url" ? (
+            <div className="grid gap-2">
+              <Label htmlFor={`${id}-edit-url`} className="text-xs font-normal text-muted-foreground">Source URL</Label>
+              <Input
+                id={`${id}-edit-url`}
+                value={urlDraft}
+                aria-invalid={!isHttpUrl(urlDraft)}
+                onChange={(e) => setUrlEdit({ id: selected.id, value: e.target.value })}
+              />
+              {!isHttpUrl(urlDraft) && (
+                <p className="text-xs text-destructive">Enter an absolute http or https URL.</p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="outline"
+                  className="cursor-pointer"
+                  disabled={busy !== null || !urlDirty || !isHttpUrl(urlDraft)}
+                  onClick={() => void saveUrl(false)}
+                >
+                  Save URL
+                </Button>
+                <Button
+                  className="cursor-pointer"
+                  disabled={busy !== null || !urlDirty || !isHttpUrl(urlDraft)}
+                  onClick={() => void saveUrl(true)}
+                >
+                  Save &amp; resolve
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">A file source has no URL; reimport the file to change it.</p>
           )}
         </div>
       )}
