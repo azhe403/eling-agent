@@ -14,10 +14,10 @@
 
 - No auto-commit. Commit only if user explicitly asks and repo hygiene gate passes.
 - No dashboard arbitrary create route, no command editing, no auto-restart, no no-create-route reversal.
-- Start and Restart are only for non-running jobs. Stop is only for running jobs.
+- Start is only for non-running jobs; Restart works on any job and stops a running one first (2026-12-15 amendment). Stop is only for running jobs.
 - Start and Restart rerun stored `command` + `workingDirectory`.
 - Re-run `ShellGuard.Validate`; reject `shell_disabled`, `invalid_argument`, `not_found`, `sandbox_violation`, `guardrail_violation`, `command_blocked`.
-- Unknown job = 404. Already running = 409. Launcher returns `ShellJobStatus.Lost` = 409 or 500 consistently with existing launcher handling; shell_job_start returns `internal_error` for Lost, so REST should return 409 for user action failure or 500 for server launch failure. Choose one and test it.
+- Unknown job = 404. A running job is stopped first, not answered with 409 (2026-12-15 amendment). Launcher returns `ShellJobStatus.Lost` = 409 or 500 consistently with existing launcher handling; shell_job_start returns `internal_error` for Lost, so REST should return 409 for user action failure or 500 for server launch failure. Choose one and test it.
 - Confirmations use shadcn `AlertDialog`, never `window.confirm`.
 - Existing empty/loading/error states stay. Controls disabled while mutation in flight.
 - Titles: `Shell Jobs`, no `Background`, no `Eling Dev -`.
@@ -29,7 +29,7 @@
 
 1. Clicking Start on a stopped job must not run anything until confirmation; test cancel vs confirm.
 2. Clicking Stop on non-running job must not call stop; test disabled and endpoint 409.
-3. Restart on running job must not run again; test UI disabled + endpoint 409.
+3. Restart on a running job stops it first (identity check, whole tree) and then starts a new one; test the UI confirmation and the endpoint (old record `Stopped`/`restarted`, new record exists). Amended 2026-12-15, superseding "must not run again / 409".
 4. Restart after user policy changes must re-run ShellGuard and reject blocked command; test.
 5. Unknown job restart returns 404; test.
 6. Old record remains unchanged and new record has new id; test.
@@ -56,7 +56,7 @@
 Add tests:
 - all titles show `Shell Jobs`, none show `Background shell jobs`.
 - selected non-running job enables Start + Restart, disables Stop.
-- selected running job enables Stop, disables Start + Restart.
+- selected running job enables Stop and Restart, disables Start (amended 2026-12-15).
 - Start opens confirmation; Cancel does not call `restartJob`; Confirm calls `/api/shell/jobs/a/restart`.
 - Restart opens confirmation; Cancel does not call `restartJob`; Confirm calls `/api/shell/jobs/a/restart`.
 - Stop calls existing `/api/shell/jobs/a/stop`.
@@ -95,7 +95,7 @@ Run dashboard vitest for `ShellJobsCard.test.tsx`. Expected PASS.
 
 Add tests:
 - unknown id restart -> 404.
-- running job restart -> 409 and no second record.
+- running job restart -> 200; the live child is killed, the old record is `Stopped` with `stopReason = "restarted"`, and a second record runs the same command (2026-12-15 amendment).
 - stopped job restart -> 200; stored `command` + `workingDirectory` reused; new id; old record unchanged.
 - shell disabled -> `shell_disabled` result; no new record.
 - blocked command policy added after original job -> `command_blocked`; no new record.
@@ -111,7 +111,7 @@ Run `dotnet test tests/Eling.Backend.Tests --filter FullyQualifiedName~ShellJobE
 
 Flow:
 1. Find job; 404 if missing.
-2. If `Status == ShellJobStatus.Running`, 409.
+2. If `Status == ShellJobStatus.Running`: verify the pid identity, kill the tree, wait briefly, mark the record `Stopped`/`restarted`, then continue (amended 2026-12-15; no 409).
 3. Re-read latest record immediately before launching.
 4. `ShellGuard.Validate(record.Command, record.WorkingDirectory)`; return existing `ShellGuard.ErrorEnvelope` shape or `Results.Json` with matching status. Prefer `Results.Json(new { ok=false, error, code }, statusCode: 409)` for user policy; 400 for invalid_argument/not_found/sandbox; 503 for shell_disabled.
 5. `ShellJobLauncher.Start(validation.Directory is not null ? record.Command : record.Command, validation.Directory ?? record.WorkingDirectory)`; actually `validation.Directory` is resolved full path; use it.

@@ -31,7 +31,7 @@ Set browser/page title, `DashboardHeader`, and `CardTitle` to `Shell Jobs`. Remo
 
 - **Start**: enabled only when selected job status is not `Running`. Calls `POST /api/shell/jobs/{id}/restart`. Requires confirmation because side effects can repeat.
 - **Stop**: enabled only when selected job status is `Running`. Calls existing `POST /api/shell/jobs/{id}/stop`.
-- **Restart**: enabled only when selected job status is not `Running`. Calls `POST /api/shell/jobs/{id}/restart`. Requires confirmation because side effects can repeat.
+- **Restart**: enabled for any selected job. Calls `POST /api/shell/jobs/{id}/restart`. A running job is stopped first (see the 2026-12-15 amendment). Requires confirmation because side effects can repeat.
 - Disable controls while a mutation is in flight and show inline error state.
 
 Start and Restart are separate UI labels for the same underlying safe rerun-existing-job action, but the user asked for three buttons. `Start` can call the same backend restart endpoint as `Restart`; no new command creation is added.
@@ -41,11 +41,11 @@ Start and Restart are separate UI labels for the same underlying safe rerun-exis
 Add `POST /jobs/{id}/restart`.
 
 - Find existing job by id; 404 when unknown.
-- Reject with 409 when job is already `Running`.
+- A `Running` job is stopped first, never refused (2026-12-15 amendment): verify the recorded pid, kill the whole tree, wait briefly, then mark the old record `Stopped` with `stopReason = "restarted"`.
 - Re-read stored `command` and `workingDirectory`.
 - Re-run `ShellGuard` checks; a job that would now be blocked, disabled, outside allowed directories, or unsafe is rejected.
 - Use `ShellJobLauncher.Start`.
-- Create a new `ShellJobRecord`; leave old record untouched.
+- Create a new `ShellJobRecord`; the old record keeps its identity and is only marked stopped.
 - Keep no HTTP create route for arbitrary commands.
 
 ### Confirmation
@@ -65,6 +65,16 @@ A job is accepted once, when `shell_job_start` creates it, against the root of t
 Decision (user, 2026-12-06): `POST /api/shell/jobs/{id}/restart` calls `ShellGuard.Validate(command, workingDirectory, enforceDirectoryBoundary: false)`. Every other gate still applies on a restart: blank command (`invalid_argument`), shell disabled (`shell_disabled`), root guardrail (`guardrail_violation`), blocked command patterns (`command_blocked`), and the directory must still exist (`not_found`). New commands (`shell_execute`, `shell_job_start`) keep the default `enforceDirectoryBoundary: true`.
 
 Cost: if the allowed directories are narrowed later to forbid a folder, a job already in that folder can still be restarted from the dashboard. Tests: `ShellGuardTests` (`OutsideDirectory_IsAllowedWhenTheBoundaryIsNotEnforced`, `WithoutTheBoundary_EveryOtherGateStillApplies`, `WithoutTheBoundary_ADisabledShellIsStillRefused`) and `ShellJobEndpointTests.Restart_JobFromAnotherWorkspace_IsNotRefusedForItsDirectory`, which replaced `Restart_OutsideAllowedDirectory_IsSandboxViolation_NoNewRecord`.
+
+## Amendment: Restart works on a running job (2026-12-15)
+
+Supersedes the rule that Restart applies only to non-running jobs and answers 409.
+
+Decision (lead, 2026-12-15): `POST /api/shell/jobs/{id}/restart` on a `Running` job stops it first instead of refusing: `ShellProcessProbe` verifies the recorded pid, `KillTree` terminates the whole tree, the route waits up to 5 s for the pid to exit, the old record becomes `Stopped` with `stopReason = "restarted"`, and a new job starts with the stored command, environment and tag. The update is unconditional after the kill because the store reconciles the killed pid to `Lost` before the mutation body runs, and the stop was ours.
+
+The dashboard enables `Restart` for a running job and the confirmation says the running process is stopped first. `Start` stays non-running only; `Stop` stays running only.
+
+Shipped in `43ab852` (backend, `ShellJobEndpointTests.Restart_RunningJob_StopsItFirstThenStartsANewOne`) and `5222387` (dashboard, `ShellJobsCard.test.tsx`).
 
 ## Shipped deltas
 
