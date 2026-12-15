@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -77,6 +77,11 @@ public partial class MainWindow : Window
             previousFolders.OpenCodebaseRequested -= OnOpenCodebaseRequested;
         }
 
+        if (this.FindControl<Control>("LogsPanel")?.DataContext is LogsViewModel previousLogs)
+        {
+            previousLogs.StopLive();
+        }
+
         var context = _viewModel?.ActiveContext;
 
         this.FindControl<ChatView>("ChatPanel")?.DataContext = context?.Chat;
@@ -87,6 +92,7 @@ public partial class MainWindow : Window
         this.FindControl<AuditTrailView>("AuditTrailPanel")?.DataContext = context?.Audit;
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
+        this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
 
         // The Workspaces page's Codebase button lands on the native page with
@@ -131,6 +137,7 @@ public partial class MainWindow : Window
                 "AuditTrailPanel" => "audit",
                 "ToolsPanel" => "tools",
                 "JudgePanel" => "judge",
+                "LogsPanel" => "logs",
                 "MemoryPanel" => "memories",
                 "SettingsPanel" => "settings",
                 _ => _viewModel.ActiveSection,
@@ -170,6 +177,17 @@ public partial class MainWindow : Window
             {
                 _ = context.Judge.LoadAsync();
             }
+            else if (ReferenceEquals(panel, this.FindControl<Control>("LogsPanel")))
+            {
+                _ = context.Logs.LoadAsync();
+            }
+
+            // A tail left running while the page is hidden would keep an SSE
+            // connection (and UI updates) on a page nobody is looking at.
+            if (!ReferenceEquals(panel, this.FindControl<Control>("LogsPanel")))
+            {
+                context.Logs.StopLive();
+            }
 
             if (ReferenceEquals(panel, this.FindControl<Control>("AuditTrailPanel")))
             {
@@ -204,6 +222,9 @@ public partial class MainWindow : Window
 
     private void SidebarJudge_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("JudgePanel"));
+
+    private void SidebarLogs_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("LogsPanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

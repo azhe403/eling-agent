@@ -123,6 +123,12 @@
                                 <TextBlock Text="Judge" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarLogs_Click" Classes="nav" Classes.active="{Binding IsLogsActive}" ToolTip.Tip="Logs">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🗒" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Logs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
@@ -233,6 +239,7 @@
                     <views:AuditTrailView x:Name="AuditTrailPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:JudgeView x:Name="JudgePanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:LogsView x:Name="LogsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">
                         <Grid x:DataType="vm:MemoryViewModel" ColumnDefinitions="280,*">
                         <!-- Workspace picker: the dashboard's scope panel, cloned -->

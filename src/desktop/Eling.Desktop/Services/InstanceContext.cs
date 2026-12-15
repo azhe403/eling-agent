@@ -43,6 +43,8 @@ public sealed class InstanceContext : IDisposable
 
     public ToolsViewModel Tools => _provider.GetRequiredService<ToolsViewModel>();
 
+    public LogsViewModel Logs => _provider.GetRequiredService<LogsViewModel>();
+
     public JudgeViewModel Judge => _provider.GetRequiredService<JudgeViewModel>();
 
     public HostBrowseViewModel HostBrowse => _provider.GetRequiredService<HostBrowseViewModel>();

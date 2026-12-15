@@ -1250,6 +1250,85 @@ public sealed class ElingApiClient
         return null;
     }
 
+    /// <summary>
+    /// The rolling log files (active + rotated archives), newest first. A null
+    /// answer means the backend could not be read, which the page shows as an
+    /// error; an empty list is a backend with no logs yet.
+    /// </summary>
+    public async Task<IReadOnlyList<LogFileDto>?> GetLogFilesAsync(
+        string stream = "backend",
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/logs?stream={Uri.EscapeDataString(stream)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var wire = await ReadEnvelopeAsync<LogFileListWire>(response, cancellationToken);
+                return wire?.Files;
+            }
+
+            await WarnOnFailureAsync("GetLogFiles", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error listing log files");
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A tailed, filtered window over the log segments. The backend merges the
+    /// active file with today's archives and applies the level/contains
+    /// filters; the totals it returns are what the footer reports.
+    /// </summary>
+    public async Task<LogReadDto?> ReadLogAsync(
+        string stream = "backend",
+        string? date = null,
+        string? level = null,
+        string? contains = null,
+        int tail = 500,
+        CancellationToken cancellationToken = default)
+    {
+        var parts = new List<string> { $"stream={Uri.EscapeDataString(stream)}" };
+        if (!string.IsNullOrWhiteSpace(date)) parts.Add($"date={Uri.EscapeDataString(date)}");
+        if (!string.IsNullOrWhiteSpace(level) && !string.Equals(level, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add($"level={Uri.EscapeDataString(level)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(contains)) parts.Add($"contains={Uri.EscapeDataString(contains)}");
+        parts.Add($"tail={tail}");
+
+        var url = $"api/logs/read?{string.Join("&", parts)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<LogReadDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("ReadLog", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading logs from {Url}", url);
+        }
+
+        return null;
+    }
+
+    /// <summary>GET /api/logs answers the file list inside this wrapper.</summary>
+    private sealed record LogFileListWire(
+        string? Directory,
+        int Count,
+        List<LogFileDto>? Files);
+
     public async Task<IReadOnlyList<string>?> GetWorkspacesAsync(CancellationToken cancellationToken = default)
     {
         try
