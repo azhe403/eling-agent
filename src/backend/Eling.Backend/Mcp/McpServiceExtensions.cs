@@ -24,6 +24,7 @@ using Eling.Core.Scope;
 using Eling.Core.Skill;
 using Eling.Core.Skill.Scanning;
 using Eling.Core.Skill.Storage;
+using Eling.Core.Skill.Store;
 using Eling.Core.Docs;
 using Eling.Core.Docs.Storage;
 using Eling.Core.Projects;
@@ -276,9 +277,14 @@ public static class McpServiceExtensions
             SkillCatalogPaths.CatalogDirectory,
             sp.GetService<ILogger<FileSystemSkillStorage>>()));
         services.AddSingleton<ISkillService, SkillService>();
-        // Local agentic sources (OpenCode, Claude Code, …) are discovered
-        // structurally on each scan; nothing is created or downloaded.
-        services.AddSingleton<ISkillSourceProvider, LocalSkillSourceProvider>();
+        // The skill store: a user-configured repository list, fetched on demand.
+        services.AddSingleton<SkillStoreConfigStore>();
+        services.AddSingleton<ISkillStoreService, SkillStoreService>();
+        // Sources scanned besides the catalog: local agentic folders discovered
+        // structurally, plus the cache of each configured store repository.
+        services.AddSingleton<ISkillSourceProvider>(sp => new CompositeSkillSourceProvider(
+            new LocalSkillSourceProvider(),
+            new SkillStoreSourceProvider(sp.GetRequiredService<SkillStoreConfigStore>())));
         services.AddSingleton<ISkillCatalogScanner>(sp => new SkillCatalogScanner(
             sp.GetRequiredService<ISkillIndex>(),
             sp.GetRequiredService<ISkillSourceProvider>(),
