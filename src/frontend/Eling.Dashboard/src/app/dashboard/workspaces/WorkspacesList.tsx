@@ -580,14 +580,15 @@ export function WorkspacesList() {
                         </span>
                       )}
 
-                      {g.ownerPort && (
+                      {g.ownerPorts.map((port) => (
                         <span
+                          key={port}
                           className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-medium text-blue-600 dark:text-blue-400"
-                          title={`Memegang port dashboard :${g.ownerPort}`}
+                          title={`Memegang port dashboard :${port}`}
                         >
-                          owner · :{g.ownerPort}
+                          owner · :{port}
                         </span>
-                      )}
+                      ))}
 
                       {/* Per-process drill-down only pays off past one instance. */}
                       {g.running && !single && (
@@ -687,13 +688,22 @@ export function WorkspacesList() {
                               }`}
                               title={
                                 p.owner
-                                  ? "Owns the dashboard HTTP host (port 4417)"
+                                  ? `Serves this dashboard page${p.ownerPorts.length ? ` (port ${p.ownerPorts.map((port) => `:${port}`).join(", ")})` : ""}`
                                   : "MCP-only session attached to the workspace"
                               }
                             >
                               {p.owner ? "owner" : "peer"}
                             </span>
                             <span className="font-mono font-medium">{p.pid}</span>
+                            {p.ownerPorts.map((port) => (
+                              <span
+                                key={port}
+                                className="rounded-full bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400"
+                                title={`Memegang port dashboard :${port}`}
+                              >
+                                :{port}
+                              </span>
+                            ))}
                             <span className="text-muted-foreground">
                               {uptime(p.startTime)} · {p.transport}
                             </span>

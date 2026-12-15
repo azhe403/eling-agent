@@ -22,6 +22,7 @@ export type RuntimeDto = {
   cpuPercent?: number | null
   isDashboardOwner: boolean
   dashboardPort?: number | null
+  ownedDashboardPorts?: number[] | null
 }
 
 export type WorkspaceProcess = {
@@ -29,7 +30,7 @@ export type WorkspaceProcess = {
   startTime: string
   transport: string
   owner: boolean
-  ownerPort: number | null
+  ownerPorts: number[]
   memoryBytes: number | null
   cpuPercent: number | null
 }
@@ -45,7 +46,7 @@ export type WorkspaceGroup = {
   lastHeartbeat: string
   codebaseEnabled: boolean
   transport: string | null
-  ownerPort: number | null
+  ownerPorts: number[]
 }
 
 /** Coarse elapsed time since the process started: `3h 02m`, `12m 30s`, `4s`. */
@@ -61,6 +62,20 @@ export function uptime(iso: string): string {
   if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`
   if (minutes > 0) return `${minutes}m ${String(secs).padStart(2, "0")}s`
   return `${secs}s`
+}
+
+/**
+ * Every dashboard port a runtime holds: the lease-backed list when the
+ * backend reports it, else the serving-owner port of an older backend.
+ * Sorted and deduped so the badges are stable.
+ */
+function ownedPorts(r: RuntimeDto): number[] {
+  const ports = r.ownedDashboardPorts?.length
+    ? r.ownedDashboardPorts
+    : r.dashboardPort != null
+      ? [r.dashboardPort]
+      : []
+  return Array.from(new Set(ports)).sort((a, b) => a - b)
 }
 
 export function group(runtimes: RuntimeDto[]): WorkspaceGroup[] {
@@ -81,7 +96,7 @@ export function group(runtimes: RuntimeDto[]): WorkspaceGroup[] {
         startTime: r.startTime,
         transport: r.mcpTransport,
         owner: r.isDashboardOwner,
-        ownerPort: r.dashboardPort ?? null,
+        ownerPorts: ownedPorts(r),
         memoryBytes: r.memoryBytes ?? null,
         cpuPercent: r.cpuPercent ?? null,
       }))
@@ -92,7 +107,7 @@ export function group(runtimes: RuntimeDto[]): WorkspaceGroup[] {
       .map((r) => Date.parse(r.lastHeartbeat))
       .filter((t) => !Number.isNaN(t))
 
-    const ownerPort = processes.find((p) => p.owner)?.ownerPort ?? null
+    const ownerPorts = Array.from(new Set(processes.flatMap((p) => p.ownerPorts))).sort((a, b) => a - b)
     return {
       root: rows[0].workspaceRoot || rows[0].headScopeRoot,
       processes,
@@ -102,7 +117,7 @@ export function group(runtimes: RuntimeDto[]): WorkspaceGroup[] {
       lastHeartbeat: heartbeats.length > 0 ? new Date(Math.max(...heartbeats)).toISOString() : rows[0].lastHeartbeat,
       codebaseEnabled: rows[0].codebaseEnabled,
       transport: rows.find((r) => r.mcpEnabled)?.mcpTransport ?? null,
-      ownerPort,
+      ownerPorts,
     }
   })
 }

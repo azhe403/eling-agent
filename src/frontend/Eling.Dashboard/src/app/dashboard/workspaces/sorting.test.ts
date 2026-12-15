@@ -24,7 +24,7 @@ function ws(
     lastHeartbeat: "2026-01-01T00:00:00.000Z",
     codebaseEnabled: true,
     transport: null,
-    ownerPort: null,
+    ownerPorts: [],
     ...extra,
   }
 }
