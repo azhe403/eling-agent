@@ -1,5 +1,7 @@
 import { apiFetch } from "@/lib/api"
 
+export type ShellJobRestartPolicy = "Off" | "Always" | "UnlessStopped" | "OnFailure"
+
 export interface ShellJobRecord {
   id: string
   command: string
@@ -14,6 +16,7 @@ export interface ShellJobRecord {
   exitCodePath: string
   stopReason: string | null
   tag: string | null
+  restartPolicy: ShellJobRestartPolicy
 }
 
 export interface ShellJobLogTail {
@@ -42,6 +45,14 @@ export const startJob = restartJob
 
 export const forgetJob = (id: string) =>
   apiFetch<void>(`/api/shell/jobs/${id}`, { method: "DELETE" })
+
+/** The supervisor starts and restarts this job on its own, following the policy. */
+export const setJobPolicy = (id: string, policy: ShellJobRestartPolicy) =>
+  apiFetch<ShellJobRecord>(`/api/shell/jobs/${id}/policy`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ policy }),
+  })
 
 /** The live log: server-sent events that start with the current tail. */
 export const jobStreamUrl = (id: string, tail = 200) => `/api/shell/jobs/${id}/stream?tail=${tail}`

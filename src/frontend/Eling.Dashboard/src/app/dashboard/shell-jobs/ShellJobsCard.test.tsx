@@ -57,6 +57,7 @@ const jobs = [
     exitCodePath: "/tmp/a.exit",
     stopReason: null,
     tag: null as string | null,
+    restartPolicy: "Off" as "Off" | "Always" | "UnlessStopped" | "OnFailure",
   },
 ]
 
@@ -120,6 +121,11 @@ function mockApi() {
     }
     if (url === "/api/shell/jobs/a/restart" && options?.method === "POST") {
       return Promise.resolve({ ...jobs[0], id: "a2", status: "Running" })
+    }
+    if (url === "/api/shell/jobs/a/policy" && options?.method === "PUT") {
+      const policy = JSON.parse(String(options.body)).policy
+      currentJobs = currentJobs.map((job) => ({ ...job, restartPolicy: policy }))
+      return Promise.resolve({ ...currentJobs[0] })
     }
     return Promise.reject(new Error(`unexpected request: ${options?.method ?? "GET"} ${url}`))
   })
@@ -777,5 +783,40 @@ describe("ShellJobsCard", () => {
     })
 
     expect(screen.getByRole("alert").textContent).toContain("Command blocked by user policy.")
+  })
+
+  it("shows a job's auto start policy as a badge and saves a new one from the toolbar", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, restartPolicy: "UnlessStopped" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    expect(screen.getByTitle("Auto start: Unless stopped")).toBeDefined()
+    const trigger = screen.getByRole("combobox", { name: "Restart policy" })
+    expect(trigger).toHaveProperty("disabled", false)
+
+    fireEvent.click(trigger)
+    await flush()
+    const option = screen.getByRole("option", { name: "Always" })
+    // Base UI ignores a bare click on an unhighlighted item: a real mouse
+    // selection starts with pointerdown on the item.
+    fireEvent.pointerDown(option)
+    fireEvent.click(option)
+    await flush()
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      "/api/shell/jobs/a/policy",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify({ policy: "Always" }) }),
+    )
+    expect(screen.getByTitle("Auto start: Always")).toBeDefined()
+  })
+
+  it("keeps the policy select disabled until a job is selected, then allows a stopped job too", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+    expect(screen.getByRole("combobox", { name: "Restart policy" })).toHaveProperty("disabled", true)
+
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    await selectJob()
+    expect(screen.getByRole("combobox", { name: "Restart policy" })).toHaveProperty("disabled", false)
   })
 })

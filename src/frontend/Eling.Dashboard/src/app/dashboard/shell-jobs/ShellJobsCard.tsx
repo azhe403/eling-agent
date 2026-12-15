@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { selectAll, type WorkspaceSelection } from "@/components/workspaces/selection"
 import { utcToLocal } from "@/lib/date-utils"
@@ -38,10 +39,12 @@ import { jobInWorkspace } from "./shell-jobs-scope"
 import {
   type ShellJobLogTail,
   type ShellJobRecord,
+  type ShellJobRestartPolicy,
   forgetJob,
   jobStreamUrl,
   listJobs,
   restartJob,
+  setJobPolicy,
   startJob,
   stopJob,
   tailJob,
@@ -57,6 +60,15 @@ const statusTone: Record<ShellJobRecord["status"], string> = {
 
 /** The most lines kept in the viewer while a stream appends to it. */
 const MAX_LOG_LINES = 2_000
+
+/** Docker-style names; the server enum carries exactly these values. */
+const POLICY_LABELS: Record<ShellJobRestartPolicy, string> = {
+  Off: "Off",
+  Always: "Always",
+  UnlessStopped: "Unless stopped",
+  OnFailure: "On failure",
+}
+const POLICIES = Object.keys(POLICY_LABELS) as ShellJobRestartPolicy[]
 
 type WrapMode = "on" | "off"
 
@@ -258,6 +270,22 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     }
   }
 
+  // The policy is what the supervisor acts on, so it is saved on its own
+  // request instead of waiting for a Start/Stop.
+  const changePolicy = async (policy: ShellJobRestartPolicy) => {
+    if (!selected || busy || policy === selected.restartPolicy) return
+    setBusy(true)
+    try {
+      await setJobPolicy(selected.id, policy)
+      setError(null)
+      await refresh()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Unknown error.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Card className="min-h-0 flex-1">
       <CardHeader>
@@ -336,6 +364,14 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                     {job.tag ? (
                       <span className="rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80">{job.tag}</span>
                     ) : null}
+                    {job.restartPolicy !== "Off" ? (
+                      <span
+                        title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}
+                        className="rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
+                      >
+                        ↻ {POLICY_LABELS[job.restartPolicy]}
+                      </span>
+                    ) : null}
                     <span className="tabular-nums">PID {job.pid || "—"}</span>
                     <span>{utcToLocal(job.startedAt) || job.startedAt}</span>
                   </div>
@@ -395,6 +431,22 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 Pause
                 <Switch checked={paused} onCheckedChange={setPaused} aria-label="Pause" />
               </label>
+              <Select
+                value={selected?.restartPolicy ?? "Off"}
+                onValueChange={(value) => void changePolicy(value as ShellJobRestartPolicy)}
+                disabled={!selected || busy}
+              >
+                <SelectTrigger className="h-7 w-36 cursor-pointer text-xs" aria-label="Restart policy">
+                  <SelectValue>{() => (selected ? POLICY_LABELS[selected.restartPolicy] : "Restart policy")}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {POLICIES.map((policy) => (
+                    <SelectItem key={policy} value={policy} className="cursor-pointer">
+                      {POLICY_LABELS[policy]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <ButtonGroup>
                 <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("start")}>
                   Start
