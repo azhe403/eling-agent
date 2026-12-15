@@ -72,7 +72,9 @@ public sealed record ApikerSpecSource(
     DateTimeOffset ImportedAt,
     DateTimeOffset UpdatedAt,
     /// <summary>Failed refreshes in a row; drives the scheduler's backoff.</summary>
-    int ConsecutiveFailures = 0);
+    int ConsecutiveFailures = 0,
+    /// <summary>Priority in the module's source chain: lower is tried first.</summary>
+    int SortOrder = 0);
 
 /// <summary>A curl import in the Scratchpad; it belongs to no module.</summary>
 public sealed record ApikerScratchEntry(

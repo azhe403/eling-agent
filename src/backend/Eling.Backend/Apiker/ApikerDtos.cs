@@ -58,3 +58,11 @@ public sealed record ApikerPresetRequest(
 /// <summary>Body for replacing a request's stored path.</summary>
 public sealed record ApikerRequestPathRequest(
     string PathOrUrl);
+
+/// <summary>The request as a curl command.</summary>
+public sealed record ApikerCurlPreview(
+    string Curl);
+
+/// <summary>The priority order of a module's spec sources, highest first.</summary>
+public sealed record ApikerSourceOrderRequest(
+    IReadOnlyList<string> Ids);

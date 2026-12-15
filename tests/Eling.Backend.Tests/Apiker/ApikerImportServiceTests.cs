@@ -65,7 +65,7 @@ public sealed class ApikerImportServiceTests : IDisposable
     }
 
     [Fact]
-    public void Bind_SecondImport_ReplacesBindingAndKeepsRequestIds()
+    public void Bind_SecondImport_AppendsSource_AndKeepsRequestIds()
     {
         ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
         var originalId = Assert.Single(Store.GetSnapshot().Requests).Id;
@@ -73,15 +73,17 @@ public sealed class ApikerImportServiceTests : IDisposable
         var applied = ApikerImportService.Bind(
             Spec("spec-b", url: "https://other.example.com/openapi.json"), SpecWith("ping"), Store);
 
-        Assert.Equal("spec-a", applied.Id);
-        Assert.Equal("https://other.example.com/openapi.json", Assert.Single(Store.GetSnapshot().SpecSources).Url);
+        Assert.Equal("spec-b", applied.Id);
+        Assert.Equal(1, applied.SortOrder);
+        Assert.Equal(2, Store.GetSnapshot().SpecSources.Count);
         var request = Assert.Single(Store.GetSnapshot().Requests);
         Assert.Equal(originalId, request.Id);
+        Assert.Equal("spec-b", request.SpecSourceId);
         Assert.Equal("ping", request.Name);
     }
 
     [Fact]
-    public void Bind_ModuleWithDuplicatedBindings_CollapsesToOneSet()
+    public void Bind_ModuleWithDuplicatedGeneratedRequests_CollapsesToOneSet()
     {
         Store.Update(current => current with
         {
@@ -95,27 +97,26 @@ public sealed class ApikerImportServiceTests : IDisposable
 
         ApikerImportService.Bind(Spec("spec-c"), SpecWith("ping"), Store);
 
-        Assert.Single(Store.GetSnapshot().SpecSources);
+        Assert.Equal(3, Store.GetSnapshot().SpecSources.Count);
         var request = Assert.Single(Store.GetSnapshot().Requests);
         Assert.Equal("req-a", request.Id);
         Assert.Equal("ping", request.Name);
     }
 
     [Fact]
-    public void Bind_UrlOverScheduledBinding_KeepsSchedule_FileDropsIt()
+    public void Bind_LeavesTheOtherSourcesScheduleUntouched()
     {
         Store.Update(current => current with
         {
             SpecSources = [Spec("spec-a") with { ScheduleEnabled = true, IntervalMinutes = 120, NextRunAt = Stamp }],
         });
 
-        var url = ApikerImportService.Bind(Spec("spec-b"), SpecWith("ping"), Store);
-        Assert.True(url.ScheduleEnabled);
-        Assert.Equal(120, url.IntervalMinutes);
+        ApikerImportService.Bind(Spec("spec-b"), SpecWith("ping"), Store);
 
-        var file = ApikerImportService.Bind(Spec("spec-c", "file", null), SpecWith("ping"), Store);
-        Assert.False(file.ScheduleEnabled);
-        Assert.Null(file.NextRunAt);
+        var kept = Store.GetSnapshot().SpecSources.Single(s => s.Id == "spec-a");
+        Assert.True(kept.ScheduleEnabled);
+        Assert.Equal(120, kept.IntervalMinutes);
+        Assert.Equal(Stamp, kept.NextRunAt);
     }
 
     [Fact]
@@ -247,18 +248,142 @@ public sealed class ApikerImportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Refresh_ReboundDuringFetch_DiscardsStaleDocument()
+    public async Task Refresh_SourceRemovedDuringFetch_DiscardsStaleDocument()
     {
         ApikerImportService.Bind(Spec("spec-a"), SpecWith("old"), Store);
         var before = Store.GetSnapshot().SpecSources[0];
 
         var result = await ApikerImportService.RefreshAsync(before, Store, null, NullLogger.Instance,
-            Client(HttpStatusCode.OK, SpecWith("stale"), () => ApikerImportService.Bind(
-                Spec("spec-b", url: "https://other.example.com/openapi.json"), SpecWith("new"), Store)));
+            Client(HttpStatusCode.OK, SpecWith("stale"), () => ApikerImportService.Delete(Store, "spec-a")));
 
         Assert.NotNull(result.Error);
-        Assert.Equal("new", Assert.Single(Store.GetSnapshot().Requests).Name);
-        Assert.Equal("ok", Assert.Single(Store.GetSnapshot().SpecSources).LastStatus);
+        Assert.Equal("old", Assert.Single(Store.GetSnapshot().Requests).Name);
+    }
+
+    [Fact]
+    public async Task Resolve_FirstSourceWins_AndTheRestAreSkipped()
+    {
+        Store.Update(current => current with
+        {
+            SpecSources =
+            [
+                Spec("spec-a") with { SortOrder = 0 },
+                Spec("spec-b", url: "https://second.example.com/openapi.json") with { SortOrder = 1 },
+            ],
+        });
+        var requested = new List<string>();
+        var client = new HttpClient(new RoutingHandler(new()
+        {
+            ["specs.example.com"] = (HttpStatusCode.OK, SpecWith("first")),
+            ["second.example.com"] = (HttpStatusCode.OK, SpecWith("second")),
+        }, requested));
+
+        var result = await ApikerImportService.ResolveAsync("m1", Store, null, NullLogger.Instance, client);
+
+        Assert.Equal("spec-a", result.Spec!.Id);
+        Assert.Equal("first", Assert.Single(Store.GetSnapshot().Requests).Name);
+        Assert.Equal(["specs.example.com"], requested);
+        var sources = ApikerImportService.OrderedSources(Store.GetSnapshot(), "m1");
+        Assert.Equal("ok", sources[0].LastStatus);
+        Assert.Equal("skipped", sources[1].LastStatus);
+    }
+
+    [Fact]
+    public async Task Resolve_FirstSourceFails_FallsBackToTheNext()
+    {
+        Store.Update(current => current with
+        {
+            SpecSources =
+            [
+                Spec("spec-a") with { SortOrder = 0 },
+                Spec("spec-b", url: "https://second.example.com/openapi.json") with { SortOrder = 1 },
+            ],
+        });
+        var client = new HttpClient(new RoutingHandler(new()
+        {
+            ["specs.example.com"] = (HttpStatusCode.InternalServerError, ""),
+            ["second.example.com"] = (HttpStatusCode.OK, SpecWith("second")),
+        }, []));
+
+        var result = await ApikerImportService.ResolveAsync("m1", Store, null, NullLogger.Instance, client);
+
+        Assert.Equal("spec-b", result.Spec!.Id);
+        Assert.Equal("second", Assert.Single(Store.GetSnapshot().Requests).Name);
+        var sources = ApikerImportService.OrderedSources(Store.GetSnapshot(), "m1");
+        Assert.Equal("error", sources[0].LastStatus);
+        Assert.Contains("500", sources[0].LastError);
+        Assert.Equal("ok", sources[1].LastStatus);
+    }
+
+    [Fact]
+    public async Task Resolve_AllFail_KeepsRequestsAndRecordsEveryError()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("ping"), Store);
+        Store.Update(current => current with
+        {
+            SpecSources =
+            [
+                current.SpecSources[0] with { SortOrder = 0 },
+                Spec("spec-b", url: "https://second.example.com/openapi.json") with { SortOrder = 1 },
+            ],
+        });
+        var client = new HttpClient(new RoutingHandler(new(), []));
+
+        var result = await ApikerImportService.ResolveAsync("m1", Store, null, NullLogger.Instance, client);
+
+        Assert.Null(result.Spec);
+        Assert.Contains("404", result.Error);
+        Assert.Equal("ping", Assert.Single(Store.GetSnapshot().Requests).Name);
+        Assert.All(Store.GetSnapshot().SpecSources, s => Assert.Equal("error", s.LastStatus));
+    }
+
+    [Fact]
+    public async Task Resolve_FileSource_IsSkipped_AndTheUrlBelowIsTried()
+    {
+        Store.Update(current => current with
+        {
+            SpecSources =
+            [
+                Spec("spec-file", "file", null) with { SortOrder = 0 },
+                Spec("spec-url") with { SortOrder = 1 },
+            ],
+        });
+        var client = new HttpClient(new RoutingHandler(new()
+        {
+            ["specs.example.com"] = (HttpStatusCode.OK, SpecWith("from-url")),
+        }, []));
+
+        var result = await ApikerImportService.ResolveAsync("m1", Store, null, NullLogger.Instance, client);
+
+        Assert.Equal("spec-url", result.Spec!.Id);
+        var sources = ApikerImportService.OrderedSources(Store.GetSnapshot(), "m1");
+        Assert.Equal("skipped", sources[0].LastStatus);
+        Assert.Contains("file", sources[0].LastError);
+        Assert.Equal("ok", sources[1].LastStatus);
+    }
+
+    [Fact]
+    public void Reorder_ValidatesTheIdSet_AndSetsTheOrder()
+    {
+        Store.Update(current => current with { SpecSources = [Spec("spec-a"), Spec("spec-b")] });
+
+        Assert.Throws<InvalidOperationException>(() => ApikerImportService.Reorder(Store, "m1", ["spec-a"]));
+        Assert.Throws<InvalidOperationException>(() => ApikerImportService.Reorder(Store, "m1", ["spec-a", "spec-x"]));
+        Assert.Throws<InvalidOperationException>(() => ApikerImportService.Reorder(Store, "m1", ["spec-a", "spec-a"]));
+
+        ApikerImportService.Reorder(Store, "m1", ["spec-b", "spec-a"]);
+
+        Assert.Equal(["spec-b", "spec-a"], ApikerImportService.OrderedSources(Store.GetSnapshot(), "m1").Select(s => s.Id));
+    }
+
+    [Fact]
+    public void Delete_RemovesOnlyThatSource()
+    {
+        Store.Update(current => current with { SpecSources = [Spec("spec-a"), Spec("spec-b")] });
+
+        Assert.True(ApikerImportService.Delete(Store, "spec-a"));
+        Assert.Equal(["spec-b"], Store.GetSnapshot().SpecSources.Select(s => s.Id));
+        Assert.False(ApikerImportService.Delete(Store, "spec-a"));
     }
 
     [Fact]
@@ -317,6 +442,20 @@ public sealed class ApikerImportServiceTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             onSend?.Invoke();
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
+
+    // Answers per host, so a chain test can watch which source was tried.
+    private sealed class RoutingHandler(
+        Dictionary<string, (HttpStatusCode Status, string Body)> byHost,
+        List<string> requested) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var host = request.RequestUri!.Host;
+            requested.Add(host);
+            var (status, body) = byHost.TryGetValue(host, out var answer) ? answer : (HttpStatusCode.NotFound, "");
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
     }

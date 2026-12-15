@@ -121,8 +121,8 @@ public static class ApikerEndpoints
             if (module is null) return Results.NotFound("module not found");
             var requests = snapshot.Requests.Where(r => r.ModuleId == id).ToList();
             var envs = snapshot.Environments.Where(e => e.ModuleId == id).ToList();
-            var spec = snapshot.SpecSources.FirstOrDefault(s => s.ModuleId == id);
-            return Results.Ok(new { module, requests, environments = envs, specSource = spec });
+            var spec = ApikerImportService.OrderedSources(snapshot, id);
+            return Results.Ok(new { module, requests, environments = envs, specSources = spec, specSource = spec.FirstOrDefault() });
         });
 
         group.MapPut("/modules/{id}", (string id, ApikerModuleRequest req, JsonApikerStore store) =>
@@ -208,9 +208,7 @@ public static class ApikerEndpoints
                     file is null ? "url" : "file", file is null ? url : null, file?.FileName,
                     "payload", null, null, 0,
                     false, null, null, null, null, null, now, now);
-                var replaced = store.GetSnapshot().SpecSources.Where(s => s.ModuleId == id).Select(s => s.Id).ToList();
                 var applied = ApikerImportService.Bind(spec, json, store);
-                foreach (var stale in replaced.Where(s => s != applied.Id)) store.DeletePayload(stale);
                 await store.WritePayloadAsync(applied.Id, json);
 
                 if (!store.GetSnapshot().Environments.Any(e => e.ModuleId == id))
@@ -259,6 +257,41 @@ public static class ApikerEndpoints
         {
             var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
             return spec is null ? Results.NotFound("spec source not found") : Results.Ok(spec);
+        });
+
+        // The source chain is tried top-down; this sets that order.
+        group.MapPut("/modules/{id}/spec-sources/order", (string id, ApikerSourceOrderRequest req, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            try
+            {
+                ApikerImportService.Reorder(store, id, req.Ids ?? []);
+                return Results.Ok(ApikerImportService.OrderedSources(store.GetSnapshot(), id));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(ex.Message);
+            }
+        });
+
+        group.MapDelete("/spec-sources/{id}", (string id, JsonApikerStore store) =>
+            ApikerImportService.Delete(store, id)
+                ? Results.Ok(new { deleted = id })
+                : Results.NotFound("spec source not found"));
+
+        // Resolves the chain: the first source that fetches and parses wins,
+        // the rest are skipped. Statuses are recorded on each source.
+        group.MapPost("/modules/{id}/spec-sources/resolve", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            var result = await ApikerImportService.ResolveAsync(
+                id, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), ct: ct);
+            return Results.Ok(new
+            {
+                used = result.Spec?.Id,
+                error = result.Error,
+                sources = ApikerImportService.OrderedSources(store.GetSnapshot(), id),
+            });
         });
 
         group.MapPut("/spec-sources/{id}/schedule", (string id, ApikerScheduleRequest req, JsonApikerStore store) =>
@@ -496,18 +529,7 @@ public static class ApikerEndpoints
         group.MapPost("/run", async (ApikerRunRequest req, JsonApikerStore store, ApikerConfigStore configStore, ApikerHttpExecutor executor) =>
         {
             var snapshot = store.GetSnapshot();
-            ApikerRequest? request = null;
-            if (req.RequestId is not null) request = snapshot.Requests.FirstOrDefault(r => r.Id == req.RequestId);
-            if (request is null && req.ModuleId is not null && req.Name is not null)
-                request = snapshot.Requests.FirstOrDefault(r => r.ModuleId == req.ModuleId &&
-                    string.Equals(r.Name, req.Name, StringComparison.OrdinalIgnoreCase));
-            if (request is null && req.RequestId is not null)
-            {
-                var scratch = snapshot.ScratchEntries.FirstOrDefault(e => e.Id == req.RequestId);
-                if (scratch is not null)
-                    request = new ApikerRequest(scratch.Id, "", scratch.Name, scratch.Steps, "curl", null, null,
-                        scratch.CreatedAt, scratch.UpdatedAt);
-            }
+            var request = FindRequest(snapshot, req);
             if (request is null) return Results.NotFound("request not found");
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
@@ -515,6 +537,19 @@ public static class ApikerEndpoints
             var result = await executor.SendAsync(resolved, configStore.GetConfig(),
                 req.TimeoutMs, req.MaxResponseBodyBytes, req.MaxRedirects);
             return Results.Ok(result);
+        });
+
+        // The dashboard's Curl tab: the same resolution a run performs, rendered
+        // as the command instead of being sent.
+        group.MapPost("/run/curl", (ApikerRunRequest req, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var request = FindRequest(snapshot, req);
+            if (request is null) return Results.NotFound("request not found");
+
+            var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
+                req.Query, req.Body, req.Variables);
+            return Results.Ok(new ApikerCurlPreview(ApikerCurlBuilder.Build(resolved)));
         });
 
         group.MapGet("/config", (ApikerConfigStore store) => Results.Ok(store.GetConfig()));
@@ -528,6 +563,25 @@ public static class ApikerEndpoints
         });
 
         return app;
+    }
+
+    // One lookup for both the run and the curl preview: by request id, by
+    // module + name, or by a Playground entry id.
+    private static ApikerRequest? FindRequest(ApikerSnapshot snapshot, ApikerRunRequest req)
+    {
+        ApikerRequest? request = null;
+        if (req.RequestId is not null) request = snapshot.Requests.FirstOrDefault(r => r.Id == req.RequestId);
+        if (request is null && req.ModuleId is not null && req.Name is not null)
+            request = snapshot.Requests.FirstOrDefault(r => r.ModuleId == req.ModuleId &&
+                string.Equals(r.Name, req.Name, StringComparison.OrdinalIgnoreCase));
+        if (request is null && req.RequestId is not null)
+        {
+            var scratch = snapshot.ScratchEntries.FirstOrDefault(e => e.Id == req.RequestId);
+            if (scratch is not null)
+                request = new ApikerRequest(scratch.Id, "", scratch.Name, scratch.Steps, "curl", null, null,
+                    scratch.CreatedAt, scratch.UpdatedAt);
+        }
+        return request;
     }
 
     private static IResult Decide(JsonApikerStore store, string id, bool approve, int? allowMinutes)

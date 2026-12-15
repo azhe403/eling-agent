@@ -5,9 +5,10 @@ namespace Eling.Backend.Apiker;
 
 /// <summary>
 /// Shared import/reimport path used by the dashboard and the scheduler. A module
-/// is bound to exactly one spec source, and that binding owns every generated
-/// request in the module; manual requests, environments, and scratch entries are
-/// never touched. A request that survives a reimport keeps its id.
+/// owns an ordered chain of spec sources; generated requests belong to the
+/// module and carry the id of the source last used, while manual requests,
+/// environments, and scratch entries are never touched. A request that survives
+/// a reimport keeps its id.
 /// </summary>
 public static class ApikerImportService
 {
@@ -18,31 +19,123 @@ public static class ApikerImportService
     // enough to notice it, and the repeats would drown out other signals.
     private static readonly RepeatLogLimiter ReimportLogLimit = new();
 
-    /// <summary>Binds the module to <paramref name="spec"/>, replacing any earlier binding.</summary>
+    /// <summary>
+    /// Adds <paramref name="spec"/> at the end of its module's source chain and
+    /// merges <paramref name="json"/> into the module's generated requests.
+    /// </summary>
     public static ApikerSpecSource Bind(ApikerSpecSource spec, string json, JsonApikerStore store)
     {
         var imported = ApikerSpecImporter.Import(json);
         ApikerSpecSource? bound = null;
         store.Update(current =>
         {
-            var previous = current.SpecSources.FirstOrDefault(s => s.ModuleId == spec.ModuleId);
-            var next = spec;
-            if (previous is not null)
-            {
-                var keepSchedule = spec.Kind == "url" && previous.ScheduleEnabled;
-                next = spec with
-                {
-                    Id = previous.Id,
-                    ScheduleEnabled = keepSchedule,
-                    IntervalMinutes = spec.Kind == "url" ? previous.IntervalMinutes : null,
-                    NextRunAt = keepSchedule ? previous.NextRunAt : null,
-                };
-            }
-
-            return Merge(current, next, imported, out bound);
+            var last = current.SpecSources.Where(s => s.ModuleId == spec.ModuleId)
+                .Select(s => s.SortOrder).DefaultIfEmpty(-1).Max();
+            return Merge(current, spec with { SortOrder = last + 1 }, imported, out bound);
         });
 
         return bound!;
+    }
+
+    /// <summary>The sources of one module in the order a resolution tries them.</summary>
+    public static List<ApikerSpecSource> OrderedSources(ApikerSnapshot snapshot, string moduleId) =>
+        [.. snapshot.SpecSources
+            .Where(s => s.ModuleId == moduleId)
+            .OrderBy(s => s.SortOrder)
+            .ThenBy(s => s.ImportedAt)];
+
+    /// <summary>
+    /// Resolves a module's source chain: each source is tried in priority order
+    /// and the first URL source whose document fetches and parses wins; the
+    /// sources below it are marked skipped. File sources cannot be fetched, so
+    /// they are skipped too (reimport a file by hand). Every attempt's outcome is
+    /// recorded on its own source.
+    /// </summary>
+    public static async Task<ApikerResolveResult> ResolveAsync(
+        string moduleId,
+        JsonApikerStore store,
+        ApikerHostPolicy? policy,
+        ILogger logger,
+        HttpClient? client = null,
+        RepeatLogLimiter? logLimit = null,
+        CancellationToken ct = default)
+    {
+        var sources = OrderedSources(store.GetSnapshot(), moduleId);
+        if (sources.Count == 0) return new ApikerResolveResult(null, "the module has no spec source");
+
+        string? lastError = null;
+        for (var index = 0; index < sources.Count; index++)
+        {
+            var source = sources[index];
+            if (source.Kind != "url" || source.Url is null)
+            {
+                Mark(store, source.Id, "skipped", "file source: reimport it by hand");
+                continue;
+            }
+
+            try
+            {
+                var json = await FetchAsync(source.Url, policy, client, ct);
+                var imported = ApikerSpecImporter.Import(json);
+
+                ApikerSpecSource? applied = null;
+                store.Update(current =>
+                {
+                    var live = current.SpecSources.FirstOrDefault(s => s.Id == source.Id);
+                    return live is null ? current : Merge(current, live, imported, out applied);
+                });
+                if (applied is null) return new ApikerResolveResult(null, BindingChanged);
+
+                await store.WritePayloadAsync(applied.Id, json, ct);
+                for (var below = index + 1; below < sources.Count; below++)
+                    Mark(store, sources[below].Id, "skipped", null);
+                return new ApikerResolveResult(applied, null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException
+                or UriFormatException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                lastError = ex.Message;
+                var limit = logLimit ?? ReimportLogLimit;
+                if (limit.ShouldWarn(source.Id))
+                    logger.LogWarning(ex, "Apiker source resolution failed for spec source {SpecSourceId}", source.Id);
+                else
+                    logger.LogDebug(ex, "Apiker source resolution failed for spec source {SpecSourceId} (repeat suppressed)", source.Id);
+                Mark(store, source.Id, "error", ex.Message);
+            }
+        }
+        return new ApikerResolveResult(null, lastError ?? "no URL-sourced spec succeeded");
+    }
+
+    /// <summary>Puts a module's sources in the given order; ids must name exactly its set.</summary>
+    public static void Reorder(JsonApikerStore store, string moduleId, IReadOnlyList<string> ids)
+    {
+        var own = store.GetSnapshot().SpecSources
+            .Where(s => s.ModuleId == moduleId)
+            .Select(s => s.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        if (ids.Count != own.Count || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count
+            || !ids.All(own.Contains))
+            throw new InvalidOperationException("ids must name exactly this module's spec sources, once each");
+
+        var rank = ids.Select((id, index) => (id, index)).ToDictionary(pair => pair.id, pair => pair.index);
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources
+                .Select(s => s.ModuleId == moduleId ? s with { SortOrder = rank[s.Id] } : s)
+                .ToList(),
+        });
+    }
+
+    /// <summary>Removes one source (and its payload file) from its module's chain.</summary>
+    public static bool Delete(JsonApikerStore store, string specId)
+    {
+        if (store.GetSnapshot().SpecSources.All(s => s.Id != specId)) return false;
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources.Where(s => s.Id != specId).ToList(),
+        });
+        store.DeletePayload(specId);
+        return true;
     }
 
     /// <summary>
@@ -137,6 +230,17 @@ public static class ApikerImportService
         return new ApikerRefreshResult(null, reason);
     }
 
+    private static void Mark(JsonApikerStore store, string specId, string status, string? error)
+    {
+        var now = DateTimeOffset.UtcNow;
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources.Select(s => s.Id == specId
+                ? s with { LastStatus = status, LastError = error, LastRunAt = now, UpdatedAt = now }
+                : s).ToList(),
+        });
+    }
+
     private static ApikerSnapshot Merge(
         ApikerSnapshot current,
         ApikerSpecSource spec,
@@ -196,7 +300,7 @@ public static class ApikerImportService
 
         return current with
         {
-            SpecSources = [.. current.SpecSources.Where(s => s.ModuleId != spec.ModuleId), updated],
+            SpecSources = [.. current.SpecSources.Where(s => s.Id != spec.Id), updated],
             Requests = [.. kept, .. generated],
         };
     }

@@ -383,6 +383,63 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task RunCurl_ReturnsTheResolvedRequest()
+    {
+        var entry = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("pad-curl", "curl https://example.test/x -H 'Authorization: Bearer SECRET' -H 'Accept: application/json'"), WebJson))
+            .Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+
+        var response = await _client.PostAsJsonAsync("/api/apiker/run/curl",
+            new ApikerRunRequest(RequestId: entry!.Id), WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await response.Content.ReadFromJsonAsync<ApikerCurlPreview>(WebJson);
+        Assert.Contains("https://example.test/x", preview!.Curl);
+        Assert.Contains("Authorization: Bearer SECRET", preview.Curl);
+        Assert.Contains("Accept: application/json", preview.Curl);
+
+        var missing = await _client.PostAsJsonAsync("/api/apiker/run/curl",
+            new ApikerRunRequest(RequestId: "nope"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task SpecSources_Reorder_Delete_AndResolveWithoutAUrl()
+    {
+        var module = await CreateModule("OrderModule", null);
+        await ImportPingFromFile(module.Id);
+        await ImportPingFromFile(module.Id);
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var ids = detail.GetProperty("specSources").EnumerateArray()
+            .Select(s => s.GetProperty("id").GetString()!).ToList();
+        Assert.Equal(2, ids.Count);
+
+        var reversed = ids.AsEnumerable().Reverse().ToList();
+        var reorder = await _client.PutAsJsonAsync($"/api/apiker/modules/{module.Id}/spec-sources/order",
+            new ApikerSourceOrderRequest(reversed), WebJson);
+        Assert.Equal(HttpStatusCode.OK, reorder.StatusCode);
+        detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        Assert.Equal(reversed, detail.GetProperty("specSources").EnumerateArray()
+            .Select(s => s.GetProperty("id").GetString()!).ToList());
+
+        var bad = await _client.PutAsJsonAsync($"/api/apiker/modules/{module.Id}/spec-sources/order",
+            new ApikerSourceOrderRequest([ids[0]]), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+
+        var deleted = await _client.DeleteAsync($"/api/apiker/spec-sources/{reversed[0]}");
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        var again = await _client.DeleteAsync($"/api/apiker/spec-sources/{reversed[0]}");
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+
+        // Only a file source is left: nothing can be fetched, and it is marked skipped.
+        var resolve = await _client.PostAsync($"/api/apiker/modules/{module.Id}/spec-sources/resolve", null);
+        Assert.Equal(HttpStatusCode.OK, resolve.StatusCode);
+        var body = await resolve.Content.ReadFromJsonAsync<JsonElement>(WebJson);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("used").ValueKind);
+        Assert.Equal("skipped", body.GetProperty("sources")[0].GetProperty("lastStatus").GetString());
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",
