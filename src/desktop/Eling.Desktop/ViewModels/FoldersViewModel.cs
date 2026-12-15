@@ -158,7 +158,16 @@ public class FoldersViewModel : ViewModelBase
     /// </summary>
     private void ApplySort()
     {
-        _settingsStore?.SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(SortKey, SortFlipped), _instance.Id);
+        if (_settingsStore is not null)
+        {
+            var current = _settingsStore.GetInstanceUiState(_instance.Id) ??
+                new DesktopSettingsStore.InstanceUiState(null, null, null, null);
+            _settingsStore.SetInstanceUiState(_instance.Id, current with
+            {
+                WorkspaceSort = new DesktopSettingsStore.WorkspaceSortState(SortKey, SortFlipped),
+            });
+        }
+
         var sorted = WorkspaceSorter.Sort(Workspaces, SortKey, SortFlipped);
         Workspaces.Clear();
         foreach (var workspace in sorted) Workspaces.Add(workspace);
@@ -191,7 +200,7 @@ public class FoldersViewModel : ViewModelBase
         _instance = instance;
         _logger = logger;
         _settingsStore = settingsStore;
-        if (settingsStore?.GetWorkspaceSort(_instance.Id) is { } sort)
+        if (settingsStore?.GetInstanceUiState(_instance.Id)?.WorkspaceSort is { } sort)
         {
             _sortKey = sort.Key;
             _sortFlipped = sort.Flipped;

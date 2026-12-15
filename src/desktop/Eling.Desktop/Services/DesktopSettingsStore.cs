@@ -21,27 +21,6 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     public const double MinWindowWidth = 400;
     public const double MinWindowHeight = 300;
 
-    public string? GetBackendUrl()
-    {
-        return ReadDocument()?.BackendUrl is { } backendUrl &&
-            !string.IsNullOrWhiteSpace(backendUrl)
-            ? backendUrl
-            : null;
-    }
-
-    public void SetBackendUrl(string? backendUrl)
-    {
-        try
-        {
-            var current = ReadDocument();
-            WriteDocument(current with { BackendUrl = backendUrl });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to save desktop settings");
-        }
-    }
-
     /// <summary>
     /// The registered instances. A legacy single-backend document is migrated
     /// on first read and persisted once; later reads return the stored list.
@@ -120,34 +99,6 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public WorkspaceGroupMode GetWorkspaceGroupMode(string? instanceId = null)
-    {
-        try
-        {
-            return GetUiState(ReadMigratedDocument(), instanceId)?.WorkspaceGroupMode is { } mode &&
-                Enum.IsDefined(mode)
-                ? mode
-                : WorkspaceGroupMode.Repo;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to read workspace group mode");
-            return WorkspaceGroupMode.Repo;
-        }
-    }
-
-    public void SetWorkspaceGroupMode(WorkspaceGroupMode mode, string? instanceId = null)
-    {
-        try
-        {
-            UpdateUiState(instanceId, state => state with { WorkspaceGroupMode = mode });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to save workspace group mode");
-        }
-    }
-
     public bool GetSidebarCollapsed()
     {
         try
@@ -171,86 +122,6 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to save sidebar state");
-        }
-    }
-
-    public MemoryUiState? GetMemoryUiState(string? instanceId = null)
-    {
-        try
-        {
-            return GetUiState(ReadMigratedDocument(), instanceId)?.MemoryUi;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to read memory UI state");
-            return null;
-        }
-    }
-
-    public void SetMemoryUiState(MemoryUiState state, string? instanceId = null)
-    {
-        try
-        {
-            UpdateUiState(instanceId, current => current with { MemoryUi = state });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to save memory UI state");
-        }
-    }
-
-    public WorkspaceSortState GetWorkspaceSort(string? instanceId = null)
-    {
-        try
-        {
-            return GetUiState(ReadMigratedDocument(), instanceId)?.WorkspaceSort ??
-                new WorkspaceSortState(WorkspaceSortKey.Name, false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to read workspace sort");
-            return new WorkspaceSortState(WorkspaceSortKey.Name, false);
-        }
-    }
-
-    public void SetWorkspaceSort(WorkspaceSortState state, string? instanceId = null)
-    {
-        try
-        {
-            UpdateUiState(instanceId, current => current with { WorkspaceSort = state });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to save workspace sort");
-        }
-    }
-
-    /// <summary>
-    /// The codebase page's UI state: search tabs, the active tab, the result
-    /// limit and the running rebuild job. Null until the page has saved once.
-    /// </summary>
-    public CodebaseUiState? GetCodebaseUiState(string? instanceId = null)
-    {
-        try
-        {
-            return GetUiState(ReadMigratedDocument(), instanceId)?.CodebaseUi;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to read codebase UI state");
-            return null;
-        }
-    }
-
-    public void SetCodebaseUiState(CodebaseUiState state, string? instanceId = null)
-    {
-        try
-        {
-            UpdateUiState(instanceId, current => current with { CodebaseUi = state });
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to save codebase UI state");
         }
     }
 
@@ -392,24 +263,6 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         return active is not null && instances.Any(instance => instance.Id == active)
             ? active
             : instances.FirstOrDefault()?.Id ?? string.Empty;
-    }
-
-    private static InstanceUiState? GetUiState(SettingsDocument document, string? instanceId) =>
-        document.InstanceUiStates?.GetValueOrDefault(instanceId ?? ResolveActiveInstanceId(document));
-
-    /// <summary>
-    /// Applies one UI-state change to one instance (the active one when no id is
-    /// given). Re-reads the document first so a concurrent writer's fields are
-    /// never dropped.
-    /// </summary>
-    private void UpdateUiState(string? instanceId, Func<InstanceUiState, InstanceUiState> update)
-    {
-        var document = ReadMigratedDocument();
-        var target = instanceId ?? ResolveActiveInstanceId(document);
-        var states = document.InstanceUiStates ?? new Dictionary<string, InstanceUiState>();
-        var current = states.GetValueOrDefault(target) ?? new InstanceUiState(null, null, null, null);
-        states[target] = update(current);
-        WriteDocument(document with { InstanceUiStates = states });
     }
 
     private static Dictionary<string, InstanceUiState> WithInstanceState(

@@ -79,7 +79,10 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         _settingsStore = settingsStore;
         _logger = logger;
 
-        _workspaceGroupMode = (int)_settingsStore.GetWorkspaceGroupMode(_instance.Id);
+        var savedGroupMode = _settingsStore.GetInstanceUiState(_instance.Id)?.WorkspaceGroupMode;
+        _workspaceGroupMode = (int)(savedGroupMode is { } mode && Enum.IsDefined(mode)
+            ? mode
+            : Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
         RestoreMemoryUiState();
         RebuildCreateScopeOptions();
 
@@ -397,7 +400,12 @@ public class MemoryViewModel : ViewModelBase, IDisposable
             if (value < (int)Eling.Core.Workspaces.WorkspaceGroupMode.Flat || value > (int)Eling.Core.Workspaces.WorkspaceGroupMode.Folder) return;
             if (_workspaceGroupMode == value) return;
             this.RaiseAndSetIfChanged(ref _workspaceGroupMode, value);
-            _settingsStore.SetWorkspaceGroupMode((Eling.Core.Workspaces.WorkspaceGroupMode)value, _instance.Id);
+            var current = _settingsStore.GetInstanceUiState(_instance.Id) ??
+                new DesktopSettingsStore.InstanceUiState(null, null, null, null);
+            _settingsStore.SetInstanceUiState(_instance.Id, current with
+            {
+                WorkspaceGroupMode = (Eling.Core.Workspaces.WorkspaceGroupMode)value,
+            });
             _ = LoadWorkspaceTreesAsync();
         }
     }
@@ -496,7 +504,7 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void RestoreMemoryUiState()
     {
-        if (_settingsStore.GetMemoryUiState(_instance.Id) is not { } state) return;
+        if (_settingsStore.GetInstanceUiState(_instance.Id)?.MemoryUi is not { } state) return;
 
         _selectedType = string.IsNullOrWhiteSpace(state.SelectedType) ? "All" : state.SelectedType;
         _tier = string.IsNullOrWhiteSpace(state.Tier) ? "all" : state.Tier;
@@ -509,12 +517,17 @@ public class MemoryViewModel : ViewModelBase, IDisposable
 
     private void PersistMemoryUiState()
     {
-        _settingsStore.SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
-            AllSelected,
-            AllSelected ? [] : SelectedWorkspaces.Select(workspace => workspace.Root).ToArray(),
-            SelectedType,
-            Tier,
-            GlobalIncluded), _instance.Id);
+        var current = _settingsStore.GetInstanceUiState(_instance.Id) ??
+            new DesktopSettingsStore.InstanceUiState(null, null, null, null);
+        _settingsStore.SetInstanceUiState(_instance.Id, current with
+        {
+            MemoryUi = new DesktopSettingsStore.MemoryUiState(
+                AllSelected,
+                AllSelected ? [] : SelectedWorkspaces.Select(workspace => workspace.Root).ToArray(),
+                SelectedType,
+                Tier,
+                GlobalIncluded),
+        });
     }
 
     private void AddEditTag()

@@ -42,36 +42,15 @@ public sealed class DesktopSettingsStoreTests : IDisposable
         => new(NullLogger<DesktopSettingsStore>.Instance);
 
     /// <summary>Writes a pre-multi-instance document straight to disk, as an older build would have left it.</summary>
-    private void WriteLegacyDocument()
+    private void WriteLegacyDocument(string json = LegacyDocumentJson)
     {
         var dir = Path.Combine(_scopeDir, "config");
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "desktop-settings.json"), LegacyDocumentJson);
+        File.WriteAllText(Path.Combine(dir, "desktop-settings.json"), json);
     }
 
     private string ReadSettingsFile() =>
         File.ReadAllText(Path.Combine(_scopeDir, "config", "desktop-settings.json"));
-
-    [Fact]
-    public void BackendUrl_MissingFile_ReturnsNull()
-    {
-        // Act
-        var actual = Store().GetBackendUrl();
-
-        // Assert
-        Assert.Null(actual);
-    }
-
-    [Fact]
-    public void BackendUrl_RoundTrips()
-    {
-        // Act
-        Store().SetBackendUrl("http://127.0.0.1:4417");
-        var actual = Store().GetBackendUrl();
-
-        // Assert
-        Assert.Equal("http://127.0.0.1:4417", actual);
-    }
 
     [Fact]
     public void WindowBounds_MissingFile_ReturnsNull()
@@ -115,10 +94,10 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void MemoryUiState_MissingFile_ReturnsNull()
+    public void InstanceUiState_MissingEntry_ReturnsNull()
     {
         // Act
-        var actual = Store().GetMemoryUiState();
+        var actual = Store().GetInstanceUiState("missing-instance");
 
         // Assert
         Assert.Null(actual);
@@ -128,11 +107,15 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     public void MemoryUiState_RoundTrips()
     {
         // Arrange
-        Store().SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
-            false, ["C:\\a", "C:\\b"], "Note", "project-local", true));
+        var store = Store();
+        var instanceId = store.GetActiveInstanceId();
+        store.SetInstanceUiState(instanceId, new DesktopSettingsStore.InstanceUiState(
+            new DesktopSettingsStore.MemoryUiState(
+                false, ["C:\\a", "C:\\b"], "Note", "project-local", true),
+            null, null, null));
 
         // Act
-        var actual = Store().GetMemoryUiState();
+        var actual = Store().GetInstanceUiState(instanceId)?.MemoryUi;
 
         // Assert
         Assert.NotNull(actual);
@@ -147,14 +130,20 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     public void WorkspaceSort_RoundTrips()
     {
         // Arrange
-        Store().SetWorkspaceSort(new DesktopSettingsStore.WorkspaceSortState(WorkspaceSortKey.Memory, true));
+        var store = Store();
+        var instanceId = store.GetActiveInstanceId();
+        store.SetInstanceUiState(instanceId, new DesktopSettingsStore.InstanceUiState(
+            null,
+            new DesktopSettingsStore.WorkspaceSortState(WorkspaceSortKey.Memory, true),
+            null,
+            null));
 
         // Act
-        var actual = Store().GetWorkspaceSort();
+        var actual = Store().GetInstanceUiState(instanceId)?.WorkspaceSort;
 
         // Assert
-        Assert.Equal(WorkspaceSortKey.Memory, actual.Key);
-        Assert.True(actual.Flipped);
+        Assert.Equal(WorkspaceSortKey.Memory, actual?.Key);
+        Assert.True(actual?.Flipped);
     }
 
     [Fact]
@@ -166,10 +155,13 @@ public sealed class DesktopSettingsStoreTests : IDisposable
             new DesktopSettingsStore.CodebaseTabState("t1", "alpha", "path", false, ["C:\\a"]),
             new DesktopSettingsStore.CodebaseTabState("t2", "", "content", true, [])
         };
-        Store().SetCodebaseUiState(new DesktopSettingsStore.CodebaseUiState(50, "t2", "job-1", tabs));
+        var store = Store();
+        var instanceId = store.GetActiveInstanceId();
+        store.SetInstanceUiState(instanceId, new DesktopSettingsStore.InstanceUiState(
+            null, null, new DesktopSettingsStore.CodebaseUiState(50, "t2", "job-1", tabs), null));
 
         // Act
-        var actual = Store().GetCodebaseUiState();
+        var actual = Store().GetInstanceUiState(instanceId)?.CodebaseUi;
 
         // Assert
         Assert.NotNull(actual);
@@ -223,11 +215,8 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     [Fact]
     public void Instances_MigratesLegacyBackendUrlAndUiState()
     {
-        // Arrange
-        var first = Store();
-        first.SetBackendUrl("http://192.168.1.10:4417");
-        first.SetMemoryUiState(new DesktopSettingsStore.MemoryUiState(
-            false, ["C:\\a"], "Note", "project-local", true));
+        // Arrange - an older build's document: backend URL plus top-level UI state
+        WriteLegacyDocument();
 
         // Act
         var store = Store();
@@ -292,8 +281,8 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     [Fact]
     public void Instances_UnparsableLegacyUrl_IsSkipped()
     {
-        // Arrange
-        Store().SetBackendUrl("not a url");
+        // Arrange - an older build's document with a URL that cannot be normalized
+        WriteLegacyDocument("""{ "backendUrl": "not a url" }""");
 
         // Act
         var instances = Store().GetInstances();
@@ -363,7 +352,7 @@ public sealed class DesktopSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public void CorruptFile_ReturnsNull_WithoutThrowing()
+    public void CorruptFile_ReturnsDefaults_WithoutThrowing()
     {
         // Arrange — write garbage where the settings file will be
         var dir = Path.Combine(_scopeDir, "config");
@@ -371,11 +360,11 @@ public sealed class DesktopSettingsStoreTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "desktop-settings.json"), "{oops");
 
         // Act
-        var url = Record.Exception(() => Store().GetBackendUrl());
         var bounds = Record.Exception(() => Store().GetWindowBounds());
+        var closeToTray = Record.Exception(() => Store().GetCloseToTray());
 
         // Assert
-        Assert.Null(url);
         Assert.Null(bounds);
+        Assert.Null(closeToTray);
     }
 }

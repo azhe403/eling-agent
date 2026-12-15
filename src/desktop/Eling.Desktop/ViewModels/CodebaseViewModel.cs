@@ -470,7 +470,7 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
 
     private void RestoreUiState()
     {
-        var state = _settingsStore?.GetCodebaseUiState(_instance.Id);
+        var state = _settingsStore?.GetInstanceUiState(_instance.Id)?.CodebaseUi;
         _limit = state?.Limit is > 0 ? state.Limit : 20;
         _restoredRebuildJobId = state?.RebuildJobId;
         foreach (var tab in state?.Tabs ?? [])
@@ -554,16 +554,21 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
     {
         if (_settingsStore is null || _activeTab is null) return;
         SyncSelectionToActiveTab();
-        _settingsStore.SetCodebaseUiState(new DesktopSettingsStore.CodebaseUiState(
-            _limit,
-            _activeTab.Id,
-            _rebuildJobId,
-            Tabs.Select(tab => new DesktopSettingsStore.CodebaseTabState(
-                tab.Id,
-                tab.Query,
-                tab.SearchScope,
-                tab.AllSelected,
-                tab.SelectedRoots.ToArray())).ToArray()), _instance.Id);
+        var current = _settingsStore.GetInstanceUiState(_instance.Id) ??
+            new DesktopSettingsStore.InstanceUiState(null, null, null, null);
+        _settingsStore.SetInstanceUiState(_instance.Id, current with
+        {
+            CodebaseUi = new DesktopSettingsStore.CodebaseUiState(
+                _limit,
+                _activeTab.Id,
+                _rebuildJobId,
+                Tabs.Select(tab => new DesktopSettingsStore.CodebaseTabState(
+                    tab.Id,
+                    tab.Query,
+                    tab.SearchScope,
+                    tab.AllSelected,
+                    tab.SelectedRoots.ToArray())).ToArray()),
+        });
     }
 
     // ----- Stats and result limit ----------------------------------------
