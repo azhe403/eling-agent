@@ -56,6 +56,7 @@ import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ModuleRowActions } from "./ModuleRowActions"
 import { canNestUnder } from "./module-depth"
+import { moduleTreeLabel } from "./module-tree-label"
 import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
@@ -820,7 +821,7 @@ export function Apiker() {
                         {collapsible
                           ? <Chevron className="size-3.5" aria-hidden="true" />
                           : <span className="size-3.5 shrink-0" aria-hidden="true" />}
-                        <span className="truncate">{node.name}</span>
+                        <span className="truncate">{moduleTreeLabel(node)}</span>
                       </Button>
                       {/* Shown for the selected row and on hover or focus; always on touch,
                           and while the last import has failed so the dot stays visible. */}

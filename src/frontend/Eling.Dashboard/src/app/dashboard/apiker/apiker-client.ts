@@ -14,6 +14,8 @@ export type ApikerNode = {
   id: string
   name: string
   parentId: string | null
+  /** The module's own description, shown beside its name; null when none. */
+  description?: string | null
   children: ApikerNode[]
 }
 
