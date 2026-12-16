@@ -12,7 +12,7 @@
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
             <StackPanel Grid.Column="0" Spacing="2">
                 <TextBlock Text="Apiker" FontSize="14" FontWeight="Bold"/>
-                <TextBlock Text="Modules, OpenAPI sources and environments." FontSize="11" Foreground="#9ca3af"/>
+                <TextBlock Text="Modules, headers and environments." FontSize="11" Foreground="#9ca3af"/>
                 <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
                            Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
@@ -39,14 +39,113 @@
                 </ListBox>
             </Border>
 
+            <!-- Module settings: every section stays mounted so switching tabs keeps unsaved edits. -->
             <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Padding="16">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
-                               TextWrapping="Wrap"/>
-                    <TextBlock Text="Select a module in the tree to see its settings."
-                               FontSize="11" Foreground="#6b7280" IsVisible="{Binding !HasSelection}"/>
-                </StackPanel>
+                <Grid RowDefinitions="Auto,*">
+                    <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,8">
+                        <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Text="Select a module in the tree to see its settings."
+                                   FontSize="11" Foreground="#6b7280" IsVisible="{Binding !HasSelection}"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
+                        <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,12,0">
+                            <Button Content="General" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetSectionCommand}" CommandParameter="general"/>
+                            <Button Content="Headers" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetSectionCommand}" CommandParameter="headers"/>
+                            <Button Content="Environments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetSectionCommand}" CommandParameter="environments"/>
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <Grid>
+                                <!-- General -->
+                                <StackPanel Spacing="6" IsVisible="{Binding IsGeneralSection}">
+                                    <TextBlock Text="Name" FontSize="11" Foreground="#9ca3af"/>
+                                    <TextBox Text="{Binding GeneralName, Mode=TwoWay}" FontSize="12" Padding="8,5"/>
+                                    <TextBlock Text="Parent" FontSize="11" Foreground="#9ca3af"/>
+                                    <ComboBox ItemsSource="{Binding ParentOptions}"
+                                              SelectedItem="{Binding GeneralParent, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch" FontSize="12"/>
+                                    <TextBlock Text="Description (optional)" FontSize="11" Foreground="#9ca3af"/>
+                                    <TextBox Text="{Binding GeneralDescription, Mode=TwoWay}" FontSize="12" Padding="8,5"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <Button Content="Cancel" Command="{Binding CancelGeneralCommand}" Padding="12,4"/>
+                                        <Button Content="Save" Command="{Binding SaveGeneralCommand}" Padding="12,4"
+                                                IsEnabled="{Binding IsIdle}"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Headers -->
+                                <StackPanel Spacing="6" IsVisible="{Binding IsHeadersSection}">
+                                    <TextBlock Text="Module headers - sent with every request of this module."
+                                               FontSize="11" Foreground="#9ca3af"/>
+                                    <ItemsControl ItemsSource="{Binding HeaderDrafts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:ApikerHeaderDraft">
+                                                <Grid ColumnDefinitions="*,*,Auto,Auto" Margin="0,2">
+                                                    <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Name"
+                                                             FontSize="12" Padding="8,4"/>
+                                                    <TextBox Grid.Column="1" Text="{Binding Value, Mode=TwoWay}"
+                                                             PlaceholderText="Value" FontSize="12" Padding="8,4"/>
+                                                    <CheckBox Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                              VerticalAlignment="Center" Margin="6,0"
+                                                              ToolTip.Tip="Send this header"/>
+                                                    <Button Grid.Column="3" Content="✕" Padding="8,2"
+                                                            ToolTip.Tip="Remove this header"
+                                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveHeaderCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Content="+ Add header" Command="{Binding AddHeaderCommand}"
+                                            HorizontalAlignment="Left" Padding="10,3"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <Button Content="Cancel" Command="{Binding CancelHeadersCommand}" Padding="12,4"/>
+                                        <Button Content="Save" Command="{Binding SaveHeadersCommand}" Padding="12,4"
+                                                IsEnabled="{Binding IsIdle}"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Environments -->
+                                <StackPanel Spacing="6" IsVisible="{Binding IsEnvironmentsSection}">
+                                    <TextBlock Text="Environments - the base URL is put in front of each relative request path."
+                                               FontSize="11" Foreground="#9ca3af"/>
+                                    <ItemsControl ItemsSource="{Binding EnvironmentDrafts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:ApikerEnvironmentDraft">
+                                                <Grid ColumnDefinitions="*,*,Auto,Auto" Margin="0,2">
+                                                    <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Name"
+                                                             FontSize="12" Padding="8,4"/>
+                                                    <TextBox Grid.Column="1" Text="{Binding BaseUrl, Mode=TwoWay}"
+                                                             PlaceholderText="https://api.example.com"
+                                                             FontSize="12" Padding="8,4"/>
+                                                    <CheckBox Grid.Column="2" IsChecked="{Binding IsDefault, Mode=TwoWay}"
+                                                              Content="default" VerticalAlignment="Center" Margin="6,0"/>
+                                                    <Button Grid.Column="3" Content="✕" Padding="8,2"
+                                                            ToolTip.Tip="Remove this environment"
+                                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveEnvironmentCommand}"
+                                                            CommandParameter="{Binding}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Content="+ Add environment" Command="{Binding AddEnvironmentCommand}"
+                                            HorizontalAlignment="Left" Padding="10,3"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <Button Content="Cancel" Command="{Binding CancelEnvironmentsCommand}" Padding="12,4"/>
+                                        <Button Content="Save" Command="{Binding SaveEnvironmentsCommand}" Padding="12,4"
+                                                IsEnabled="{Binding IsIdle}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

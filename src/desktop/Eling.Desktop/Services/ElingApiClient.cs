@@ -2122,4 +2122,107 @@ public sealed class ElingApiClient
 
         return null;
     }
+
+    /// <summary>One module with its environments and its spec source chain.</summary>
+    public async Task<ApikerModuleDetailDto?> GetApikerModuleAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/apiker/modules/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerModuleDetailDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApikerModule", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading Apiker module {Module}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Updates a module. A null headers list leaves the stored headers alone; a
+    /// list replaces them (an empty list clears them).
+    /// </summary>
+    public async Task<ApikerModuleDto?> UpdateApikerModuleAsync(
+        string id,
+        string? name,
+        string? parentId,
+        string? description,
+        IReadOnlyList<ApikerHeaderDto>? headers = null,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/apiker/modules/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { name, parentId, description, headers }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerModuleDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateApikerModule", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating Apiker module {Module}", id);
+        }
+
+        return null;
+    }
+
+    public async Task<IReadOnlyList<ApikerEnvironmentDto>?> GetApikerEnvironmentsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/apiker/modules/{Uri.EscapeDataString(id)}/environments";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApikerEnvironmentDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApikerEnvironments", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the environments of Apiker module {Module}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>Replaces a module's whole environment list; the backend normalizes the default.</summary>
+    public async Task<IReadOnlyList<ApikerEnvironmentDto>?> SaveApikerEnvironmentsAsync(
+        string id,
+        IReadOnlyList<ApikerEnvironmentDto> environments,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/apiker/modules/{Uri.EscapeDataString(id)}/environments";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { environments }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApikerEnvironmentDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("SaveApikerEnvironments", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the environments of Apiker module {Module}", id);
+        }
+
+        return null;
+    }
 }
