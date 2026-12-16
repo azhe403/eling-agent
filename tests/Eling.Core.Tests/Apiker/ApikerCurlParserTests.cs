@@ -85,6 +85,30 @@ public class ApikerCurlParserTests
     }
 
     [Fact]
+    public void Parse_DataFlagFromTheBugReport_KeepsTheTextAsUrlEncoded()
+    {
+        var result = ApikerCurlParser.Parse("curl -X POST https://x/api -d 'a=1&b=2'");
+
+        Assert.Null(result.Error);
+        Assert.Equal("POST", result.Step.Method);
+        Assert.Equal("a=1&b=2", result.Step.Body);
+        Assert.Equal(ApikerBodyType.UrlEncoded, result.Step.BodyType);
+        Assert.Null(result.Step.FormFields);
+    }
+
+    [Fact]
+    public void Parse_FormFlagsFromTheBugReport_KeepBothFields()
+    {
+        var result = ApikerCurlParser.Parse("curl -X POST https://x/api -F 'name=value' -F 'file=@path.txt'");
+
+        Assert.Null(result.Error);
+        Assert.Equal(ApikerBodyType.Multipart, result.Step.BodyType);
+        Assert.Equal(
+            [new ApikerFormField("name", "value"), new ApikerFormField("file", "path.txt", IsFile: true)],
+            result.Step.FormFields);
+    }
+
+    [Fact]
     public void Parse_FormFlags_BecomeMultipartFields_WithFile()
     {
         var result = ApikerCurlParser.Parse("curl -F title=hello --form 'upload=@C:/tmp/a.txt' https://x/y");
