@@ -551,6 +551,33 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ImportCurl_KeepsFormFieldsForModuleAndScratchpad()
+    {
+        var module = await CreateModule("FormCurl", null);
+        var response = await _client!.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests/curl",
+            new ApikerScratchRequest("form", "curl -X POST https://x/api -F 'name=value' -F 'file=@path.txt'"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal(ApikerBodyType.Multipart, created!.Steps[0].BodyType);
+        Assert.Equal(
+            [new ApikerFormField("name", "value"), new ApikerFormField("file", "path.txt", IsFile: true)],
+            created.Steps[0].FormFields);
+
+        // The fields survive the store: the module detail reads them back.
+        var detail = await _client.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var step = detail.GetProperty("requests")[0].GetProperty("steps")[0];
+        Assert.Equal("multipart", step.GetProperty("bodyType").GetString());
+        Assert.Equal("file", step.GetProperty("formFields")[1].GetProperty("name").GetString());
+
+        var scratch = await _client.PostAsJsonAsync("/api/apiker/scratchpad",
+            new ApikerScratchRequest("form-pad", "curl -X POST https://x/api -d 'a=1&b=2'"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, scratch.StatusCode);
+        var entry = await scratch.Content.ReadFromJsonAsync<ApikerScratchEntry>(WebJson);
+        Assert.Equal(ApikerBodyType.UrlEncoded, entry!.Steps[0].BodyType);
+        Assert.Equal("a=1&b=2", entry.Steps[0].Body);
+    }
+
+    [Fact]
     public async Task ImportCurlIntoModule_CreatesAManualRequest()
     {
         var module = await CreateModule("CurlModule", null);
