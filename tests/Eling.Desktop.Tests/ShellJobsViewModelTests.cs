@@ -53,6 +53,9 @@ public class ShellJobsViewModelTests
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
 
+        /// <summary>Makes the list read fail, as a dead backend would.</summary>
+        public bool FailList { get; set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -95,6 +98,11 @@ public class ShellJobsViewModelTests
 
             if (request.Method == HttpMethod.Get && path.EndsWith("/api/shell/jobs", StringComparison.Ordinal))
             {
+                if (FailList)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+                }
+
                 return Json(Envelope("[" + string.Join(",", _jobs.Select(JobJson)) + "]"));
             }
 
@@ -275,5 +283,36 @@ public class ShellJobsViewModelTests
         Assert.Contains("DELETE /api/shell/jobs/j1", handler.Requests);
         Assert.Null(vm.SelectedJob);
         Assert.DoesNotContain(vm.Jobs, job => job.Id == "j1");
+    }
+
+    [Fact]
+    public async Task RefreshTick_BacksOffWhileFailing_ThenClearsTheBannerOnSuccess()
+    {
+        var (vm, handler) = Create();
+        handler.FailList = true;
+
+        await vm.RefreshTickAsync();
+        Assert.True(vm.StatusIsError);
+        var message = vm.StatusMessage;
+        Assert.Equal(TimeSpan.FromSeconds(2), vm.RefreshInterval);
+
+        await vm.RefreshTickAsync();
+        Assert.Equal(TimeSpan.FromSeconds(5), vm.RefreshInterval);
+        // The banner keeps the first message instead of flickering per retry.
+        Assert.Equal(message, vm.StatusMessage);
+
+        await vm.RefreshTickAsync();
+        Assert.Equal(TimeSpan.FromSeconds(10), vm.RefreshInterval);
+        await vm.RefreshTickAsync();
+        Assert.Equal(TimeSpan.FromSeconds(30), vm.RefreshInterval);
+        await vm.RefreshTickAsync();
+        Assert.Equal(TimeSpan.FromSeconds(30), vm.RefreshInterval);
+
+        handler.FailList = false;
+        await vm.RefreshTickAsync();
+        Assert.False(vm.StatusIsError);
+        Assert.False(vm.HasStatus);
+        Assert.Equal(TimeSpan.FromSeconds(2), vm.RefreshInterval);
+        Assert.NotEmpty(vm.Jobs);
     }
 }

@@ -25,6 +25,8 @@ public class ShellJobsViewModel : ViewModelBase
 
     private Avalonia.Threading.DispatcherTimer? _refreshTimer;
     private bool _refreshing;
+    private int _refreshFailures;
+    private string? _refreshErrorMessage;
     private bool _applyingPolicy;
     private ShellJobRow? _selectedJob;
     private ShellJobPolicyOption? _selectedPolicy;
@@ -182,50 +184,97 @@ public class ShellJobsViewModel : ViewModelBase
 
     public string StatusForeground => StatusIsError ? "#ef4444" : "#4ade80";
 
+    /// <summary>
+    /// The delay before the next list poll: fast while healthy, backing off
+    /// while the backend cannot be reached.
+    /// </summary>
+    public TimeSpan RefreshInterval => _refreshFailures == 0
+        ? TimeSpan.FromSeconds(2)
+        : RefreshBackoff[Math.Min(_refreshFailures - 1, RefreshBackoff.Length - 1)];
+
+    private static readonly TimeSpan[] RefreshBackoff =
+    [
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10),
+        TimeSpan.FromSeconds(30)
+    ];
+
     /// <summary>Polls the registry while the page is visible: jobs end elsewhere.</summary>
     public void StartLiveRefresh()
     {
         _refreshTimer ??= CreateRefreshTimer();
+        _refreshTimer.Interval = RefreshInterval;
         _refreshTimer.Start();
+        // Returning to the page refreshes at once instead of waiting a tick.
+        _ = RefreshTickAsync();
     }
 
     public void StopLiveRefresh() => _refreshTimer?.Stop();
 
     private Avalonia.Threading.DispatcherTimer CreateRefreshTimer()
     {
-        var timer = new Avalonia.Threading.DispatcherTimer
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = RefreshInterval };
+        timer.Tick += async (_, _) => await RefreshTickAsync();
+        return timer;
+    }
+
+    /// <summary>
+    /// One poll of the list. On failure the delay backs off and the banner keeps
+    /// the first message of the outage; the first success clears it and returns
+    /// to the fast interval. Internal so tests drive it without the timer.
+    /// </summary>
+    public async Task RefreshTickAsync()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        try
         {
-            Interval = TimeSpan.FromSeconds(2)
-        };
-        timer.Tick += async (_, _) =>
-        {
-            // The next tick is scheduled after this one settles, so a slow
-            // backend never piles requests up.
-            if (_refreshing) return;
-            _refreshing = true;
-            try
+            var ok = await RefreshAsync(silent: true);
+            if (ok)
             {
-                await RefreshAsync(silent: true);
-                if (SelectedJob is { IsRunning: true } job)
+                _refreshFailures = 0;
+                if (_refreshErrorMessage is not null)
                 {
-                    await LoadLogAsync(job);
+                    _refreshErrorMessage = null;
+                    if (StatusIsError) SetStatus("", false);
                 }
             }
-            catch (Exception ex)
+            else
             {
-                _logger.LogDebug(ex, "Shell Jobs refresh tick failed");
+                _refreshFailures++;
+                // Same message for the whole outage: a banner that changes on
+                // every retry reads as if each one failed differently.
+                if (_refreshErrorMessage is { } message
+                    && (!StatusIsError || !string.Equals(StatusMessage, message, StringComparison.Ordinal)))
+                {
+                    SetStatus(message, true);
+                }
             }
-            finally
+
+            if (_refreshTimer is not null)
             {
-                _refreshing = false;
+                _refreshTimer.Interval = RefreshInterval;
             }
-        };
-        return timer;
+
+            if (SelectedJob is { IsRunning: true } job)
+            {
+                await LoadLogAsync(job);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Shell Jobs refresh tick failed");
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     public async Task LoadAsync() => await RefreshAsync(silent: false);
 
-    private async Task RefreshAsync(bool silent)
+    private async Task<bool> RefreshAsync(bool silent)
     {
         if (!silent) Loading = true;
         try
@@ -233,16 +282,20 @@ public class ShellJobsViewModel : ViewModelBase
             var jobs = await _apiClient.GetShellJobsAsync();
             if (jobs is null)
             {
-                if (!silent) SetStatus("Failed to load shell jobs.", true);
-                return;
+                if (silent) _refreshErrorMessage ??= "Failed to load shell jobs.";
+                else SetStatus("Failed to load shell jobs.", true);
+                return false;
             }
 
             ApplyJobs(jobs);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load shell jobs");
-            if (!silent) SetStatus($"Failed to load shell jobs: {ex.Message}", true);
+            if (silent) _refreshErrorMessage ??= $"Failed to load shell jobs: {ex.Message}";
+            else SetStatus($"Failed to load shell jobs: {ex.Message}", true);
+            return false;
         }
         finally
         {
