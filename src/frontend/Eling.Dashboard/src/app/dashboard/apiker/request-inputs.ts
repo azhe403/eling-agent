@@ -1,4 +1,4 @@
-import type { ApikerBodyType, ApikerFormField } from "./apiker-client"
+import type { ApikerBodyType, ApikerFormField, ApikerStep } from "./apiker-client"
 
 /** One editable form row. */
 export type FormFieldInput = { name: string; value: string; enabled: boolean; isFile: boolean }
@@ -81,6 +81,19 @@ export function emptyInputs(
       isFile: field.isFile === true,
     })),
   }
+}
+
+/**
+ * The inputs of an open tab: what was remembered for it, else the stored
+ * step's own body text, type and form fields (a curl import fills those).
+ */
+export function tabInputs(
+  inputsByTab: Record<string, RequestInputs>,
+  tabId: string,
+  step: ApikerStep | null | undefined,
+): RequestInputs | null {
+  if (!step) return null
+  return inputsByTab[tabId] ?? emptyInputs(step.body, step)
 }
 
 const BODY_TYPES: readonly ApikerBodyType[] = ["json", "text", "urlencoded", "multipart"]

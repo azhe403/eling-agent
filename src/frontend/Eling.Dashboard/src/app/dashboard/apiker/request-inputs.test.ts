@@ -1,8 +1,41 @@
 import { describe, expect, it } from "vitest"
 
-import { buildRun, emptyInputs, isQueryOn, missingPathParams, parameterType, parseStoredInputs, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, serializeInputs, setAllQueryOn } from "./request-inputs"
+import { buildRun, emptyInputs, isQueryOn, missingPathParams, parameterType, parseStoredInputs, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, serializeInputs, setAllQueryOn, tabInputs } from "./request-inputs"
 
 const spec = "/v1/items/{item_id}?verbose={{verbose}}&fixed=1"
+
+describe("tabInputs", () => {
+  it("seeds a new tab from the stored step's body type and form fields", () => {
+    const step = {
+      method: "POST",
+      pathOrUrl: "https://x/api",
+      body: null,
+      bodyType: "multipart" as const,
+      formFields: [
+        { name: "name", value: "value" },
+        { name: "file", value: "a.txt", isFile: true },
+      ],
+    }
+
+    const inputs = tabInputs({}, "tab-1", step)
+
+    expect(inputs?.bodyType).toBe("multipart")
+    expect(inputs?.formFields).toEqual([
+      { name: "name", value: "value", enabled: true, isFile: false },
+      { name: "file", value: "a.txt", enabled: true, isFile: true },
+    ])
+  })
+
+  it("keeps the inputs already remembered for the tab", () => {
+    const remembered = { ...emptyInputs(null), body: "kept" }
+    expect(tabInputs({ "tab-1": remembered }, "tab-1", { method: "POST", pathOrUrl: "/x", body: "stored" })?.body)
+      .toBe("kept")
+  })
+
+  it("is null without a step", () => {
+    expect(tabInputs({}, "tab-1", null)).toBeNull()
+  })
+})
 
 describe("parseTemplate", () => {
   it("finds path parameters and optional query parameters", () => {

@@ -61,7 +61,7 @@ import { ModuleSettings } from "./ModuleSettings"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
-import { buildRun, emptyInputs, parseInputsObject, parseStoredInputs, serializeInputs, type RequestInputs } from "./request-inputs"
+import { buildRun, emptyInputs, parseInputsObject, parseStoredInputs, serializeInputs, tabInputs, type RequestInputs } from "./request-inputs"
 import { PresetTabRow } from "./PresetTabRow"
 import { RequestPanel, showsBody } from "./RequestPanel"
 import { childTabId, fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
@@ -611,8 +611,8 @@ export function Apiker() {
   const duplicateNeedsConfirm = activeRequest !== undefined
     && activeRequest.source === "openapi"
     && activeSource?.kind === "url"
-  const activeInputs = activeTab && activeStep
-    ? (inputsByTab[activeTab.id] ?? emptyInputs(activeStep.body))
+  const activeInputs = activeTab
+    ? tabInputs(inputsByTab, activeTab.id, activeStep)
     : null
 
   const duplicateRequest = async () => {

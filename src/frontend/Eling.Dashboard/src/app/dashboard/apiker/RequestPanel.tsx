@@ -500,13 +500,16 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                   </Button>
                 )}
               </div>
-              {isForm ? (
+              {isForm && (
                 <FormFieldsTable
                   inputs={inputs}
                   onChange={onChange}
                   allowFiles={inputs.bodyType === "multipart"}
                 />
-              ) : (
+              )}
+              {/* A form without rows yet keeps the raw body visible: with no
+                  fields, that text is exactly what gets sent. */}
+              {(!isForm || (inputs.formFields.length === 0 && inputs.body !== "")) && (
                 <>
                   <CodeEditor
                     label="Request body"
