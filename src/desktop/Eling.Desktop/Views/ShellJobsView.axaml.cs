@@ -24,10 +24,10 @@ public partial class ShellJobsView : UserControl
         RunRowAction(sender, static (vm, row) => vm.StopRowAsync(row));
 
     private void OnRowStart(object? sender, RoutedEventArgs e) =>
-        RunRowAction(sender, static (vm, row) => vm.RestartRowAsync(row));
+        RunRowAction(sender, static (vm, row) => vm.RequestRestart(row));
 
     private void OnRowRestart(object? sender, RoutedEventArgs e) =>
-        RunRowAction(sender, static (vm, row) => vm.RestartRowAsync(row));
+        RunRowAction(sender, static (vm, row) => vm.RequestRestart(row));
 
     private void OnRowForget(object? sender, RoutedEventArgs e) =>
         RunRowAction(sender, static (vm, row) => vm.ForgetRowAsync(row));
@@ -43,4 +43,13 @@ public partial class ShellJobsView : UserControl
     /// <summary>Double-click on the splitter returns the list to its default width.</summary>
     private void OnSplitterDoubleTapped(object? sender, TappedEventArgs e) =>
         JobsSplitGrid.ColumnDefinitions[0].Width = new GridLength(420);
+
+    private void OnConfirmRestart(object? sender, RoutedEventArgs e) =>
+        _ = (DataContext as ShellJobsViewModel)?.ConfirmRestartAsync();
+
+    private void OnCancelRestart(object? sender, RoutedEventArgs e) =>
+        (DataContext as ShellJobsViewModel)?.CancelRestart();
+
+    private void OnToggleAskBeforeRestart(object? sender, RoutedEventArgs e) =>
+        (DataContext as ShellJobsViewModel)?.ToggleAskBeforeRestart();
 }

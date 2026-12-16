@@ -27,6 +27,10 @@ public class ShellJobsViewModel : ViewModelBase
     private bool _refreshing;
     private int _refreshFailures;
     private string? _refreshErrorMessage;
+    private readonly DesktopSettingsStore? _settingsStore;
+    private bool _askBeforeRestart;
+    private bool _dontAskAgain;
+    private ShellJobRow? _pendingRestart;
     private bool _applyingPolicy;
     private ShellJobRow? _selectedJob;
     private ShellJobPolicyOption? _selectedPolicy;
@@ -39,10 +43,13 @@ public class ShellJobsViewModel : ViewModelBase
 
     public ShellJobsViewModel(
         ElingApiClient apiClient,
-        ILogger<ShellJobsViewModel> logger)
+        ILogger<ShellJobsViewModel> logger,
+        DesktopSettingsStore? settingsStore = null)
     {
         _apiClient = apiClient;
         _logger = logger;
+        _settingsStore = settingsStore;
+        _askBeforeRestart = settingsStore?.GetAskBeforeRestart() ?? true;
 
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
         StopCommand = ReactiveCommand.CreateFromTask(StopAsync);
@@ -153,6 +160,72 @@ public class ShellJobsViewModel : ViewModelBase
     public bool CanStop => SelectedJob is { IsRunning: true } && !Busy;
 
     public bool CanRestart => SelectedJob is not null && !Busy;
+
+    /// <summary>
+    /// Whether Start/Restart ask first. Persisted in the desktop settings, and
+    /// the toolbar checkbox is the way back, so it is never a trap.
+    /// </summary>
+    public bool AskBeforeRestart
+    {
+        get => _askBeforeRestart;
+        private set
+        {
+            if (_askBeforeRestart == value) return;
+            this.RaiseAndSetIfChanged(ref _askBeforeRestart, value);
+            _settingsStore?.SetAskBeforeRestart(value);
+        }
+    }
+
+    public void ToggleAskBeforeRestart() => AskBeforeRestart = !AskBeforeRestart;
+
+    /// <summary>Ticked in the confirmation strip; forgets the question after this restart.</summary>
+    public bool DontAskAgain
+    {
+        get => _dontAskAgain;
+        set => this.RaiseAndSetIfChanged(ref _dontAskAgain, value);
+    }
+
+    /// <summary>The restart waiting for confirmation, or null when nothing is pending.</summary>
+    public ShellJobRow? PendingRestart
+    {
+        get => _pendingRestart;
+        private set
+        {
+            if (ReferenceEquals(_pendingRestart, value)) return;
+            this.RaiseAndSetIfChanged(ref _pendingRestart, value);
+            this.RaisePropertyChanged(nameof(HasPendingRestart));
+            this.RaisePropertyChanged(nameof(PendingRestartText));
+        }
+    }
+
+    public bool HasPendingRestart => PendingRestart is not null;
+
+    public string PendingRestartText => PendingRestart is { } job
+        ? $"Restart {job.Id}? The stored command runs again and side effects can repeat."
+        : "";
+
+    /// <summary>Restart entry point for the row and the toolbar: asks unless told not to.</summary>
+    public Task RequestRestart(ShellJobRow job)
+    {
+        if (AskBeforeRestart)
+        {
+            DontAskAgain = false;
+            PendingRestart = job;
+            return Task.CompletedTask;
+        }
+
+        return RestartRowAsync(job);
+    }
+
+    public async Task ConfirmRestartAsync()
+    {
+        if (PendingRestart is not { } job) return;
+        if (DontAskAgain) AskBeforeRestart = false;
+        PendingRestart = null;
+        await RestartRowAsync(job);
+    }
+
+    public void CancelRestart() => PendingRestart = null;
 
     public string SelectedCommand => SelectedJob?.Command ?? "Select a job to see its log";
 
@@ -440,7 +513,15 @@ public class ShellJobsViewModel : ViewModelBase
 
     private Task StopAsync() => SelectedJob is { } job ? StopRowAsync(job) : Task.CompletedTask;
 
-    private Task RestartAsync() => SelectedJob is { } job ? RestartRowAsync(job) : Task.CompletedTask;
+    private Task RestartAsync()
+    {
+        if (SelectedJob is { } job)
+        {
+            RequestRestart(job);
+        }
+
+        return Task.CompletedTask;
+    }
 
     private Task ForgetAsync() => SelectedJob is { } job ? ForgetRowAsync(job) : Task.CompletedTask;
 

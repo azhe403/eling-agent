@@ -233,6 +233,34 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>The Start/Restart confirmation; on until the person turns it off.</summary>
+    public bool GetAskBeforeRestart()
+    {
+        try
+        {
+            return ReadDocument()?.AskBeforeRestart ?? true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read the restart confirmation setting");
+            return true;
+        }
+    }
+
+    public void SetAskBeforeRestart(bool ask)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { AskBeforeRestart = ask });
+            logger.LogInformation("Ask before restart set to {Ask}", ask);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save the restart confirmation setting");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -401,7 +429,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         List<ElingInstance>? Instances = null,
         string? ActiveInstanceId = null,
         Dictionary<string, InstanceUiState>? InstanceUiStates = null,
-        bool? OsToastEnabled = null);
+        bool? OsToastEnabled = null,
+        bool? AskBeforeRestart = null);
 
     public sealed record WindowBounds(
         double X,

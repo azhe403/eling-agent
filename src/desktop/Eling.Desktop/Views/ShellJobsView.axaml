@@ -120,6 +120,7 @@
                     CornerRadius="10">
                 <Grid RowDefinitions="Auto,*">
                     <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
+                        <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding SelectedCommand}" FontSize="11"
                                        Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
@@ -130,6 +131,9 @@
                                           Width="150" FontSize="11"
                                           IsEnabled="{Binding HasSelection}"
                                           ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
+                                <CheckBox Content="Ask" IsChecked="{Binding AskBeforeRestart, Mode=OneWay}"
+                                          Click="OnToggleAskBeforeRestart" FontSize="11" VerticalAlignment="Center"
+                                          ToolTip.Tip="Ask before Start/Restart; untick to run right away"/>
                                 <Button Content="Stop" Command="{Binding StopCommand}"
                                         IsEnabled="{Binding CanStop}" FontSize="11" Padding="10,4"/>
                                 <Button Content="Restart" Command="{Binding RestartCommand}"
@@ -139,6 +143,19 @@
                                         IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4"/>
                             </StackPanel>
                         </Grid>
+                        <!-- Inline confirmation, so a restart never opens another window. -->
+                        <Border Background="#2a2013" BorderBrush="#3a2f1a" BorderThickness="1"
+                                CornerRadius="6" Padding="8,4" IsVisible="{Binding HasPendingRestart}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding PendingRestartText}" FontSize="11"
+                                           Foreground="#f59e0b" VerticalAlignment="Center"/>
+                                <CheckBox Content="Don't ask again" FontSize="11"
+                                          IsChecked="{Binding DontAskAgain, Mode=TwoWay}"/>
+                                <Button Content="Cancel" Click="OnCancelRestart" FontSize="11" Padding="10,3"/>
+                                <Button Content="Restart" Click="OnConfirmRestart" FontSize="11" Padding="10,3"/>
+                            </StackPanel>
+                        </Border>
+                        </StackPanel>
                     </Border>
                     <TextBox Grid.Row="1" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True"
                              AcceptsReturn="True" TextWrapping="NoWrap"

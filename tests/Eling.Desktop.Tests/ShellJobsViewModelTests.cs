@@ -256,6 +256,9 @@ public class ShellJobsViewModelTests
         vm.SelectedJob = vm.Jobs[0];
 
         await vm.RestartCommand.Execute().FirstAsync().ToTask();
+        // The toolbar now asks first; confirming does the rerun.
+        Assert.True(vm.HasPendingRestart);
+        await vm.ConfirmRestartAsync();
 
         Assert.Contains("POST /api/shell/jobs/j1/restart", handler.Requests);
         Assert.Contains("j3", vm.StatusMessage);
@@ -317,6 +320,47 @@ public class ShellJobsViewModelTests
 
         Assert.Equal("j3", vm.SelectedJob?.Id);
         Assert.Equal("Always", vm.SelectedPolicy?.Value);
+    }
+
+    [Fact]
+    public async Task RestartAsksFirst_AndDontAskAgainSkipsTheQuestionNextTime()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        var row = vm.Jobs[0];
+
+        await vm.RequestRestart(row);
+        Assert.True(vm.HasPendingRestart);
+        Assert.DoesNotContain("POST /api/shell/jobs/j1/restart", handler.Requests);
+
+        vm.DontAskAgain = true;
+        await vm.ConfirmRestartAsync();
+
+        Assert.False(vm.HasPendingRestart);
+        Assert.False(vm.AskBeforeRestart);
+        Assert.Contains("POST /api/shell/jobs/j1/restart", handler.Requests);
+
+        // With the question off, the next restart runs straight away.
+        await vm.RequestRestart(vm.Jobs[0]);
+        Assert.False(vm.HasPendingRestart);
+    }
+
+    [Fact]
+    public void CancelAndToggle_KeepTheRestartPreferenceUnderControl()
+    {
+        var (vm, handler) = Create();
+
+        vm.RequestRestart(new ShellJobRow(new ShellJobRecordDto { Id = "j9", Status = "Stopped" }));
+        Assert.True(vm.HasPendingRestart);
+        vm.CancelRestart();
+        Assert.False(vm.HasPendingRestart);
+        Assert.Empty(handler.Requests);
+
+        Assert.True(vm.AskBeforeRestart);
+        vm.ToggleAskBeforeRestart();
+        Assert.False(vm.AskBeforeRestart);
+        vm.ToggleAskBeforeRestart();
+        Assert.True(vm.AskBeforeRestart);
     }
 
     [Fact]
