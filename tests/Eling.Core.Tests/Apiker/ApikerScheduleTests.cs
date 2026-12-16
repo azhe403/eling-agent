@@ -44,6 +44,15 @@ public class ApikerScheduleTests
     }
 
     [Fact]
+    public void TheMinimum_IsOneNamedConstant()
+    {
+        Assert.Equal(60, ApikerSchedule.MinimumIntervalMinutes);
+        Assert.Equal(new ApikerEffectiveSchedule(false, ApikerSchedule.MinimumIntervalMinutes), ApikerSchedule.Effective([]));
+        Assert.Equal(new ApikerEffectiveSchedule(true, ApikerSchedule.MinimumIntervalMinutes),
+            ApikerSchedule.Effective([Source("a", enabled: true, interval: ApikerSchedule.MinimumIntervalMinutes - 1)]));
+    }
+
+    [Fact]
     public void BelowTheMinimum_IsRaisedTo60()
     {
         Assert.Equal(new ApikerEffectiveSchedule(true, 60), ApikerSchedule.Effective([Source("a", enabled: true, interval: 5)]));

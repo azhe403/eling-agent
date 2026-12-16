@@ -144,7 +144,7 @@ public sealed class ApikerHttpExecutor
     private static HttpContent? BuildContent(
         string? body, ApikerBodyType? bodyType, IReadOnlyList<ApikerFormField>? formFields)
     {
-        var fields = formFields?.Where(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)).ToList() ?? [];
+        var fields = ApikerFormField.Sendable(formFields);
         switch (bodyType)
         {
             case ApikerBodyType.Multipart when fields.Count > 0:

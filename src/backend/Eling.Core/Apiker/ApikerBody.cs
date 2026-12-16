@@ -19,4 +19,13 @@ public sealed record ApikerFormField(
     string Value,
     bool Enabled = true,
     // Multipart only: Value is a path whose file is sent as this part.
-    bool IsFile = false);
+    bool IsFile = false)
+{
+    /// <summary>
+    /// The fields that are actually sent: enabled and carrying a name. The
+    /// executor, the curl preview and the resolver's Content-Type decision all
+    /// read the same list, so they can never disagree about it.
+    /// </summary>
+    public static IReadOnlyList<ApikerFormField> Sendable(IEnumerable<ApikerFormField>? fields) =>
+        fields?.Where(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)).ToList() ?? [];
+}

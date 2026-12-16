@@ -78,7 +78,8 @@ public sealed class ApikerImportScheduler : BackgroundService
     /// </summary>
     internal static DateTimeOffset ComputeNextRunAt(ApikerSpecSource source, DateTimeOffset now)
     {
-        var baseMinutes = Math.Max(60, source.IntervalMinutes ?? 60);
+        var baseMinutes = Math.Max(ApikerSchedule.MinimumIntervalMinutes,
+            source.IntervalMinutes ?? ApikerSchedule.MinimumIntervalMinutes);
         var doublings = Math.Min(source.ConsecutiveFailures, 4);
         if (doublings == 0)
         {

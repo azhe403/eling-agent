@@ -55,6 +55,22 @@ public class ApikerBodyTests
     }
 
     [Fact]
+    public void Sendable_KeepsOnlyEnabledNamedFields()
+    {
+        var fields = new List<ApikerFormField>
+        {
+            new("title", "hello"),
+            new("off", "x", Enabled: false),
+            new("   ", "blank name"),
+            new("", "empty name"),
+        };
+
+        Assert.Equal(["title"], ApikerFormField.Sendable(fields).Select(f => f.Name));
+        Assert.Empty(ApikerFormField.Sendable(null));
+        Assert.Empty(ApikerFormField.Sendable([]));
+    }
+
+    [Fact]
     public void WireNames_RoundTrip_AndUnknownIsNull()
     {
         foreach (var type in Enum.GetValues<ApikerBodyType>())

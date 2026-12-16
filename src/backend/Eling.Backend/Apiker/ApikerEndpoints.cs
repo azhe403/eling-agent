@@ -643,9 +643,8 @@ public static class ApikerEndpoints
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
                 req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
-            var blocked = ApikerMutationGuard.BlockedReason(
-                ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, req.Env), resolved.Method);
-            if (blocked is not null) return Results.BadRequest(blocked);
+            var refusal = MutationRefusal(snapshot, request, req, resolved);
+            if (refusal is not null) return refusal;
             var result = await executor.SendAsync(resolved, configStore.GetConfig(),
                 req.TimeoutMs, req.MaxResponseBodyBytes, req.MaxRedirects);
             return Results.Ok(result);
@@ -661,9 +660,8 @@ public static class ApikerEndpoints
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
                 req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
-            var blocked = ApikerMutationGuard.BlockedReason(
-                ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, req.Env), resolved.Method);
-            if (blocked is not null) return Results.BadRequest(blocked);
+            var refusal = MutationRefusal(snapshot, request, req, resolved);
+            if (refusal is not null) return refusal;
             return Results.Ok(new ApikerCurlPreview(ApikerCurlBuilder.Build(resolved)));
         });
 
@@ -685,9 +683,10 @@ public static class ApikerEndpoints
     // cadence or a fresh enable starts from now.
     private static IResult ApplySchedule(JsonApikerStore store, string moduleId, ApikerScheduleRequest req)
     {
-        if (req.IntervalMinutes is not null && req.IntervalMinutes < 60)
-            return Results.BadRequest("minimum schedule interval is 60 minutes");
-        var interval = Math.Max(60, req.IntervalMinutes ?? 60);
+        if (req.IntervalMinutes is not null && req.IntervalMinutes < ApikerSchedule.MinimumIntervalMinutes)
+            return Results.BadRequest($"minimum schedule interval is {ApikerSchedule.MinimumIntervalMinutes} minutes");
+        var interval = Math.Max(ApikerSchedule.MinimumIntervalMinutes,
+            req.IntervalMinutes ?? ApikerSchedule.MinimumIntervalMinutes);
         var now = DateTimeOffset.UtcNow;
         var next = now.AddMinutes(interval);
         store.Update(current => current with
@@ -707,6 +706,17 @@ public static class ApikerEndpoints
                 : s).ToList(),
         });
         return Results.Ok(store.GetSnapshot().SpecSources.Where(s => s.ModuleId == moduleId).ToList());
+    }
+
+    // The mutation guard refusal shared by a run and its curl preview: both
+    // resolve the same request and must refuse the same method in the same
+    // environment, so neither can drift from the other.
+    private static IResult? MutationRefusal(
+        ApikerSnapshot snapshot, ApikerRequest request, ApikerRunRequest req, ApikerResolvedRequest resolved)
+    {
+        var blocked = ApikerMutationGuard.BlockedReason(
+            ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, req.Env), resolved.Method);
+        return blocked is null ? null : Results.BadRequest(blocked);
     }
 
     // One lookup for both the run and the curl preview: by request id, by

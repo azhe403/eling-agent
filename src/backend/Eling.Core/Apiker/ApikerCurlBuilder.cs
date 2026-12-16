@@ -18,7 +18,7 @@ public static class ApikerCurlBuilder
         command.Append("curl -X ").Append(request.Method).Append(' ').Append(Quote(request.Url));
         foreach (var header in request.Headers)
             command.Append(" \\\n  -H ").Append(Quote($"{header.Name}: {header.Value}"));
-        var fields = request.FormFields?.Where(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)).ToList() ?? [];
+        var fields = ApikerFormField.Sendable(request.FormFields);
         if (request.BodyType == ApikerBodyType.Multipart && fields.Count > 0)
         {
             foreach (var field in fields)

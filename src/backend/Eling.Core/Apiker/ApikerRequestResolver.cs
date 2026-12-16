@@ -110,7 +110,7 @@ public static partial class ApikerRequestResolver
         // header (an import often keeps application/json) can only contradict it.
         // The same sendable-field filter the executor applies decides this.
         if (effectiveBodyType is ApikerBodyType.UrlEncoded or ApikerBodyType.Multipart
-            && effectiveFields?.Any(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)) == true)
+            && ApikerFormField.Sendable(effectiveFields).Count > 0)
         {
             headers = headers
                 .Where(h => !string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase))
