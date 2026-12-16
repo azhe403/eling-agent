@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ArrowDown, ArrowUp, RefreshCw, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowUp, Pencil, RefreshCw, Trash2, X } from "lucide-react"
 
 import {
   AlertDialog,
@@ -22,8 +22,7 @@ import { Switch } from "@/components/ui/switch"
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 import { movedIds } from "./source-order"
 import { isHttpUrl } from "./source-detail"
-
-const MIN_INTERVAL_MINUTES = 60
+import { effectiveSchedule, MIN_SCHEDULE_MINUTES } from "./source-schedule"
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : "never"
@@ -66,21 +65,20 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const [fileKey, setFileKey] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<ApikerSpecSource | null>(null)
-  // Schedule edits live in a draft tied to one source; switching rows drops them.
-  const [scheduleDraft, setScheduleDraft] = useState<{ id: string; enabled: boolean; interval: string } | null>(null)
-  // The URL being corrected, tied to its source the same way.
+  // The shared schedule is edited as one draft for the whole module.
+  const [scheduleDraft, setScheduleDraft] = useState<{ enabled: boolean; interval: string } | null>(null)
+  // The URL being corrected inline, tied to its source.
   const [urlEdit, setUrlEdit] = useState<{ id: string; value: string } | null>(null)
 
   const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
-  const draft = scheduleDraft !== null && scheduleDraft.id === selected?.id ? scheduleDraft : null
-  const scheduled = draft?.enabled ?? selected?.scheduleEnabled ?? false
-  const interval = draft?.interval ?? String(selected?.intervalMinutes ?? MIN_INTERVAL_MINUTES)
+  const sharedSchedule = effectiveSchedule(specs)
+  const scheduled = scheduleDraft?.enabled ?? sharedSchedule.enabled
+  const interval = scheduleDraft?.interval ?? String(sharedSchedule.intervalMinutes)
   const minutes = Number(interval)
-  const intervalValid = Number.isInteger(minutes) && minutes >= MIN_INTERVAL_MINUTES
-  const scheduleChanged = selected !== null
-    && (scheduled !== selected.scheduleEnabled || (scheduled && minutes !== selected.intervalMinutes))
-  const urlDraft = urlEdit !== null && urlEdit.id === selected?.id ? urlEdit.value : (selected?.url ?? "")
-  const urlDirty = selected?.kind === "url" && urlDraft.trim() !== (selected?.url ?? "")
+  const intervalValid = Number.isInteger(minutes) && minutes >= MIN_SCHEDULE_MINUTES
+  const scheduleChanged = scheduled !== sharedSchedule.enabled
+    || (scheduled && minutes !== sharedSchedule.intervalMinutes)
+  const urlDirty = urlEdit !== null && urlEdit.value.trim() !== (specs.find((s) => s.id === urlEdit.id)?.url ?? "")
 
   const dirty = url !== "" || file !== null || scheduleChanged || urlDirty
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -115,8 +113,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   }
 
   const resolve = async () => {
-    const done = await perform("resolve", () => apikerApi.resolveSources(moduleId))
-    if (done) setScheduleDraft(null)
+    await perform("resolve", () => apikerApi.resolveSources(moduleId))
   }
 
   const move = async (spec: ApikerSpecSource, by: -1 | 1) => {
@@ -130,25 +127,22 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
     if (done && selectedId === spec.id) setSelectedId(null)
   }
 
-  // Corrects the selected source's URL; resolving right after applies it.
+  // Saves the inline URL edit; resolving right after applies it.
   const saveUrl = async (resolveAfter: boolean) => {
-    if (!selected) return
-    const target = selected.id
-    const value = urlDraft.trim()
+    if (urlEdit === null) return
+    const target = urlEdit.id
+    const value = urlEdit.value.trim()
     const done = await perform("edit", async () => {
       await apikerApi.updateSourceUrl(target, value)
       if (resolveAfter) await apikerApi.resolveSources(moduleId)
     })
-    if (done) {
-      setUrlEdit(null)
-      setScheduleDraft(null)
-    }
+    if (done) setUrlEdit(null)
   }
 
+  // One schedule for every URL source of the module.
   const saveSchedule = () => {
-    if (!selected) return
     void perform("schedule", async () => {
-      await apikerApi.setSchedule(selected.id, scheduled, intervalValid ? minutes : MIN_INTERVAL_MINUTES)
+      await apikerApi.setModuleSchedule(moduleId, scheduled, intervalValid ? minutes : MIN_SCHEDULE_MINUTES)
       setScheduleDraft(null)
     })
   }
@@ -183,29 +177,26 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
             </p>
           )}
           <ol className="flex flex-col gap-1.5">
-            {specs.map((spec, index) => (
+            {specs.map((spec, index) => {
+              const editing = urlEdit?.id === spec.id ? urlEdit : null
+              return (
               <li
                 key={spec.id}
-                className={`flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
+                className={`flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
               >
                 <span className="w-4 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 text-left"
+                  className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left"
                   title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
                   onClick={() => setSelectedId(spec.id)}
                 >
-                  <span className="flex w-full min-w-0 items-baseline gap-2">
-                    <span className="truncate text-sm">
-                      {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
-                    </span>
+                  <span className="truncate text-sm">
+                    {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
                   </span>
-                  {spec.kind === "url" && (
-                    <span className="w-full truncate font-mono text-xs text-muted-foreground">{spec.url}</span>
-                  )}
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                  </span>
                 </button>
                 {statusBadge(spec)}
                 <Button
@@ -241,8 +232,69 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
                 >
                   <Trash2 aria-hidden="true" />
                 </Button>
+                {spec.kind === "url" && (
+                  <div className="w-full pl-6">
+                    {editing !== null ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Input
+                          autoFocus
+                          value={editing.value}
+                          aria-invalid={!isHttpUrl(editing.value)}
+                          aria-label={`URL of ${spec.title ?? spec.id}`}
+                          className="h-7 min-w-0 flex-1 font-mono text-xs"
+                          onChange={(e) => setUrlEdit({ id: spec.id, value: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setUrlEdit(null)
+                            if (e.key === "Enter" && isHttpUrl(editing.value)) { e.preventDefault(); void saveUrl(false) }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 cursor-pointer"
+                          disabled={busy !== null || !isHttpUrl(editing.value)}
+                          onClick={() => void saveUrl(false)}
+                        >
+                          Save
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 cursor-pointer"
+                          disabled={busy !== null || !isHttpUrl(editing.value)}
+                          onClick={() => void saveUrl(true)}
+                        >
+                          Save &amp; resolve
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="size-6 cursor-pointer text-muted-foreground"
+                          title="Cancel"
+                          aria-label="Cancel URL edit"
+                          onClick={() => setUrlEdit(null)}
+                        >
+                          <X className="size-3" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="flex w-full min-w-0 cursor-pointer items-center gap-1 text-left font-mono text-xs text-muted-foreground hover:text-foreground"
+                        title="Edit the URL"
+                        onClick={() => setUrlEdit({ id: spec.id, value: spec.url ?? "" })}
+                      >
+                        <span className="truncate">{spec.url}</span>
+                        <Pencil className="size-3 shrink-0" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
-            ))}
+              )
+            })}
           </ol>
           {specs.some((s) => s.lastError) && (
             <p role="alert" className="text-sm text-destructive">
@@ -269,37 +321,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
               <p role="alert" className="text-xs text-destructive wrap-anywhere">{selected.lastError}</p>
             )}
           </div>
-          {selected.kind === "url" ? (
-            <div className="grid gap-2">
-              <Label htmlFor={`${id}-edit-url`} className="text-xs font-normal text-muted-foreground">Source URL</Label>
-              <Input
-                id={`${id}-edit-url`}
-                value={urlDraft}
-                aria-invalid={!isHttpUrl(urlDraft)}
-                onChange={(e) => setUrlEdit({ id: selected.id, value: e.target.value })}
-              />
-              {!isHttpUrl(urlDraft) && (
-                <p className="text-xs text-destructive">Enter an absolute http or https URL.</p>
-              )}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  variant="outline"
-                  className="cursor-pointer"
-                  disabled={busy !== null || !urlDirty || !isHttpUrl(urlDraft)}
-                  onClick={() => void saveUrl(false)}
-                >
-                  Save URL
-                </Button>
-                <Button
-                  className="cursor-pointer"
-                  disabled={busy !== null || !urlDirty || !isHttpUrl(urlDraft)}
-                  onClick={() => void saveUrl(true)}
-                >
-                  Save &amp; resolve
-                </Button>
-              </div>
-            </div>
-          ) : (
+          {selected.kind !== "url" && (
             <p className="text-xs text-muted-foreground">A file source has no URL; reimport the file to change it.</p>
           )}
         </div>
@@ -332,17 +354,19 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
         </div>
       </form>
 
-      {selected?.kind === "url" && (
+      {specs.some((s) => s.kind === "url") && (
         <div className="flex flex-col gap-3 border-t pt-4">
+          <p className="text-sm font-medium">Auto reimport - all sources</p>
           <p className="text-xs text-muted-foreground">
-            Schedule of {selected.title ?? selected.url ?? selected.id}. Last run {formatTime(selected.lastRunAt)}.
+            One schedule for every URL source of this module. Last run{" "}
+            {formatTime(specs.find((s) => s.lastRunAt)?.lastRunAt ?? null)}.
           </p>
           <Label className="cursor-pointer justify-between font-normal">
             Auto reimport
             <Switch
               className="cursor-pointer"
               checked={scheduled}
-              onCheckedChange={(enabled) => setScheduleDraft({ id: selected.id, enabled, interval })}
+              onCheckedChange={(enabled) => setScheduleDraft({ enabled, interval })}
             />
           </Label>
           <div className="flex flex-wrap items-center gap-2">
@@ -350,12 +374,12 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
               Every
               <Input
                 type="number"
-                min={MIN_INTERVAL_MINUTES}
+                min={MIN_SCHEDULE_MINUTES}
                 className="w-24"
                 value={interval}
                 disabled={!scheduled}
                 aria-invalid={scheduled && !intervalValid}
-                onChange={(e) => setScheduleDraft({ id: selected.id, enabled: scheduled, interval: e.target.value })}
+                onChange={(e) => setScheduleDraft({ enabled: scheduled, interval: e.target.value })}
               />
               minutes
             </Label>
@@ -369,9 +393,9 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {selected.scheduleEnabled
-              ? `Next run ${formatTime(selected.nextRunAt)}. Host rules apply to automatic runs.`
-              : `Off. Minimum interval is ${MIN_INTERVAL_MINUTES} minutes.`}
+            {sharedSchedule.enabled
+              ? `Next run ${formatTime(specs.find((s) => s.nextRunAt)?.nextRunAt ?? null)}. Host rules apply to automatic runs.`
+              : `Off. Minimum interval is ${MIN_SCHEDULE_MINUTES} minutes.`}
           </p>
         </div>
       )}

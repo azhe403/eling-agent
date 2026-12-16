@@ -233,8 +233,13 @@ export const apikerApi = {
     }),
   deleteSource: (specId: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}`, { method: "DELETE" }),
-  setSchedule: (specId: string, enabled: boolean, intervalMinutes: number) =>
-    apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/schedule`, {
+  /** The one reimport schedule of a module's URL sources. */
+  moduleSchedule: (moduleId: string) =>
+    apiFetch<{ enabled: boolean; intervalMinutes: number }>(
+      `/api/apiker/modules/${encodeURIComponent(moduleId)}/schedule`),
+  /** Applies one schedule to every URL source of the module. */
+  setModuleSchedule: (moduleId: string, enabled: boolean, intervalMinutes: number) =>
+    apiFetch<ApikerSpecSource[]>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/schedule`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled, intervalMinutes }),
