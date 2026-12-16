@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { AlertCircle, ArrowDown, ArrowUp, Loader2, Play, RotateCw, Square, Tag, Trash2 } from "lucide-react"
+import { AlertCircle, ArrowDown, ArrowUp, Bell, BellOff, Loader2, Play, RotateCw, Square, Tag, Trash2 } from "lucide-react"
 
 import {
   AlertDialog,
@@ -16,12 +16,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { selectAll, type WorkspaceSelection } from "@/components/workspaces/selection"
 import { utcToLocal } from "@/lib/date-utils"
-import { usePersistedState } from "@/lib/persisted-state"
+import { usePersistedState, loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import { stripAnsi } from "./ansi"
 import { LogEditor } from "./LogEditor"
@@ -75,6 +76,9 @@ const DEFAULT_LIST_WIDTH = 420
 const MIN_LIST_WIDTH = 280
 const FALLBACK_MAX_LIST_WIDTH = 960
 
+/** localStorage param for the "ask before restart" preference; the default is on. */
+const ASK_RESTART_PARAM = "ask-restart"
+
 /** A small row action: it never selects the job around it, only does its one thing. */
 function RowAction({
   label,
@@ -122,6 +126,17 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   const [busy, setBusy] = useState(false)
   // Start and Restart both rerun a known job; confirmation guards the side effects.
   const [confirmAction, setConfirmAction] = useState<{ kind: "start" | "restart"; jobId: string } | null>(null)
+  // "Don't ask again" is a per-client preference, and the toolbar toggle is the
+  // way back, so it can never become a trap.
+  const [askBeforeRestart, setAskBeforeRestart] = useState(true)
+  const [dontAskAgain, setDontAskAgain] = useState(false)
+  useEffect(() => {
+    setAskBeforeRestart(loadPageParam("shell-jobs", ASK_RESTART_PARAM) !== "off")
+  }, [])
+  const saveAskBeforeRestart = (ask: boolean) => {
+    setAskBeforeRestart(ask)
+    savePageParam("shell-jobs", ASK_RESTART_PARAM, ask ? "on" : "off")
+  }
   const selected = jobs.find((job) => job.id === selectedId) ?? null
   // The selected job was removed elsewhere. Adjusting during render drops it
   // before its stale log can be painted.
@@ -335,6 +350,18 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     }
   }
 
+  // Start and Restart share the dialog; with the preference off they run like
+  // Confirm, which is the point of not asking again.
+  const requestAction = (kind: "start" | "restart", jobId: string) => {
+    if (!askBeforeRestart) {
+      void runAction(jobId, kind)
+      return
+    }
+
+    setDontAskAgain(false)
+    setConfirmAction({ kind, jobId })
+  }
+
   // The policy is what the supervisor acts on, so it is saved on its own
   // request instead of waiting for a Start/Stop.
   const changePolicy = async (policy: ShellJobRestartPolicy) => {
@@ -478,7 +505,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                       label={`Start ${job.id}`}
                       title="Start"
                       disabled={busy}
-                      onClick={() => setConfirmAction({ kind: "start", jobId: job.id })}
+                      onClick={() => requestAction("start", job.id)}
                     >
                       <Play className="size-3" />
                     </RowAction>
@@ -487,7 +514,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                     label={`Restart ${job.id}`}
                     title="Restart"
                     disabled={busy}
-                    onClick={() => setConfirmAction({ kind: "restart", jobId: job.id })}
+                    onClick={() => requestAction("restart", job.id)}
                   >
                     <RotateCw className="size-3" />
                   </RowAction>
@@ -603,14 +630,29 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                   ))}
                 </SelectContent>
               </Select>
+              {/* The way back from "Don't ask again": one click re-enables the dialog. */}
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Ask before restart"
+                aria-pressed={askBeforeRestart}
+                title={
+                  askBeforeRestart
+                    ? "Start and Restart ask first; click to stop asking"
+                    : "Start and Restart run without asking; click to ask again"
+                }
+                onClick={() => saveAskBeforeRestart(!askBeforeRestart)}
+              >
+                {askBeforeRestart ? <Bell className="size-3.5" aria-hidden /> : <BellOff className="size-3.5" aria-hidden />}
+              </Button>
               <ButtonGroup>
-                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => selected && setConfirmAction({ kind: "start", jobId: selected.id })}>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => selected && requestAction("start", selected.id)}>
                   Start
                 </Button>
                 <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => selected && void runAction(selected.id, "stop")}>
                   Stop
                 </Button>
-                <Button variant="outline" size="sm" disabled={!selected || busy} onClick={() => selected && setConfirmAction({ kind: "restart", jobId: selected.id })}>
+                <Button variant="outline" size="sm" disabled={!selected || busy} onClick={() => selected && requestAction("restart", selected.id)}>
                   Restart
                 </Button>
                 <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => selected && void runAction(selected.id, "forget")}>
@@ -635,6 +677,14 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
               {confirmAction?.kind === "start" ? "Starting" : "Restarting"} a known job does not reverse prior side effects.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              checked={dontAskAgain}
+              onCheckedChange={(checked) => setDontAskAgain(checked === true)}
+              aria-label="Don't ask again for restart"
+            />
+            Don&apos;t ask again for restart
+          </label>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={busy} onClick={() => setConfirmAction(null)}>
               Cancel
@@ -646,7 +696,9 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 event.preventDefault()
                 const action = confirmAction
                 setConfirmAction(null)
-                if (action) void runAction(action.jobId, action.kind)
+                if (!action) return
+                if (dontAskAgain) saveAskBeforeRestart(false)
+                void runAction(action.jobId, action.kind)
               }}
             >
               Confirm

@@ -888,6 +888,60 @@ describe("ShellJobsCard", () => {
     expect(handle.getAttribute("aria-valuenow")).toBe("420")
   })
 
+  it("stops asking for restart after Don't ask again, and the toolbar re-enables it", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+    const restartCalls = () =>
+      apiFetch.mock.calls.filter(([url]) => url === "/api/shell/jobs/a/restart").length
+
+    // The dialog asks by default.
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    expect(screen.getByRole("alertdialog")).toBeDefined()
+
+    await act(async () => {
+      screen.getByRole("checkbox", { name: "Don't ask again for restart" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(restartCalls()).toBe(1)
+    expect(window.localStorage.getItem("eling:shell-jobs:ask-restart")).toBe("off")
+
+    // The next Restart runs exactly like Confirm: no dialog.
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(restartCalls()).toBe(2)
+
+    // The toolbar toggle is the way back, so the choice is never a trap.
+    await act(async () => {
+      screen.getByRole("button", { name: "Ask before restart" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    expect(screen.getByRole("alertdialog")).toBeDefined()
+  })
+
+  it("resumes a saved Don't ask again preference on mount", async () => {
+    window.localStorage.setItem("eling:shell-jobs:ask-restart", "off")
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
+  })
+
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
     const bbone = "C:\\work\\bbone-rbac-mgmt-go"
