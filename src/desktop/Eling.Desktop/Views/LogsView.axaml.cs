@@ -1,6 +1,5 @@
 using System;
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 using Eling.Desktop.ViewModels;
 
 namespace Eling.Desktop.Views;
@@ -15,8 +14,6 @@ public partial class LogsView : UserControl
         DataContextChanged += OnDataContextChanged;
         LogList.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
     }
-
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
     /// <summary>
     /// The page follows whichever instance is active, so the scroll subscription
