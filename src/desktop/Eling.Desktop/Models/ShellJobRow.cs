@@ -43,19 +43,30 @@ public sealed class ShellJobRow : ReactiveObject
 
     public string PolicyTooltip => $"Auto start: {PolicyLabel}";
 
-    public string MetaText
-    {
-        get
-        {
-            var started = _record.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
-            var pid = _record.Pid > 0 ? _record.Pid.ToString() : "—";
-            return $"PID {pid} · {started}";
-        }
-    }
-
     /// <summary>What the list search matches, lower-cased once per row.</summary>
     public string SearchText =>
         $"{_record.Command} {_record.Pid} {_record.Status} {_record.Tag} {_record.WorkingDirectory}".ToLowerInvariant();
+
+    /// <summary>The last folder of the working directory, as the dashboard shows it.</summary>
+    public string Workspace
+    {
+        get
+        {
+            var name = _record.WorkingDirectory
+                .Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries)
+                .LastOrDefault() ?? "";
+            return name is "." or ".." ? "" : name;
+        }
+    }
+
+    public string WorkspaceTooltip => _record.WorkingDirectory;
+
+    public string PidText => _record.Pid > 0 ? _record.Pid.ToString() : "—";
+
+    /// <summary>Compact for the facts line; <see cref="StartedTooltip"/> carries the full stamp.</summary>
+    public string StartedText => _record.StartedAt.ToLocalTime().ToString("MM-dd HH:mm");
+
+    public string StartedTooltip => _record.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
     /// <summary>
     /// The dropdown's options in server-enum order. Static because they are
@@ -84,7 +95,11 @@ public sealed class ShellJobRow : ReactiveObject
         this.RaisePropertyChanged(nameof(PolicyBadge));
         this.RaisePropertyChanged(nameof(PolicyTooltip));
         this.RaisePropertyChanged(nameof(StatusColor));
-        this.RaisePropertyChanged(nameof(MetaText));
+        this.RaisePropertyChanged(nameof(Workspace));
+        this.RaisePropertyChanged(nameof(WorkspaceTooltip));
+        this.RaisePropertyChanged(nameof(PidText));
+        this.RaisePropertyChanged(nameof(StartedText));
+        this.RaisePropertyChanged(nameof(StartedTooltip));
         this.RaisePropertyChanged(nameof(SearchText));
     }
 }

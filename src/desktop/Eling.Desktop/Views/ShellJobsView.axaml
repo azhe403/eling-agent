@@ -20,7 +20,7 @@
                     IsEnabled="{Binding !Loading}" Padding="10,5" VerticalAlignment="Top"/>
         </Grid>
 
-        <Grid Grid.Row="1" ColumnDefinitions="340,*">
+        <Grid Grid.Row="1" ColumnDefinitions="420,*">
             <!-- Registry: every detached job, the same rows the dashboard card lists. -->
             <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Margin="0,0,8,0">
@@ -31,26 +31,51 @@
                     <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}"
                              SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
                              Background="Transparent" BorderThickness="0">
+                        <ListBox.Styles>
+                            <!-- The template owns the spacing so every row is the same height. -->
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="MinHeight" Value="0"/>
+                            </Style>
+                        </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="models:ShellJobRow">
-                                <StackPanel Spacing="2" Margin="2,4">
-                                    <TextBlock Text="{Binding Command}" FontSize="11"
-                                               FontFamily="Cascadia Code,Consolas,Menlo"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="{Binding Status}" FontSize="10"
-                                                   Foreground="{Binding StatusColor}" VerticalAlignment="Center"/>
-                                        <Border Background="#262626" CornerRadius="4" Padding="4,0"
+                                <StackPanel Spacing="2" Margin="6,3">
+                                    <!-- Two lines: the whole command first, the facts second. -->
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock Grid.Column="0" Text="{Binding Command}" FontSize="11"
+                                                   FontFamily="Cascadia Code,Consolas,Menlo"
+                                                   TextWrapping="Wrap" MaxLines="2"
+                                                   TextTrimming="CharacterEllipsis" MinHeight="30"
+                                                   ToolTip.Tip="{Binding Command}"/>
+                                        <Border Grid.Column="1" Background="#262626" CornerRadius="4"
+                                                Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Top"
                                                 IsVisible="{Binding HasTag}">
-                                            <TextBlock Text="{Binding Tag}" FontSize="9" Foreground="#d1d5db"/>
+                                            <TextBlock Text="{Binding Tag}" FontSize="9"
+                                                       Foreground="#d1d5db" MaxWidth="60"
+                                                       TextTrimming="CharacterEllipsis"/>
                                         </Border>
-                                        <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
-                                                IsVisible="{Binding HasPolicyBadge}"
-                                                ToolTip.Tip="{Binding PolicyTooltip}">
-                                            <TextBlock Text="{Binding PolicyBadge}" FontSize="9" Foreground="#f59e0b"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding MetaText}" FontSize="10" Foreground="#6b7280"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                        <TextBlock Grid.Column="0" Text="{Binding Workspace}" FontSize="10"
+                                                   Foreground="#6b7280" TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding WorkspaceTooltip}" Margin="0,0,6,0"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                                                    Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding Status}" FontSize="10"
+                                                       Foreground="{Binding StatusColor}"/>
+                                            <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
+                                                    IsVisible="{Binding HasPolicyBadge}"
+                                                    ToolTip.Tip="{Binding PolicyTooltip}">
+                                                <TextBlock Text="{Binding PolicyBadge}" FontSize="9"
+                                                           Foreground="#f59e0b"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding PidText}" FontSize="10"
+                                                   Foreground="#6b7280" Margin="0,0,6,0"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding StartedText}" FontSize="10"
+                                                   Foreground="#6b7280" ToolTip.Tip="{Binding StartedTooltip}"/>
+                                    </Grid>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
