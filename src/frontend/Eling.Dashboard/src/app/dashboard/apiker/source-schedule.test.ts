@@ -11,6 +11,7 @@ const source = (id: string, overrides: Partial<ApikerSpecSource> = {}): ApikerSp
   originalFileName: null,
   title: id,
   version: null,
+  nameOverride: null,
   operationCount: 1,
   sortOrder: 0,
   scheduleEnabled: false,

@@ -93,6 +93,8 @@ export type ApikerSpecSource = {
   originalFileName: string | null
   title: string | null
   version: string | null
+  /** A user-chosen name that replaces the generated one; null keeps it. */
+  nameOverride: string | null
   operationCount: number
   /** Position in the module's fallback chain; lower is tried first. */
   sortOrder: number
@@ -233,6 +235,13 @@ export const apikerApi = {
     }),
   deleteSource: (specId: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}`, { method: "DELETE" }),
+  /** Sets a custom source name; null or blank clears it back to the generated one. */
+  updateSourceName: (specId: string, name: string | null) =>
+    apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/name`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
   /** The one reimport schedule of a module's URL sources. */
   moduleSchedule: (moduleId: string) =>
     apiFetch<{ enabled: boolean; intervalMinutes: number }>(

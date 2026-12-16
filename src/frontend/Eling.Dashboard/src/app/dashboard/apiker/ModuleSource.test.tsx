@@ -6,6 +6,7 @@ import { ModuleSource } from "./ModuleSource"
 
 const mocks = vi.hoisted(() => ({
   updateSourceUrl: vi.fn(),
+  updateSourceName: vi.fn(),
   resolveSources: vi.fn(),
   setModuleSchedule: vi.fn(),
 }))
@@ -23,6 +24,7 @@ const spec = (id: string, title: string, url: string, operationCount: number, ov
   originalFileName: null,
   title,
   version: "v1",
+  nameOverride: null,
   operationCount,
   sortOrder: 0,
   scheduleEnabled: false,
@@ -55,12 +57,12 @@ describe("ModuleSource", () => {
 
     // The URL is readable in the row, not only in its tooltip; the detail
     // panel shows the selected source's URL too.
-    const row = screen.getByText("First API").closest("li")!
+    const row = screen.getByText("First API | v1").closest("li")!
     expect(row.textContent).toContain("https://one.example.com/openapi.json")
     expect(row.textContent).toContain("226 ops")
     expect(screen.getAllByText("https://one.example.com/openapi.json")).toHaveLength(2)
 
-    fireEvent.click(screen.getByText("Second API"))
+    fireEvent.click(screen.getByText("Second API | v1"))
     expect(screen.getAllByText("https://two.example.com/openapi.json")).toHaveLength(2)
     expect(screen.getAllByText("https://one.example.com/openapi.json")).toHaveLength(1)
   })
@@ -70,7 +72,7 @@ describe("ModuleSource", () => {
     renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226)])
 
     fireEvent.click(screen.getByTitle("Edit the URL"))
-    fireEvent.change(screen.getByLabelText("URL of First API"), {
+    fireEvent.change(screen.getByLabelText("URL of First API | v1"), {
       target: { value: "https://one.example.com/v2.json" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
@@ -90,5 +92,31 @@ describe("ModuleSource", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
 
     await waitFor(() => expect(mocks.setModuleSchedule).toHaveBeenCalledWith("m1", true, 120))
+  })
+
+  it("renames a source inline", async () => {
+    mocks.updateSourceName.mockResolvedValue(
+      spec("s1", "First API", "https://one.example.com/openapi.json", 226, { nameOverride: "Custom name" }))
+    renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226)])
+
+    fireEvent.click(screen.getByLabelText("Edit the name of First API | v1"))
+    fireEvent.change(screen.getByLabelText("Name of First API | v1"), { target: { value: "Custom name" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(mocks.updateSourceName).toHaveBeenCalledWith("s1", "Custom name"))
+  })
+
+  it("clears the name override back to the generated name", async () => {
+    mocks.updateSourceName.mockResolvedValue(
+      spec("s1", "First API", "https://one.example.com/openapi.json", 226))
+    renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226, { nameOverride: "Custom name" })])
+
+    // The custom name replaces the generated one everywhere in the row.
+    expect(screen.queryByText("First API | v1")).toBeNull()
+    fireEvent.click(screen.getByLabelText("Edit the name of Custom name"))
+    fireEvent.change(screen.getByLabelText("Name of Custom name"), { target: { value: "" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(mocks.updateSourceName).toHaveBeenCalledWith("s1", null))
   })
 })

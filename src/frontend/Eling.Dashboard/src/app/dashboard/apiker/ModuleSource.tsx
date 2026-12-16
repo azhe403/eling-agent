@@ -23,6 +23,7 @@ import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 import { movedIds } from "./source-order"
 import { isHttpUrl } from "./source-detail"
 import { effectiveSchedule, MIN_SCHEDULE_MINUTES } from "./source-schedule"
+import { effectiveSourceName, generatedSourceName } from "./source-name"
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : "never"
@@ -69,6 +70,8 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const [scheduleDraft, setScheduleDraft] = useState<{ enabled: boolean; interval: string } | null>(null)
   // The URL being corrected inline, tied to its source.
   const [urlEdit, setUrlEdit] = useState<{ id: string; value: string } | null>(null)
+  // The custom name being edited inline, tied to its source.
+  const [nameEdit, setNameEdit] = useState<{ id: string; value: string } | null>(null)
 
   const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
   const sharedSchedule = effectiveSchedule(specs)
@@ -79,8 +82,9 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const scheduleChanged = scheduled !== sharedSchedule.enabled
     || (scheduled && minutes !== sharedSchedule.intervalMinutes)
   const urlDirty = urlEdit !== null && urlEdit.value.trim() !== (specs.find((s) => s.id === urlEdit.id)?.url ?? "")
+  const nameDirty = nameEdit !== null && nameEdit.value.trim() !== (specs.find((s) => s.id === nameEdit.id)?.nameOverride ?? "")
 
-  const dirty = url !== "" || file !== null || scheduleChanged || urlDirty
+  const dirty = url !== "" || file !== null || scheduleChanged || urlDirty || nameDirty
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
 
   const perform = async (kind: typeof busy, action: () => Promise<unknown>) => {
@@ -139,6 +143,15 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
     if (done) setUrlEdit(null)
   }
 
+  // Saves the inline name edit; a blank value clears the override.
+  const saveName = async () => {
+    if (nameEdit === null) return
+    const target = nameEdit.id
+    const value = nameEdit.value.trim()
+    const done = await perform("edit", () => apikerApi.updateSourceName(target, value === "" ? null : value))
+    if (done) setNameEdit(null)
+  }
+
   // One schedule for every URL source of the module.
   const saveSchedule = () => {
     void perform("schedule", async () => {
@@ -173,31 +186,80 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
           </div>
           {used && (
             <p className="text-xs text-muted-foreground">
-              In use now: {used.title ?? used.url ?? used.originalFileName ?? used.id}.
+              In use now: {effectiveSourceName(used)}.
             </p>
           )}
           <ol className="flex flex-col gap-1.5">
             {specs.map((spec, index) => {
               const editing = urlEdit?.id === spec.id ? urlEdit : null
+              const naming = nameEdit?.id === spec.id ? nameEdit : null
               return (
               <li
                 key={spec.id}
                 className={`flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
               >
                 <span className="w-4 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left"
-                  title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
-                  onClick={() => setSelectedId(spec.id)}
-                >
-                  <span className="truncate text-sm">
-                    {spec.title ?? (spec.kind === "url" ? spec.url : spec.originalFileName) ?? spec.id}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
-                  </span>
-                </button>
+                {naming !== null ? (
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <Input
+                      autoFocus
+                      value={naming.value}
+                      aria-label={`Name of ${effectiveSourceName(spec)}`}
+                      placeholder={generatedSourceName(spec)}
+                      className="h-7 min-w-0 flex-1 text-sm"
+                      onChange={(e) => setNameEdit({ id: spec.id, value: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setNameEdit(null)
+                        if (e.key === "Enter") { e.preventDefault(); void saveName() }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 cursor-pointer"
+                      disabled={busy !== null}
+                      onClick={() => void saveName()}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-6 cursor-pointer text-muted-foreground"
+                      title="Cancel"
+                      aria-label="Cancel name edit"
+                      onClick={() => setNameEdit(null)}
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left"
+                      title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
+                      onClick={() => setSelectedId(spec.id)}
+                    >
+                      <span className="truncate text-sm">{effectiveSourceName(spec)}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                      </span>
+                    </button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-6 cursor-pointer text-muted-foreground"
+                      disabled={busy !== null}
+                      title="Edit the name"
+                      aria-label={`Edit the name of ${effectiveSourceName(spec)}`}
+                      onClick={() => setNameEdit({ id: spec.id, value: spec.nameOverride ?? "" })}
+                    >
+                      <Pencil className="size-3" aria-hidden="true" />
+                    </Button>
+                  </>
+                )}
                 {statusBadge(spec)}
                 <Button
                   variant="ghost"
@@ -205,7 +267,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
                   className="cursor-pointer"
                   disabled={busy !== null || index === 0}
                   title="Move up"
-                  aria-label={`Move ${spec.id} up`}
+                  aria-label={`Move ${effectiveSourceName(spec)} up`}
                   onClick={() => void move(spec, -1)}
                 >
                   <ArrowUp aria-hidden="true" />
@@ -216,7 +278,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
                   className="cursor-pointer"
                   disabled={busy !== null || index === specs.length - 1}
                   title="Move down"
-                  aria-label={`Move ${spec.id} down`}
+                  aria-label={`Move ${effectiveSourceName(spec)} down`}
                   onClick={() => void move(spec, 1)}
                 >
                   <ArrowDown aria-hidden="true" />
@@ -227,7 +289,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
                   className="cursor-pointer text-muted-foreground"
                   disabled={busy !== null}
                   title="Delete source"
-                  aria-label={`Delete ${spec.id}`}
+                  aria-label={`Delete ${effectiveSourceName(spec)}`}
                   onClick={() => setDeleting(spec)}
                 >
                   <Trash2 aria-hidden="true" />
@@ -240,7 +302,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
                           autoFocus
                           value={editing.value}
                           aria-invalid={!isHttpUrl(editing.value)}
-                          aria-label={`URL of ${spec.title ?? spec.id}`}
+                          aria-label={`URL of ${effectiveSourceName(spec)}`}
                           className="h-7 min-w-0 flex-1 font-mono text-xs"
                           onChange={(e) => setUrlEdit({ id: spec.id, value: e.target.value })}
                           onKeyDown={(e) => {
@@ -312,7 +374,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
               {statusBadge(selected)}
             </div>
             <p className="text-xs text-muted-foreground">
-              {selected.kind === "url" ? "URL source" : "File source"} · last run {formatTime(selected.lastRunAt)}
+              {selected.kind === "url" ? "URL source" : "File source"} · {effectiveSourceName(selected)} · last run {formatTime(selected.lastRunAt)}
             </p>
             <p className="font-mono text-xs wrap-anywhere">
               {selected.kind === "url" ? selected.url : selected.originalFileName ?? "openapi.json"}
@@ -403,7 +465,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
       <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete source {deleting?.title ?? deleting?.url ?? deleting?.originalFileName ?? deleting?.id}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete source {deleting ? effectiveSourceName(deleting) : ""}?</AlertDialogTitle>
             <AlertDialogDescription>
               Its payload file is removed from the chain. The requests it generated stay until the next resolve.
             </AlertDialogDescription>
