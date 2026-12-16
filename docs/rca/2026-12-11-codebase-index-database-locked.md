@@ -1,6 +1,6 @@
 # RCA: Codebase Index Writes Fail With SQLite Database Locked
 
-**Period:** 2026-12-11 (first recorded; 6 ERROR on that full day) → 2026-12-12 (none since)
+**Period:** 2026-12-11 (first recorded; 6 ERROR on that full day) → 2026-12-16 (recurring, sparse)
 **Severity:** Medium — codebase indexing writes are dropped when another backend process holds the index database; the only ERROR-level family on 2026-12-11
 **Status:** Open
 **Scope:** Shared log; this workspace's codebase index, written by several backend processes at once. Identifiers reduced to correlation ids.
@@ -35,6 +35,7 @@ Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 5: 'database is
 | 2026-12-11, to ~16:20 | **3 ERROR** (2 batch, 1 startup catch-up), from two processes |
 | 2026-12-11, full day | **6 ERROR** |
 | 2026-12-12, to ~16:36 | **0** |
+| 2026-12-16, to ~16:29 | **1** (`Codebase watcher batch index failed`, same call site) |
 
 ## Root cause
 
