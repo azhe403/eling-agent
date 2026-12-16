@@ -70,6 +70,10 @@ const POLICY_LABELS: Record<ShellJobRestartPolicy, string> = {
 }
 const POLICIES = Object.keys(POLICY_LABELS) as ShellJobRestartPolicy[]
 
+/** One template for the header and every row, so the columns line up. */
+const JOB_ROW_GRID =
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,110px)_76px_48px_88px] items-center gap-2"
+
 type WrapMode = "on" | "off"
 
 /** The job registry is global; `workspaceSelection` only narrows what this view shows. */
@@ -307,7 +311,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
           </p>
         ) : null}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
           <div className="flex min-h-0 flex-col rounded-lg border">
             <div className="border-b bg-muted/40 p-1.5">
               <Input
@@ -349,37 +353,54 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 </button>
               </div>
             </div>
-            <div className="divide-y overflow-y-auto">
+            <div className="min-h-0 overflow-y-auto">
+              <div
+                className={`${JOB_ROW_GRID} sticky top-0 z-10 border-b bg-background px-2.5 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground`}
+              >
+                <span>Name</span>
+                <span>Workspace</span>
+                <span>Status</span>
+                <span className="text-right">PID</span>
+                <span>Started</span>
+              </div>
               {visibleJobs.map((job) => (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => select(job)}
                   aria-pressed={job.id === selectedId}
-                  className={`block w-full px-2.5 py-1.5 text-left transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
+                  title={job.command}
+                  className={`${JOB_ROW_GRID} h-8 w-full cursor-pointer border-b px-2.5 text-left text-[11px] transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
                 >
-                  <div className="truncate font-mono text-[11px]">{job.command}</div>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span className={statusTone[job.status]}>{job.status}</span>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate font-mono">{job.command}</span>
                     {job.tag ? (
-                      <span className="rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80">{job.tag}</span>
+                      <span
+                        title={job.tag}
+                        className="max-w-[70px] shrink-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
+                      >
+                        {job.tag}
+                      </span>
                     ) : null}
+                  </span>
+                  <span className="min-w-0 truncate text-muted-foreground" data-column="workspace" title={job.workingDirectory}>
+                    {workspaceName(job.workingDirectory)}
+                  </span>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className={`truncate ${statusTone[job.status]}`}>{job.status}</span>
                     {job.restartPolicy !== "Off" ? (
                       <span
                         title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}
-                        className="rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
+                        className="shrink-0 text-muted-foreground"
                       >
-                        ↻ {POLICY_LABELS[job.restartPolicy]}
+                        ↻
                       </span>
                     ) : null}
-                    <span className="tabular-nums">PID {job.pid || "—"}</span>
-                    <span>{utcToLocal(job.startedAt) || job.startedAt}</span>
-                  </div>
-                  {workspaceName(job.workingDirectory) ? (
-                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={job.workingDirectory}>
-                      {workspaceName(job.workingDirectory)}
-                    </div>
-                  ) : null}
+                  </span>
+                  <span className="text-right tabular-nums text-muted-foreground">{job.pid || "—"}</span>
+                  <span className="truncate text-muted-foreground" title={utcToLocal(job.startedAt) || job.startedAt}>
+                    {utcToLocal(job.startedAt) || job.startedAt}
+                  </span>
                 </button>
               ))}
               {jobs.length === 0 && !loading ? (

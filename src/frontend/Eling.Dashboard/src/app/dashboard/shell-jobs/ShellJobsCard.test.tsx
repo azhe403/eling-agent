@@ -171,7 +171,7 @@ describe("ShellJobsCard", () => {
     await selectJob()
     const log = () => container.querySelector("pre")?.textContent
 
-    expect(screen.getByText("PID 4242")).toBeDefined()
+    expect(screen.getByText("4242")).toBeDefined()
     expect(screen.getByText("Running")).toBeDefined()
     expect(FakeEventSource.open.map((source) => source.url)).toEqual(["/api/shell/jobs/a/stream?tail=200"])
     expect(logFetches()).toBe(0)
@@ -414,8 +414,38 @@ describe("ShellJobsCard", () => {
 
     expect(screen.getByText("alpha-app")).toBeDefined()
     expect(screen.getByText("beta-api")).toBeDefined()
-    expect(container.querySelectorAll("button[aria-pressed] [title]").length).toBe(2)
+    expect(
+      [...container.querySelectorAll('button[aria-pressed] [data-column="workspace"]')].map((cell) => cell.textContent),
+    ).toEqual(["alpha-app", "beta-api", ""])
     expect(workspaceName("")).toBe("")
+  })
+
+  it("keeps the header and every row on one fixed column grid, with truncation and tooltips", async () => {
+    const longCommand = "pnpm --filter eling-dashboard exec next dev -H 0.0.0.0 -p 4427"
+    const longWorkspace = "C:\\work\\a-very-long-workspace-folder-name"
+    currentJobs = currentJobs.map((job) => ({ ...job, command: longCommand, workingDirectory: longWorkspace }))
+    const { container } = render(<ShellJobsCard />)
+    await flush()
+
+    const workspaceCell = container.querySelector('[data-column="workspace"]')!
+    const row = workspaceCell.closest("button")!
+    const header = row.previousElementSibling as HTMLElement
+    for (const label of ["Name", "Workspace", "Status", "PID", "Started"]) {
+      expect(header.textContent).toContain(label)
+    }
+
+    // The same grid template on the header and the row is what lines the
+    // columns up; a free flex row is exactly what did not.
+    const template = (element: Element) => element.className.match(/grid-cols-\[[^\]]+\]/)?.[0]
+    expect(template(header)).toBeDefined()
+    expect(template(row)).toBe(template(header))
+    expect(row.className).toContain("h-8")
+
+    // Long text is cut with an ellipsis and keeps the full value in a tooltip.
+    expect(row.getAttribute("title")).toBe(longCommand)
+    expect(workspaceCell.getAttribute("title")).toBe(longWorkspace)
+    expect(workspaceCell.textContent).toBe("a-very-long-workspace-folder-name")
+    expect(row.querySelectorAll(".truncate").length).toBeGreaterThanOrEqual(3)
   })
 
   const listUrls = () => apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/shell/jobs?") || url === "/api/shell/jobs")
