@@ -274,6 +274,9 @@ describe("ShellJobsCard", () => {
     const search = screen.getByRole("searchbox", { name: "Search jobs" })
 
     expect(screen.getByText("nightly")).toBeDefined()
+    // The tag badge carries its own icon, so it reads differently from the
+    // auto-start badge next to it.
+    expect(screen.getByTitle("nightly").querySelector("svg")).not.toBeNull()
     fireEvent.change(search, { target: { value: "nightly" } })
     expect(screen.getByText("npm run dev")).toBeDefined()
     fireEvent.change(search, { target: { value: "cargo" } })
@@ -823,6 +826,7 @@ describe("ShellJobsCard", () => {
     await selectJob()
 
     expect(screen.getByTitle("Auto start: Unless stopped")).toBeDefined()
+    expect(screen.getByTitle("Auto start: Unless stopped").textContent).toContain("Unless stopped")
     const trigger = screen.getByRole("combobox", { name: "Restart policy" })
     expect(trigger).toHaveProperty("disabled", false)
 

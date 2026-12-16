@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { AlertCircle, ArrowDown, ArrowUp, Loader2 } from "lucide-react"
+import { AlertCircle, ArrowDown, ArrowUp, Loader2, Tag } from "lucide-react"
 
 import {
   AlertDialog,
@@ -371,9 +371,10 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                     {job.tag ? (
                       <span
                         title={job.tag}
-                        className="max-w-[70px] shrink-0 truncate rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
+                        className="flex max-w-[70px] shrink-0 items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
                       >
-                        {job.tag}
+                        <Tag aria-hidden className="size-2.5 shrink-0" />
+                        <span className="truncate">{job.tag}</span>
                       </span>
                     ) : null}
                   </div>
@@ -382,8 +383,11 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                       {job.status}
                     </span>
                     {job.restartPolicy !== "Off" ? (
-                      <span className="shrink-0" title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}>
-                        ↻
+                      <span
+                        className="max-w-[96px] shrink-0 truncate"
+                        title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}
+                      >
+                        ↻ {POLICY_LABELS[job.restartPolicy]}
                       </span>
                     ) : null}
                     <span aria-hidden className="shrink-0">·</span>
