@@ -2225,4 +2225,132 @@ public sealed class ElingApiClient
 
         return null;
     }
+
+    /// <summary>Corrects one URL source in place; the requests change only on the next resolve.</summary>
+    public async Task<ApikerSpecSourceDto?> UpdateApikerSourceUrlAsync(
+        string id,
+        string url,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}/url";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(path, new { url }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerSpecSourceDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateApikerSourceUrl", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating the URL of Apiker source {Source}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>Sets a source's custom name; a null or blank name clears the override.</summary>
+    public async Task<ApikerSpecSourceDto?> UpdateApikerSourceNameAsync(
+        string id,
+        string? name,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}/name";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(path, new { name }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerSpecSourceDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateApikerSourceName", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating the name of Apiker source {Source}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>The one reimport schedule a module's URL sources share.</summary>
+    public async Task<ApikerScheduleStateDto?> GetApikerScheduleAsync(string moduleId, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/modules/{Uri.EscapeDataString(moduleId)}/schedule";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(path, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerScheduleStateDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApikerSchedule", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the schedule of Apiker module {Module}", moduleId);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Writes one schedule to every URL source of a module and returns the
+    /// updated source list.
+    /// </summary>
+    public async Task<IReadOnlyList<ApikerSpecSourceDto>?> SetApikerScheduleAsync(
+        string moduleId,
+        bool enabled,
+        int? intervalMinutes,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/modules/{Uri.EscapeDataString(moduleId)}/schedule";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(path, new { enabled, intervalMinutes }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApikerSpecSourceDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("SetApikerSchedule", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the schedule of Apiker module {Module}", moduleId);
+        }
+
+        return null;
+    }
+
+    /// <summary>Resolves a module's source chain: the first source that fetches and parses wins.</summary>
+    public async Task<bool> ResolveApikerSourcesAsync(string moduleId, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/modules/{Uri.EscapeDataString(moduleId)}/spec-sources/resolve";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsync(path, null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            await WarnOnFailureAsync("ResolveApikerSources", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error resolving the sources of Apiker module {Module}", moduleId);
+        }
+
+        return false;
+    }
 }

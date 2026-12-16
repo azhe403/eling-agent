@@ -32,6 +32,10 @@ public class ApikerViewModel : ViewModelBase
     private bool _busy;
     private string _statusMessage = "";
     private bool _statusIsError;
+    private bool _scheduleEnabled;
+    private string _scheduleInterval = "60";
+    private bool _savedScheduleEnabled;
+    private int _savedScheduleInterval = 60;
 
     public ApikerViewModel(
         ElingApiClient apiClient,
@@ -52,6 +56,14 @@ public class ApikerViewModel : ViewModelBase
         RemoveEnvironmentCommand = ReactiveCommand.Create<ApikerEnvironmentDraft>(RemoveEnvironment);
         SaveEnvironmentsCommand = ReactiveCommand.CreateFromTask(SaveEnvironmentsAsync);
         CancelEnvironmentsCommand = ReactiveCommand.Create(ResetEnvironments);
+        EditSourceUrlCommand = ReactiveCommand.Create<ApikerSourceRow>(EditSourceUrl);
+        CancelSourceUrlCommand = ReactiveCommand.Create<ApikerSourceRow>(row => row.EditingUrl = false);
+        SaveSourceUrlCommand = ReactiveCommand.CreateFromTask<ApikerSourceRow>(SaveSourceUrlAsync);
+        EditSourceNameCommand = ReactiveCommand.Create<ApikerSourceRow>(EditSourceName);
+        CancelSourceNameCommand = ReactiveCommand.Create<ApikerSourceRow>(row => row.EditingName = false);
+        SaveSourceNameCommand = ReactiveCommand.CreateFromTask<ApikerSourceRow>(SaveSourceNameAsync);
+        ResolveSourcesCommand = ReactiveCommand.CreateFromTask(ResolveSourcesAsync);
+        SaveScheduleCommand = ReactiveCommand.CreateFromTask(SaveScheduleAsync);
     }
 
     public ObservableCollection<ApikerTreeRow> ModuleRows { get; } = [];
@@ -62,6 +74,9 @@ public class ApikerViewModel : ViewModelBase
     public ObservableCollection<ApikerHeaderDraft> HeaderDrafts { get; } = [];
 
     public ObservableCollection<ApikerEnvironmentDraft> EnvironmentDrafts { get; } = [];
+
+    /// <summary>The OpenAPI source chain, highest priority first, with inline edit state.</summary>
+    public ObservableCollection<ApikerSourceRow> SourceRows { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetSectionCommand { get; }
@@ -75,6 +90,14 @@ public class ApikerViewModel : ViewModelBase
     public ReactiveCommand<ApikerEnvironmentDraft, System.Reactive.Unit> RemoveEnvironmentCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveEnvironmentsCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelEnvironmentsCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> EditSourceUrlCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> CancelSourceUrlCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> SaveSourceUrlCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> EditSourceNameCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> CancelSourceNameCommand { get; }
+    public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> SaveSourceNameCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ResolveSourcesCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveScheduleCommand { get; }
 
     /// <summary>The module detail read in flight, so callers can await it.</summary>
     public Task? PendingDetailLoad { get; private set; }
@@ -105,12 +128,14 @@ public class ApikerViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(IsGeneralSection));
             this.RaisePropertyChanged(nameof(IsHeadersSection));
             this.RaisePropertyChanged(nameof(IsEnvironmentsSection));
+            this.RaisePropertyChanged(nameof(IsSourceSection));
         }
     }
 
     public bool IsGeneralSection => SelectedSection == "general";
     public bool IsHeadersSection => SelectedSection == "headers";
     public bool IsEnvironmentsSection => SelectedSection == "environments";
+    public bool IsSourceSection => SelectedSection == "source";
 
     public string GeneralName
     {
@@ -129,6 +154,40 @@ public class ApikerViewModel : ViewModelBase
         get => _generalParent;
         set => this.RaiseAndSetIfChanged(ref _generalParent, value);
     }
+
+    /// <summary>Auto reimport for every URL source of the module, edited as one draft.</summary>
+    public bool ScheduleEnabled
+    {
+        get => _scheduleEnabled;
+        set
+        {
+            if (_scheduleEnabled == value) return;
+            this.RaiseAndSetIfChanged(ref _scheduleEnabled, value);
+            this.RaisePropertyChanged(nameof(ScheduleDirty));
+        }
+    }
+
+    public string ScheduleInterval
+    {
+        get => _scheduleInterval;
+        set
+        {
+            if (_scheduleInterval == value) return;
+            this.RaiseAndSetIfChanged(ref _scheduleInterval, value);
+            this.RaisePropertyChanged(nameof(ScheduleDirty));
+        }
+    }
+
+    public bool HasUrlSources => SourceRows.Any(row => row.IsUrlSource);
+
+    public bool HasSources => SourceRows.Count > 0;
+
+    /// <summary>True while the draft differs from the schedule the server last returned.</summary>
+    public bool ScheduleDirty =>
+        ScheduleEnabled != _savedScheduleEnabled
+        || (ScheduleEnabled
+            && int.TryParse(ScheduleInterval, out var minutes)
+            && minutes != _savedScheduleInterval);
 
     public bool Loading
     {
@@ -252,6 +311,7 @@ public class ApikerViewModel : ViewModelBase
             ResetGeneral();
             ResetHeaders();
             ResetEnvironments();
+            ApplySources(detail.SpecSources);
         }
         catch (Exception ex)
         {
@@ -438,4 +498,154 @@ public class ApikerViewModel : ViewModelBase
         StatusIsError = isError;
         StatusMessage = message;
     }
+
+    /// <summary>
+    /// Rebuilds the source rows and the one shared schedule draft. Old data may
+    /// carry a different schedule per source; this reads the one it means: on
+    /// when any URL source is on, with the first enabled interval, else the
+    /// first stored one, else the minimum.
+    /// </summary>
+    private void ApplySources(IReadOnlyList<ApikerSpecSourceDto> sources)
+    {
+        SourceRows.Clear();
+        foreach (var source in sources)
+        {
+            SourceRows.Add(new ApikerSourceRow(source));
+        }
+
+        var urlSources = sources
+            .Where(source => string.Equals(source.Kind, "url", StringComparison.Ordinal))
+            .ToList();
+        var enabled = urlSources.Where(source => source.ScheduleEnabled).ToList();
+        var interval = enabled.FirstOrDefault(source => source.IntervalMinutes is not null)?.IntervalMinutes
+            ?? urlSources.FirstOrDefault(source => source.IntervalMinutes is not null)?.IntervalMinutes
+            ?? 60;
+
+        _savedScheduleEnabled = enabled.Count > 0;
+        _savedScheduleInterval = Math.Max(60, interval);
+        ScheduleEnabled = _savedScheduleEnabled;
+        ScheduleInterval = _savedScheduleInterval.ToString();
+        this.RaisePropertyChanged(nameof(ScheduleDirty));
+        this.RaisePropertyChanged(nameof(HasUrlSources));
+        this.RaisePropertyChanged(nameof(HasSources));
+    }
+
+    private void EditSourceUrl(ApikerSourceRow? row)
+    {
+        if (row is null) return;
+        row.UrlDraft = row.UrlText;
+        row.EditingUrl = true;
+    }
+
+    private void EditSourceName(ApikerSourceRow? row)
+    {
+        if (row is null) return;
+        row.NameDraft = row.Source.NameOverride ?? "";
+        row.EditingName = true;
+    }
+
+    private async Task SaveSourceUrlAsync(ApikerSourceRow? row)
+    {
+        if (row is null) return;
+        var url = row.UrlDraft.Trim();
+        if (!IsHttpUrl(url))
+        {
+            SetStatus("The URL must be an absolute http(s) URL.", true);
+            return;
+        }
+
+        Busy = true;
+        try
+        {
+            var updated = await _apiClient.UpdateApikerSourceUrlAsync(row.Id, url);
+            if (updated is null)
+            {
+                SetStatus("Failed to save the source URL.", true);
+                return;
+            }
+
+            row.Apply(updated);
+            row.EditingUrl = false;
+            SetStatus("URL saved. Resolve the chain to apply it.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task SaveSourceNameAsync(ApikerSourceRow? row)
+    {
+        if (row is null) return;
+        var name = row.NameDraft.Trim();
+        Busy = true;
+        try
+        {
+            // A blank draft clears the override, so the generated name returns.
+            var updated = await _apiClient.UpdateApikerSourceNameAsync(row.Id, name.Length == 0 ? null : name);
+            if (updated is null)
+            {
+                SetStatus("Failed to save the source name.", true);
+                return;
+            }
+
+            row.Apply(updated);
+            row.EditingName = false;
+            SetStatus(name.Length == 0 ? "Name override cleared." : "Source name saved.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task ResolveSourcesAsync()
+    {
+        if (_module is not { } module) return;
+        Busy = true;
+        try
+        {
+            var resolved = await _apiClient.ResolveApikerSourcesAsync(module.Id);
+            SetStatus(resolved ? "Source chain resolved." : "Failed to resolve the source chain.", !resolved);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadDetailAsync(module.Id);
+    }
+
+    private async Task SaveScheduleAsync()
+    {
+        if (_module is not { } module) return;
+        if (!int.TryParse(ScheduleInterval, out var minutes) || minutes < 60)
+        {
+            SetStatus("The minimum schedule interval is 60 minutes.", true);
+            return;
+        }
+
+        Busy = true;
+        try
+        {
+            // One schedule for every URL source of the module.
+            var saved = await _apiClient.SetApikerScheduleAsync(module.Id, ScheduleEnabled, minutes);
+            if (saved is null)
+            {
+                SetStatus("Failed to save the schedule.", true);
+                return;
+            }
+
+            SetStatus("Schedule saved.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadDetailAsync(module.Id);
+    }
+
+    private static bool IsHttpUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
 }

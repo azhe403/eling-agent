@@ -21,12 +21,37 @@ public class ApikerViewModelTests
 
     private sealed record EnvState(string Id, string Name, string BaseUrl, bool IsDefault);
 
+    private sealed class SourceState(
+        string id,
+        string kind,
+        string? url,
+        string? title,
+        string? nameOverride,
+        bool scheduleEnabled,
+        int? intervalMinutes)
+    {
+        public string Id { get; } = id;
+        public string Kind { get; } = kind;
+        public string Url { get; set; } = url ?? "";
+        public string? Title { get; } = title;
+        public string? NameOverride { get; set; } = nameOverride;
+        public bool ScheduleEnabled { get; set; } = scheduleEnabled;
+        public int? IntervalMinutes { get; set; } = intervalMinutes;
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         public string ModuleName { get; set; } = "Orders";
         public string? ModuleDescription { get; set; } = "Order APIs";
         public List<HeaderState> Headers { get; private set; } = [new("X-Trace", "1", true)];
         public List<EnvState> Environments { get; private set; } = [new("e1", "Dev", "http://localhost:5000", true)];
+
+        public List<SourceState> Sources { get; } =
+        [
+            new("s1", "url", "https://example.com/orders.json", "Orders API", "Orders Prod", true, 120),
+            new("s2", "url", "https://example.com/legacy.json", "Legacy", null, false, 30),
+            new("s3", "file", null, "Uploaded", null, false, null)
+        ];
 
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
@@ -58,9 +83,50 @@ public class ApikerViewModelTests
                 return Json(Envelope(DetailJson()));
             }
 
-            if (request.Method == HttpMethod.Put && path.EndsWith("/environments", StringComparison.Ordinal))
+            if (request.Method == HttpMethod.Post && path.EndsWith("/spec-sources/resolve", StringComparison.Ordinal))
+            {
+                return Json(Envelope("{}"));
+            }
+
+            if (request.Method == HttpMethod.Put && path.Contains("/spec-sources/", StringComparison.Ordinal))
+            {
+                var segments = path.Split('/');
+                var id = segments[^2];
+                var source = Sources.Single(candidate => candidate.Id == id);
+                using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                if (path.EndsWith("/url", StringComparison.Ordinal))
+                {
+                    source.Url = root.GetProperty("url").GetString() ?? "";
+                    return Json(Envelope(JsonSerializer.Serialize(SourceJson(source))));
+                }
+
+                if (path.EndsWith("/name", StringComparison.Ordinal))
+                {
+                    source.NameOverride = root.GetProperty("name").ValueKind == JsonValueKind.String
+                        ? root.GetProperty("name").GetString()
+                        : null;
+                    return Json(Envelope(JsonSerializer.Serialize(SourceJson(source))));
+                }
+            }
+
+            if (request.Method == HttpMethod.Put && path.EndsWith("/schedule", StringComparison.Ordinal))
             {
                 using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                var enabled = root.GetProperty("enabled").GetBoolean();
+                var interval = root.GetProperty("intervalMinutes").GetInt32();
+                foreach (var source in Sources.Where(source => source.Kind == "url"))
+                {
+                    source.ScheduleEnabled = enabled;
+                    source.IntervalMinutes = interval;
+                }
+
+                return Json(Envelope(JsonSerializer.Serialize(Sources.Select(SourceJson))));
+            }
+
+            if (request.Method == HttpMethod.Put && path.EndsWith("/environments", StringComparison.Ordinal))
+            {                using var document = JsonDocument.Parse(body!);
                 Environments = document.RootElement.GetProperty("environments").EnumerateArray()
                     .Select(element => new EnvState(
                         element.GetProperty("id").GetString() ?? "",
@@ -113,6 +179,30 @@ public class ApikerViewModelTests
             updatedAt = "2026-12-16T05:00:00Z"
         };
 
+        private static object SourceJson(SourceState source) => new
+        {
+            id = source.Id,
+            moduleId = "m1",
+            kind = source.Kind,
+            url = source.Kind == "url" ? source.Url : null,
+            originalFileName = source.Kind == "file" ? "openapi.json" : null,
+            payloadFile = "payload.json",
+            title = source.Title,
+            version = (string?)null,
+            operationCount = 3,
+            scheduleEnabled = source.ScheduleEnabled,
+            intervalMinutes = source.IntervalMinutes,
+            nextRunAt = (string?)null,
+            lastRunAt = (string?)null,
+            lastStatus = "ok",
+            lastError = (string?)null,
+            importedAt = "2026-12-16T05:00:00Z",
+            updatedAt = "2026-12-16T05:00:00Z",
+            consecutiveFailures = 0,
+            sortOrder = 0,
+            nameOverride = source.NameOverride
+        };
+
         private object ModuleJson() => new
         {
             id = "m1",
@@ -130,7 +220,7 @@ public class ApikerViewModelTests
             module = ModuleJson(),
             requests = Array.Empty<object>(),
             environments = Environments.Select(EnvJson),
-            specSources = Array.Empty<object>()
+            specSources = Sources.Select(SourceJson)
         });
 
         private string TreeJson()
@@ -308,5 +398,106 @@ public class ApikerViewModelTests
         Assert.Contains("PUT /api/apiker/modules/m1/environments", handler.Requests);
         Assert.Single(handler.Environments, environment => environment.IsDefault);
         Assert.Equal("Prod", handler.Environments[1].Name);
+    }
+
+    [Fact]
+    public async Task TheSharedScheduleDraftReadsTheSourceChain()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+
+        Assert.True(vm.HasUrlSources);
+        Assert.True(vm.HasSources);
+        Assert.Equal(3, vm.SourceRows.Count);
+        Assert.True(vm.ScheduleEnabled);
+        Assert.Equal("120", vm.ScheduleInterval);
+        Assert.False(vm.ScheduleDirty);
+    }
+
+    [Fact]
+    public async Task SavingTheSchedule_PutsOneScheduleForTheModule()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.ScheduleInterval = "90";
+        Assert.True(vm.ScheduleDirty);
+
+        await vm.SaveScheduleCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains("PUT /api/apiker/modules/m1/schedule", handler.Requests);
+        Assert.Contains(handler.Bodies, body => body.Contains("\"intervalMinutes\":90", StringComparison.Ordinal));
+        Assert.All(handler.Sources.Where(source => source.Kind == "url"), source => Assert.Equal(90, source.IntervalMinutes));
+        Assert.False(vm.ScheduleDirty);
+    }
+
+    [Fact]
+    public async Task SavingTheSourceName_StoresTheOverride_AndABlankDraftClearsIt()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        var row = vm.SourceRows[0];
+        Assert.Equal("Orders Prod", row.EffectiveName);
+
+        await vm.EditSourceNameCommand.Execute(row).FirstAsync().ToTask();
+        row.NameDraft = "Orders Public";
+        await vm.SaveSourceNameCommand.Execute(row).FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body => body.Contains("\"name\":\"Orders Public\"", StringComparison.Ordinal));
+        Assert.Equal("Orders Public", row.EffectiveName);
+        Assert.False(row.EditingName);
+
+        await vm.EditSourceNameCommand.Execute(row).FirstAsync().ToTask();
+        row.NameDraft = "";
+        await vm.SaveSourceNameCommand.Execute(row).FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body => body.Contains("\"name\":null", StringComparison.Ordinal));
+        Assert.Equal("Orders API", row.EffectiveName);
+    }
+
+    [Fact]
+    public async Task EditingTheSourceUrl_SavesItInPlace_AndCancelKeepsTheStoredOne()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        var row = vm.SourceRows[0];
+
+        await vm.EditSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+        Assert.Equal("https://example.com/orders.json", row.UrlDraft);
+        row.UrlDraft = "https://example.com/orders-v2.json";
+        await vm.SaveSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body => body.Contains("orders-v2.json", StringComparison.Ordinal));
+        Assert.Equal("https://example.com/orders-v2.json", row.UrlText);
+        Assert.False(row.EditingUrl);
+
+        await vm.EditSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+        row.UrlDraft = "https://example.com/never-saved.json";
+        await vm.CancelSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+
+        Assert.False(row.EditingUrl);
+        Assert.Equal("https://example.com/orders-v2.json", row.UrlText);
+    }
+
+    [Fact]
+    public async Task SavingANonHttpUrl_IsRefused_WithoutARequest()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        var row = vm.SourceRows[0];
+        await vm.EditSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+        row.UrlDraft = "ftp://example.com/spec.json";
+        var before = handler.Requests.Count;
+
+        await vm.SaveSourceUrlCommand.Execute(row).FirstAsync().ToTask();
+
+        Assert.Equal(before, handler.Requests.Count);
+        Assert.True(vm.StatusIsError);
+        Assert.True(row.EditingUrl);
+    }
+
+    [Fact]
+    public async Task ResolvingTheChain_PostsAndReloadsTheDetail()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+
+        await vm.ResolveSourcesCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains("POST /api/apiker/modules/m1/spec-sources/resolve", handler.Requests);
+        Assert.Contains("GET /api/apiker/modules/m1", handler.Requests);
     }
 }

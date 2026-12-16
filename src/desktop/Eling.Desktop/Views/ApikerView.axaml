@@ -58,6 +58,8 @@
                                     Command="{Binding SetSectionCommand}" CommandParameter="headers"/>
                             <Button Content="Environments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding SetSectionCommand}" CommandParameter="environments"/>
+                            <Button Content="OpenAPI source" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding SetSectionCommand}" CommandParameter="source"/>
                         </StackPanel>
 
                         <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
@@ -141,6 +143,101 @@
                                         <Button Content="Save" Command="{Binding SaveEnvironmentsCommand}" Padding="12,4"
                                                 IsEnabled="{Binding IsIdle}"/>
                                     </StackPanel>
+                                </StackPanel>
+
+                                <!-- OpenAPI source: inline URL and name edits, one shared schedule -->
+                                <StackPanel Spacing="6" IsVisible="{Binding IsSourceSection}">
+                                    <TextBlock Text="Sources are tried top-down: the first that fetches and parses is used, the rest are skipped."
+                                               FontSize="11" Foreground="#9ca3af" TextWrapping="Wrap"/>
+                                    <Button Content="↻ Resolve chain" Command="{Binding ResolveSourcesCommand}"
+                                            HorizontalAlignment="Left" Padding="10,3" IsEnabled="{Binding IsIdle}"/>
+
+                                    <ItemsControl ItemsSource="{Binding SourceRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="models:ApikerSourceRow">
+                                                <Border Background="#1c1c1c" BorderBrush="#2c2c2c" BorderThickness="1"
+                                                        CornerRadius="8" Padding="8" Margin="0,2">
+                                                    <StackPanel Spacing="3">
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <StackPanel Grid.Column="0" Spacing="0">
+                                                                <TextBlock Text="{Binding EffectiveName}" FontSize="12"
+                                                                           TextTrimming="CharacterEllipsis"/>
+                                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                    <TextBlock Text="{Binding KindText}" FontSize="10" Foreground="#6b7280"/>
+                                                                    <TextBlock Text="{Binding StatusText}" FontSize="10"
+                                                                               Foreground="{Binding StatusColor}"/>
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                            <Button Grid.Column="1" Content="✎ name" FontSize="10" Padding="6,1"
+                                                                    ToolTip.Tip="Override the source name; blank clears it"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).EditSourceNameCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+
+                                                        <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding EditingName}">
+                                                            <TextBox Text="{Binding NameDraft, Mode=TwoWay}"
+                                                                     PlaceholderText="{Binding GeneratedName}"
+                                                                     FontSize="11" Padding="6,3"/>
+                                                            <Button Grid.Column="1" Content="Save" FontSize="10" Padding="6,1" Margin="4,0"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).SaveSourceNameCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                            <Button Grid.Column="2" Content="✕" FontSize="10" Padding="6,1"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).CancelSourceNameCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+
+                                                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsUrlSource}">
+                                                            <TextBlock Grid.Column="0" Text="{Binding UrlText}" FontSize="10"
+                                                                       Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
+                                                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                                                       VerticalAlignment="Center"/>
+                                                            <Button Grid.Column="1" Content="✎ url" FontSize="10" Padding="6,1"
+                                                                    ToolTip.Tip="Edit the URL in place"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).EditSourceUrlCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+                                                        <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding EditingUrl}">
+                                                            <TextBox Text="{Binding UrlDraft, Mode=TwoWay}" FontSize="11"
+                                                                     Padding="6,3" FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                                            <Button Grid.Column="1" Content="Save" FontSize="10" Padding="6,1" Margin="4,0"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).SaveSourceUrlCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                            <Button Grid.Column="2" Content="✕" FontSize="10" Padding="6,1"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).CancelSourceUrlCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+
+                                                        <TextBlock Text="{Binding LastError}" IsVisible="{Binding HasError}"
+                                                                   FontSize="10" Foreground="#ef4444" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="No spec source yet." FontSize="11" Foreground="#6b7280"
+                                               IsVisible="{Binding !HasSources}"/>
+
+                                    <Border IsVisible="{Binding HasUrlSources}" BorderBrush="#2a2a2a"
+                                            BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="Auto reimport - all sources" FontSize="11" FontWeight="SemiBold"/>
+                                            <CheckBox Content="Auto reimport" FontSize="11"
+                                                      IsChecked="{Binding ScheduleEnabled, Mode=TwoWay}"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock Text="Every" FontSize="11" Foreground="#9ca3af"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBox Text="{Binding ScheduleInterval, Mode=TwoWay}" Width="80"
+                                                         FontSize="11" Padding="6,3"
+                                                         IsEnabled="{Binding ScheduleEnabled}"/>
+                                                <TextBlock Text="minutes (min 60)" FontSize="11" Foreground="#9ca3af"
+                                                           VerticalAlignment="Center"/>
+                                                <Button Content="Save schedule" Padding="10,3"
+                                                        IsEnabled="{Binding ScheduleDirty}"
+                                                        Command="{Binding SaveScheduleCommand}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </Grid>
                         </ScrollViewer>
