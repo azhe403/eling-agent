@@ -133,6 +133,14 @@ public static class DashboardServices
         services.TryAddSingleton<INotificationStore>(sp => sp.GetRequiredService<JsonNotificationStore>());
         services.TryAddSingleton<INotificationPublisher>(sp => sp.GetRequiredService<JsonNotificationStore>());
 
+        // Browser push subscriptions are machine-shared like the feed itself:
+        // the dashboard owner sends the pushes, an MCP host only reads them.
+        services.TryAddSingleton(sp => new JsonWebPushSubscriptionStore(
+            Path.Combine(globalAgentDir, "web-push-subscriptions.json"),
+            sp.GetService<ILogger<JsonWebPushSubscriptionStore>>()));
+        services.TryAddSingleton<IWebPushSubscriptionStore>(sp =>
+            sp.GetRequiredService<JsonWebPushSubscriptionStore>());
+
         var legacyProjectDir = context.EffectiveDataDir;
         var legacyConfigDir = context.UserScope.GlobalDataDirectory;
         var isTestIsolation = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ELING_AGENT_DATA_DIR"));
@@ -353,6 +361,17 @@ public static class DashboardServices
             services.AddSingleton(sp => new NotificationFileWatcher(
                 sp.GetRequiredService<NotificationBroadcaster>(),
                 logger: sp.GetService<ILogger<NotificationFileWatcher>>()));
+
+            // Browser push: one VAPID identity (environment override or a
+            // persisted pair) plus the dispatcher that turns new attention
+            // entries into pushes. ELING_WEB_PUSH_DISABLED=1 turns it off.
+            var webPushOptions = WebPushOptions.Resolve(globalAgentDir);
+            if (webPushOptions is not null)
+            {
+                services.AddSingleton(webPushOptions);
+                services.AddSingleton<IWebPushSender, WebPushSender>();
+                services.AddSingleton<WebPushDispatcher>();
+            }
 
             services.AddSingleton<Services.RuntimeMetricsSampler>();
             services.AddSingleton(sp => new Services.RuntimeMetricsBroadcaster(

@@ -69,6 +69,9 @@ public static class DashboardRoutes
         app.Services.GetService<SkillCatalogDirWatcher>()?.Start();
         app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
         app.Services.GetService<NotificationFileWatcher>()?.Start();
+        // Attention entries leave the app here: the dispatcher consumes the
+        // same snapshot channel and sends browser pushes for new unread ones.
+        app.Services.GetService<WebPushDispatcher>()?.Start();
         app.Services.GetService<DocsDirWatcher>()?.Start();
         // Restart policies: starts and restores policy jobs, adopts the ones
         // still running, and restarts them after an exit.
@@ -83,6 +86,7 @@ public static class DashboardRoutes
         app.MapSseEvents();
         app.MapCommitLeaseEndpoints();
         app.MapNotificationEndpoints();
+        app.MapWebPushEndpoints();
         app.MapCoordinatorEndpoints();
         app.MapMemoryRoutes();
         app.MapSkillRoutes();
