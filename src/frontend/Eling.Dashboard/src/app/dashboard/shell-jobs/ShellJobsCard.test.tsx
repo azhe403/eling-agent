@@ -431,7 +431,7 @@ describe("ShellJobsCard", () => {
 
     const workspaceCell = container.querySelector('[data-column="workspace"]')!
     const row = workspaceCell.closest("button")!
-    expect(row.className).toContain("h-16")
+    expect(row.className).toContain("min-h-16")
     expect(row.className).toContain("overflow-hidden")
 
     // Line 1: the command, two wrapped lines at most, whole value in the tooltip.
@@ -440,16 +440,22 @@ describe("ShellJobsCard", () => {
     expect(command.className).toContain("break-words")
     expect(command.textContent).toBe(longCommand)
 
-    // Line 2: the workspace, with the tag beside it.
+    // Line 2: the workspace, with the tag beside it. The tag is never cut:
+    // the badge follows its content and the line wraps when it must.
     expect(workspaceCell.className).toContain("truncate")
     expect(workspaceCell.parentElement!.contains(screen.getByText("refs-local"))).toBe(true)
+    expect(workspaceCell.parentElement!.className).toContain("flex-wrap")
+    const tagBadge = screen.getByText("refs-local").parentElement!
+    expect(tagBadge.className).not.toContain("truncate")
+    expect(tagBadge.className).not.toContain("max-w")
 
-    // Line 3: status, pid and start time, never wrapping.
+    // Line 3: status, pid and start time. Long values wrap whole, never cut.
     const facts = screen.getByText("PID 4242").parentElement!
-    expect(facts.className).toContain("whitespace-nowrap")
+    expect(facts.className).toContain("flex-wrap")
     expect(screen.getByText("Running").className).toContain("bg-muted")
     const started = facts.lastElementChild!
     expect(started.className).toContain("tabular-nums")
+    expect(started.className).toContain("whitespace-nowrap")
     expect(started.textContent).toBeTruthy()
   })
 

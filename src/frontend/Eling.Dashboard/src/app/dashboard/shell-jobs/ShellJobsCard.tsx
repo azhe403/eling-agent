@@ -356,44 +356,41 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                   type="button"
                   onClick={() => select(job)}
                   aria-pressed={job.id === selectedId}
-                  className={`block h-16 w-full overflow-hidden px-2.5 py-1 text-left transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
+                  className={`block min-h-16 w-full overflow-hidden px-2.5 py-1 text-left transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
                 >
-                  {/* Three lines, fixed height. The command is the point of the
-                      row, so it gets two lines and a tooltip instead of a
+                  {/* Three lines, a minimum height. The command is the point of
+                      the row, so it gets two lines and a tooltip instead of a
                       column narrow enough that every row reads "mise exec --". */}
                   <span className="line-clamp-2 min-w-0 break-words font-mono text-[11px] leading-tight" title={job.command}>
                     {job.command}
                   </span>
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] leading-none text-muted-foreground">
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] leading-none text-muted-foreground">
                     <span className="min-w-0 truncate" data-column="workspace" title={job.workingDirectory}>
                       {workspaceName(job.workingDirectory)}
                     </span>
                     {job.tag ? (
                       <span
                         title={job.tag}
-                        className="flex max-w-[70px] shrink-0 items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
+                        className="flex min-w-0 items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80"
                       >
                         <Tag aria-hidden className="size-2.5 shrink-0" />
-                        <span className="truncate">{job.tag}</span>
+                        <span className="break-words">{job.tag}</span>
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[10px] leading-none text-muted-foreground">
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] leading-none text-muted-foreground">
                     <span className={`shrink-0 rounded bg-muted px-1 py-px font-medium ${statusTone[job.status]}`}>
                       {job.status}
                     </span>
                     {job.restartPolicy !== "Off" ? (
-                      <span
-                        className="max-w-[96px] shrink-0 truncate"
-                        title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}
-                      >
+                      <span className="shrink-0" title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}>
                         ↻ {POLICY_LABELS[job.restartPolicy]}
                       </span>
                     ) : null}
                     <span aria-hidden className="shrink-0">·</span>
                     <span className="shrink-0 tabular-nums">PID {job.pid || "—"}</span>
                     <span aria-hidden className="shrink-0">·</span>
-                    <span className="shrink-0 tabular-nums">{utcToLocal(job.startedAt) || job.startedAt}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">{utcToLocal(job.startedAt) || job.startedAt}</span>
                   </div>
                 </button>
               ))}
