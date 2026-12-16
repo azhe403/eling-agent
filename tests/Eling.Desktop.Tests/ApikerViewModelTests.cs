@@ -17,9 +17,16 @@ namespace Eling.Desktop.Tests;
 /// </summary>
 public class ApikerViewModelTests
 {
-    private sealed record HeaderState(string Name, string Value, bool Enabled);
+    private sealed record HeaderState(
+        string Name,
+        string Value,
+        bool Enabled);
 
-    private sealed record EnvState(string Id, string Name, string BaseUrl, bool IsDefault);
+    private sealed record EnvState(
+        string Id,
+        string Name,
+        string BaseUrl,
+        bool IsDefault);
 
     private sealed class SourceState(
         string id,
