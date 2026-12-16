@@ -17,6 +17,8 @@ export type EnvironmentDraft = {
   baseUrl: string
   headers: ApikerHeader[]
   isDefault: boolean
+  /** Only GET, HEAD and OPTIONS may run on this environment. */
+  blocksMutations: boolean
 }
 
 type Props = {
@@ -40,6 +42,7 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
     baseUrl: environment?.baseUrl ?? "",
     headerText: formatHeaders(environment?.headers),
     isDefault: environment?.isDefault ?? isFirst,
+    blocksMutations: environment?.blocksMutations ?? false,
   }))
   const [values, setValues] = useState(initial)
   const [invalid, setInvalid] = useState<string | null>(null)
@@ -59,7 +62,7 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
     const headers = parseHeaders(values.headerText, environment?.headers ?? [])
     if (typeof headers === "string") return setInvalid(headers)
     if (!values.name.trim() || !values.baseUrl.trim()) return setInvalid("Name and base URL are required")
-    onSave({ name: values.name.trim(), baseUrl: values.baseUrl.trim(), headers, isDefault: values.isDefault })
+    onSave({ name: values.name.trim(), baseUrl: values.baseUrl.trim(), headers, isDefault: values.isDefault, blocksMutations: values.blocksMutations })
   }
 
   const message = invalid ?? failure
@@ -103,6 +106,14 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
           onCheckedChange={(isDefault) => change({ isDefault })}
         />
         Default for this module
+      </Label>
+      <Label className="cursor-pointer font-normal" title="Refuses every method except GET, HEAD and OPTIONS">
+        <Checkbox
+          className="cursor-pointer"
+          checked={values.blocksMutations}
+          onCheckedChange={(blocksMutations) => change({ blocksMutations })}
+        />
+        Mutation guard - only GET requests can be sent
       </Label>
       <div className="mt-2 flex items-center justify-between gap-2">
         {onDelete ? (

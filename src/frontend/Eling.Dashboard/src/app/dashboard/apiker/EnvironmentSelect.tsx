@@ -19,7 +19,10 @@ export function EnvironmentSelect({ options, fallback, chosen, onChoose }: Props
   // A name this module does not have shows as the default, which is what runs.
   const match = chosen ? findEnvironment(options, chosen) : undefined
   const defaultLabel = fallback ? `Default (${fallback.environment.name})` : "No default"
-  const label = options.length === 0 ? "No environment" : (match?.environment.name ?? defaultLabel)
+  const active = match?.environment ?? fallback?.environment
+  // The indicator follows whatever a run would actually use, like the server's guard does.
+  const guarded = active?.blocksMutations === true
+  const label = options.length === 0 ? "No environment" : `${guarded ? "🛡 " : ""}${match?.environment.name ?? defaultLabel}`
 
   return (
     <Select
@@ -27,7 +30,8 @@ export function EnvironmentSelect({ options, fallback, chosen, onChoose }: Props
       onValueChange={(value) => onChoose(!value || value === FOLLOW_DEFAULT ? "" : value)}
       disabled={options.length === 0}
     >
-      <SelectTrigger className="max-w-56 min-w-40 cursor-pointer max-sm:max-w-40" aria-label="Environment for runs">
+      <SelectTrigger className="max-w-56 min-w-40 cursor-pointer max-sm:max-w-40" aria-label="Environment for runs"
+        title={guarded ? "Mutation guard: only GET, HEAD and OPTIONS requests can be sent" : undefined}>
         <SelectValue>{() => label}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end" alignItemWithTrigger={false} className="w-72">
@@ -35,7 +39,7 @@ export function EnvironmentSelect({ options, fallback, chosen, onChoose }: Props
         {options.map(({ environment }) => (
           <SelectItem key={environment.id} value={environment.name} className="cursor-pointer">
             <span className="flex min-w-0 flex-col">
-              <span>{environment.name}</span>
+              <span>{environment.blocksMutations ? "🛡 " : ""}{environment.name}</span>
               <span className="truncate text-xs text-muted-foreground">{environment.baseUrl}</span>
             </span>
           </SelectItem>

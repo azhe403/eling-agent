@@ -60,6 +60,8 @@ export type ApikerEnvironment = {
   isDefault: boolean
   createdAt: string
   updatedAt: string
+  /** Only GET, HEAD and OPTIONS may run on this environment. Always sent by the server; absent reads as false. */
+  blocksMutations?: boolean
 }
 
 export type ApikerEnvironmentMatch = {
