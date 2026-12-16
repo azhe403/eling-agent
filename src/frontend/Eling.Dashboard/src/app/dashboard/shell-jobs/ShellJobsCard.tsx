@@ -70,10 +70,6 @@ const POLICY_LABELS: Record<ShellJobRestartPolicy, string> = {
 }
 const POLICIES = Object.keys(POLICY_LABELS) as ShellJobRestartPolicy[]
 
-/** One template for the header and every row, so the columns line up. */
-const JOB_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_minmax(0,110px)_76px_48px_88px] items-center gap-2"
-
 type WrapMode = "on" | "off"
 
 /** The job registry is global; `workspaceSelection` only narrows what this view shows. */
@@ -311,7 +307,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
           </p>
         ) : null}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
           <div className="flex min-h-0 flex-col rounded-lg border">
             <div className="border-b bg-muted/40 p-1.5">
               <Input
@@ -353,27 +349,22 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 </button>
               </div>
             </div>
-            <div className="min-h-0 overflow-y-auto">
-              <div
-                className={`${JOB_ROW_GRID} sticky top-0 z-10 border-b bg-background px-2.5 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground`}
-              >
-                <span>Name</span>
-                <span>Workspace</span>
-                <span>Status</span>
-                <span className="text-right">PID</span>
-                <span>Started</span>
-              </div>
+            <div className="divide-y overflow-y-auto">
               {visibleJobs.map((job) => (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => select(job)}
                   aria-pressed={job.id === selectedId}
-                  title={job.command}
-                  className={`${JOB_ROW_GRID} h-8 w-full cursor-pointer border-b px-2.5 text-left text-[11px] transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
+                  className={`block h-14 w-full overflow-hidden px-2.5 py-1.5 text-left transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
                 >
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate font-mono">{job.command}</span>
+                  {/* The command is the point of the row: two lines and a
+                      tooltip instead of a column so short that every row
+                      reads "mise exec --". */}
+                  <div className="flex min-w-0 items-start gap-1.5">
+                    <span className="line-clamp-2 min-w-0 flex-1 break-words font-mono text-[11px] leading-snug" title={job.command}>
+                      {job.command}
+                    </span>
                     {job.tag ? (
                       <span
                         title={job.tag}
@@ -382,25 +373,22 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                         {job.tag}
                       </span>
                     ) : null}
-                  </span>
-                  <span className="min-w-0 truncate text-muted-foreground" data-column="workspace" title={job.workingDirectory}>
-                    {workspaceName(job.workingDirectory)}
-                  </span>
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className={`truncate ${statusTone[job.status]}`}>{job.status}</span>
+                  </div>
+                  <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] leading-none text-muted-foreground">
+                    <span className="min-w-0 truncate" data-column="workspace" title={job.workingDirectory}>
+                      {workspaceName(job.workingDirectory)}
+                    </span>
+                    <span className={`shrink-0 ${statusTone[job.status]}`}>{job.status}</span>
                     {job.restartPolicy !== "Off" ? (
-                      <span
-                        title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}
-                        className="shrink-0 text-muted-foreground"
-                      >
-                        ↻
+                      <span className="shrink-0" title={`Auto start: ${POLICY_LABELS[job.restartPolicy]}`}>
+                        ↻ {POLICY_LABELS[job.restartPolicy]}
                       </span>
                     ) : null}
-                  </span>
-                  <span className="text-right tabular-nums text-muted-foreground">{job.pid || "—"}</span>
-                  <span className="truncate text-muted-foreground" title={utcToLocal(job.startedAt) || job.startedAt}>
-                    {utcToLocal(job.startedAt) || job.startedAt}
-                  </span>
+                    <span className="ml-auto shrink-0 tabular-nums">PID {job.pid || "—"}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums">
+                      {utcToLocal(job.startedAt) || job.startedAt}
+                    </span>
+                  </div>
                 </button>
               ))}
               {jobs.length === 0 && !loading ? (

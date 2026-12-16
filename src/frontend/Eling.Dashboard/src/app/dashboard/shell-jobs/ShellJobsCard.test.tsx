@@ -171,7 +171,7 @@ describe("ShellJobsCard", () => {
     await selectJob()
     const log = () => container.querySelector("pre")?.textContent
 
-    expect(screen.getByText("4242")).toBeDefined()
+    expect(screen.getByText("PID 4242")).toBeDefined()
     expect(screen.getByText("Running")).toBeDefined()
     expect(FakeEventSource.open.map((source) => source.url)).toEqual(["/api/shell/jobs/a/stream?tail=200"])
     expect(logFetches()).toBe(0)
@@ -420,32 +420,31 @@ describe("ShellJobsCard", () => {
     expect(workspaceName("")).toBe("")
   })
 
-  it("keeps the header and every row on one fixed column grid, with truncation and tooltips", async () => {
-    const longCommand = "pnpm --filter eling-dashboard exec next dev -H 0.0.0.0 -p 4427"
-    const longWorkspace = "C:\\work\\a-very-long-workspace-folder-name"
-    currentJobs = currentJobs.map((job) => ({ ...job, command: longCommand, workingDirectory: longWorkspace }))
+  it("shows the command on up to two lines and the facts on one line, at a fixed row height", async () => {
+    const longCommand = "mise exec -- dotnet watch --non-interactive --no-restore"
+    currentJobs = currentJobs.map((job) => ({ ...job, command: longCommand, tag: "refs-local" }))
     const { container } = render(<ShellJobsCard />)
     await flush()
 
     const workspaceCell = container.querySelector('[data-column="workspace"]')!
     const row = workspaceCell.closest("button")!
-    const header = row.previousElementSibling as HTMLElement
-    for (const label of ["Name", "Workspace", "Status", "PID", "Started"]) {
-      expect(header.textContent).toContain(label)
-    }
+    expect(row.className).toContain("h-14")
+    expect(row.className).toContain("overflow-hidden")
 
-    // The same grid template on the header and the row is what lines the
-    // columns up; a free flex row is exactly what did not.
-    const template = (element: Element) => element.className.match(/grid-cols-\[[^\]]+\]/)?.[0]
-    expect(template(header)).toBeDefined()
-    expect(template(row)).toBe(template(header))
-    expect(row.className).toContain("h-8")
+    // The command gets the room: two wrapped lines, and the whole value in
+    // the tooltip. A narrow fixed column is what made every row unreadable.
+    const command = row.querySelector(`[title="${longCommand}"]`)!
+    expect(command.className).toContain("line-clamp-2")
+    expect(command.className).toContain("break-words")
+    expect(command.textContent).toBe(longCommand)
+    expect(screen.getByText("refs-local")).toBeDefined()
 
-    // Long text is cut with an ellipsis and keeps the full value in a tooltip.
-    expect(row.getAttribute("title")).toBe(longCommand)
-    expect(workspaceCell.getAttribute("title")).toBe(longWorkspace)
-    expect(workspaceCell.textContent).toBe("a-very-long-workspace-folder-name")
-    expect(row.querySelectorAll(".truncate").length).toBeGreaterThanOrEqual(3)
+    // The facts line never wraps: the workspace truncates while status, pid
+    // and start time keep their width with tabular figures.
+    expect(workspaceCell.className).toContain("truncate")
+    expect(screen.getByText("Running").className).toContain("shrink-0")
+    expect(screen.getByText("PID 4242").className).toContain("tabular-nums")
+    expect(screen.getByText("PID 4242").nextElementSibling!.className).toContain("whitespace-nowrap")
   })
 
   const listUrls = () => apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/shell/jobs?") || url === "/api/shell/jobs")
@@ -464,7 +463,7 @@ describe("ShellJobsCard", () => {
 
     expect(listUrls()).toEqual(["/api/shell/jobs"])
     // The client never re-sorts, so the order is exactly what the server sent.
-    expect([...container.querySelectorAll("button[aria-pressed] .truncate.font-mono")].map((n) => n.textContent)).toEqual(["zulu", "alpha"])
+    expect([...container.querySelectorAll("button[aria-pressed] .font-mono")].map((n) => n.textContent)).toEqual(["zulu", "alpha"])
     expect(screen.getByRole("button", { name: "Name" }).getAttribute("aria-pressed")).toBe("true")
   })
 
