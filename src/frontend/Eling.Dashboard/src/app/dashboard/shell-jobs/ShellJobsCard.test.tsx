@@ -430,9 +430,9 @@ describe("ShellJobsCard", () => {
     await flush()
 
     const workspaceCell = container.querySelector('[data-column="workspace"]')!
-    const row = workspaceCell.closest("button")!
+    const row = workspaceCell.closest("[data-job-row]")!
     expect(row.className).toContain("min-h-16")
-    expect(row.className).toContain("overflow-hidden")
+    expect(row.querySelector("button[aria-pressed]")!.className).toContain("overflow-hidden")
 
     // Line 1: the command, two wrapped lines at most, whole value in the tooltip.
     const command = row.querySelector(`[title="${longCommand}"]`)!
@@ -817,6 +817,57 @@ describe("ShellJobsCard", () => {
       await vi.advanceTimersByTimeAsync(2_000)
     })
     expect(screen.getByRole("alert").textContent).toContain("Timeout.")
+  })
+
+  it("acts on a job from its row without selecting it", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+    expect(screen.getByText("Select a job to see its log")).toBeDefined()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Stop a" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/stop", expect.objectContaining({ method: "POST" }))
+    // The click did not open the job: still no selection, no log read.
+    expect(screen.getByText("Select a job to see its log")).toBeDefined()
+    expect(logFetches()).toBe(0)
+  })
+
+  it("starts a stopped job from its row through the same confirmation", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, status: "Stopped" }))
+    render(<ShellJobsCard />)
+    await flush()
+
+    // Running hides Forget; a stopped row offers Start instead of Stop.
+    expect(screen.queryByRole("button", { name: "Stop a" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Forget a" })).not.toBeNull()
+    await act(async () => {
+      screen.getByRole("button", { name: "Start a" }).click()
+    })
+    expect(screen.getByRole("alertdialog").textContent).toContain("side effects can repeat")
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
+  })
+
+  it("shows a row action failure inline", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+    apiFetch.mockImplementation((url: string) =>
+      url === "/api/shell/jobs/a/stop" ? Promise.reject(new Error("Stop failed.")) : Promise.resolve(currentJobs),
+    )
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Stop a" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByRole("alert").textContent).toContain("Stop failed.")
   })
 
   describe("workspace scope", () => {

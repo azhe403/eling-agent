@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import { AlertCircle, ArrowDown, ArrowUp, Loader2, Tag } from "lucide-react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { AlertCircle, ArrowDown, ArrowUp, Loader2, Play, RotateCw, Square, Tag, Trash2 } from "lucide-react"
 
 import {
   AlertDialog,
@@ -70,6 +70,38 @@ const POLICY_LABELS: Record<ShellJobRestartPolicy, string> = {
 }
 const POLICIES = Object.keys(POLICY_LABELS) as ShellJobRestartPolicy[]
 
+/** A small row action: it never selects the job around it, only does its one thing. */
+function RowAction({
+  label,
+  title,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  title: string
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={title}
+      disabled={disabled}
+      onClick={(event) => {
+        // The row is a selection control; the action must not open it.
+        event.stopPropagation()
+        onClick()
+      }}
+      className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {children}
+    </button>
+  )
+}
+
 type WrapMode = "on" | "off"
 
 /** The job registry is global; `workspaceSelection` only narrows what this view shows. */
@@ -84,7 +116,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   const [listError, setListError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Start and Restart both rerun a known job; confirmation guards the side effects.
-  const [confirmAction, setConfirmAction] = useState<"start" | "restart" | null>(null)
+  const [confirmAction, setConfirmAction] = useState<{ kind: "start" | "restart"; jobId: string } | null>(null)
   const selected = jobs.find((job) => job.id === selectedId) ?? null
   // The selected job was removed elsewhere. Adjusting during render drops it
   // before its stale log can be painted.
@@ -261,46 +293,26 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     setError(null)
   }
 
-  const stop = async () => {
-    if (!selected || busy) return
+  // One action path for the row buttons and the detail toolbar. Stop and
+  // Forget run at once (the detail panel never confirmed them); Start and
+  // Restart go through the dialog because side effects can repeat.
+  const runAction = async (jobId: string, kind: "start" | "restart" | "stop" | "forget") => {
+    if (busy) return
     setBusy(true)
     try {
-      await stopJob(selected.id)
-      await refresh()
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Unknown error.")
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const forget = async () => {
-    if (!selected || busy) return
-    setBusy(true)
-    try {
-      await forgetJob(selected.id)
-      setSelectedId(null)
-      setTail(null)
-      await refresh()
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Unknown error.")
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // A known job is rerun with its stored command + working directory. Restart
-  // stops a running job first, so only Start needs the non-running guard.
-  const rerun = async (kind: "start" | "restart") => {
-    if (!selected || busy) return
-    if (kind === "start" && selected.status === "Running") return
-    setBusy(true)
-    try {
-      if (kind === "start") await startJob(selected.id)
-      else await restartJob(selected.id)
+      if (kind === "stop") await stopJob(jobId)
+      else if (kind === "forget") {
+        await forgetJob(jobId)
+        if (selectedId === jobId) {
+          setSelectedId(null)
+          setTail(null)
+        }
+      } else if (kind === "start") await startJob(jobId)
+      else await restartJob(jobId)
       setError(null)
       await refresh()
     } catch (err: unknown) {
+      // Inline above the split, never a modal over the list: the banner stays readable.
       setError(err instanceof Error ? err.message : "Unknown error.")
     } finally {
       setBusy(false)
@@ -388,12 +400,16 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
             </div>
             <div className="divide-y overflow-y-auto">
               {visibleJobs.map((job) => (
-                <button
+                <div
                   key={job.id}
+                  data-job-row={job.id}
+                  className={`flex min-h-16 items-center transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
+                >
+                <button
                   type="button"
                   onClick={() => select(job)}
                   aria-pressed={job.id === selectedId}
-                  className={`block min-h-16 w-full overflow-hidden px-2.5 py-1 text-left transition-colors ${job.id === selectedId ? "bg-muted" : "hover:bg-muted/40"}`}
+                  className="block min-w-0 flex-1 self-stretch overflow-hidden px-2.5 py-1 text-left"
                 >
                   {/* Three lines, a minimum height. The command is the point of
                       the row, so it gets two lines and a tooltip instead of a
@@ -430,6 +446,39 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                     <span className="shrink-0 whitespace-nowrap tabular-nums">{utcToLocal(job.startedAt) || job.startedAt}</span>
                   </div>
                 </button>
+                {/* Compact actions for the job itself: the row does not have to
+                    be opened first. Stop/Forget act at once (as in the detail
+                    toolbar); Start/Restart reuse its confirmation. */}
+                <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
+                  {job.status === "Running" ? (
+                    <RowAction label={`Stop ${job.id}`} title="Stop" disabled={busy} onClick={() => void runAction(job.id, "stop")}>
+                      <Square className="size-3" />
+                    </RowAction>
+                  ) : (
+                    <RowAction
+                      label={`Start ${job.id}`}
+                      title="Start"
+                      disabled={busy}
+                      onClick={() => setConfirmAction({ kind: "start", jobId: job.id })}
+                    >
+                      <Play className="size-3" />
+                    </RowAction>
+                  )}
+                  <RowAction
+                    label={`Restart ${job.id}`}
+                    title="Restart"
+                    disabled={busy}
+                    onClick={() => setConfirmAction({ kind: "restart", jobId: job.id })}
+                  >
+                    <RotateCw className="size-3" />
+                  </RowAction>
+                  {job.status !== "Running" ? (
+                    <RowAction label={`Forget ${job.id}`} title="Forget" disabled={busy} onClick={() => void runAction(job.id, "forget")}>
+                      <Trash2 className="size-3" />
+                    </RowAction>
+                  ) : null}
+                </div>
+                </div>
               ))}
               {jobs.length === 0 && !loading ? (
                 <div className="px-3 py-4 text-center text-xs text-muted-foreground">
@@ -497,16 +546,16 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 </SelectContent>
               </Select>
               <ButtonGroup>
-                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => setConfirmAction("start")}>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => selected && setConfirmAction({ kind: "start", jobId: selected.id })}>
                   Start
                 </Button>
-                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => void stop()}>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status !== "Running"} onClick={() => selected && void runAction(selected.id, "stop")}>
                   Stop
                 </Button>
-                <Button variant="outline" size="sm" disabled={!selected || busy} onClick={() => setConfirmAction("restart")}>
+                <Button variant="outline" size="sm" disabled={!selected || busy} onClick={() => selected && setConfirmAction({ kind: "restart", jobId: selected.id })}>
                   Restart
                 </Button>
-                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => void forget()}>
+                <Button variant="outline" size="sm" disabled={!selected || busy || selected.status === "Running"} onClick={() => selected && void runAction(selected.id, "forget")}>
                   Forget
                 </Button>
               </ButtonGroup>
@@ -521,11 +570,11 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
       <AlertDialog open={confirmAction !== null} onOpenChange={(open) => { if (!open) setConfirmAction(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmAction === "start" ? "Start job?" : "Restart job?"}</AlertDialogTitle>
+            <AlertDialogTitle>{confirmAction?.kind === "start" ? "Start job?" : "Restart job?"}</AlertDialogTitle>
             <AlertDialogDescription>
               The stored command will run again and side effects can repeat.{" "}
-              {selected?.status === "Running" ? "The running process is stopped first. " : ""}
-              {confirmAction === "start" ? "Starting" : "Restarting"} a known job does not reverse prior side effects.
+              {jobs.find((job) => job.id === confirmAction?.jobId)?.status === "Running" ? "The running process is stopped first. " : ""}
+              {confirmAction?.kind === "start" ? "Starting" : "Restarting"} a known job does not reverse prior side effects.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -539,8 +588,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 event.preventDefault()
                 const action = confirmAction
                 setConfirmAction(null)
-                if (action === "start") void rerun("start")
-                else if (action === "restart") void rerun("restart")
+                if (action) void runAction(action.jobId, action.kind)
               }}
             >
               Confirm
