@@ -741,6 +741,84 @@ describe("ShellJobsCard", () => {
     expect(window.localStorage.getItem("eling:shell-jobs:wrap")).toBeNull()
   })
 
+  it("backs off while the list keeps failing and clears the banner on the first success", async () => {
+    const listCalls = () => apiFetch.mock.calls.filter(([url]) => url === "/api/shell/jobs").length
+    apiFetch.mockImplementation(() => Promise.reject(new Error("Backend is down.")))
+    render(<ShellJobsCard />)
+    await flush()
+    expect(listCalls()).toBe(1)
+    expect(screen.getByRole("alert").textContent).toContain("Backend is down.")
+
+    // 2s, 5s, 10s, then the 30s ceiling.
+    for (const delay of [2_000, 5_000, 10_000, 30_000]) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(delay)
+      })
+    }
+    expect(listCalls()).toBe(5)
+
+    mockApi()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByText("npm run dev")).toBeDefined()
+  })
+
+  it("stops retrying while the page is hidden and retries as soon as it is visible", async () => {
+    let visibility: DocumentVisibilityState = "hidden"
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility })
+    try {
+      apiFetch.mockImplementation(() => Promise.reject(new Error("Backend is down.")))
+      render(<ShellJobsCard />)
+      await flush()
+      const calls = () => apiFetch.mock.calls.length
+      expect(calls()).toBe(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40_000)
+      })
+      expect(calls()).toBe(1)
+
+      visibility = "visible"
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(calls()).toBe(2)
+    } finally {
+      delete (document as unknown as Record<string, unknown>).visibilityState
+    }
+  })
+
+  it("keeps the first error message while the outage continues", async () => {
+    apiFetch.mockImplementation(() => Promise.reject(new Error("Backend is down.")))
+    render(<ShellJobsCard />)
+    await flush()
+    expect(screen.getByRole("alert").textContent).toContain("Backend is down.")
+
+    // A different transport error must not rewrite the banner mid-outage.
+    apiFetch.mockImplementation(() => Promise.reject(new Error("Timeout.")))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(screen.getByRole("alert").textContent).toContain("Backend is down.")
+    expect(screen.getByRole("alert").textContent).not.toContain("Timeout.")
+
+    // After a success the next outage starts with a fresh message.
+    mockApi()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    apiFetch.mockImplementation(() => Promise.reject(new Error("Timeout.")))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(screen.getByRole("alert").textContent).toContain("Timeout.")
+  })
+
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
     const bbone = "C:\\work\\bbone-rbac-mgmt-go"

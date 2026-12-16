@@ -137,13 +137,19 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // reading older lines is not undone by the next poll.
   const [autoScroll, setAutoScroll] = useState(true)
 
+  // Returns whether the list was read. The poll uses that to back off while
+  // the backend is unreachable instead of hammering it every two seconds.
   const refresh = useCallback(async () => {
     try {
       const rows = await listJobs(sortQuery)
       setJobs(rows)
       setListError(null)
+      return true
     } catch (err: unknown) {
-      setListError(err instanceof Error ? err.message : "Unknown error.")
+      // Keep the first message of a failing streak: retries must not make the
+      // banner flicker between slightly different transport errors.
+      setListError((current) => current ?? (err instanceof Error ? err.message : "Unknown error."))
+      return false
     } finally {
       setLoading(false)
     }
@@ -152,19 +158,50 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // Jobs are started and ended by other processes, and the backend only learns
   // that a process died when the list is read, so the list is polled rather than
   // pushed. The next poll is scheduled after the previous one settles, so slow
-  // responses never overlap. The first call is deferred to a microtask for the
-  // repo's react-hooks lint rule.
+  // responses never overlap. A failing read backs off (2s, 5s, 10s, then every
+  // 30s) and the first success clears the banner and returns to the fast poll;
+  // a hidden page stops retrying and its return retries at once. The first call
+  // is deferred to a microtask for the repo's react-hooks lint rule.
   useEffect(() => {
     let stopped = false
+    let running = false
+    let failures = 0
     let timer: number | undefined
-    const poll = async () => {
-      await refresh()
-      if (!stopped) timer = window.setTimeout(() => void poll(), 2_000)
+    const backoff = [2_000, 5_000, 10_000, 30_000]
+
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = undefined
+      if (stopped || document.visibilityState === "hidden") return
+      const delay = failures === 0 ? 2_000 : backoff[Math.min(failures - 1, backoff.length - 1)]
+      timer = window.setTimeout(() => void poll(), delay)
     }
+
+    const poll = async () => {
+      if (stopped || running) return
+      window.clearTimeout(timer)
+      timer = undefined
+      running = true
+      try {
+        failures = (await refresh()) ? 0 : failures + 1
+      } finally {
+        running = false
+        schedule()
+      }
+    }
+
+    const wake = () => {
+      if (document.visibilityState === "visible" && !running) void poll()
+    }
+    document.addEventListener("visibilitychange", wake)
+    window.addEventListener("focus", wake)
+
     void Promise.resolve().then(poll)
     return () => {
       stopped = true
       window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", wake)
+      window.removeEventListener("focus", wake)
     }
   }, [refresh])
 
