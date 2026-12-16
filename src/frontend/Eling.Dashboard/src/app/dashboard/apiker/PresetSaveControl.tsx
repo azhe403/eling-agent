@@ -1,16 +1,18 @@
 "use client"
 
 import { useState } from "react"
-import { BookmarkPlus, Ellipsis, Trash2 } from "lucide-react"
+import { BookmarkPlus, Ellipsis, Pencil, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 /** Lives on the request row, revealed by hover/focus, never as a tree child. */
-export function PresetSaveControl({ onSave, onDelete }: {
+export function PresetSaveControl({ onSave, onDelete, onRename }: {
   onSave: (name: string) => void
   onDelete: () => void
+  /** Shows the inline rename input on the row; absent hides the menu item. */
+  onRename?: () => void
 }) {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState("")
@@ -58,6 +60,11 @@ export function PresetSaveControl({ onSave, onDelete }: {
         <DropdownMenuItem className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setNaming(true) }}>
           <BookmarkPlus aria-hidden="true" /> Create preset
         </DropdownMenuItem>
+        {onRename && (
+          <DropdownMenuItem className="cursor-pointer" onClick={(e) => { e.stopPropagation(); onRename() }}>
+            <Pencil aria-hidden="true" /> Rename
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem variant="destructive" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); onDelete() }}>
           <Trash2 aria-hidden="true" /> Delete
         </DropdownMenuItem>

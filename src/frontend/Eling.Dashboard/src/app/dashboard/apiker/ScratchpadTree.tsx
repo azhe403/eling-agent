@@ -32,10 +32,11 @@ type Props = {
   onSavePreset: (requestId: string, name: string) => void
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
+  onRenamePreset: (preset: ApikerPreset, name: string) => void
 }
 
 /** The Scratchpad: collapsible, with folders, and entries that drag between them. */
-export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onDeleteEntry, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onDeleteEntry, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset }: Props) {
   const [collapsed, setCollapsed] = useState(() => loadPageParam("apiker", "scratch-collapsed") === "1")
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(loadPageParam("apiker", "scratch-folders")?.split("\n").filter(Boolean) ?? []))
@@ -127,6 +128,7 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
         runningIds={runningIds}
         onOpen={onOpenPreset}
         onDelete={onDeletePreset}
+        onRename={onRenamePreset}
       />
     </div>
   )

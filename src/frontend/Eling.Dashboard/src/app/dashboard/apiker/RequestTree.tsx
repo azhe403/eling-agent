@@ -1,9 +1,11 @@
 "use client"
 
+import { useState } from "react"
 import { ChevronDown, ChevronRight, Folder, LoaderCircle } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Input } from "@/components/ui/input"
 
 import type { ApikerPreset, ApikerRequest } from "./apiker-client"
 import { PresetList } from "./PresetList"
@@ -51,15 +53,28 @@ type Props = {
   onToggle: (key: string) => void
   onOpen: (request: ApikerRequest) => void
   onDeleteRequest: (request: ApikerRequest) => void
+  /** Saves a new request name; the server trims it and suffixes a taken one. */
+  onRenameRequest: (request: ApikerRequest, name: string) => void
   presetsByRequest: Record<string, ApikerPreset[]>
   /** Tab ids with a run in flight; their rows show a spinner. */
   runningIds: ReadonlySet<string>
   onSavePreset: (requestId: string, name: string) => void
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
+  onRenamePreset: (preset: ApikerPreset, name: string) => void
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset }: Props) {
+  // The request row being renamed, one at a time.
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
+
+  const commitRename = (request: ApikerRequest) => {
+    const name = renaming?.value.trim() ?? ""
+    if (!name) return
+    setRenaming(null)
+    onRenameRequest(request, name)
+  }
+
   const render = (node: FolderNode, left: number) => (
     <>
       {node.folders.map((folder) => {
@@ -88,30 +103,58 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
         return (
           <div key={request.id} className="flex flex-col gap-1">
             <div className="group/request flex items-center gap-0.5">
-              <Button
-                variant="ghost"
-                size="xs"
-                className="min-w-0 flex-1 shrink cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
-                style={{ paddingLeft: left + (node.path ? 4 : 0) }}
-                title={request.name}
-                onClick={() => onOpen(request)}
-              >
-                <span className="truncate">{request.name}</span>
-                {request.source !== "openapi" && (
-                  <span
-                    className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
-                    title="Not from the spec document"
+              {renaming?.id === request.id ? (
+                <div className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: left + (node.path ? 4 : 0) }}>
+                  <Input
+                    autoFocus
+                    value={renaming.value}
+                    aria-label={`New name for ${request.name}`}
+                    className="h-6 min-w-0 flex-1 text-xs"
+                    onChange={(e) => setRenaming({ id: request.id, value: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setRenaming(null)
+                      if (e.key === "Enter") { e.preventDefault(); commitRename(request) }
+                    }}
+                  />
+                  <Button
+                    size="xs"
+                    className="h-6 cursor-pointer"
+                    disabled={!renaming.value.trim()}
+                    onClick={() => commitRename(request)}
                   >
-                    manual
-                  </span>
-                )}
-                {runningIds.has(request.id) && (
-                  <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-                )}
-              </Button>
+                    Save
+                  </Button>
+                  <Button size="xs" variant="ghost" className="h-6 cursor-pointer" onClick={() => setRenaming(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="min-w-0 flex-1 shrink cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
+                  style={{ paddingLeft: left + (node.path ? 4 : 0) }}
+                  title={request.name}
+                  onClick={() => onOpen(request)}
+                >
+                  <span className="truncate">{request.name}</span>
+                  {request.source !== "openapi" && (
+                    <span
+                      className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                      title="Not from the spec document"
+                    >
+                      manual
+                    </span>
+                  )}
+                  {runningIds.has(request.id) && (
+                    <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                  )}
+                </Button>
+              )}
               <PresetSaveControl
                 onSave={(name) => onSavePreset(request.id, name)}
                 onDelete={() => onDeleteRequest(request)}
+                onRename={() => setRenaming({ id: request.id, value: request.name })}
               />
             </div>
             <PresetList
@@ -120,6 +163,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
               runningIds={runningIds}
               onOpen={onOpenPreset}
               onDelete={onDeletePreset}
+              onRename={onRenamePreset}
             />
           </div>
         )

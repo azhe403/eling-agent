@@ -506,6 +506,31 @@ export function Apiker() {
     }
   }
 
+  const renamePreset = async (preset: ApikerPreset, name: string) => {
+    try {
+      const updated = await presetsApi.rename(preset.id, name)
+      setPresetsByRequest((prev) => ({
+        ...prev,
+        [preset.requestId]: (prev[preset.requestId] ?? []).map((p) => (p.id === preset.id ? updated : p)),
+      }))
+      // An open preset sub tab follows the new name.
+      setOpenTabs((prev) => prev.map((tab) =>
+        tab.id === childTabId(preset.requestId, preset.id) ? { ...tab, name: updated.name } : tab))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to rename preset")
+    }
+  }
+
+  // A custom request name lasts until the next spec reimport renames it.
+  const renameRequest = async (request: ApikerRequest, name: string) => {
+    try {
+      await apikerApi.renameRequest(request.id, name)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to rename request")
+    }
+  }
+
   const markModuleDirty = useCallback((moduleId: string, dirty: boolean) => {
     setDirtyModules((prev) => {
       if (prev.has(moduleId) === dirty) return prev
@@ -795,6 +820,7 @@ export function Apiker() {
                 onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                 onOpenPreset={openPreset}
                 onDeletePreset={(preset) => void deletePreset(preset)}
+                onRenamePreset={(preset, name) => void renamePreset(preset, name)}
               />
               {flatten(tree, collapsedModules).map(({ node, depth }) => {
                 const requests = requestsByModule[node.id] ?? []
@@ -859,11 +885,13 @@ export function Apiker() {
                         onToggle={toggleFolder}
                         onOpen={(req) => openTab(req.id, req.name, node.id)}
                         onDeleteRequest={(request) => setDeleting({ kind: "request", id: request.id, name: request.name })}
+                        onRenameRequest={(request, name) => void renameRequest(request, name)}
                         presetsByRequest={presetsByRequest}
                         runningIds={sendingTabs}
                         onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                         onOpenPreset={openPreset}
                         onDeletePreset={(preset) => void deletePreset(preset)}
+                        onRenamePreset={(preset, name) => void renamePreset(preset, name)}
                       />
                     )}
                   </div>

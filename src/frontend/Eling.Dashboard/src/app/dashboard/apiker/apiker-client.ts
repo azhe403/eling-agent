@@ -190,6 +190,13 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pathOrUrl }),
     }),
+  /** Renames a request; the server trims it and suffixes a name taken in the module. */
+  renameRequest: (id: string, name: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/name`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
   updateScratchPath: (id: string, pathOrUrl: string) =>
     apiFetch<ApikerScratchEntry>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/path`, {
       method: "PUT",
