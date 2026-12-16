@@ -49,6 +49,8 @@ public sealed class InstanceContext : IDisposable
 
     public ShellJobsViewModel ShellJobs => _provider.GetRequiredService<ShellJobsViewModel>();
 
+    public ApikerViewModel Apiker => _provider.GetRequiredService<ApikerViewModel>();
+
     public JudgeViewModel Judge => _provider.GetRequiredService<JudgeViewModel>();
 
     public HostBrowseViewModel HostBrowse => _provider.GetRequiredService<HostBrowseViewModel>();

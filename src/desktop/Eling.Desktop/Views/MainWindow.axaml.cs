@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "ShellJobsPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -113,6 +113,7 @@ public partial class MainWindow : Window
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
         this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
         this.FindControl<ShellJobsView>("ShellJobsPanel")?.DataContext = context?.ShellJobs;
+        this.FindControl<ApikerView>("ApikerPanel")?.DataContext = context?.Apiker;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
 
         // The Workspaces page's Codebase button lands on the native page with
@@ -160,6 +161,7 @@ public partial class MainWindow : Window
                 "JudgePanel" => "judge",
                 "LogsPanel" => "logs",
                 "ShellJobsPanel" => "shelljobs",
+                "ApikerPanel" => "apiker",
                 "MemoryPanel" => "memories",
                 "SettingsPanel" => "settings",
                 _ => _viewModel.ActiveSection,
@@ -225,6 +227,11 @@ public partial class MainWindow : Window
                 context.ShellJobs.StopLiveRefresh();
             }
 
+            if (ReferenceEquals(panel, this.FindControl<Control>("ApikerPanel")))
+            {
+                _ = context.Apiker.LoadAsync();
+            }
+
             if (ReferenceEquals(panel, this.FindControl<Control>("AuditTrailPanel")))
             {
                 _ = context.Audit.LoadAsync();
@@ -267,6 +274,9 @@ public partial class MainWindow : Window
 
     private void SidebarShellJobs_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ShellJobsPanel"));
+
+    private void SidebarApiker_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("ApikerPanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             x:Class="Eling.Desktop.Views.ApikerView"
+             x:DataType="vm:ApikerViewModel">
+
+    <Grid RowDefinitions="Auto,*" Margin="12,8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Apiker" FontSize="14" FontWeight="Bold"/>
+                <TextBlock Text="Modules, OpenAPI sources and environments." FontSize="11" Foreground="#9ca3af"/>
+                <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
+                           Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="↻ Refresh" Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !Loading}" Padding="10,5" VerticalAlignment="Top"/>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="320,*">
+            <!-- Module tree: name with the description in parentheses. -->
+            <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
+                    CornerRadius="10" Margin="0,0,8,0">
+                <ListBox ItemsSource="{Binding ModuleRows}"
+                         SelectedItem="{Binding SelectedModule, Mode=TwoWay}"
+                         Background="Transparent" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="models:ApikerTreeRow">
+                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="{Binding Indent}">
+                                <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+
+            <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
+                    CornerRadius="10" Padding="16">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
+                               TextWrapping="Wrap"/>
+                    <TextBlock Text="Select a module in the tree to see its settings."
+                               FontSize="11" Foreground="#6b7280" IsVisible="{Binding !HasSelection}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -141,6 +141,12 @@
                                 <TextBlock Text="Shell Jobs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarApiker_Click" Classes="nav" Classes.active="{Binding IsApikerActive}" ToolTip.Tip="Apiker">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🔌" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Apiker" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
@@ -263,6 +269,7 @@
                     <views:JudgeView x:Name="JudgePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:LogsView x:Name="LogsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ShellJobsView x:Name="ShellJobsPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:ApikerView x:Name="ApikerPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">
                         <Grid x:DataType="vm:MemoryViewModel" ColumnDefinitions="280,*">
                         <!-- Workspace picker: the dashboard's scope panel, cloned -->

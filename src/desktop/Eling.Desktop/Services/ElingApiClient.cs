@@ -2076,8 +2076,7 @@ public sealed class ElingApiClient
     }
 
     /// <summary>The supervisor follows this policy on its next tick; every status accepts it.</summary>
-    public async Task<ShellJobRecordDto?> SetShellJobPolicyAsync(
-        string id,
+    public async Task<ShellJobRecordDto?> SetShellJobPolicyAsync(        string id,
         string policy,
         CancellationToken cancellationToken = default)
     {
@@ -2096,6 +2095,29 @@ public sealed class ElingApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error setting the restart policy of shell job {Job}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>The Apiker module tree, roots first; the tree carries each module's description.</summary>
+    public async Task<IReadOnlyList<ApikerModuleNodeDto>?> GetApikerTreeAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/apiker/tree";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApikerModuleNodeDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApikerTree", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the Apiker tree");
         }
 
         return null;
