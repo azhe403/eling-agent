@@ -249,6 +249,57 @@ public sealed class ApikerToolsTests : IDisposable
             outcome.Values.FormFields);
     }
 
+    [Fact]
+    public async Task RunTool_FormFieldsReachTheExecutor_AsAFormBody()
+    {
+        // GET keeps the run out of the approval gate; the body plumbing is the
+        // same for every method.
+        var store = Store;
+        store.Update(current => current with
+        {
+            Modules = [new ApikerModule("m1", "Auth", null, null, 0, Stamp, Stamp)],
+            Requests = [new ApikerRequest("r1", "m1", "token",
+                [new ApikerHttpStep("http", "GET", "https://api.example.com/token",
+                    [new ApikerHeader("Content-Type", "application/json")], null)],
+                "manual", null, null, Stamp, Stamp)],
+        });
+        var handler = new CaptureHandler();
+        var tool = new ApikerRunTool(
+            store,
+            new ApikerConfigStore(new UserScope(_root), NullLogger<ApikerConfigStore>.Instance),
+            new ApikerHttpExecutor(handler));
+
+        var result = await tool.RunAsync(
+            requestId: "r1",
+            bodyType: "urlencoded",
+            formFields:
+            [
+                new ApikerFormFieldInput("grant_type", "password"),
+                new ApikerFormFieldInput("client_id", "app"),
+            ]);
+
+        Assert.True(result.Ok);
+        Assert.Equal("application/x-www-form-urlencoded", handler.MediaType);
+        Assert.Equal("grant_type=password&client_id=app", handler.Body);
+    }
+
+    private sealed class CaptureHandler : HttpMessageHandler
+    {
+        public string? MediaType { get; private set; }
+        public string? Body { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            MediaType = request.Content?.Headers.ContentType?.MediaType;
+            Body = request.Content?.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("ok"),
+            });
+        }
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
