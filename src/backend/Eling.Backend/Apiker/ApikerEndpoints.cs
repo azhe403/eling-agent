@@ -510,6 +510,29 @@ public static class ApikerEndpoints
             return Results.Ok(updated);
         });
 
+        // Renaming keeps the request and its presets. A name already taken in
+        // the module gets the -2 suffix the importer uses. A request generated
+        // from a spec is renamed again from the document on the next reimport.
+        group.MapPut("/requests/{id}/name", (string id, ApikerRequestNameRequest req, JsonApikerStore store) =>
+        {
+            var snapshot = store.GetSnapshot();
+            var request = snapshot.Requests.FirstOrDefault(r => r.Id == id);
+            if (request is null) return Results.NotFound("request not found");
+            var name = req.Name?.Trim() ?? "";
+            if (name.Length == 0) return Results.BadRequest("name is required");
+            var unique = name;
+            var suffix = 2;
+            while (snapshot.Requests.Any(r => r.Id != id && r.ModuleId == request.ModuleId
+                && string.Equals(r.Name, unique, StringComparison.OrdinalIgnoreCase)))
+                unique = $"{name}-{suffix++}";
+            var updated = request with { Name = unique, UpdatedAt = DateTimeOffset.UtcNow };
+            store.Update(current => current with
+            {
+                Requests = current.Requests.Select(r => r.Id == id ? updated : r).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
         // Removing a request also removes the presets saved for it.
         group.MapDelete("/requests/{id}", (string id, JsonApikerStore store) =>
         {
@@ -620,6 +643,9 @@ public static class ApikerEndpoints
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
                 req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
+            var blocked = ApikerMutationGuard.BlockedReason(
+                ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, req.Env), resolved.Method);
+            if (blocked is not null) return Results.BadRequest(blocked);
             var result = await executor.SendAsync(resolved, configStore.GetConfig(),
                 req.TimeoutMs, req.MaxResponseBodyBytes, req.MaxRedirects);
             return Results.Ok(result);
@@ -635,6 +661,9 @@ public static class ApikerEndpoints
 
             var resolved = ApikerRequestResolver.Resolve(snapshot, request, req.Env,
                 req.Query, req.Body, req.Variables, req.BodyType, req.FormFields);
+            var blocked = ApikerMutationGuard.BlockedReason(
+                ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, req.Env), resolved.Method);
+            if (blocked is not null) return Results.BadRequest(blocked);
             return Results.Ok(new ApikerCurlPreview(ApikerCurlBuilder.Build(resolved)));
         });
 

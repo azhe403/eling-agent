@@ -365,6 +365,36 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task RenameRequest_Trims_AndSuffixesATakenName()
+    {
+        var module = await CreateModule("RenameModule", null);
+        var first = await ImportPingFromFile(module.Id);
+        var duplicated = await _client!.PostAsync($"/api/apiker/requests/{first}/duplicate", null);
+        var second = (await duplicated.Content.ReadFromJsonAsync<ApikerRequest>(WebJson))!.Id;
+
+        var renamed = await _client.PutAsJsonAsync($"/api/apiker/requests/{first}/name",
+            new ApikerRequestNameRequest("  username=tester  "), WebJson);
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        var updated = await renamed.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal("username=tester", updated!.Name);
+
+        // The importer's suffix pattern: a name taken in the module gets -2.
+        var taken = await _client.PutAsJsonAsync($"/api/apiker/requests/{second}/name",
+            new ApikerRequestNameRequest("username=tester"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        Assert.Equal("username=tester-2",
+            (await taken.Content.ReadFromJsonAsync<ApikerRequest>(WebJson))!.Name);
+
+        var blank = await _client.PutAsJsonAsync($"/api/apiker/requests/{first}/name",
+            new ApikerRequestNameRequest("   "), WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/requests/nope/name",
+            new ApikerRequestNameRequest("x"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task UpdateScratchPath_Persists()
     {
         var entry = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",
