@@ -344,25 +344,28 @@ public static class ApikerEndpoints
             });
         });
 
+        // One schedule for a module's URL sources: saving it writes every source
+        // of the module, so old per-source data is normalized by the first save.
+        group.MapGet("/modules/{id}/schedule", (string id, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            var effective = ApikerSchedule.Effective(
+                store.GetSnapshot().SpecSources.Where(s => s.ModuleId == id));
+            return Results.Ok(new ApikerScheduleState(effective.Enabled, effective.IntervalMinutes));
+        });
+
+        group.MapPut("/modules/{id}/schedule", (string id, ApikerScheduleRequest req, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            return ApplySchedule(store, id, req);
+        });
+
+        // The per-source route from before the shared schedule: it now sets the
+        // whole module, so an old link cannot leave sources disagreeing.
         group.MapPut("/spec-sources/{id}/schedule", (string id, ApikerScheduleRequest req, JsonApikerStore store) =>
         {
             var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
-            if (spec is null) return Results.NotFound("spec source not found");
-            if (spec.Kind != "url") return Results.BadRequest("only URL-sourced specs can be scheduled");
-            var interval = req.IntervalMinutes ?? spec.IntervalMinutes;
-            if (interval is not null && interval < 60) return Results.BadRequest("minimum schedule interval is 60 minutes");
-            var updated = spec with
-            {
-                ScheduleEnabled = req.Enabled,
-                IntervalMinutes = interval,
-                NextRunAt = req.Enabled ? DateTimeOffset.UtcNow.AddMinutes(interval ?? 60) : null,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            };
-            store.Update(current => current with
-            {
-                SpecSources = current.SpecSources.Select(s => s.Id == id ? updated : s).ToList(),
-            });
-            return Results.Ok(updated);
+            return spec is null ? Results.NotFound("spec source not found") : ApplySchedule(store, spec.ModuleId, req);
         });
 
         group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
@@ -633,6 +636,35 @@ public static class ApikerEndpoints
         });
 
         return app;
+    }
+
+    // Writes one schedule to every URL source of a module. A source already on
+    // the same cadence keeps its next slot (and its failure backoff); a new
+    // cadence or a fresh enable starts from now.
+    private static IResult ApplySchedule(JsonApikerStore store, string moduleId, ApikerScheduleRequest req)
+    {
+        if (req.IntervalMinutes is not null && req.IntervalMinutes < 60)
+            return Results.BadRequest("minimum schedule interval is 60 minutes");
+        var interval = Math.Max(60, req.IntervalMinutes ?? 60);
+        var now = DateTimeOffset.UtcNow;
+        var next = now.AddMinutes(interval);
+        store.Update(current => current with
+        {
+            SpecSources = current.SpecSources.Select(s => s.ModuleId == moduleId && s.Kind == "url"
+                ? s with
+                {
+                    ScheduleEnabled = req.Enabled,
+                    IntervalMinutes = interval,
+                    NextRunAt = !req.Enabled
+                        ? null
+                        : s.ScheduleEnabled && s.IntervalMinutes == interval && s.NextRunAt is not null
+                            ? s.NextRunAt
+                            : next,
+                    UpdatedAt = now,
+                }
+                : s).ToList(),
+        });
+        return Results.Ok(store.GetSnapshot().SpecSources.Where(s => s.ModuleId == moduleId).ToList());
     }
 
     // One lookup for both the run and the curl preview: by request id, by

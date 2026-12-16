@@ -20,6 +20,11 @@ public sealed record ApikerScheduleRequest(
     bool Enabled,
     int? IntervalMinutes = null);
 
+/// <summary>The one reimport schedule of a module's URL sources.</summary>
+public sealed record ApikerScheduleState(
+    bool Enabled,
+    int IntervalMinutes);
+
 /// <summary>Body for creating a Scratchpad folder, or moving an entry into one.</summary>
 public sealed record ApikerScratchFolderRequest(
     string? Folder);
