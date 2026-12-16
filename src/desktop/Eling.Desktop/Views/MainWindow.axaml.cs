@@ -55,6 +55,19 @@ public partial class MainWindow : Window
         }
 
         RestoreWindowBounds();
+
+        // The native toast is the out-of-window channel: keep the flag the
+        // notification center reads at toast time in sync with reality.
+        Activated += (_, _) => UpdateWindowActiveState();
+        Deactivated += (_, _) => UpdateWindowActiveState();
+    }
+
+    private void UpdateWindowActiveState()
+    {
+        if (_viewModel is not null)
+        {
+            _viewModel.IsWindowActive = IsActive && WindowState != WindowState.Minimized;
+        }
     }
 
     /// <summary>
@@ -383,6 +396,11 @@ public partial class MainWindow : Window
             change.Property.Name == "ClientSize" ||
             change.Property.Name == "WindowState")
         {
+            if (change.Property.Name == "WindowState")
+            {
+                UpdateWindowActiveState();
+            }
+
             _saveDebounceTimer.Stop();
             _saveDebounceTimer.Start();
         }

@@ -21,6 +21,10 @@ public sealed class NotificationCenterViewModel : ViewModelBase
     private static readonly TimeSpan ToastLifetime = TimeSpan.FromSeconds(4);
 
     private readonly ElingApiClient? _apiClient;
+    private readonly INativeToastService? _nativeToasts;
+    private readonly Func<bool>? _isOsToastEnabled;
+    private readonly Action<bool>? _setOsToastEnabled;
+    private readonly Func<bool>? _isWindowActive;
     private ElingNotificationDto? _latestToast;
     private int _unreadCount;
     private Timer? _toastTimer;
@@ -51,15 +55,42 @@ public sealed class NotificationCenterViewModel : ViewModelBase
 
     public bool HasToast => LatestToast is not null;
 
+    /// <summary>Whether the OS can show a native toast on this machine.</summary>
+    public bool NativeToastSupported => _nativeToasts?.IsSupported ?? false;
+
+    /// <summary>Opt-in mirror: reads and writes the persisted desktop setting.</summary>
+    public bool OsToastEnabled
+    {
+        get => _isOsToastEnabled?.Invoke() ?? false;
+        set
+        {
+            if (value == OsToastEnabled) return;
+            _setOsToastEnabled?.Invoke(value);
+            this.RaisePropertyChanged();
+        }
+    }
+
     public ICommand MarkAllReadCommand { get; }
 
     public ICommand ClearCommand { get; }
 
-    public NotificationCenterViewModel(ElingApiClient? apiClient = null)
+    public ICommand TestNativeToastCommand { get; }
+
+    public NotificationCenterViewModel(
+        ElingApiClient? apiClient = null,
+        INativeToastService? nativeToasts = null,
+        Func<bool>? isOsToastEnabled = null,
+        Action<bool>? setOsToastEnabled = null,
+        Func<bool>? isWindowActive = null)
     {
         _apiClient = apiClient;
+        _nativeToasts = nativeToasts;
+        _isOsToastEnabled = isOsToastEnabled;
+        _setOsToastEnabled = setOsToastEnabled;
+        _isWindowActive = isWindowActive;
         MarkAllReadCommand = ReactiveCommand.CreateFromTask(MarkAllReadAsync);
         ClearCommand = ReactiveCommand.CreateFromTask(ClearAsync);
+        TestNativeToastCommand = ReactiveCommand.Create(ShowTestNativeToast);
     }
 
     /// <summary>Applies one full-snapshot frame, deduped by id.</summary>
@@ -79,8 +110,17 @@ public sealed class NotificationCenterViewModel : ViewModelBase
         if (attention is not null && attention.Id != LatestToast?.Id)
         {
             ShowToast(attention);
+            // The native toast is the out-of-window channel: only when the
+            // person opted in and the window is minimized or unfocused.
+            if (!(_isWindowActive?.Invoke() ?? true) && OsToastEnabled)
+            {
+                _nativeToasts?.Show(attention.Title, attention.Message);
+            }
         }
     }
+
+    private void ShowTestNativeToast() =>
+        _nativeToasts?.Show("Eling test notification", "If you can see this, Windows notifications work.");
 
     private void ShowToast(ElingNotificationDto entry)
     {

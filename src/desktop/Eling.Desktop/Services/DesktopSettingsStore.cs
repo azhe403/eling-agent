@@ -205,6 +205,34 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>Opt-in for native OS toasts; off until the person turns it on.</summary>
+    public bool GetOsToastEnabled()
+    {
+        try
+        {
+            return ReadDocument()?.OsToastEnabled ?? false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read the OS toast setting");
+            return false;
+        }
+    }
+
+    public void SetOsToastEnabled(bool enabled)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { OsToastEnabled = enabled });
+            logger.LogInformation("OS toasts set to {Enabled}", enabled);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save the OS toast setting");
+        }
+    }
+
     public WindowBounds? GetWindowBounds()
     {
         try
@@ -372,7 +400,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         bool? CloseToTray = null,
         List<ElingInstance>? Instances = null,
         string? ActiveInstanceId = null,
-        Dictionary<string, InstanceUiState>? InstanceUiStates = null);
+        Dictionary<string, InstanceUiState>? InstanceUiStates = null,
+        bool? OsToastEnabled = null);
 
     public sealed record WindowBounds(
         double X,

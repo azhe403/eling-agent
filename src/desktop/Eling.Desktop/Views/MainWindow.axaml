@@ -183,7 +183,7 @@
                             </Grid>
                             <Button.Flyout>
                                 <Flyout Placement="BottomEdgeAlignedRight">
-                                    <Grid Width="360" MaxHeight="420" RowDefinitions="Auto,*">
+                                    <Grid Width="360" MaxHeight="420" RowDefinitions="Auto,*,Auto">
                                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,6">
                                             <TextBlock Text="Notifications" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                             <Button Grid.Column="1" Classes="subtle" Content="Mark all read"
@@ -204,6 +204,15 @@
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
                                         </ScrollViewer>
+                                        <StackPanel Grid.Row="2" Spacing="4" Margin="0,6,0,0"
+                                                    IsVisible="{Binding NotificationCenter.NativeToastSupported}">
+                                            <CheckBox Content="Windows notifications when the window is hidden"
+                                                      FontSize="10"
+                                                      IsChecked="{Binding NotificationCenter.OsToastEnabled, Mode=TwoWay}"/>
+                                            <Button Classes="subtle" Content="Test notification"
+                                                    FontSize="10" HorizontalAlignment="Left"
+                                                    Command="{Binding NotificationCenter.TestNativeToastCommand}"/>
+                                        </StackPanel>
                                     </Grid>
                                 </Flyout>
                             </Button.Flyout>

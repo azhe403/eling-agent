@@ -54,6 +54,7 @@ sealed class Program
         services.AddSingleton<BackendSupervisor>();
         services.AddSingleton<ILocalBackend>(sp => sp.GetRequiredService<BackendSupervisor>());
         services.AddSingleton<DesktopSettingsStore>();
+        services.AddSingleton<INativeToastService, WindowsBalloonToastService>();
         services.AddSingleton<InstanceContextFactory>();
         services.AddSingleton<InstancesViewModel>();
         services.AddSingleton<MainViewModel>();

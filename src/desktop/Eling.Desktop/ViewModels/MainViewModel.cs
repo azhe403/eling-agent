@@ -22,6 +22,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private readonly ILogger<MainViewModel> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly DesktopSettingsStore? _settingsStore;
+    private readonly INativeToastService? _nativeToasts;
     private readonly SemaphoreSlim _activationGate = new(1, 1);
 
     private InstanceContext? _activeContext;
@@ -40,13 +41,15 @@ public class MainViewModel : ViewModelBase, IDisposable
         InstanceContextFactory contexts,
         ILogger<MainViewModel> logger,
         ILoggerFactory loggerFactory,
-        DesktopSettingsStore? settingsStore = null)
+        DesktopSettingsStore? settingsStore = null,
+        INativeToastService? nativeToasts = null)
     {
         _instances = instances;
         _contexts = contexts;
         _logger = logger;
         _loggerFactory = loggerFactory;
         _settingsStore = settingsStore;
+        _nativeToasts = nativeToasts;
         _isSidebarCollapsed = _settingsStore?.GetSidebarCollapsed() ?? false;
 
         ToggleSidebarCommand = ReactiveCommand.Create(() => { IsSidebarCollapsed = !IsSidebarCollapsed; });
@@ -81,6 +84,13 @@ public class MainViewModel : ViewModelBase, IDisposable
     public string SseStatus { get => _sseStatus; set => this.RaiseAndSetIfChanged(ref _sseStatus, value); }
 
     public string ConnectionDetails => ActiveContext?.Connection.BaseUrl ?? "Disconnected";
+
+    /// <summary>
+    /// Whether the shell window is visible and focused. The OS toast is the
+    /// out-of-window channel, so the notification center reads this at toast
+    /// time (a delegate, never a stale copy).
+    /// </summary>
+    public bool IsWindowActive { get; set; } = true;
 
     public bool IsSidebarCollapsed
     {
@@ -255,7 +265,12 @@ public class MainViewModel : ViewModelBase, IDisposable
     {
         _notificationStream?.Dispose();
         _notificationStream = null;
-        NotificationCenter = new NotificationCenterViewModel(context.Api);
+        NotificationCenter = new NotificationCenterViewModel(
+            context.Api,
+            _nativeToasts,
+            isOsToastEnabled: () => _settingsStore?.GetOsToastEnabled() ?? false,
+            setOsToastEnabled: enabled => _settingsStore?.SetOsToastEnabled(enabled),
+            isWindowActive: () => IsWindowActive);
 
         var baseUrl = context.Connection.BaseUrl;
         if (baseUrl is null)
