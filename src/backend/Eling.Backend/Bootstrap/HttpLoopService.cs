@@ -10,18 +10,21 @@ public sealed class HttpLoopService : BackgroundService
     private readonly ProjectContext _context;
     private readonly HttpLoopOptions _options;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly IHostApplicationLifetime _hostLifetime;
     private readonly ILogger _logger;
 
     public HttpLoopService(
         AppServices shared,
         ProjectContext context,
         HttpLoopOptions options,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IHostApplicationLifetime lifetime)
     {
         _shared = shared;
         _context = context;
         _options = options;
         _loggerFactory = loggerFactory;
+        _hostLifetime = lifetime;
         _logger = loggerFactory.CreateLogger<HttpLoopService>();
     }
 
@@ -32,13 +35,21 @@ public sealed class HttpLoopService : BackgroundService
         _logger.LogInformation("HttpLoopService isDevMode={IsDevMode}", isDevMode);
         try
         {
-            await HttpLoop.RunAsync(
+            var exitCode = await HttpLoop.RunAsync(
                 _shared,
                 _context,
                 _options.DashboardPort,
                 isDevMode,
                 _loggerFactory,
                 stoppingToken);
+            if (exitCode != 0)
+            {
+                // The loop already logged why (a deterministic startup failure):
+                // stop the host instead of idling without an HTTP host.
+                Environment.ExitCode = exitCode;
+                _hostLifetime.StopApplication();
+                return;
+            }
             _logger.LogInformation("HttpLoopService completed normally");
         }
         catch (Exception ex)

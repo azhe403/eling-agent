@@ -191,6 +191,16 @@ public static class HttpLoop
                     "Owner mode stopped on attempt #{Attempt}; releasing the lease before retrying",
                     attempt);
             }
+            catch (Exception ex) when (IsDeterministicStartupFailure(ex))
+            {
+                // The same failure on every attempt (a missing registration or
+                // a bad service descriptor): exit and let the caller stop the
+                // host instead of hiding it under a jitter retry loop.
+                logger.LogError(ex,
+                    "HTTP host startup failed on a deterministic dependency injection error (attempt #{Attempt}); not retrying",
+                    attempt);
+                return 1;
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "HTTP host crashed on attempt #{Attempt}; retrying after jitter", attempt);
@@ -508,6 +518,37 @@ public static class HttpLoop
             logger?.LogDebug("Host retry delay cancelled (shutdown)");
         }
     }
+
+    /// <summary>
+    /// A startup failure no retry can fix: the service provider cannot be
+    /// built because a registration is missing or a descriptor is invalid.
+    /// Retrying with jitter only buries the real error in the log.
+    /// </summary>
+    internal static bool IsDeterministicStartupFailure(Exception exception)
+    {
+        var pending = new Stack<Exception>();
+        pending.Push(exception);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions) pending.Push(inner);
+                continue;
+            }
+
+            if (current is InvalidOperationException && IsDiValidationMessage(current.Message)) return true;
+            if (current.InnerException is not null) pending.Push(current.InnerException);
+        }
+
+        return false;
+    }
+
+    // The text ASP.NET Core uses when the service provider cannot be built.
+    private static bool IsDiValidationMessage(string message) =>
+        message.Contains("Some services are not able to construct", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("Unable to resolve service", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("Error while validating the service descriptor", StringComparison.OrdinalIgnoreCase);
 
     internal static void TrySpawnPnpmFrontend(
         ProjectContext context,
