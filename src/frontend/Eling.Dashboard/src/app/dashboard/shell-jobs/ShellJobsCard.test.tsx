@@ -420,7 +420,7 @@ describe("ShellJobsCard", () => {
     expect(workspaceName("")).toBe("")
   })
 
-  it("shows the command on up to two lines and the facts on one line, at a fixed row height", async () => {
+  it("stacks the command, the workspace line and the facts line at a fixed row height", async () => {
     const longCommand = "mise exec -- dotnet watch --non-interactive --no-restore"
     currentJobs = currentJobs.map((job) => ({ ...job, command: longCommand, tag: "refs-local" }))
     const { container } = render(<ShellJobsCard />)
@@ -428,23 +428,26 @@ describe("ShellJobsCard", () => {
 
     const workspaceCell = container.querySelector('[data-column="workspace"]')!
     const row = workspaceCell.closest("button")!
-    expect(row.className).toContain("h-14")
+    expect(row.className).toContain("h-16")
     expect(row.className).toContain("overflow-hidden")
 
-    // The command gets the room: two wrapped lines, and the whole value in
-    // the tooltip. A narrow fixed column is what made every row unreadable.
+    // Line 1: the command, two wrapped lines at most, whole value in the tooltip.
     const command = row.querySelector(`[title="${longCommand}"]`)!
     expect(command.className).toContain("line-clamp-2")
     expect(command.className).toContain("break-words")
     expect(command.textContent).toBe(longCommand)
-    expect(screen.getByText("refs-local")).toBeDefined()
 
-    // The facts line never wraps: the workspace truncates while status, pid
-    // and start time keep their width with tabular figures.
+    // Line 2: the workspace, with the tag beside it.
     expect(workspaceCell.className).toContain("truncate")
-    expect(screen.getByText("Running").className).toContain("shrink-0")
-    expect(screen.getByText("PID 4242").className).toContain("tabular-nums")
-    expect(screen.getByText("PID 4242").nextElementSibling!.className).toContain("whitespace-nowrap")
+    expect(workspaceCell.parentElement!.contains(screen.getByText("refs-local"))).toBe(true)
+
+    // Line 3: status, pid and start time, never wrapping.
+    const facts = screen.getByText("PID 4242").parentElement!
+    expect(facts.className).toContain("whitespace-nowrap")
+    expect(screen.getByText("Running").className).toContain("bg-muted")
+    const started = facts.lastElementChild!
+    expect(started.className).toContain("tabular-nums")
+    expect(started.textContent).toBeTruthy()
   })
 
   const listUrls = () => apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/shell/jobs?") || url === "/api/shell/jobs")
