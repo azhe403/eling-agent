@@ -39,6 +39,21 @@ public class ShellJobRowTests
     }
 
     [Fact]
+    public void PolicyBadgeCarriesTheShortLabel()
+    {
+        var row = new ShellJobRow(new ShellJobRecordDto
+        {
+            RestartPolicy = "UnlessStopped",
+            Tag = "references-local"
+        });
+
+        Assert.True(row.HasPolicyBadge);
+        Assert.Equal("↻ Unless stopped", row.PolicyBadge);
+        Assert.Equal("Auto start: Unless stopped", row.PolicyTooltip);
+        Assert.True(row.HasTag);
+    }
+
+    [Fact]
     public void ApplyRepaintsTheFacts()
     {
         var row = new ShellJobRow(new ShellJobRecordDto
