@@ -119,20 +119,10 @@ public class ShellJobsViewModelTests
                 var id = path.Split('/')[^2];
                 var index = _jobs.FindIndex(job => job.Id == id);
                 _jobs[index] = _jobs[index] with { Status = "Stopped" };
-                return Json(Envelope(JsonSerializer.Serialize(new
-                {
-                    id = "j3",
-                    command = _jobs[index].Command,
-                    workingDirectory = "/workspace/demo",
-                    pid = 4321,
-                    status = "Running",
-                    startedAt = "2026-12-16T05:30:00Z",
-                    finishedAt = (string?)null,
-                    exitCode = (int?)null,
-                    stopReason = (string?)null,
-                    tag = _jobs[index].Tag,
-                    restartPolicy = _jobs[index].RestartPolicy
-                })));
+                // The backend creates a new record that inherits the old settings.
+                var rerun = new JobState("j3", _jobs[index].Command, "Running", _jobs[index].RestartPolicy, _jobs[index].Tag, 4321);
+                _jobs.Add(rerun);
+                return Json(Envelope(JobJson(rerun)));
             }
 
             if (request.Method == HttpMethod.Delete)
@@ -314,6 +304,19 @@ public class ShellJobsViewModelTests
         Assert.False(vm.HasStatus);
         Assert.Equal(TimeSpan.FromSeconds(2), vm.RefreshInterval);
         Assert.NotEmpty(vm.Jobs);
+    }
+
+    [Fact]
+    public async Task Restart_FollowsTheRerun_SoThePolicyShowsTheInheritedValue()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        await vm.RestartRowAsync(vm.Jobs[0]);
+
+        Assert.Equal("j3", vm.SelectedJob?.Id);
+        Assert.Equal("Always", vm.SelectedPolicy?.Value);
     }
 
     [Fact]

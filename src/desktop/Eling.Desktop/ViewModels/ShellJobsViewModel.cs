@@ -472,6 +472,7 @@ public class ShellJobsViewModel : ViewModelBase
     public async Task RestartRowAsync(ShellJobRow job)
     {
         if (Busy) return;
+        string? rerunId = null;
         Busy = true;
         try
         {
@@ -484,6 +485,7 @@ public class ShellJobsViewModel : ViewModelBase
 
             // Restart creates a new record and marks the old one Stopped, so
             // the list (not the selected row) is what shows the rerun.
+            rerunId = launched.Id;
             SetStatus($"Restarted {job.Id}; the rerun is {launched.Id}.", false);
         }
         finally
@@ -492,6 +494,13 @@ public class ShellJobsViewModel : ViewModelBase
         }
 
         await LoadAsync();
+
+        // The rerun is a new record: follow it so the policy dropdown shows
+        // the configuration it inherited instead of the old, stopped row.
+        if (rerunId is not null && Jobs.FirstOrDefault(row => row.Id == rerunId) is { } rerun)
+        {
+            SelectedJob = rerun;
+        }
     }
 
     public async Task ForgetRowAsync(ShellJobRow job)
