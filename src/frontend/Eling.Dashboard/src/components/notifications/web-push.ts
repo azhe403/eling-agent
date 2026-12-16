@@ -55,14 +55,38 @@ export async function getPushConfig(): Promise<PushConfig> {
   return apiFetch<PushConfig>("/api/notifications/push/config")
 }
 
-/** Registers /sw.js once; a second call is cheap because registration is idempotent. */
+/**
+ * Registers /sw.js once; a second call is cheap because registration is
+ * idempotent. `updateViaCache: "none"` keeps a stale worker out of the HTTP
+ * cache: an old sw.js without the push listener would swallow every push.
+ */
 export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!pushSupported()) return null
   try {
-    return await navigator.serviceWorker.register(SERVICE_WORKER_PATH)
+    return await navigator.serviceWorker.register(SERVICE_WORKER_PATH, { updateViaCache: "none" })
   } catch (error) {
     console.warn("[push] service worker registration failed", error)
     return null
+  }
+}
+
+/**
+ * Firefox refuses `pushManager.subscribe` until the worker is active, and a
+ * fresh registration is only installing at that point; wait for the active
+ * one, but never forever.
+ */
+async function waitForActiveWorker(): Promise<ServiceWorkerRegistration | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 10_000)
+    })
+    return await Promise.race([navigator.serviceWorker.ready, timeout])
+  } catch (error) {
+    console.warn("[push] waiting for the service worker failed", error)
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -92,8 +116,14 @@ export async function subscribeToPush(): Promise<PushResult> {
   }
   if (permission !== "granted") return { ok: false, reason: "denied" }
 
-  const registration = await registerPushServiceWorker()
-  if (!registration) return { ok: false, reason: "error" }
+  const registered = await registerPushServiceWorker()
+  if (!registered) return { ok: false, reason: "error" }
+
+  // The active worker, not just the registration: Firefox needs it to subscribe.
+  const registration = await waitForActiveWorker()
+  if (!registration) {
+    return { ok: false, reason: "error", message: "The service worker did not become active." }
+  }
 
   try {
     const subscription =

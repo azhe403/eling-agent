@@ -12,6 +12,34 @@ const envelope = (data: unknown) => ({
 const stubWindow = (key: string, value: unknown) =>
   Object.defineProperty(window, key, { configurable: true, value })
 
+const subscription = {
+  endpoint: "https://push.example/browser-1",
+  toJSON: () => ({
+    endpoint: "https://push.example/browser-1",
+    keys: { p256dh: "p256dh-key", auth: "auth-secret" },
+  }),
+  unsubscribe: vi.fn(async () => true),
+}
+
+const registration = {
+  pushManager: {
+    getSubscription: vi.fn(async (): Promise<unknown> => null),
+    subscribe: vi.fn(async () => subscription),
+  },
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+
+const stubServiceWorker = (ready: Promise<unknown> = Promise.resolve(registration)) =>
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: {
+      register: vi.fn(async () => registration),
+      getRegistration: vi.fn(async () => registration),
+      ready,
+    },
+  })
+
 describe("urlBase64ToUint8Array", () => {
   it("decodes url-safe base64 with padding dropped", () => {
     expect(Array.from(urlBase64ToUint8Array("aGVsbG8"))).toEqual(
@@ -25,34 +53,11 @@ describe("urlBase64ToUint8Array", () => {
 })
 
 describe("subscribeToPush", () => {
-  const subscription = {
-    endpoint: "https://push.example/browser-1",
-    toJSON: () => ({
-      endpoint: "https://push.example/browser-1",
-      keys: { p256dh: "p256dh-key", auth: "auth-secret" },
-    }),
-    unsubscribe: vi.fn(async () => true),
-  }
-  const registration = {
-    pushManager: {
-      getSubscription: vi.fn(async (): Promise<unknown> => null),
-      subscribe: vi.fn(async () => subscription),
-    },
-  }
-
-  let fetchMock: ReturnType<typeof vi.fn>
-
   beforeEach(() => {
     vi.clearAllMocks()
     stubWindow("PushManager", class {})
     stubWindow("Notification", { requestPermission: vi.fn(async () => "granted") })
-    Object.defineProperty(navigator, "serviceWorker", {
-      configurable: true,
-      value: {
-        register: vi.fn(async () => registration),
-        getRegistration: vi.fn(async () => registration),
-      },
-    })
+    stubServiceWorker()
     fetchMock = vi.fn(async (input: RequestInfo | URL) =>
       String(input).includes("/api/notifications/push/config")
         ? envelope({ enabled: true, publicKey: "aGVsbG8", subject: "mailto:test@localhost" })
@@ -65,7 +70,15 @@ describe("subscribeToPush", () => {
     vi.unstubAllGlobals()
   })
 
-  it("registers the worker and posts the subscription when permission is granted", async () => {
+  it("registers the worker without letting it be HTTP-cached", async () => {
+    await subscribeToPush()
+
+    expect(navigator.serviceWorker.register).toHaveBeenCalledWith("/sw.js", {
+      updateViaCache: "none",
+    })
+  })
+
+  it("posts the subscription once the worker is active", async () => {
     const result = await subscribeToPush()
 
     expect(result).toEqual({ ok: true })
@@ -92,6 +105,21 @@ describe("subscribeToPush", () => {
     ).toBe(false)
   })
 
+  it("reports an error when the worker never becomes active", async () => {
+    vi.useFakeTimers()
+    try {
+      stubServiceWorker(new Promise(() => {}))
+
+      const pending = subscribeToPush()
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(await pending).toMatchObject({ ok: false, reason: "error" })
+      expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("reports unsupported when the backend has push disabled", async () => {
     fetchMock.mockImplementation(async () => envelope({ enabled: false, publicKey: null, subject: "" }))
 
@@ -103,32 +131,15 @@ describe("subscribeToPush", () => {
 })
 
 describe("unsubscribeFromPush", () => {
-  const subscription = {
-    endpoint: "https://push.example/browser-1",
-    unsubscribe: vi.fn(async () => true),
-  }
-  const registration = {
-    pushManager: {
-      getSubscription: vi.fn(async (): Promise<unknown> => subscription),
-      subscribe: vi.fn(),
-    },
-  }
-
-  let fetchMock: ReturnType<typeof vi.fn>
+  let fetchMockLocal: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.clearAllMocks()
     stubWindow("PushManager", class {})
     stubWindow("Notification", { requestPermission: vi.fn(async () => "granted") })
-    Object.defineProperty(navigator, "serviceWorker", {
-      configurable: true,
-      value: {
-        register: vi.fn(async () => registration),
-        getRegistration: vi.fn(async () => registration),
-      },
-    })
-    fetchMock = vi.fn(async () => envelope(null))
-    vi.stubGlobal("fetch", fetchMock)
+    stubServiceWorker()
+    fetchMockLocal = vi.fn(async () => envelope(null))
+    vi.stubGlobal("fetch", fetchMockLocal)
   })
 
   afterEach(() => {
@@ -136,11 +147,13 @@ describe("unsubscribeFromPush", () => {
   })
 
   it("drops the browser subscription and posts its endpoint", async () => {
+    registration.pushManager.getSubscription.mockResolvedValueOnce(subscription)
+
     const result = await unsubscribeFromPush()
 
     expect(result).toBe(true)
     expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
-    const unsubscribeCall = fetchMock.mock.calls.find(([url]) =>
+    const unsubscribeCall = fetchMockLocal.mock.calls.find(([url]) =>
       String(url).includes("/api/notifications/push/unsubscribe")
     )
     expect(unsubscribeCall).toBeTruthy()

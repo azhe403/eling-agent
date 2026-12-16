@@ -123,3 +123,15 @@ The notification center already records every event and streams it over SSE, but
 - The WebPush package and the sender types (`WebPushOptions`, `WebPushSender`, `IWebPushSender`, `WebPushPayload`, `WebPushSendResult`) ended up in `Eling.Core.Notifications` rather than `Eling.Backend`: the store already lives there, and a `.csproj` change under `Eling.Backend` forces the pre-commit hook's whole API suite. `WebPushDispatcher` and `WebPushEndpoints` remain in `Eling.Backend`, registered only by the dashboard owner.
 - Commits: `13a4eca` (core), `fa26d1d` (backend), `ac79960` (dashboard), `1b87b74` (desktop).
 - Not verifiable here: a real browser Web Push round-trip and the visible Windows toast. Everything else is covered by the tests listed in the plan.
+
+## RCA and fix (2026-12-16): Firefox shows no push notification
+
+**Evidence from the running Development host:** `GET /api/notifications/push/config` resolves (`enabled: true`, public key present); `web-push-subscriptions.json` holds one Firefox 163 autopush subscription; both test sends to `updates.push.services.mozilla.com` returned **201**. VAPID, encryption, dispatch and storage were therefore healthy - the failure was display-side.
+
+**Root cause:** the service worker skipped `showNotification` whenever a dashboard client had focus. A person tests from the open dashboard, so the push was delivered and then deliberately not shown. Firefox also treats a push without a visible notification as a `userVisibleOnly` violation that can cost the subscription.
+
+**Secondary Firefox gaps:** `pushManager.subscribe` was called right after `register()` while the worker could still be installing (Firefox refuses until it is active); the registration could be served from the HTTP cache, so a stale push-less worker could swallow pushes; a browser-rotated subscription (`pushsubscriptionchange`) was never re-posted, leaving a dead endpoint stored.
+
+**Fix:** always show the notification (the entry id stays the tag, so a repeated snapshot replaces instead of stacking); wait for `navigator.serviceWorker.ready` with a 10 s cap before subscribing; register with `updateViaCache: "none"`; renew the subscription in `pushsubscriptionchange` and drop the old endpoint. The earlier "no double delivery" call is superseded: the in-app SSE toast and the push are separate opt-ins, and the browser's visibility contract wins.
+
+**Tests:** `sw.test.ts` (payload shown, shown while focused, malformed payload fallback, click focus/open, subscription renewal) and `web-push.test.ts` (uncached registration, active-worker wait, active-worker timeout, denied permission, unsubscribe).
