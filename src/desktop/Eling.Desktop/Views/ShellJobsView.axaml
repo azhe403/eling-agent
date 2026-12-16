@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             x:Class="Eling.Desktop.Views.ShellJobsView"
+             x:DataType="vm:ShellJobsViewModel">
+
+    <Grid RowDefinitions="Auto,*" Margin="12,8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+            <StackPanel Grid.Column="0" Spacing="2">
+                <TextBlock Text="Shell Jobs" FontSize="14" FontWeight="Bold"/>
+                <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="#9ca3af"/>
+                <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
+                           Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="↻ Refresh" Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding !Loading}" Padding="10,5" VerticalAlignment="Top"/>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnDefinitions="340,*">
+            <!-- Registry: every detached job, the same rows the dashboard card lists. -->
+            <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
+                    CornerRadius="10" Margin="0,0,8,0">
+                <Grid RowDefinitions="Auto,*">
+                    <TextBox Grid.Row="0" Text="{Binding Query, Mode=TwoWay}"
+                             PlaceholderText="Search command, PID, status…"
+                             FontSize="12" Margin="8" Padding="8,6"/>
+                    <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}"
+                             SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="models:ShellJobRow">
+                                <StackPanel Spacing="2" Margin="2,4">
+                                    <TextBlock Text="{Binding Command}" FontSize="11"
+                                               FontFamily="Cascadia Code,Consolas,Menlo"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="{Binding Status}" FontSize="10"
+                                                   Foreground="{Binding StatusColor}" VerticalAlignment="Center"/>
+                                        <Border Background="#262626" CornerRadius="4" Padding="4,0"
+                                                IsVisible="{Binding HasTag}">
+                                            <TextBlock Text="{Binding Tag}" FontSize="9" Foreground="#d1d5db"/>
+                                        </Border>
+                                        <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
+                                                IsVisible="{Binding HasPolicyBadge}"
+                                                ToolTip.Tip="{Binding PolicyTooltip}">
+                                            <TextBlock Text="{Binding PolicyBadge}" FontSize="9" Foreground="#f59e0b"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding MetaText}" FontSize="10" Foreground="#6b7280"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Selected job: policy control, actions, and the log tail. -->
+            <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
+                    CornerRadius="10">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding SelectedCommand}" FontSize="11"
+                                       Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <ComboBox ItemsSource="{Binding Policies}"
+                                          SelectedItem="{Binding SelectedPolicy, Mode=TwoWay}"
+                                          Width="150" FontSize="11"
+                                          IsEnabled="{Binding HasSelection}"
+                                          ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
+                                <Button Content="Stop" Command="{Binding StopCommand}"
+                                        IsEnabled="{Binding CanStop}" FontSize="11" Padding="10,4"/>
+                                <Button Content="Restart" Command="{Binding RestartCommand}"
+                                        IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4"
+                                        ToolTip.Tip="Rerun the stored command; a running job is stopped first"/>
+                                <Button Content="Forget" Command="{Binding ForgetCommand}"
+                                        IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <TextBox Grid.Row="1" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True"
+                             AcceptsReturn="True" TextWrapping="NoWrap"
+                             FontFamily="Cascadia Code,Consolas,Menlo" FontSize="11"
+                             Background="#0f0f0f" BorderThickness="0" Padding="10"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

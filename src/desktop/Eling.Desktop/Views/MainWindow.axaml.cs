@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "ShellJobsPanel", "MemoryPanel", "SettingsPanel"];
 
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
@@ -95,6 +95,11 @@ public partial class MainWindow : Window
             previousLogs.StopLive();
         }
 
+        if (this.FindControl<Control>("ShellJobsPanel")?.DataContext is ShellJobsViewModel previousShellJobs)
+        {
+            previousShellJobs.StopLiveRefresh();
+        }
+
         var context = _viewModel?.ActiveContext;
 
         this.FindControl<ChatView>("ChatPanel")?.DataContext = context?.Chat;
@@ -107,6 +112,7 @@ public partial class MainWindow : Window
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
         this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
+        this.FindControl<ShellJobsView>("ShellJobsPanel")?.DataContext = context?.ShellJobs;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
 
         // The Workspaces page's Codebase button lands on the native page with
@@ -153,6 +159,7 @@ public partial class MainWindow : Window
                 "ToolsPanel" => "tools",
                 "JudgePanel" => "judge",
                 "LogsPanel" => "logs",
+                "ShellJobsPanel" => "shelljobs",
                 "MemoryPanel" => "memories",
                 "SettingsPanel" => "settings",
                 _ => _viewModel.ActiveSection,
@@ -208,6 +215,16 @@ public partial class MainWindow : Window
                 context.Logs.StopLive();
             }
 
+            if (ReferenceEquals(panel, this.FindControl<Control>("ShellJobsPanel")))
+            {
+                _ = context.ShellJobs.LoadAsync();
+                context.ShellJobs.StartLiveRefresh();
+            }
+            else
+            {
+                context.ShellJobs.StopLiveRefresh();
+            }
+
             if (ReferenceEquals(panel, this.FindControl<Control>("AuditTrailPanel")))
             {
                 _ = context.Audit.LoadAsync();
@@ -247,6 +264,9 @@ public partial class MainWindow : Window
 
     private void SidebarLogs_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("LogsPanel"));
+
+    private void SidebarShellJobs_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("ShellJobsPanel"));
 
     private void SidebarMemory_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("MemoryPanel"));

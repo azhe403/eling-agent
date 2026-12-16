@@ -53,6 +53,7 @@ public sealed class InstanceContextFactory(
             services.AddSingleton<ToolsViewModel>();
             services.AddSingleton<DatabasesViewModel>();
             services.AddSingleton<LogsViewModel>();
+            services.AddSingleton<ShellJobsViewModel>();
             services.AddSingleton<JudgeViewModel>();
             services.AddSingleton<HostBrowseViewModel>();
             services.AddSingleton<MemoryViewModel>();

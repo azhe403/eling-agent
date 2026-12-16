@@ -1955,4 +1955,149 @@ public sealed class ElingApiClient
 
         return null;
     }
+
+    /// <summary>
+    /// The global shell job registry. Jobs are started and ended by other
+    /// processes, so callers poll this instead of waiting for a push.
+    /// </summary>
+    public async Task<IReadOnlyList<ShellJobRecordDto>?> GetShellJobsAsync(CancellationToken cancellationToken = default)
+    {
+        const string url = "api/shell/jobs";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ShellJobRecordDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetShellJobs", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the shell jobs");
+        }
+
+        return null;
+    }
+
+    public async Task<ShellJobLogTailDto?> GetShellJobLogAsync(
+        string id,
+        int tail = 200,
+        int maxBytes = 65_536,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/shell/jobs/{Uri.EscapeDataString(id)}/log?tail={tail}&maxBytes={maxBytes}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ShellJobLogTailDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetShellJobLog", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the log of shell job {Job}", id);
+        }
+
+        return null;
+    }
+
+    public async Task<ShellJobRecordDto?> StopShellJobAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/shell/jobs/{Uri.EscapeDataString(id)}/stop";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsync(url, null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ShellJobRecordDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("StopShellJob", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error stopping shell job {Job}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>Reruns a known job's stored command; no arbitrary command is created.</summary>
+    public async Task<ShellJobRecordDto?> RestartShellJobAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/shell/jobs/{Uri.EscapeDataString(id)}/restart";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsync(url, null, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ShellJobRecordDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("RestartShellJob", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error restarting shell job {Job}", id);
+        }
+
+        return null;
+    }
+
+    public async Task<bool> ForgetShellJobAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/shell/jobs/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.DeleteAsync(url, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            await WarnOnFailureAsync("ForgetShellJob", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error forgetting shell job {Job}", id);
+        }
+
+        return false;
+    }
+
+    /// <summary>The supervisor follows this policy on its next tick; every status accepts it.</summary>
+    public async Task<ShellJobRecordDto?> SetShellJobPolicyAsync(
+        string id,
+        string policy,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/shell/jobs/{Uri.EscapeDataString(id)}/policy";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(url, new { policy }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ShellJobRecordDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("SetShellJobPolicy", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting the restart policy of shell job {Job}", id);
+        }
+
+        return null;
+    }
 }

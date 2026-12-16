@@ -1,0 +1,279 @@
+using System.Net;
+using System.Net.Http;
+using System.Reactive.Linq;
+using System.Reactive.Threading.Tasks;
+using System.Text.Json;
+using Eling.Desktop.Models;
+using Eling.Desktop.Services;
+using Eling.Desktop.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Eling.Desktop.Tests;
+
+/// <summary>
+/// The Shell Jobs page: the registry list, the restart-policy dropdown (the
+/// parity feature), the action routes and the log tail, all against the same
+/// REST shape the dashboard card uses.
+/// </summary>
+public class ShellJobsViewModelTests
+{
+    private sealed record JobState(
+        string Id,
+        string Command,
+        string Status,
+        string RestartPolicy,
+        string? Tag = null,
+        int Pid = 1234);
+
+    private static string Envelope(string data) => "{\"code\":\"ok\",\"message\":\"ok\",\"data\":" + data + "}";
+
+    private static string JobJson(JobState job) => JsonSerializer.Serialize(new
+    {
+        id = job.Id,
+        command = job.Command,
+        workingDirectory = "/workspace/demo",
+        pid = job.Pid,
+        status = job.Status,
+        startedAt = "2026-12-16T05:00:00Z",
+        finishedAt = (string?)null,
+        exitCode = (int?)null,
+        stopReason = (string?)null,
+        tag = job.Tag,
+        restartPolicy = job.RestartPolicy
+    });
+
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        private readonly List<JobState> _jobs =
+        [
+            new("j1", "dotnet watch --project src/desktop", "Running", "Always", "desktop-dev"),
+            new("j2", "pnpm dev:frontend", "Exited", "Off")
+        ];
+
+        public List<string> Requests { get; } = [];
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            lock (Requests)
+            {
+                Requests.Add($"{request.Method} {path}");
+            }
+
+            if (request.Content is not null)
+            {
+                var body = await request.Content.ReadAsStringAsync(cancellationToken);
+                lock (Bodies)
+                {
+                    Bodies.Add(body);
+                }
+
+                if (request.Method == HttpMethod.Put && path.EndsWith("/policy", StringComparison.Ordinal))
+                {
+                    var id = path.Split('/')[^2];
+                    using var document = JsonDocument.Parse(body);
+                    var policy = document.RootElement.GetProperty("policy").GetString()!;
+                    var index = _jobs.FindIndex(job => job.Id == id);
+                    _jobs[index] = _jobs[index] with { RestartPolicy = policy };
+                    return Json(Envelope(JobJson(_jobs[index])));
+                }
+            }
+
+            if (request.Method == HttpMethod.Get && path.EndsWith("/log", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^2];
+                return Json(Envelope(JsonSerializer.Serialize(new
+                {
+                    jobId = id,
+                    status = "Running",
+                    lines = new[] { "first line", "second line" },
+                    truncated = false,
+                    nextOffset = 21
+                })));
+            }
+
+            if (request.Method == HttpMethod.Get && path.EndsWith("/api/shell/jobs", StringComparison.Ordinal))
+            {
+                return Json(Envelope("[" + string.Join(",", _jobs.Select(JobJson)) + "]"));
+            }
+
+            if (request.Method == HttpMethod.Post && path.EndsWith("/stop", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^2];
+                var index = _jobs.FindIndex(job => job.Id == id);
+                _jobs[index] = _jobs[index] with { Status = "Stopped" };
+                return Json(Envelope(JobJson(_jobs[index])));
+            }
+
+            if (request.Method == HttpMethod.Post && path.EndsWith("/restart", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^2];
+                var index = _jobs.FindIndex(job => job.Id == id);
+                _jobs[index] = _jobs[index] with { Status = "Stopped" };
+                return Json(Envelope(JsonSerializer.Serialize(new
+                {
+                    id = "j3",
+                    command = _jobs[index].Command,
+                    workingDirectory = "/workspace/demo",
+                    pid = 4321,
+                    status = "Running",
+                    startedAt = "2026-12-16T05:30:00Z",
+                    finishedAt = (string?)null,
+                    exitCode = (int?)null,
+                    stopReason = (string?)null,
+                    tag = _jobs[index].Tag,
+                    restartPolicy = _jobs[index].RestartPolicy
+                })));
+            }
+
+            if (request.Method == HttpMethod.Delete)
+            {
+                var id = path.Split('/')[^1];
+                _jobs.RemoveAll(job => job.Id == id);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return Json(Envelope("{}"));
+        }
+
+        private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        };
+    }
+
+    private static (ShellJobsViewModel Vm, StubHandler Handler) Create()
+    {
+        var handler = new StubHandler();
+        var api = new ElingApiClient(() => "http://127.0.0.1:1", NullLogger<ElingApiClient>.Instance)
+        {
+            HttpClientFactory = () => new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:1/") }
+        };
+        return (new ShellJobsViewModel(api, NullLogger<ShellJobsViewModel>.Instance), handler);
+    }
+
+    [Fact]
+    public async Task LoadAsync_ListsJobs_WithTheAutoStartBadgeOnlyForASetPolicy()
+    {
+        var (vm, _) = Create();
+
+        await vm.LoadAsync();
+
+        Assert.Equal(["j1", "j2"], vm.Jobs.Select(job => job.Id));
+        var always = vm.Jobs[0];
+        Assert.True(always.HasPolicyBadge);
+        Assert.Equal("↻ Always", always.PolicyBadge);
+        var off = vm.Jobs[1];
+        Assert.False(off.HasPolicyBadge);
+        Assert.Contains("1 running", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Query_FiltersByCommandStatusOrTag()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+
+        vm.Query = "frontend";
+
+        var row = Assert.Single(vm.Jobs);
+        Assert.Equal("j2", row.Id);
+    }
+
+    [Fact]
+    public async Task SelectingPolicy_SavesOnlyThatPolicy_ForTheSelectedJob()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        vm.SelectedPolicy = vm.Policies.Single(option => option.Value == "OnFailure");
+        await vm.PendingPolicySave!;
+
+        Assert.Contains("PUT /api/shell/jobs/j1/policy", handler.Requests);
+        Assert.Contains("\"policy\":\"OnFailure\"", Assert.Single(handler.Bodies));
+        Assert.Equal("OnFailure", vm.SelectedJob!.RestartPolicy);
+        Assert.Equal("↻ On failure", vm.SelectedJob!.PolicyBadge);
+    }
+
+    [Fact]
+    public async Task SelectingAnotherJob_DoesNotSaveItsStoredPolicy()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        vm.SelectedJob = vm.Jobs[1];
+
+        Assert.Empty(handler.Bodies);
+        Assert.Equal("Off", vm.SelectedPolicy!.Value);
+    }
+
+    [Fact]
+    public async Task SelectingAJob_LoadsItsLogTail()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+
+        vm.SelectedJob = vm.Jobs[0];
+        await vm.PendingLogLoad!;
+
+        Assert.Contains("first line", vm.LogText);
+        Assert.Contains("second line", vm.LogText);
+    }
+
+    [Fact]
+    public async Task Polling_KeepsTheSelectedRow()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+        var selected = vm.SelectedJob;
+
+        await vm.LoadAsync();
+
+        Assert.Same(selected, vm.SelectedJob);
+    }
+
+    [Fact]
+    public async Task Stop_PostsAndRefreshesTheRow()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        await vm.StopCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains("POST /api/shell/jobs/j1/stop", handler.Requests);
+        Assert.Equal("Stopped", vm.SelectedJob!.Status);
+        Assert.False(vm.CanStop);
+    }
+
+    [Fact]
+    public async Task Restart_PostsAndReportsTheRerun()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        await vm.RestartCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains("POST /api/shell/jobs/j1/restart", handler.Requests);
+        Assert.Contains("j3", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Forget_DeletesAndClearsTheSelection()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        vm.SelectedJob = vm.Jobs[0];
+
+        await vm.ForgetCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains("DELETE /api/shell/jobs/j1", handler.Requests);
+        Assert.Null(vm.SelectedJob);
+        Assert.DoesNotContain(vm.Jobs, job => job.Id == "j1");
+    }
+}

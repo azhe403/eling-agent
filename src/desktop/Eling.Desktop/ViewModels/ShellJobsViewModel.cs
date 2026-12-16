@@ -1,0 +1,465 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using Eling.Desktop.Models;
+using Eling.Desktop.Services;
+using Microsoft.Extensions.Logging;
+using ReactiveUI;
+using ReactiveUI.Reactive;
+
+namespace Eling.Desktop.ViewModels;
+
+/// <summary>
+/// The Shell Jobs page: the global job registry, the selected job's log, and
+/// the per-job restart policy the supervisor follows. The dashboard card is
+/// the reference. The policy is saved on its own request the moment it is
+/// picked, so a running job picks it up without a restart.
+/// </summary>
+public class ShellJobsViewModel : ViewModelBase
+{
+    private readonly ElingApiClient _apiClient;
+    private readonly ILogger<ShellJobsViewModel> _logger;
+    private readonly List<ShellJobRow> _allJobs = [];
+
+    private Avalonia.Threading.DispatcherTimer? _refreshTimer;
+    private bool _refreshing;
+    private bool _applyingPolicy;
+    private ShellJobRow? _selectedJob;
+    private ShellJobPolicyOption? _selectedPolicy;
+    private string _query = "";
+    private string _logText = "";
+    private bool _loading;
+    private bool _busy;
+    private string _statusMessage = "";
+    private bool _statusIsError;
+
+    public ShellJobsViewModel(
+        ElingApiClient apiClient,
+        ILogger<ShellJobsViewModel> logger)
+    {
+        _apiClient = apiClient;
+        _logger = logger;
+
+        RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
+        StopCommand = ReactiveCommand.CreateFromTask(StopAsync);
+        RestartCommand = ReactiveCommand.CreateFromTask(RestartAsync);
+        ForgetCommand = ReactiveCommand.CreateFromTask(ForgetAsync);
+    }
+
+    public ObservableCollection<ShellJobRow> Jobs { get; } = [];
+
+    public IReadOnlyList<ShellJobPolicyOption> Policies => ShellJobRow.PolicyOptions;
+
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> StopCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RestartCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ForgetCommand { get; }
+
+    /// <summary>The policy save in flight, so callers can await it.</summary>
+    public Task? PendingPolicySave { get; private set; }
+
+    /// <summary>The log read in flight, so callers can await it.</summary>
+    public Task? PendingLogLoad { get; private set; }
+
+    public ShellJobRow? SelectedJob
+    {
+        get => _selectedJob;
+        set
+        {
+            if (ReferenceEquals(_selectedJob, value)) return;
+            var previousId = _selectedJob?.Id;
+            this.RaiseAndSetIfChanged(ref _selectedJob, value);
+            this.RaisePropertyChanged(nameof(HasSelection));
+            this.RaisePropertyChanged(nameof(SelectedCommand));
+            this.RaisePropertyChanged(nameof(CanStop));
+            this.RaisePropertyChanged(nameof(CanRestart));
+            SyncPolicyToSelection();
+
+            if (value is not null && value.Id != previousId)
+            {
+                PendingLogLoad = LoadLogAsync(value);
+            }
+            else if (value is null)
+            {
+                LogText = "";
+            }
+        }
+    }
+
+    /// <summary>
+    /// The dropdown's value. Picking an option saves it for the selected job;
+    /// the selection itself is pushed into the dropdown without saving.
+    /// </summary>
+    public ShellJobPolicyOption? SelectedPolicy
+    {
+        get => _selectedPolicy;
+        set
+        {
+            if (ReferenceEquals(_selectedPolicy, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedPolicy, value);
+            if (_applyingPolicy || value is null || SelectedJob is not { } job) return;
+            if (string.Equals(job.RestartPolicy, value.Value, StringComparison.Ordinal)) return;
+            PendingPolicySave = SavePolicyAsync(job, value.Value);
+        }
+    }
+
+    public string Query
+    {
+        get => _query;
+        set
+        {
+            if (_query == value) return;
+            this.RaiseAndSetIfChanged(ref _query, value);
+            RebuildFilteredList();
+        }
+    }
+
+    public string LogText
+    {
+        get => _logText;
+        private set => this.RaiseAndSetIfChanged(ref _logText, value);
+    }
+
+    public bool Loading
+    {
+        get => _loading;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _loading, value);
+            this.RaisePropertyChanged(nameof(IsIdle));
+        }
+    }
+
+    public bool Busy
+    {
+        get => _busy;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _busy, value);
+            this.RaisePropertyChanged(nameof(IsIdle));
+            this.RaisePropertyChanged(nameof(CanStop));
+            this.RaisePropertyChanged(nameof(CanRestart));
+        }
+    }
+
+    public bool IsIdle => !Loading && !Busy;
+
+    public bool HasSelection => SelectedJob is not null;
+
+    public bool CanStop => SelectedJob is { IsRunning: true } && !Busy;
+
+    public bool CanRestart => SelectedJob is not null && !Busy;
+
+    public string SelectedCommand => SelectedJob?.Command ?? "Select a job to see its log";
+
+    public string Summary => Jobs.Count == 0
+        ? "No jobs yet. Start one from chat with shell_job_start."
+        : $"{Jobs.Count} job{(Jobs.Count == 1 ? "" : "s")} · {Jobs.Count(job => job.IsRunning)} running";
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _statusMessage, value);
+            this.RaisePropertyChanged(nameof(HasStatus));
+        }
+    }
+
+    public bool HasStatus => !string.IsNullOrEmpty(StatusMessage);
+
+    public bool StatusIsError
+    {
+        get => _statusIsError;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _statusIsError, value);
+            this.RaisePropertyChanged(nameof(StatusForeground));
+        }
+    }
+
+    public string StatusForeground => StatusIsError ? "#ef4444" : "#4ade80";
+
+    /// <summary>Polls the registry while the page is visible: jobs end elsewhere.</summary>
+    public void StartLiveRefresh()
+    {
+        _refreshTimer ??= CreateRefreshTimer();
+        _refreshTimer.Start();
+    }
+
+    public void StopLiveRefresh() => _refreshTimer?.Stop();
+
+    private Avalonia.Threading.DispatcherTimer CreateRefreshTimer()
+    {
+        var timer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        timer.Tick += async (_, _) =>
+        {
+            // The next tick is scheduled after this one settles, so a slow
+            // backend never piles requests up.
+            if (_refreshing) return;
+            _refreshing = true;
+            try
+            {
+                await RefreshAsync(silent: true);
+                if (SelectedJob is { IsRunning: true } job)
+                {
+                    await LoadLogAsync(job);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Shell Jobs refresh tick failed");
+            }
+            finally
+            {
+                _refreshing = false;
+            }
+        };
+        return timer;
+    }
+
+    public async Task LoadAsync() => await RefreshAsync(silent: false);
+
+    private async Task RefreshAsync(bool silent)
+    {
+        if (!silent) Loading = true;
+        try
+        {
+            var jobs = await _apiClient.GetShellJobsAsync();
+            if (jobs is null)
+            {
+                if (!silent) SetStatus("Failed to load shell jobs.", true);
+                return;
+            }
+
+            ApplyJobs(jobs);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to load shell jobs");
+            if (!silent) SetStatus($"Failed to load shell jobs: {ex.Message}", true);
+        }
+        finally
+        {
+            if (!silent) Loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Upserts the fetched records into the row list in place, so a poll never
+    /// replaces the object the list and the log are bound to.
+    /// </summary>
+    private void ApplyJobs(IReadOnlyList<ShellJobRecordDto> jobs)
+    {
+        var incoming = jobs.ToDictionary(job => job.Id, StringComparer.Ordinal);
+
+        for (var i = _allJobs.Count - 1; i >= 0; i--)
+        {
+            var row = _allJobs[i];
+            if (incoming.TryGetValue(row.Id, out var record))
+            {
+                row.Apply(record);
+                incoming.Remove(row.Id);
+            }
+            else
+            {
+                _allJobs.RemoveAt(i);
+                if (ReferenceEquals(SelectedJob, row))
+                {
+                    SelectedJob = null;
+                }
+            }
+        }
+
+        foreach (var record in jobs.Where(record => incoming.ContainsKey(record.Id)))
+        {
+            _allJobs.Add(new ShellJobRow(record));
+        }
+
+        RebuildFilteredList();
+        this.RaisePropertyChanged(nameof(Summary));
+
+        if (SelectedJob is not null && !Busy)
+        {
+            SyncPolicyToSelection();
+        }
+    }
+
+    /// <summary>
+    /// Reconciles the visible collection with the filter while keeping each
+    /// row's identity: a selected job stays selected across polls.
+    /// </summary>
+    private void RebuildFilteredList()
+    {
+        var needle = Query.Trim().ToLowerInvariant();
+        var matching = needle.Length == 0
+            ? _allJobs
+            : _allJobs.Where(job => job.SearchText.Contains(needle, StringComparison.Ordinal)).ToList();
+
+        for (var i = Jobs.Count - 1; i >= 0; i--)
+        {
+            if (!matching.Contains(Jobs[i]))
+            {
+                Jobs.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < matching.Count; i++)
+        {
+            if (i >= Jobs.Count || !ReferenceEquals(Jobs[i], matching[i]))
+            {
+                Jobs.Insert(i, matching[i]);
+            }
+        }
+    }
+
+    private void SyncPolicyToSelection()
+    {
+        var value = SelectedJob?.RestartPolicy ?? "Off";
+        var option = ShellJobRow.PolicyOptions.FirstOrDefault(candidate => candidate.Value == value)
+            ?? ShellJobRow.PolicyOptions[0];
+        _applyingPolicy = true;
+        try
+        {
+            SelectedPolicy = option;
+        }
+        finally
+        {
+            _applyingPolicy = false;
+        }
+    }
+
+    private async Task SavePolicyAsync(ShellJobRow job, string policy)
+    {
+        Busy = true;
+        try
+        {
+            var updated = await _apiClient.SetShellJobPolicyAsync(job.Id, policy);
+            if (updated is null)
+            {
+                SetStatus($"Failed to set the restart policy for {job.Id}.", true);
+                SyncPolicyToSelection();
+                return;
+            }
+
+            job.Apply(updated);
+            SetStatus($"Restart policy for {job.Id}: {job.PolicyLabel}.", false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save the restart policy for {Job}", job.Id);
+            SetStatus($"Failed to set the restart policy: {ex.Message}", true);
+            SyncPolicyToSelection();
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task LoadLogAsync(ShellJobRow job)
+    {
+        try
+        {
+            var tail = await _apiClient.GetShellJobLogAsync(job.Id);
+            // A slower answer for a job that is no longer selected must not
+            // replace the visible log.
+            if (!string.Equals(SelectedJob?.Id, job.Id, StringComparison.Ordinal)) return;
+            if (tail is null)
+            {
+                LogText = "Failed to read the log.";
+                return;
+            }
+
+            var body = string.Join(Environment.NewLine, tail.Lines);
+            LogText = tail.Truncated ? "… (older lines truncated)" + Environment.NewLine + body : body;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read the log of {Job}", job.Id);
+        }
+    }
+
+    private async Task StopAsync()
+    {
+        if (SelectedJob is not { } job || !job.IsRunning) return;
+        Busy = true;
+        try
+        {
+            var updated = await _apiClient.StopShellJobAsync(job.Id);
+            if (updated is null)
+            {
+                SetStatus($"Failed to stop {job.Id}.", true);
+                return;
+            }
+
+            job.Apply(updated);
+            SetStatus($"{job.Id} stopped.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task RestartAsync()
+    {
+        if (SelectedJob is not { } job) return;
+        Busy = true;
+        try
+        {
+            var launched = await _apiClient.RestartShellJobAsync(job.Id);
+            if (launched is null)
+            {
+                SetStatus($"Failed to restart {job.Id}.", true);
+                return;
+            }
+
+            // Restart creates a new record and marks the old one Stopped, so
+            // the list (not the selected row) is what shows the rerun.
+            SetStatus($"Restarted {job.Id}; the rerun is {launched.Id}.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ForgetAsync()
+    {
+        if (SelectedJob is not { } job) return;
+        Busy = true;
+        try
+        {
+            if (!await _apiClient.ForgetShellJobAsync(job.Id))
+            {
+                SetStatus($"Failed to forget {job.Id}.", true);
+                return;
+            }
+
+            SelectedJob = null;
+            SetStatus($"{job.Id} forgotten.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        StatusIsError = isError;
+        StatusMessage = message;
+    }
+}
