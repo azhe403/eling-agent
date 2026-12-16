@@ -331,6 +331,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     if (busy) return
     setBusy(true)
     try {
+      let rerunId: string | null = null
       if (kind === "stop") await stopJob(jobId)
       else if (kind === "forget") {
         await forgetJob(jobId)
@@ -338,10 +339,18 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
           setSelectedId(null)
           setTail(null)
         }
-      } else if (kind === "start") await startJob(jobId)
-      else await restartJob(jobId)
+      } else {
+        const launched = kind === "start" ? await startJob(jobId) : await restartJob(jobId)
+        rerunId = launched.id
+      }
       setError(null)
       await refresh()
+      // The rerun is a new record; follow it so the policy dropdown shows the
+      // configuration it inherited instead of the old, stopped row.
+      if (rerunId) {
+        setSelectedId(rerunId)
+        setTail(null)
+      }
     } catch (err: unknown) {
       // Inline above the split, never a modal over the list: the banner stays readable.
       setError(err instanceof Error ? err.message : "Unknown error.")

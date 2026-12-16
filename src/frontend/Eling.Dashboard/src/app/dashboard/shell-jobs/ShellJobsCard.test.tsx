@@ -119,8 +119,14 @@ function mockApi() {
     if (url === "/api/shell/jobs/a" && options?.method === "DELETE") {
       return Promise.resolve({ ok: true })
     }
-    if (url === "/api/shell/jobs/a/restart" && options?.method === "POST") {
-      return Promise.resolve({ ...jobs[0], id: "a2", status: "Running" })
+    const restartMatch = /^\/api\/shell\/jobs\/([^/]+)\/restart$/.exec(url)
+    if (restartMatch && options?.method === "POST") {
+      // The backend carries the old configuration over; the mock does the same
+      // so the UI can show it on the new record.
+      const source = currentJobs.find((job) => job.id === restartMatch[1]) ?? jobs[0]
+      const rerun = { ...source, id: `rerun-${source.id}`, command: "npm run dev (rerun)", status: "Running" }
+      currentJobs = [...currentJobs, rerun]
+      return Promise.resolve(rerun)
     }
     if (url === "/api/shell/jobs/a/policy" && options?.method === "PUT") {
       const policy = JSON.parse(String(options.body)).policy
@@ -892,7 +898,7 @@ describe("ShellJobsCard", () => {
     render(<ShellJobsCard />)
     await selectJob()
     const restartCalls = () =>
-      apiFetch.mock.calls.filter(([url]) => url === "/api/shell/jobs/a/restart").length
+      apiFetch.mock.calls.filter(([url]) => String(url).endsWith("/restart")).length
 
     // The dialog asks by default.
     await act(async () => {
@@ -940,6 +946,26 @@ describe("ShellJobsCard", () => {
 
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(apiFetch).toHaveBeenCalledWith("/api/shell/jobs/a/restart", expect.objectContaining({ method: "POST" }))
+  })
+
+  it("follows the rerun so the policy dropdown shows the inherited policy", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, restartPolicy: "Always" }))
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Restart" }).click()
+    })
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click()
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    // The new record is the selection, and the dropdown reads its policy.
+    expect(screen.getAllByText("npm run dev (rerun)").length).toBeGreaterThan(0)
+    const policy = screen.getByRole("combobox", { name: "Restart policy" })
+    expect(policy).toHaveProperty("disabled", false)
+    expect(policy.textContent).toContain("Always")
   })
 
   describe("workspace scope", () => {
