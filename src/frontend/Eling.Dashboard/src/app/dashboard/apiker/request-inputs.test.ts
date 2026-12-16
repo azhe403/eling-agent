@@ -247,4 +247,24 @@ describe("form body inputs", () => {
       formFields: inputs.formFields,
     })
   })
+
+  it("sends every form row exactly as edited, disabled and file rows included", () => {
+    const inputs = {
+      ...emptyInputs("stored-body"),
+      bodyType: "multipart" as const,
+      formFields: [
+        { name: "title", value: "hello", enabled: true, isFile: false },
+        { name: "off", value: "x", enabled: false, isFile: false },
+        { name: "upload", value: "C:/tmp/a.txt", enabled: true, isFile: true },
+      ],
+    }
+
+    expect(buildRun("/x", inputs, true, "stored-body")).toEqual({
+      variables: {},
+      query: {},
+      body: "stored-body",
+      bodyType: "multipart",
+      formFields: inputs.formFields,
+    })
+  })
 })
