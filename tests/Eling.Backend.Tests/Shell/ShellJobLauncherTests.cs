@@ -183,6 +183,24 @@ public sealed class ShellJobLauncherTests : IDisposable
         }
     }
 
+    [Fact]
+    public void WindowsLaunchRequestsBreakawayFromTheHostJobObject()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // A flags check, not an end-to-end proof: a nested job cannot tell the
+        // launcher's flag apart from the OS's own nesting rules (a job that
+        // allows breakaway lets children escape with or without the flag, and
+        // one that refuses it rejects the flag). The real proof is a relay
+        // restart, which would kill the running dev server, so the flag is the
+        // seam a regression test can hold on to.
+        const uint createBreakawayFromJob = 0x01000000;
+        Assert.True((ShellJobLauncher.WindowsCreationFlags & createBreakawayFromJob) != 0);
+    }
+
     public void Dispose()
     {
         foreach (var record in _store.List())

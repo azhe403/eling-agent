@@ -1,4 +1,7 @@
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Text;
 using CliWrap;
 using Eling.Core.Shell;
 using Microsoft.Extensions.Logging;
@@ -63,25 +66,39 @@ public sealed class ShellJobLauncher
         try
         {
             var invocation = WriteScript(id, command, record.LogPath, record.ExitCodePath, appendLog);
-            var pidSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var cli = Cli.Wrap(invocation.Shell)
-                .WithArguments(invocation.Arguments)
-                .WithWorkingDirectory(directory);
-            if (variables.Count > 0)
+            // Windows: a child inherits this host's job object, and a job with
+            // KILL_ON_JOB_CLOSE (the dev relay and the desktop host both create
+            // one) kills every shell job when it closes. Breakaway makes the job
+            // outlive its launcher; a host whose job refuses it falls back to
+            // the ordinary child launch below.
+            var pid = OperatingSystem.IsWindows()
+                ? TryStartBreakaway(invocation, id, directory, variables, _shellStore.JobDirectory, _shellLogger)
+                : 0;
+
+            CommandTask<CommandResult>? task = null;
+            if (pid <= 0)
             {
-                cli = cli.WithEnvironmentVariables(variables.ToDictionary(pair => pair.Key, pair => (string?)pair.Value));
+                var pidSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                var cli = Cli.Wrap(invocation.Shell)
+                    .WithArguments(invocation.Arguments)
+                    .WithWorkingDirectory(directory);
+                if (variables.Count > 0)
+                {
+                    cli = cli.WithEnvironmentVariables(variables.ToDictionary(pair => pair.Key, pair => (string?)pair.Value));
+                }
+
+                task = cli
+                    .WithStandardOutputPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stdout")))
+                    .WithStandardErrorPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stderr")))
+                    .WithValidation(CommandResultValidation.None)
+                    .ExecuteAsync(
+                        startInfo => startInfo.CreateNoWindow = true,
+                        process => pidSource.TrySetResult(process.Id));
+
+                pid = pidSource.Task.GetAwaiter().GetResult();
             }
-
-            var task = cli
-                .WithStandardOutputPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stdout")))
-                .WithStandardErrorPipe(PipeTarget.ToFile(Path.Combine(_shellStore.JobDirectory, $"{id}.stderr")))
-                .WithValidation(CommandResultValidation.None)
-                .ExecuteAsync(
-                    startInfo => startInfo.CreateNoWindow = true,
-                    process => pidSource.TrySetResult(process.Id));
-
-            var pid = pidSource.Task.GetAwaiter().GetResult();
             var startTicks = 0L;
             for (var attempt = 0; attempt < 5 && startTicks <= 0; attempt++)
             {
@@ -125,12 +142,15 @@ public sealed class ShellJobLauncher
                 _shellStore.SaveEnvironment(id, variables);
             }
 
-            ShellTasks[id] = task;
-            _ = task.Task.ContinueWith(
-                completed => ShellTasks.TryRemove(id, out _),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            if (task is not null)
+            {
+                ShellTasks[id] = task;
+                _ = task.Task.ContinueWith(
+                    completed => ShellTasks.TryRemove(id, out _),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
 
             return launched;
         }
@@ -181,4 +201,230 @@ public sealed class ShellJobLauncher
             ? new ShellCommandInvocation("/usr/bin/setsid", $"\"{ShellExecutable}\" {arguments}")
             : new ShellCommandInvocation(ShellExecutable, arguments);
     }
+
+    private const uint CreateBreakawayFromJob = 0x01000000;
+    private const uint CreateNoWindow = 0x08000000;
+    private const uint CreateUnicodeEnvironment = 0x00000400;
+    private const uint StartUseStdHandles = 0x00000100;
+    private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint FileShareReadWrite = 0x00000003;
+    private const uint CreateAlways = 2;
+    private const uint OpenExisting = 3;
+    private const uint FileAttributeNormal = 0x80;
+    private const uint HandleFlagInherit = 0x00000001;
+
+    /// <summary>
+    /// The Windows creation flags of a shell job: outside the host's job object,
+    /// no console window, and a Unicode environment block. Internal so the
+    /// regression test can pin the breakaway bit.
+    /// </summary>
+    internal const uint WindowsCreationFlags =
+        CreateBreakawayFromJob | CreateNoWindow | CreateUnicodeEnvironment;
+
+    /// <summary>
+    /// Starts the job's shell outside this host's job object and returns its
+    /// pid, or 0 when the process could not be created so the caller falls back.
+    /// </summary>
+    /// <remarks>
+    /// The child is a plain process of this host - same working directory,
+    /// environment and file redirection - except that it is not placed in the
+    /// inherited job. Nothing here waits for it: the exit sidecar written by
+    /// the script stays the only completion record.
+    /// </remarks>
+    private static int TryStartBreakaway(
+        ShellCommandInvocation invocation,
+        string id,
+        string directory,
+        IReadOnlyDictionary<string, string> variables,
+        string jobDirectory,
+        ILogger<ShellJobLauncher>? logger)
+    {
+        var stdin = IntPtr.Zero;
+        var stdout = IntPtr.Zero;
+        var stderr = IntPtr.Zero;
+        var environment = IntPtr.Zero;
+        try
+        {
+            stdin = OpenInheritableFile("NUL", forWrite: false);
+            stdout = OpenInheritableFile(Path.Combine(jobDirectory, $"{id}.stdout"), forWrite: true);
+            stderr = OpenInheritableFile(Path.Combine(jobDirectory, $"{id}.stderr"), forWrite: true);
+            if (stdin == IntPtr.Zero || stdout == IntPtr.Zero || stderr == IntPtr.Zero)
+            {
+                logger?.LogDebug("Shell job {JobId} breakaway launch skipped: a standard handle could not be opened.", id);
+                return 0;
+            }
+
+            environment = BuildEnvironmentBlock(variables);
+            var startup = new StartupInfo
+            {
+                cb = Marshal.SizeOf<StartupInfo>(),
+                dwFlags = (int)StartUseStdHandles,
+                hStdInput = stdin,
+                hStdOutput = stdout,
+                hStdError = stderr
+            };
+
+            // CreateProcess may overwrite the command line buffer, hence StringBuilder.
+            var commandLine = new StringBuilder($"\"{invocation.Shell}\" {invocation.Arguments}");
+            if (!CreateProcessW(
+                    invocation.Shell,
+                    commandLine,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    true, // bInheritHandles: the script's own file handles
+                    WindowsCreationFlags,
+                    environment,
+                    directory,
+                    ref startup,
+                    out var process))
+            {
+                logger?.LogWarning(
+                    "Shell job {JobId} could not break away from this host's job object (error {Error}); launching as an ordinary child.",
+                    id, Marshal.GetLastWin32Error());
+                return 0;
+            }
+
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return process.dwProcessId;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Shell job {JobId} breakaway launch failed; launching as an ordinary child.", id);
+            return 0;
+        }
+        finally
+        {
+            foreach (var handle in new[] { stdin, stdout, stderr })
+            {
+                if (handle != IntPtr.Zero)
+                {
+                    CloseHandle(handle);
+                }
+            }
+
+            if (environment != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(environment);
+            }
+        }
+    }
+
+    /// <summary>A file handle the child can inherit, or zero when it cannot be opened.</summary>
+    private static IntPtr OpenInheritableFile(string path, bool forWrite)
+    {
+        var handle = CreateFileW(
+            path,
+            forWrite ? GenericWrite : GenericRead,
+            FileShareReadWrite,
+            IntPtr.Zero,
+            forWrite ? CreateAlways : OpenExisting,
+            FileAttributeNormal,
+            IntPtr.Zero);
+        if (handle == new IntPtr(-1))
+        {
+            return IntPtr.Zero;
+        }
+
+        if (!SetHandleInformation(handle, HandleFlagInherit, HandleFlagInherit))
+        {
+            CloseHandle(handle);
+            return IntPtr.Zero;
+        }
+
+        return handle;
+    }
+
+    /// <summary>
+    /// The inherited environment with the job's own variables merged over it,
+    /// as the double-null-terminated Unicode block CreateProcess expects. The
+    /// block is the only place those values go - never a command line.
+    /// </summary>
+    private static IntPtr BuildEnvironmentBlock(IReadOnlyDictionary<string, string> overrides)
+    {
+        var merged = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is string key && entry.Value is string value)
+            {
+                merged[key] = value;
+            }
+        }
+
+        foreach (var pair in overrides)
+        {
+            merged[pair.Key] = pair.Value;
+        }
+
+        var builder = new StringBuilder();
+        foreach (var pair in merged)
+        {
+            builder.Append(pair.Key).Append('=').Append(pair.Value).Append('\0');
+        }
+
+        builder.Append('\0');
+        return Marshal.StringToHGlobalUni(builder.ToString());
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int cb;
+        public string? lpReserved;
+        public string? lpDesktop;
+        public string? lpTitle;
+        public int dwX;
+        public int dwY;
+        public int dwXSize;
+        public int dwYSize;
+        public int dwXCountChars;
+        public int dwYCountChars;
+        public int dwFillAttribute;
+        public int dwFlags;
+        public short wShowWindow;
+        public short cbReserved2;
+        public IntPtr lpReserved2;
+        public IntPtr hStdInput;
+        public IntPtr hStdOutput;
+        public IntPtr hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public IntPtr hProcess;
+        public IntPtr hThread;
+        public int dwProcessId;
+        public int dwThreadId;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessW(
+        string? lpApplicationName,
+        StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes,
+        IntPtr lpThreadAttributes,
+        bool bInheritHandles,
+        uint dwCreationFlags,
+        IntPtr lpEnvironment,
+        string? lpCurrentDirectory,
+        ref StartupInfo lpStartupInfo,
+        out ProcessInformation lpProcessInformation);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
 }
