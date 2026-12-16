@@ -26,7 +26,8 @@ public class ApikerViewModelTests
         string Id,
         string Name,
         string BaseUrl,
-        bool IsDefault);
+        bool IsDefault,
+        bool BlocksMutations = false);
 
     private sealed class SourceState(
         string id,
@@ -139,7 +140,8 @@ public class ApikerViewModelTests
                         element.GetProperty("id").GetString() ?? "",
                         element.GetProperty("name").GetString() ?? "",
                         element.GetProperty("baseUrl").GetString() ?? "",
-                        element.GetProperty("isDefault").GetBoolean()))
+                        element.GetProperty("isDefault").GetBoolean(),
+                        element.TryGetProperty("blocksMutations", out var guard) && guard.GetBoolean()))
                     .ToList();
                 return Json(Envelope(JsonSerializer.Serialize(Environments.Select(EnvJson))));
             }
@@ -182,6 +184,7 @@ public class ApikerViewModelTests
             baseUrl = environment.BaseUrl,
             headers = Array.Empty<object>(),
             isDefault = environment.IsDefault,
+            blocksMutations = environment.BlocksMutations,
             createdAt = "2026-12-16T05:00:00Z",
             updatedAt = "2026-12-16T05:00:00Z"
         };
@@ -506,5 +509,42 @@ public class ApikerViewModelTests
 
         Assert.Contains("POST /api/apiker/modules/m1/spec-sources/resolve", handler.Requests);
         Assert.Contains("GET /api/apiker/modules/m1", handler.Requests);
+    }
+
+    [Fact]
+    public async Task TheMutationGuardOfTheActiveEnvironmentIsIndicated()
+    {
+        var (vm, handler) = Create();
+        handler.Environments[0] = handler.Environments[0] with { BlocksMutations = true };
+        await vm.LoadAsync();
+        vm.SelectedModule = vm.ModuleRows.Single(row => row.Id == "m1");
+        await vm.PendingDetailLoad!;
+
+        Assert.True(vm.IsMutationGuarded);
+        Assert.Contains("Dev", vm.MutationGuardNotice);
+        Assert.Contains("GET", vm.MutationGuardNotice);
+    }
+
+    [Fact]
+    public async Task TogglingTheGuardCheckboxUpdatesTheIndicator()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        Assert.False(vm.IsMutationGuarded);
+
+        vm.EnvironmentDrafts[0].BlocksMutations = true;
+
+        Assert.True(vm.IsMutationGuarded);
+        Assert.Contains("Dev", vm.MutationGuardNotice);
+    }
+
+    [Fact]
+    public async Task SaveEnvironments_PersistsTheMutationGuard()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.EnvironmentDrafts[0].BlocksMutations = true;
+
+        await vm.SaveEnvironmentsCommand.Execute().FirstAsync().ToTask();
+
+        Assert.True(handler.Environments[0].BlocksMutations);
     }
 }

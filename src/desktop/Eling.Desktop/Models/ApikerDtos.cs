@@ -43,6 +43,9 @@ public sealed record ApikerEnvironmentDto
     public string BaseUrl { get; init; } = "";
     public IReadOnlyList<ApikerHeaderDto> Headers { get; init; } = [];
     public bool IsDefault { get; init; }
+
+    /// <summary>When on, only GET, HEAD and OPTIONS requests may use this environment.</summary>
+    public bool BlocksMutations { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; init; }
 }

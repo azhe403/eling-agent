@@ -215,6 +215,17 @@ public class ApikerViewModel : ViewModelBase
 
     public bool HasModule => _module is not null;
 
+    /// <summary>The environment a run would use: the default one, else the first.</summary>
+    public ApikerEnvironmentDraft? ActiveEnvironment =>
+        EnvironmentDrafts.FirstOrDefault(draft => draft.IsDefault) ?? EnvironmentDrafts.FirstOrDefault();
+
+    /// <summary>True while the active environment refuses methods other than GET, HEAD and OPTIONS.</summary>
+    public bool IsMutationGuarded => ActiveEnvironment?.BlocksMutations == true;
+
+    public string MutationGuardNotice => IsMutationGuarded && ActiveEnvironment is { } active
+        ? $"🛡 Mutation guard is on for {active.Name}: only GET, HEAD and OPTIONS requests can be sent."
+        : "";
+
     public string SelectedTitle => SelectedModule?.Label ?? "Select a module";
 
     public string StatusMessage
@@ -376,8 +387,31 @@ public class ApikerViewModel : ViewModelBase
         if (_module is null) return;
         foreach (var environment in _environmentsSource)
         {
-            EnvironmentDrafts.Add(new ApikerEnvironmentDraft(environment, _module.Id));
+            var draft = new ApikerEnvironmentDraft(environment, _module.Id);
+            WatchEnvironmentDraft(draft);
+            EnvironmentDrafts.Add(draft);
         }
+
+        RefreshMutationGuard();
+    }
+
+    /// <summary>The guard indicator follows the checkbox and the default flag as they change.</summary>
+    private void WatchEnvironmentDraft(ApikerEnvironmentDraft draft) =>
+        draft.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(ApikerEnvironmentDraft.IsDefault)
+                or nameof(ApikerEnvironmentDraft.BlocksMutations)
+                or nameof(ApikerEnvironmentDraft.Name))
+            {
+                RefreshMutationGuard();
+            }
+        };
+
+    private void RefreshMutationGuard()
+    {
+        this.RaisePropertyChanged(nameof(ActiveEnvironment));
+        this.RaisePropertyChanged(nameof(IsMutationGuarded));
+        this.RaisePropertyChanged(nameof(MutationGuardNotice));
     }
 
     private void AddHeader() => HeaderDrafts.Add(new ApikerHeaderDraft());
@@ -390,12 +424,17 @@ public class ApikerViewModel : ViewModelBase
     private void AddEnvironment()
     {
         if (_module is null) return;
-        EnvironmentDrafts.Add(new ApikerEnvironmentDraft(null, _module.Id));
+        var draft = new ApikerEnvironmentDraft(null, _module.Id);
+        WatchEnvironmentDraft(draft);
+        EnvironmentDrafts.Add(draft);
+        RefreshMutationGuard();
     }
 
     private void RemoveEnvironment(ApikerEnvironmentDraft? draft)
     {
-        if (draft is not null) EnvironmentDrafts.Remove(draft);
+        if (draft is null) return;
+        EnvironmentDrafts.Remove(draft);
+        RefreshMutationGuard();
     }
 
     private async Task SaveGeneralAsync()

@@ -117,22 +117,38 @@
                                 <StackPanel Spacing="6" IsVisible="{Binding IsEnvironmentsSection}">
                                     <TextBlock Text="Environments - the base URL is put in front of each relative request path."
                                                FontSize="11" Foreground="#9ca3af"/>
+                                    <TextBlock Text="{Binding MutationGuardNotice}" FontSize="11" Foreground="#f59e0b"
+                                               TextWrapping="Wrap" IsVisible="{Binding IsMutationGuarded}"/>
                                     <ItemsControl ItemsSource="{Binding EnvironmentDrafts}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:ApikerEnvironmentDraft">
-                                                <Grid ColumnDefinitions="*,*,Auto,Auto" Margin="0,2">
-                                                    <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Name"
-                                                             FontSize="12" Padding="8,4"/>
-                                                    <TextBox Grid.Column="1" Text="{Binding BaseUrl, Mode=TwoWay}"
-                                                             PlaceholderText="https://api.example.com"
-                                                             FontSize="12" Padding="8,4"/>
-                                                    <CheckBox Grid.Column="2" IsChecked="{Binding IsDefault, Mode=TwoWay}"
-                                                              Content="default" VerticalAlignment="Center" Margin="6,0"/>
-                                                    <Button Grid.Column="3" Content="✕" Padding="8,2"
-                                                            ToolTip.Tip="Remove this environment"
-                                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveEnvironmentCommand}"
-                                                            CommandParameter="{Binding}"/>
-                                                </Grid>
+                                                <Border Background="#1c1c1c" BorderBrush="#2c2c2c" BorderThickness="1"
+                                                        CornerRadius="8" Padding="8" Margin="0,2">
+                                                    <StackPanel Spacing="3">
+                                                        <Grid ColumnDefinitions="*,*,Auto,Auto">
+                                                            <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Name"
+                                                                     FontSize="12" Padding="8,4"/>
+                                                            <TextBox Grid.Column="1" Text="{Binding BaseUrl, Mode=TwoWay}"
+                                                                     PlaceholderText="https://api.example.com"
+                                                                     FontSize="12" Padding="8,4"/>
+                                                            <CheckBox Grid.Column="2" IsChecked="{Binding IsDefault, Mode=TwoWay}"
+                                                                      Content="default" VerticalAlignment="Center" Margin="6,0"/>
+                                                            <Button Grid.Column="3" Content="✕" Padding="8,2"
+                                                                    ToolTip.Tip="Remove this environment"
+                                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveEnvironmentCommand}"
+                                                                    CommandParameter="{Binding}"/>
+                                                        </Grid>
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <CheckBox IsChecked="{Binding BlocksMutations, Mode=TwoWay}" FontSize="11"
+                                                                      Content="Mutation guard - only GET requests can be sent"/>
+                                                            <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
+                                                                    VerticalAlignment="Center"
+                                                                    IsVisible="{Binding BlocksMutations}">
+                                                                <TextBlock Text="🛡 only GET" FontSize="9" Foreground="#f59e0b"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
