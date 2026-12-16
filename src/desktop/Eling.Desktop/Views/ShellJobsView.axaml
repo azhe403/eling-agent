@@ -40,7 +40,8 @@
                         </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="models:ShellJobRow">
-                                <StackPanel Spacing="2" Margin="6,3">
+                                <Grid ColumnDefinitions="*,Auto" Margin="6,3">
+                                    <StackPanel Grid.Column="0" Spacing="2">
                                     <!-- Three lines: command, workspace+tag, facts. -->
                                     <TextBlock Text="{Binding Command}" FontSize="11"
                                                FontFamily="Cascadia Code,Consolas,Menlo"
@@ -81,7 +82,23 @@
                                         <TextBlock Text="{Binding StartedText}" FontSize="9"
                                                    Foreground="#6b7280" ToolTip.Tip="{Binding StartedTooltip}"/>
                                     </StackPanel>
-                                </StackPanel>
+                                    </StackPanel>
+                                    <!-- Row actions: act on this row, never select it. -->
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2"
+                                                VerticalAlignment="Center" Margin="6,0,0,0">
+                                        <Button Content="■" Click="OnRowStop"
+                                                IsVisible="{Binding IsRunning}"
+                                                FontSize="9" Padding="5,2" ToolTip.Tip="Stop"/>
+                                        <Button Content="▶" Click="OnRowStart"
+                                                IsVisible="{Binding !IsRunning}"
+                                                FontSize="9" Padding="5,2" ToolTip.Tip="Start"/>
+                                        <Button Content="↻" Click="OnRowRestart"
+                                                FontSize="9" Padding="5,2" ToolTip.Tip="Restart"/>
+                                        <Button Content="✕" Click="OnRowForget"
+                                                IsVisible="{Binding !IsRunning}"
+                                                FontSize="9" Padding="5,2" ToolTip.Tip="Forget"/>
+                                    </StackPanel>
+                                </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>

@@ -438,9 +438,16 @@ public class ShellJobsViewModel : ViewModelBase
         }
     }
 
-    private async Task StopAsync()
+    private Task StopAsync() => SelectedJob is { } job ? StopRowAsync(job) : Task.CompletedTask;
+
+    private Task RestartAsync() => SelectedJob is { } job ? RestartRowAsync(job) : Task.CompletedTask;
+
+    private Task ForgetAsync() => SelectedJob is { } job ? ForgetRowAsync(job) : Task.CompletedTask;
+
+    /// <summary>Row actions: the same routes as the toolbar, for the row that was clicked.</summary>
+    public async Task StopRowAsync(ShellJobRow job)
     {
-        if (SelectedJob is not { } job || !job.IsRunning) return;
+        if (!job.IsRunning || Busy) return;
         Busy = true;
         try
         {
@@ -462,9 +469,9 @@ public class ShellJobsViewModel : ViewModelBase
         await LoadAsync();
     }
 
-    private async Task RestartAsync()
+    public async Task RestartRowAsync(ShellJobRow job)
     {
-        if (SelectedJob is not { } job) return;
+        if (Busy) return;
         Busy = true;
         try
         {
@@ -487,9 +494,9 @@ public class ShellJobsViewModel : ViewModelBase
         await LoadAsync();
     }
 
-    private async Task ForgetAsync()
+    public async Task ForgetRowAsync(ShellJobRow job)
     {
-        if (SelectedJob is not { } job) return;
+        if (job.IsRunning || Busy) return;
         Busy = true;
         try
         {
@@ -499,7 +506,11 @@ public class ShellJobsViewModel : ViewModelBase
                 return;
             }
 
-            SelectedJob = null;
+            if (ReferenceEquals(SelectedJob, job))
+            {
+                SelectedJob = null;
+            }
+
             SetStatus($"{job.Id} forgotten.", false);
         }
         finally

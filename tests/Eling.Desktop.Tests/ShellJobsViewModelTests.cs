@@ -276,13 +276,13 @@ public class ShellJobsViewModelTests
     {
         var (vm, handler) = Create();
         await vm.LoadAsync();
-        vm.SelectedJob = vm.Jobs[0];
+        vm.SelectedJob = vm.Jobs[1];
 
         await vm.ForgetCommand.Execute().FirstAsync().ToTask();
 
-        Assert.Contains("DELETE /api/shell/jobs/j1", handler.Requests);
+        Assert.Contains("DELETE /api/shell/jobs/j2", handler.Requests);
         Assert.Null(vm.SelectedJob);
-        Assert.DoesNotContain(vm.Jobs, job => job.Id == "j1");
+        Assert.DoesNotContain(vm.Jobs, job => job.Id == "j2");
     }
 
     [Fact]
@@ -314,5 +314,38 @@ public class ShellJobsViewModelTests
         Assert.False(vm.HasStatus);
         Assert.Equal(TimeSpan.FromSeconds(2), vm.RefreshInterval);
         Assert.NotEmpty(vm.Jobs);
+    }
+
+    [Fact]
+    public async Task RowActions_WorkOnTheirRow_WithoutSelectingIt()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+        var running = vm.Jobs[0];
+
+        await vm.StopRowAsync(running);
+
+        Assert.Contains("POST /api/shell/jobs/j1/stop", handler.Requests);
+        // The action did not open the job in the detail panel.
+        Assert.Null(vm.SelectedJob);
+    }
+
+    [Fact]
+    public async Task RowRestartAndForget_UseTheRowRoutes_AndForgetSkipsARunningJob()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+
+        // Forgetting a running job is refused before any request.
+        var running = vm.Jobs.First(job => job.Id == "j1");
+        await vm.ForgetRowAsync(running);
+        Assert.DoesNotContain("DELETE /api/shell/jobs/j1", handler.Requests);
+
+        await vm.RestartRowAsync(running);
+        Assert.Contains("POST /api/shell/jobs/j1/restart", handler.Requests);
+
+        var finished = vm.Jobs.First(job => job.Id == "j2");
+        await vm.ForgetRowAsync(finished);
+        Assert.Contains("DELETE /api/shell/jobs/j2", handler.Requests);
     }
 }
