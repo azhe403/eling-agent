@@ -16,6 +16,13 @@ import { apiFetch } from "@/lib/api"
 import { NotificationToasts } from "./notification-toasts"
 import { emptySnapshot, notificationReducer } from "./notification-reducer"
 import type { ElingNotification, NotificationSnapshot } from "./notification-types"
+import {
+  PUSH_ENABLED_KEY,
+  hasPushSubscription,
+  sendTestPush as sendTestPushRequest,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from "./web-push"
 
 /** Per-browser opt-in: the feed is always recorded, its toasts are not. */
 export const DISPLAY_ENABLED_KEY = "eling.notifications.enabled"
@@ -32,6 +39,11 @@ interface NotificationContextValue {
   clear: () => void
   toasts: ElingNotification[]
   dismissToast: (id: string) => void
+  pushEnabled: boolean
+  pushBusy: boolean
+  pushStatus: string | null
+  setPushEnabled: (enabled: boolean) => void
+  sendTestPush: () => void
 }
 
 const NotificationContext = createContext<NotificationContextValue | null>(null)
@@ -53,6 +65,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     displayEnabled: false,
   })
   const [toasts, setToasts] = useState<ElingNotification[]>([])
+  // Browser push is a second, opt-in channel: the flag is per browser, the
+  // subscription lives in the backend, and this state is only the UI mirror.
+  const [push, setPush] = useState<{ enabled: boolean; busy: boolean; status: string | null }>({
+    enabled: false,
+    busy: false,
+    status: null,
+  })
   // Refs keep the long-lived EventSource handler from re-subscribing on render.
   const enabledRef = useRef(false)
   const seenRef = useRef<Set<string>>(new Set())
@@ -73,6 +92,21 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         dispatch({ type: "snapshot", snapshot })
       })
       .catch((error) => console.warn("[notifications] history load failed", error))
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // A stored opt-in only counts while the browser still holds the
+  // subscription; a cleared browser profile must not show "on".
+  useEffect(() => {
+    if (window.localStorage.getItem(PUSH_ENABLED_KEY) !== "true") return
+    let cancelled = false
+    void hasPushSubscription().then((subscribed) => {
+      if (cancelled) return
+      if (!subscribed) window.localStorage.removeItem(PUSH_ENABLED_KEY)
+      setPush((current) => ({ ...current, enabled: subscribed }))
+    })
     return () => {
       cancelled = true
     }
@@ -140,6 +174,57 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     )
   }, [])
 
+  const setPushEnabled = useCallback((enabled: boolean) => {
+    setPush((current) => ({ ...current, busy: true, status: null }))
+    void (async () => {
+      if (enabled) {
+        const result = await subscribeToPush()
+        if (result.ok) {
+          window.localStorage.setItem(PUSH_ENABLED_KEY, "true")
+          setPush({ enabled: true, busy: false, status: "Browser push is on for this device." })
+          return
+        }
+
+        setPush({
+          enabled: false,
+          busy: false,
+          status:
+            result.reason === "denied"
+              ? "Notification permission was denied - allow it in the browser settings first."
+              : (result.message ?? "Browser push could not be enabled."),
+        })
+        return
+      }
+
+      const cleared = await unsubscribeFromPush()
+      if (cleared) window.localStorage.removeItem(PUSH_ENABLED_KEY)
+      setPush({
+        enabled: !cleared,
+        busy: false,
+        status: cleared ? "Browser push is off." : "Browser push could not be turned off.",
+      })
+    })()
+  }, [])
+
+  const sendTestPush = useCallback(() => {
+    setPush((current) => ({ ...current, busy: true, status: null }))
+    void sendTestPushRequest()
+      .then((counts) =>
+        setPush((current) => ({
+          ...current,
+          busy: false,
+          status:
+            `Test push sent to ${counts.sent} device(s)` +
+            (counts.failed > 0 ? `, ${counts.failed} failed` : "") +
+            ".",
+        }))
+      )
+      .catch((error) => {
+        console.warn("[push] test send failed", error)
+        setPush((current) => ({ ...current, busy: false, status: "The test push could not be sent." }))
+      })
+  }, [])
+
   const value = useMemo<NotificationContextValue>(
     () => ({
       notifications: state.snapshot.notifications,
@@ -151,8 +236,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       clear,
       toasts,
       dismissToast,
+      pushEnabled: push.enabled,
+      pushBusy: push.busy,
+      pushStatus: push.status,
+      setPushEnabled,
+      sendTestPush,
     }),
-    [state.snapshot, state.displayEnabled, setDisplayEnabled, markRead, markAllRead, clear, toasts, dismissToast]
+    [
+      state.snapshot,
+      state.displayEnabled,
+      setDisplayEnabled,
+      markRead,
+      markAllRead,
+      clear,
+      toasts,
+      dismissToast,
+      push,
+      setPushEnabled,
+      sendTestPush,
+    ]
   )
 
   return (

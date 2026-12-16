@@ -20,10 +20,22 @@ const LEVEL_DOT: Record<NotificationLevel, string> = {
 
 type Filter = "all" | "attention"
 
-/** The feed list with its filters, read controls and the display opt-in. */
+/** The feed list with its filters, read controls and the per-channel opt-ins. */
 export function NotificationPanel() {
-  const { notifications, unread, displayEnabled, setDisplayEnabled, markRead, markAllRead, clear } =
-    useNotifications()
+  const {
+    notifications,
+    unread,
+    displayEnabled,
+    setDisplayEnabled,
+    markRead,
+    markAllRead,
+    clear,
+    pushEnabled,
+    pushBusy,
+    pushStatus,
+    setPushEnabled,
+    sendTestPush,
+  } = useNotifications()
   const [filter, setFilter] = useState<Filter>("all")
   const router = useRouter()
 
@@ -124,6 +136,28 @@ export function NotificationPanel() {
           />
           Enable notifications
         </label>
+      </div>
+
+      <div className="border-t px-3 py-2">
+        <label htmlFor="browser-push-enabled" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch
+            id="browser-push-enabled"
+            checked={pushEnabled}
+            disabled={pushBusy}
+            onCheckedChange={(checked) => setPushEnabled(Boolean(checked))}
+          />
+          Browser push (works while the dashboard is closed)
+        </label>
+        {pushStatus ? <p className="mt-1 text-[10px] text-muted-foreground">{pushStatus}</p> : null}
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2 h-7 text-[11px]"
+          disabled={pushBusy || !pushEnabled}
+          onClick={sendTestPush}
+        >
+          Send test push
+        </Button>
       </div>
     </div>
   )
