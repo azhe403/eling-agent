@@ -499,6 +499,32 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task SpecSourceName_OverridesAndClears()
+    {
+        var module = await CreateModule("NameEdit", null);
+        await ImportPingFromFile(module.Id);
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var specId = detail.GetProperty("specSources")[0].GetProperty("id").GetString()!;
+
+        var set = await _client.PutAsJsonAsync($"/api/apiker/spec-sources/{specId}/name",
+            new ApikerSourceNameRequest("  Ping API  "), WebJson);
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var updated = await set.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson);
+        Assert.Equal("Ping API", updated!.NameOverride);
+
+        // A blank name clears the override, so the generated name applies again.
+        var cleared = await _client.PutAsJsonAsync($"/api/apiker/spec-sources/{specId}/name",
+            new ApikerSourceNameRequest("  "), WebJson);
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        var back = await cleared.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson);
+        Assert.Null(back!.NameOverride);
+
+        var missing = await _client.PutAsJsonAsync("/api/apiker/spec-sources/nope/name",
+            new ApikerSourceNameRequest("x"), WebJson);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task ModuleHeaders_ReportsAppliedAndSkippedForTheEnvironment()
     {
         var module = await CreateModule("HeaderCond", null);

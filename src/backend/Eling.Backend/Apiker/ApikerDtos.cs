@@ -20,6 +20,10 @@ public sealed record ApikerScheduleRequest(
     bool Enabled,
     int? IntervalMinutes = null);
 
+/// <summary>Body for naming a spec source; a null or blank name clears the override.</summary>
+public sealed record ApikerSourceNameRequest(
+    string? Name);
+
 /// <summary>The one reimport schedule of a module's URL sources.</summary>
 public sealed record ApikerScheduleState(
     bool Enabled,

@@ -87,4 +87,6 @@ public sealed record ApikerSpecSource(
     /// <summary>Failed refreshes in a row; drives the scheduler's backoff.</summary>
     int ConsecutiveFailures = 0,
     /// <summary>Priority in the module's source chain: lower is tried first.</summary>
-    int SortOrder = 0);
+    int SortOrder = 0,
+    /// <summary>A user-chosen name that replaces the generated one; null keeps it.</summary>
+    string? NameOverride = null);

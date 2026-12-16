@@ -329,6 +329,19 @@ public static class ApikerEndpoints
                 ? Results.Ok(new { deleted = id })
                 : Results.NotFound("spec source not found"));
 
+        // A custom name for a source; a null or blank name clears it again.
+        group.MapPut("/spec-sources/{id}/name", (string id, ApikerSourceNameRequest req, JsonApikerStore store) =>
+        {
+            var source = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            if (source is null) return Results.NotFound("spec source not found");
+            var name = string.IsNullOrWhiteSpace(req.Name) ? null : req.Name.Trim();
+            var updated = source with { NameOverride = name, UpdatedAt = DateTimeOffset.UtcNow };
+            store.Update(current => current with
+            {
+                SpecSources = current.SpecSources.Select(s => s.Id == id ? updated : s).ToList(),
+            });
+            return Results.Ok(updated);
+        });
         // Resolves the chain: the first source that fetches and parses wins,
         // the rest are skipped. Statuses are recorded on each source.
         group.MapPost("/modules/{id}/spec-sources/resolve", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
