@@ -46,4 +46,6 @@ public sealed record ApikerModuleNode(
     string Id,
     string Name,
     string? ParentId,
-    IReadOnlyList<ApikerModuleNode> Children);
+    IReadOnlyList<ApikerModuleNode> Children,
+    /// <summary>The module's own description, shown beside its name; null when none.</summary>
+    string? Description = null);

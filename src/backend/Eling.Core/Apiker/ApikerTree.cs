@@ -100,7 +100,8 @@ public static class ApikerTree
                 module.Id,
                 module.Name,
                 module.ParentId,
-                BuildLevel(children, module.Id, visited, sortKey, descending)));
+                BuildLevel(children, module.Id, visited, sortKey, descending),
+                module.Description));
         }
         return nodes;
     }

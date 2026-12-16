@@ -7,8 +7,8 @@ public class ApikerTreeTests
 {
     private static readonly DateTimeOffset Stamp = DateTimeOffset.Parse("2026-11-30T00:00:00Z");
 
-    private static ApikerModule Module(string id, string? parentId) =>
-        new(id, id, parentId, null, 0, Stamp, Stamp);
+    private static ApikerModule Module(string id, string? parentId, string? description = null) =>
+        new(id, id, parentId, description, 0, Stamp, Stamp);
 
     private static ApikerSnapshot Snapshot(params ApikerModule[] modules) =>
         new(modules, [], [], [], []);
@@ -29,6 +29,19 @@ public class ApikerTreeTests
         var child = Assert.Single(root.Children, n => n.Id == "child");
         Assert.Equal("grand", Assert.Single(child.Children).Id);
         Assert.Empty(Assert.Single(nodes, n => n.Id == "other").Children);
+    }
+
+    [Fact]
+    public void Build_CarriesTheDescription_AndLeavesItNullWhenAbsent()
+    {
+        var snapshot = Snapshot(
+            Module("described", null, "Iron Bird Logistics"),
+            Module("plain", null));
+
+        var nodes = ApikerTree.Build(snapshot);
+
+        Assert.Equal("Iron Bird Logistics", Assert.Single(nodes, n => n.Id == "described").Description);
+        Assert.Null(Assert.Single(nodes, n => n.Id == "plain").Description);
     }
 
     [Fact]
