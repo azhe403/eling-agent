@@ -63,7 +63,9 @@ public sealed record ApikerEnvironment(
     IReadOnlyList<ApikerHeader> Headers,
     bool IsDefault,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    /// <summary>When on, only GET, HEAD and OPTIONS requests may use this environment.</summary>
+    bool BlocksMutations = false);
 
 /// <summary>An imported spec and its schedule state.</summary>
 public sealed record ApikerSpecSource(
