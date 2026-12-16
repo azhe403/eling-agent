@@ -347,4 +347,64 @@ public class ApikerResolverTests
         Assert.Equal(ApikerBodyType.UrlEncoded, result.BodyType);
         Assert.Equal([new ApikerFormField("a", "1")], result.FormFields);
     }
+
+    [Fact]
+    public void Resolve_FormFields_DropAContradictingContentTypeHeader()
+    {
+        // A Keycloak-style import keeps Content-Type: application/json on the
+        // step; once the body is form fields, that header would make the server
+        // read the form pairs as JSON and report every parameter as missing.
+        var snapshot = Snapshot([Module("m1")], []);
+        var request = new ApikerRequest("r1", "m1", "token",
+            [new ApikerHttpStep("http", "POST", "https://auth.example.com/token",
+                [new ApikerHeader("Content-Type", "application/json"), new ApikerHeader("Accept", "application/json")],
+                null, ApikerBodyType.UrlEncoded,
+                [new ApikerFormField("grant_type", "password"), new ApikerFormField("client_id", "app")])],
+            "manual", null, null, Stamp, Stamp);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null, null, null, null);
+
+        Assert.DoesNotContain(result.Headers,
+            h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Headers, h => h.Name == "Accept");
+        Assert.Equal(ApikerBodyType.UrlEncoded, result.BodyType);
+        Assert.Equal(2, result.FormFields!.Count);
+    }
+
+    [Fact]
+    public void Resolve_MultipartFields_DropTheContentTypeHeaderToo()
+    {
+        // The multipart boundary is generated at send time, so even a stored
+        // multipart/form-data header without it would break the request.
+        var snapshot = Snapshot([Module("m1")], []);
+        var request = new ApikerRequest("r1", "m1", "upload",
+            [new ApikerHttpStep("http", "POST", "https://api.example.com/x",
+                [new ApikerHeader("Content-Type", "multipart/form-data")],
+                null, ApikerBodyType.Multipart,
+                [new ApikerFormField("title", "hello")])],
+            "manual", null, null, Stamp, Stamp);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null, null, null, null);
+
+        Assert.DoesNotContain(result.Headers,
+            h => string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Resolve_WithoutSendableFields_KeepsTheContentTypeHeader()
+    {
+        // Raw urlencoded text (or every row disabled) is not a form built from
+        // fields, so the stored header keeps its old override behavior.
+        var snapshot = Snapshot([Module("m1")], []);
+        var request = new ApikerRequest("r1", "m1", "item",
+            [new ApikerHttpStep("http", "POST", "https://api.example.com/x",
+                [new ApikerHeader("Content-Type", "application/json")],
+                "raw", ApikerBodyType.UrlEncoded,
+                [new ApikerFormField("off", "x", Enabled: false)])],
+            "manual", null, null, Stamp, Stamp);
+
+        var result = ApikerRequestResolver.Resolve(snapshot, request, null, null, null, null);
+
+        Assert.Contains(result.Headers, h => h.Name == "Content-Type");
+    }
 }

@@ -105,6 +105,18 @@ public static partial class ApikerRequestResolver
                 .ToList();
         }
 
+        // A form body built from fields owns its Content-Type: the urlencoded pairs
+        // and the multipart boundary are generated when it is sent, so a stored
+        // header (an import often keeps application/json) can only contradict it.
+        // The same sendable-field filter the executor applies decides this.
+        if (effectiveBodyType is ApikerBodyType.UrlEncoded or ApikerBodyType.Multipart
+            && effectiveFields?.Any(f => f.Enabled && !string.IsNullOrWhiteSpace(f.Name)) == true)
+        {
+            headers = headers
+                .Where(h => !string.Equals(h.Name, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
         return new ApikerResolvedRequest(DropUnfilledQuery(url), step.Method, headers, effectiveBody,
             effectiveBodyType, effectiveFields);
     }

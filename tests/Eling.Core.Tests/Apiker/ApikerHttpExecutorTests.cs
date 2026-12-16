@@ -219,6 +219,34 @@ public class ApikerHttpExecutorTests
     }
 
     [Fact]
+    public async Task Send_ResolvedFormRequest_SendsTheUrlEncodedBodyWithItsOwnContentType()
+    {
+        // The stored step says application/json; the resolved request must still
+        // go out as a form, or the server reads no parameters from it.
+        string? mediaType = null;
+        string? sentBody = null;
+        var handler = new FakeHandler((request, _) =>
+        {
+            mediaType = request.Content?.Headers.ContentType?.MediaType;
+            sentBody = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            return Response(HttpStatusCode.OK);
+        });
+        var stored = new ApikerRequest("r1", "m1", "token",
+            [new ApikerHttpStep("http", "POST", "https://auth.example.com/token",
+                [new ApikerHeader("Content-Type", "application/json")],
+                null, ApikerBodyType.UrlEncoded,
+                [new ApikerFormField("grant_type", "password"), new ApikerFormField("client_id", "app")])],
+            "manual", null, null, Stamp, Stamp);
+        var resolved = ApikerRequestResolver.Resolve(
+            new ApikerSnapshot([], [], [], [], []), stored, null, null, null, null);
+
+        await new ApikerHttpExecutor(handler).SendAsync(resolved, Config(), null, null, null);
+
+        Assert.Equal("application/x-www-form-urlencoded", mediaType);
+        Assert.Equal("grant_type=password&client_id=app", sentBody);
+    }
+
+    [Fact]
     public async Task Send_MultipartFields_SendTextAndFileParts()
     {
         var file = Path.GetTempFileName();
