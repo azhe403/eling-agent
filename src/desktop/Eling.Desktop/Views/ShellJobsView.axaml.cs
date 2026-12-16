@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Eling.Desktop.Models;
 using Eling.Desktop.ViewModels;
@@ -37,4 +39,8 @@ public partial class ShellJobsView : UserControl
             _ = action(vm, row);
         }
     }
+
+    /// <summary>Double-click on the splitter returns the list to its default width.</summary>
+    private void OnSplitterDoubleTapped(object? sender, TappedEventArgs e) =>
+        JobsSplitGrid.ColumnDefinitions[0].Width = new GridLength(420);
 }

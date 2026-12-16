@@ -20,7 +20,12 @@
                     IsEnabled="{Binding !Loading}" Padding="10,5" VerticalAlignment="Top"/>
         </Grid>
 
-        <Grid Grid.Row="1" ColumnDefinitions="420,*">
+        <Grid Grid.Row="1" x:Name="JobsSplitGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="420" MinWidth="280" MaxWidth="900"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
             <!-- Registry: every detached job, the same rows the dashboard card lists. -->
             <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Margin="0,0,8,0">
@@ -105,8 +110,13 @@
                 </Grid>
             </Border>
 
+            <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          Background="#2a2a2a" BorderBrush="#2a2a2a" BorderThickness="1,0"
+                          Cursor="SizeWestEast" DoubleTapped="OnSplitterDoubleTapped"
+                          ToolTip.Tip="Drag to resize; double-click to reset"/>
+
             <!-- Selected job: policy control, actions, and the log tail. -->
-            <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
+            <Border Grid.Column="2" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10">
                 <Grid RowDefinitions="Auto,*">
                     <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
