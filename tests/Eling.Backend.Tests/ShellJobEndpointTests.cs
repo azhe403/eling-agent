@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using CliWrap;
 using Eling.Backend.Bootstrap;
@@ -494,6 +495,74 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
         var body = Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("invalid_argument", body.GetProperty("code").GetString());
         Assert.Single(_store!.List());
+    }
+
+    [Fact]
+    public async Task Policy_SetThenGetItBack()
+    {
+        using var child = new LongChild();
+        Seed("policy", ShellJobStatus.Running, child.Pid);
+
+        var response = await _client!.PutAsync(
+            "/api/shell/jobs/policy/policy",
+            new StringContent("{\"policy\":\"Always\"}", Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Always", body.GetProperty("restartPolicy").GetString());
+        Assert.Equal("Running", body.GetProperty("status").GetString());
+
+        // Reading stays on the existing record route; the policy rides it.
+        var read = await _client.GetAsync("/api/shell/jobs/policy");
+        read.EnsureSuccessStatusCode();
+        Assert.Equal("Always", Parse(await read.Content.ReadAsStringAsync()).GetProperty("restartPolicy").GetString());
+    }
+
+    [Fact]
+    public async Task Policy_CanBeChangedOnAStoppedJob()
+    {
+        // Exit code 0 keeps the supervisor from acting on OnFailure during the test.
+        var record = Seed("stopped-policy", ShellJobStatus.Exited);
+        _store!.Update(record.Id, current => current with { ExitCode = 0 });
+
+        var onFailure = await _client!.PutAsync(
+            "/api/shell/jobs/stopped-policy/policy",
+            new StringContent("{\"policy\":\"onfailure\"}", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, onFailure.StatusCode);
+
+        var off = await _client.PutAsync(
+            "/api/shell/jobs/stopped-policy/policy",
+            new StringContent("{\"policy\":\"Off\"}", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.Equal("Off", Parse(await off.Content.ReadAsStringAsync()).GetProperty("restartPolicy").GetString());
+    }
+
+    [Fact]
+    public async Task Policy_UnknownId_Is404()
+    {
+        var response = await _client!.PutAsync(
+            "/api/shell/jobs/does-not-exist/policy",
+            new StringContent("{\"policy\":\"Always\"}", Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Policy_InvalidValue_Is400()
+    {
+        var record = Seed("bad-policy", ShellJobStatus.Stopped);
+
+        // Names only: numerics and combined names would slip through Enum.TryParse.
+        foreach (var bad in new[] { "Sometimes", "1", "Off,Always", "" })
+        {
+            var response = await _client!.PutAsync(
+                "/api/shell/jobs/bad-policy/policy",
+                new StringContent($"{{\"policy\":\"{bad}\"}}", Encoding.UTF8, "application/json"));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        Assert.Equal(ShellJobRestartPolicy.Off, _store!.Get(record.Id)!.RestartPolicy);
     }
 
     public async Task DisposeAsync()
