@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { AlertCircle, ArrowDown, ArrowUp, Loader2, Play, RotateCw, Square, Tag, Trash2 } from "lucide-react"
 
 import {
@@ -69,6 +69,11 @@ const POLICY_LABELS: Record<ShellJobRestartPolicy, string> = {
   OnFailure: "On failure",
 }
 const POLICIES = Object.keys(POLICY_LABELS) as ShellJobRestartPolicy[]
+
+/** Split between the job list and the log: the default, the floor, and a cap for when the container width is unknown. */
+const DEFAULT_LIST_WIDTH = 420
+const MIN_LIST_WIDTH = 280
+const FALLBACK_MAX_LIST_WIDTH = 960
 
 /** A small row action: it never selects the job around it, only does its one thing. */
 function RowAction({
@@ -168,6 +173,17 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // Scrolling up turns this off and reaching the bottom turns it back on, so
   // reading older lines is not undone by the next poll.
   const [autoScroll, setAutoScroll] = useState(true)
+
+  // Width of the job list; the log takes the rest. The separator writes it.
+  const [listWidth, setListWidth] = useState(DEFAULT_LIST_WIDTH)
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+
+  const clampListWidth = useCallback((width: number) => {
+    const available = splitContainerRef.current?.clientWidth ?? 0
+    const max = available > 0 ? Math.round(available * 0.6) : FALLBACK_MAX_LIST_WIDTH
+    return Math.min(Math.max(width, MIN_LIST_WIDTH), Math.max(MIN_LIST_WIDTH, max))
+  }, [])
 
   // Returns whether the list was read. The poll uses that to back off while
   // the backend is unreachable instead of hammering it every two seconds.
@@ -356,7 +372,10 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
           </p>
         ) : null}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <div
+          ref={splitContainerRef}
+          style={{ "--job-list-width": `${listWidth}px` } as CSSProperties}
+          className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] gap-4 lg:grid-cols-[var(--job-list-width,420px)_6px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-2">
           <div className="flex min-h-0 flex-col rounded-lg border">
             <div className="border-b bg-muted/40 p-1.5">
               <Input
@@ -493,6 +512,45 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
               ) : null}
             </div>
           </div>
+
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize job list"
+            aria-valuenow={listWidth}
+            aria-valuemin={MIN_LIST_WIDTH}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: listWidth }
+              event.currentTarget.setPointerCapture?.(event.pointerId)
+              event.preventDefault()
+            }}
+            onPointerMove={(event) => {
+              const drag = dragRef.current
+              if (!drag || drag.pointerId !== event.pointerId) return
+              setListWidth(clampListWidth(drag.startWidth + event.clientX - drag.startX))
+            }}
+            onPointerUp={() => {
+              dragRef.current = null
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null
+            }}
+            onDoubleClick={() => setListWidth(DEFAULT_LIST_WIDTH)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft") {
+                event.preventDefault()
+                setListWidth((width) => clampListWidth(width - 16))
+              } else if (event.key === "ArrowRight") {
+                event.preventDefault()
+                setListWidth((width) => clampListWidth(width + 16))
+              } else if (event.key === "Home") {
+                event.preventDefault()
+                setListWidth(DEFAULT_LIST_WIDTH)
+              }
+            }}
+            className="hidden cursor-col-resize touch-none rounded bg-border hover:bg-foreground/30 focus-visible:bg-foreground/40 focus-visible:outline-none lg:block"
+          />
 
           <div className="flex min-h-0 min-w-0 flex-col rounded-lg border">
             <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5">

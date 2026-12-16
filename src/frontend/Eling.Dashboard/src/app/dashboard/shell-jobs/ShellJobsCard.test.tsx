@@ -870,6 +870,24 @@ describe("ShellJobsCard", () => {
     expect(screen.getByRole("alert").textContent).toContain("Stop failed.")
   })
 
+  it("resizes the job list from the separator, with keyboard and a reset", async () => {
+    render(<ShellJobsCard />)
+    await flush()
+    const handle = screen.getByRole("separator", { name: "Resize job list" })
+    expect(handle.getAttribute("aria-orientation")).toBe("vertical")
+    expect(handle.getAttribute("tabindex")).toBe("0")
+    expect(handle.getAttribute("aria-valuenow")).toBe("420")
+
+    fireEvent.keyDown(handle, { key: "ArrowRight" })
+    expect(handle.getAttribute("aria-valuenow")).toBe("436")
+    fireEvent.keyDown(handle, { key: "ArrowLeft" })
+    fireEvent.keyDown(handle, { key: "ArrowLeft" })
+    expect(handle.getAttribute("aria-valuenow")).toBe("404")
+
+    fireEvent.doubleClick(handle)
+    expect(handle.getAttribute("aria-valuenow")).toBe("420")
+  })
+
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
     const bbone = "C:\\work\\bbone-rbac-mgmt-go"
