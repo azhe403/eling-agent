@@ -65,3 +65,11 @@ then `pnpm --filter eling-dashboard exec tsc --noEmit`.
 
 `pwsh scripts/clean-bin.ps1` and the final report (layer, hash, tests, what is
 left).
+
+## Result (2026-12-16)
+
+Every layer landed: `454c056` (Core model + preset inputs), `6d3b7e0` (executor, resolver,
+curl), `91abfd2` (run API + MCP), `60129fd` (dashboard editor). Core Apiker tests 125/125 and
+dashboard Apiker tests 104/104 pass on the final tree. The backend Apiker suite passed 132/132
+when it last ran; a later run was blocked by another session's unregistered web push service in
+the test host, not by this work.

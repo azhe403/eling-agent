@@ -141,3 +141,24 @@ The request panel shows a body-type select beside the Body label:
 - Backend: the run tool accepts bodyType/formFields and a preset restores them.
 - Dashboard: `request-inputs` round-trips the new keys, drops malformed ones,
   and `buildRun` passes them.
+
+## Implementation (2026-12-16)
+
+Shipped on main:
+
+- `e48deca` docs(apiker): form request bodies spec and plan
+- `454c056` feat(apiker): form body model and preset inputs
+- `6d3b7e0` feat(apiker): send and render form bodies
+- `91abfd2` feat(apiker): form body inputs for the run tool and presets
+- `60129fd` feat(apiker): edit form bodies in the dashboard
+- `1f9d784` feat(apiker): show spec source URLs inline at full panel width (the small
+  OpenAPI source request that came in alongside)
+
+One deviation from the file list above: the code-organization convention forbids several
+top-level types in one file, so `ApikerBody.cs` holds only the enum and `ApikerFormField`;
+`ApikerBodyTypes.cs` holds the wire names and `ApikerBodyTypeJsonConverter.cs` the converter.
+
+Verification: Core Apiker tests 125/125 pass and dashboard Apiker tests 104/104 pass on the
+final tree. The full backend Apiker suite could not run at the end because another session's
+in-flight web push change leaves `IWebPushSubscriptionStore` unregistered in the test host
+(not this work); it passed 132/132 before that change landed.
