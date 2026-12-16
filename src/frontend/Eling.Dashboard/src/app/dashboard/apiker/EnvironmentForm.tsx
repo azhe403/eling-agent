@@ -66,6 +66,13 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
   // The server keeps one default per module, so it is moved, not cleared.
   const defaultLocked = isFirst || environment?.isDefault === true
 
+  // Discards local edits and returns the fields to the stored values.
+  const cancel = () => {
+    setValues(initial)
+    setInvalid(null)
+    onDirtyChange(false)
+  }
+
   return (
     <form className="flex min-w-0 flex-1 flex-col gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
@@ -109,9 +116,20 @@ export function EnvironmentForm({ idPrefix, environment, isFirst, busy, failure,
             Delete
           </Button>
         ) : <span />}
-        <Button type="submit" className="cursor-pointer" disabled={busy || (environment !== null && !dirty)}>
-          {busy ? "Saving" : "Save"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="cursor-pointer"
+            disabled={busy || !dirty}
+            onClick={cancel}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" className="cursor-pointer" disabled={busy || (environment !== null && !dirty)}>
+            {busy ? "Saving" : "Save"}
+          </Button>
+        </div>
       </div>
     </form>
   )

@@ -74,6 +74,14 @@ export function ModuleGeneral({ module, tree, childCount, endpointCount, onChang
 
   const id = `apiker-module-${module.id}`
 
+  // Discards local edits and returns the fields to the stored module.
+  const cancel = () => {
+    setName(module.name)
+    setParentId(module.parentId)
+    setDescription(module.description ?? "")
+    setFailure(null)
+  }
+
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); save() }}>
@@ -94,9 +102,20 @@ export function ModuleGeneral({ module, tree, childCount, endpointCount, onChang
           Description (optional)
         </Label>
         <Input id={`${id}-description`} value={description} onChange={(e) => setDescription(e.target.value)} />
-        <Button type="submit" className="mt-1 cursor-pointer justify-self-end" disabled={saving || !dirty}>
-          {saving ? "Saving" : "Save"}
-        </Button>
+        <div className="mt-1 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="cursor-pointer"
+            disabled={saving || !dirty}
+            onClick={cancel}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" className="cursor-pointer" disabled={saving || !dirty}>
+            {saving ? "Saving" : "Save"}
+          </Button>
+        </div>
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">

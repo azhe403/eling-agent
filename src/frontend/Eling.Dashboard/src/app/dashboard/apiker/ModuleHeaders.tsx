@@ -122,6 +122,12 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
     }
   }
 
+  // Discards local edits and returns the rows to the stored headers.
+  const cancel = () => {
+    setRows(headersToDraft(module.headers).map((header, index) => ({ ...header, key: `header-${index}` })))
+    setFailure(null)
+  }
+
   return (
     <div className="flex max-w-2xl flex-col gap-5">
       <p className="text-sm text-muted-foreground">
@@ -267,9 +273,20 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
         <p className="text-xs text-muted-foreground">
           Values are stored as plain text, so keep long-lived secrets out of them.
         </p>
-        <Button type="submit" className="mt-1 cursor-pointer justify-self-end" disabled={saving || !dirty}>
-          {saving ? "Saving" : "Save"}
-        </Button>
+        <div className="mt-1 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="cursor-pointer"
+            disabled={saving || !dirty}
+            onClick={cancel}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" className="cursor-pointer" disabled={saving || !dirty}>
+            {saving ? "Saving" : "Save"}
+          </Button>
+        </div>
       </form>
 
       {edit !== null && (
