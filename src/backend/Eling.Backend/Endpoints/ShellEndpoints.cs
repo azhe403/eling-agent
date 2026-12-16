@@ -183,7 +183,8 @@ public static class ShellEndpoints
                     current.Command,
                     validation.Directory ?? current.WorkingDirectory,
                     store.ReadEnvironment(id),
-                    current.Tag);
+                    current.Tag,
+                    restartPolicy: current.RestartPolicy);
                 if (launched.Status == ShellJobStatus.Lost)
                 {
                     context.Items[ApiEnvelopeMiddleware.ErrorCodeItem] = "internal_error";

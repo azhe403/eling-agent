@@ -470,6 +470,32 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Restart_InheritsPolicyTagEnvironmentAndWorkingDirectory()
+    {
+        EnableShell();
+        var root = WorkspaceRoot();
+        Seed("inherit", ShellJobStatus.Exited, workingDirectory: root, tag: "carried");
+        // A manual stop keeps the test app's supervisor from restarting it
+        // while the request runs; the policy value is what this test reads.
+        _store!.Update("inherit", record => record with
+        {
+            RestartPolicy = ShellJobRestartPolicy.UnlessStopped,
+            StopReason = "stopped-by-user"
+        });
+        _store.SaveEnvironment("inherit", new Dictionary<string, string> { ["ELING_INHERIT"] = "yes" });
+
+        var response = await _client!.PostAsync("/api/shell/jobs/inherit/restart", content: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("UnlessStopped", created.GetProperty("restartPolicy").GetString());
+        Assert.Equal("carried", created.GetProperty("tag").GetString());
+        Assert.Equal(root, created.GetProperty("workingDirectory").GetString());
+        var newId = created.GetProperty("id").GetString()!;
+        Assert.Equal("yes", _store.ReadEnvironment(newId)["ELING_INHERIT"]);
+    }
+
+    [Fact]
     public async Task Forget_RemovesTheStoredEnvironmentFile()
     {
         Seed("env-gone", ShellJobStatus.Stopped);

@@ -37,7 +37,8 @@ public sealed class ShellJobLauncher
         IReadOnlyDictionary<string, string>? environment = null,
         string? tag = null,
         string? restartOf = null,
-        bool appendLog = false)
+        bool appendLog = false,
+        ShellJobRestartPolicy restartPolicy = ShellJobRestartPolicy.Off)
     {
         var variables = environment ?? new Dictionary<string, string>();
         var id = restartOf ?? Guid.NewGuid().ToString("N");
@@ -51,7 +52,8 @@ public sealed class ShellJobLauncher
                 StartedAt = DateTimeOffset.UtcNow,
                 LogPath = Path.Combine(_shellStore.JobDirectory, $"{id}.log"),
                 ExitCodePath = Path.Combine(_shellStore.JobDirectory, $"{id}.exit"),
-                Tag = tag
+                Tag = tag,
+                RestartPolicy = restartPolicy
             }
             : _shellStore.Get(restartOf) ?? throw new KeyNotFoundException($"Unknown job {restartOf}.");
 
