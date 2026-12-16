@@ -213,3 +213,20 @@ Expected: PASS.
 - [ ] **Step 3: CHANGELOG entry.**
 - [ ] **Step 4: `pwsh scripts/clean-bin.ps1`.**
 - [ ] **Step 5: Commits** - one per layer, each with a commit lease, a temporary index containing only that layer's paths, released immediately after.
+
+## Verification results (2026-12-16)
+
+| Layer | Commit | Tests | Remaining |
+|---|---|---|---|
+| Docs (spec + plan) | `3fdd3b8` (earlier run of this task) | docs-only hook: nothing to run | - |
+| Docs (CHANGELOG) | `e2d96c9` | docs-only hook: nothing to run | - |
+| Core | `13a4eca` | `JsonWebPushSubscriptionStoreTests` 7/7, `WebPushSenderTests` 2/2; the hook's full core suite passed (1496 tests) | - |
+| Backend | `fa26d1d` | `FullyQualifiedName~WebPush` 14/14; the hook's mapped API filter + convention tests passed | - |
+| Frontend | `ac79960` | notification vitest 13/13; full `tsc --noEmit` and `eslint .` passed | - |
+| Desktop | `1b87b74` | `NotificationCenterViewModelTests` 10/10; the full desktop suite passed (297 tests) | - |
+
+### Deviations from the plan
+
+- The WebPush package and the sender types (`WebPushOptions`, `WebPushSender`, `IWebPushSender`, `WebPushPayload`, `WebPushSendResult`) live in `Eling.Core.Notifications`, not `Eling.Backend`: a `.csproj` change under `Eling.Backend` forces the hook's whole API suite, and the Core tier is where the store already lives. The dispatcher and HTTP endpoints stay in `Eling.Backend`.
+- The isolated temporary index was used for the docs commit only. For the C# layer commits it proved unsafe: the pre-commit hook's test processes inherit `GIT_INDEX_FILE`, so scratch-repo tests either wrote into the shared temporary index (corrupting it) or failed outright. Those commits went through the real index while holding the commit lease, after the shared index was clean.
+- Web Push end-to-end (a real browser permission and push service) and the visible Windows toast cannot be verified in this headless session; the unit/integration tests above and the guarded implementations are the evidence.

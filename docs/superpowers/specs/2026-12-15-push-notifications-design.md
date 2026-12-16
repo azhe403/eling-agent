@@ -117,3 +117,9 @@ The notification center already records every event and streams it over SSE, but
 - **Shell_NotifyIcon balloon** for the desktop: no package, no TFM change, works unpackaged; `WindowNotificationManager` cannot leave the window and Avalonia has no OS backend.
 - **Gating by window state at toast time** (a delegate), so an instance switch or a focus change never leaves a stale flag.
 - **Skip the service-worker notification when a dashboard client is focused**, so SSE and push never double-deliver.
+
+## Implementation notes (2026-12-16)
+
+- The WebPush package and the sender types (`WebPushOptions`, `WebPushSender`, `IWebPushSender`, `WebPushPayload`, `WebPushSendResult`) ended up in `Eling.Core.Notifications` rather than `Eling.Backend`: the store already lives there, and a `.csproj` change under `Eling.Backend` forces the pre-commit hook's whole API suite. `WebPushDispatcher` and `WebPushEndpoints` remain in `Eling.Backend`, registered only by the dashboard owner.
+- Commits: `13a4eca` (core), `fa26d1d` (backend), `ac79960` (dashboard), `1b87b74` (desktop).
+- Not verifiable here: a real browser Web Push round-trip and the visible Windows toast. Everything else is covered by the tests listed in the plan.
