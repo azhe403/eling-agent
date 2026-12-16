@@ -83,6 +83,11 @@ public sealed class ApikerRunTool
 
         var resolved = ApikerRequestResolver.Resolve(snapshot, request, env, query, body, variables,
             ApikerBodyTypes.Parse(bodyType), formFields?.Select(f => f.ToField()).ToList());
+        var blocked = ApikerMutationGuard.BlockedReason(
+            ApikerRequestResolver.EffectiveEnvironment(snapshot, request.ModuleId, env), resolved.Method);
+        if (blocked is not null)
+            return new ApikerRunResult(false, 0, "", new Dictionary<string, string>(), null, false, false,
+                0, false, blocked, "mutation_blocked");
         if (ApikerApprovalGate.NeedsApproval(resolved.Method))
         {
             var outcome = await _apikerGate.RequestAsync(request.ModuleId, resolved.Method, resolved.Url, resolved.Body, request.Name, reason, ct);
