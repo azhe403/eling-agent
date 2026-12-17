@@ -589,15 +589,23 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
           />
 
           <div className="flex min-h-0 min-w-0 flex-col rounded-lg border">
-            <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                {selected ? selected.command : "Select a job to see its log"}
-              </span>
-              {logNeedle && tail ? (
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {visibleLines.length} of {logLines.length} lines
+            <div className="border-b bg-muted/40">
+              {/* The command gets its own line: sharing one with every control
+                  squeezed it down to a few characters. */}
+              <div className="flex min-w-0 items-center gap-2 px-3 pt-1.5">
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+                  title={selected?.command}
+                >
+                  {selected ? selected.command : "Select a job to see its log"}
                 </span>
-              ) : null}
+                {logNeedle && tail ? (
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {visibleLines.length} of {logLines.length} lines
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 px-3 pb-1.5 pt-1">
               <Input
                 type="search"
                 value={logQuery}
@@ -605,7 +613,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 placeholder="Search log"
                 aria-label="Search log"
                 disabled={!selected}
-                className="h-7 w-56 text-xs md:text-xs"
+                className="h-7 w-56 min-w-0 text-xs md:text-xs"
               />
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 Wrap
@@ -623,22 +631,27 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 Pause
                 <Switch checked={paused} onCheckedChange={setPaused} aria-label="Pause" />
               </label>
-              <Select
-                value={selected?.restartPolicy ?? "Off"}
-                onValueChange={(value) => void changePolicy(value as ShellJobRestartPolicy)}
-                disabled={!selected || busy}
-              >
-                <SelectTrigger className="h-7 w-36 cursor-pointer text-xs" aria-label="Restart policy">
-                  <SelectValue>{() => (selected ? POLICY_LABELS[selected.restartPolicy] : "Restart policy")}</SelectValue>
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {POLICIES.map((policy) => (
-                    <SelectItem key={policy} value={policy} className="cursor-pointer">
-                      {POLICY_LABELS[policy]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <span className="flex items-center gap-1.5">
+                <label htmlFor="job-restart-policy" className="text-[10px] text-muted-foreground">
+                  Restart policy
+                </label>
+                <Select
+                  value={selected?.restartPolicy ?? "Off"}
+                  onValueChange={(value) => void changePolicy(value as ShellJobRestartPolicy)}
+                  disabled={!selected || busy}
+                >
+                  <SelectTrigger id="job-restart-policy" className="h-7 w-36 cursor-pointer text-xs" aria-label="Restart policy">
+                    <SelectValue>{() => (selected ? POLICY_LABELS[selected.restartPolicy] : "Restart policy")}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    {POLICIES.map((policy) => (
+                      <SelectItem key={policy} value={policy} className="cursor-pointer">
+                        {POLICY_LABELS[policy]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </span>
               {/* The way back from "Don't ask again": one click re-enables the dialog. */}
               <Button
                 variant="outline"
@@ -668,6 +681,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                   Forget
                 </Button>
               </ButtonGroup>
+              </div>
             </div>
             <div className="min-h-0 min-w-0 flex-1">
               <LogEditor lines={visibleRawLines} onScroll={setAutoScroll} autoScroll={autoScroll} wordWrap={wordWrap} />

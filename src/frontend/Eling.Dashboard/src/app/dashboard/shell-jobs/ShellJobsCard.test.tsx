@@ -968,6 +968,24 @@ describe("ShellJobsCard", () => {
     expect(policy.textContent).toContain("Always")
   })
 
+  it("gives the selected command its own line above the control row", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    const search = screen.getByRole("searchbox", { name: "Search log" })
+    const controls = search.parentElement!
+    const commandLine = controls.previousElementSibling as HTMLElement
+
+    expect(commandLine.textContent).toContain("npm run dev")
+    const command = commandLine.querySelector(".font-mono.truncate")!
+    expect(command.getAttribute("title")).toBe("npm run dev")
+
+    // The search keeps working and no longer shares the command's line.
+    expect(commandLine.contains(search)).toBe(false)
+    fireEvent.change(search, { target: { value: "line 2" } })
+    expect(screen.getByText("1 of 2 lines")).toBeDefined()
+  })
+
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
     const bbone = "C:\\work\\bbone-rbac-mgmt-go"
@@ -1060,6 +1078,8 @@ describe("ShellJobsCard", () => {
 
     expect(screen.getByTitle("Auto start: Unless stopped")).toBeDefined()
     expect(screen.getByTitle("Auto start: Unless stopped").textContent).toContain("Unless stopped")
+    // The dropdown has a visible caption, not only its aria-label.
+    expect(screen.getByText("Restart policy")).toBeDefined()
     const trigger = screen.getByRole("combobox", { name: "Restart policy" })
     expect(trigger).toHaveProperty("disabled", false)
 
