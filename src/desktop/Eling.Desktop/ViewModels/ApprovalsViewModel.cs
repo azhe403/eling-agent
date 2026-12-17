@@ -21,8 +21,9 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
 {
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<ApprovalsViewModel> _logger;
+    private readonly object _streamGate = new();
 
-    private DispatcherTimer? _pollTimer;
+    private SseStream? _stream;
     private string _errorMessage = "";
     private string _actionError = "";
     private bool _isLoading;
@@ -217,19 +218,37 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
         await LoadConnectionsAsync();
     }
 
-    /// <summary>Starts the 2 s queue poll; the page calls this only while it is visible.</summary>
-    public void StartPolling()
+    /// <summary>
+    /// Follows the approval stream while the page is visible: every frame is a
+    /// signal to reload the queue from REST. The stream reconnects with the
+    /// shared backoff, so there is no poll timer to keep.
+    /// </summary>
+    public void StartLive()
     {
-        if (_pollTimer == null)
+        lock (_streamGate)
         {
-            _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _pollTimer.Tick += (_, _) => _ = LoadQueueAsync();
+            if (_stream is not null) return;
+            var stream = new SseStream(
+                _apiClient.BaseUrl,
+                "api/db-approvals/stream",
+                _logger,
+                httpClientFactory: _apiClient.HttpClientFactory);
+            stream.DataReceived += payload =>
+                Dispatcher.UIThread.Post(() => { _ = LoadQueueAsync(); });
+            stream.Start();
+            _stream = stream;
         }
-
-        _pollTimer.Start();
     }
 
-    public void StopPolling() => _pollTimer?.Stop();
+    public void StopLive()
+    {
+        lock (_streamGate)
+        {
+            _stream?.Stop();
+            _stream?.Dispose();
+            _stream = null;
+        }
+    }
 
     private async Task LoadQueueAsync()
     {
@@ -394,7 +413,6 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        _pollTimer?.Stop();
-        _pollTimer = null;
+        StopLive();
     }
 }

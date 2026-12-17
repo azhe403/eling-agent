@@ -81,7 +81,7 @@ public partial class MainWindow : Window
         // instance that is no longer active; the incoming page restarts its own.
         if (this.FindControl<Control>("ApprovalsPanel")?.DataContext is ApprovalsViewModel previousApprovals)
         {
-            previousApprovals.StopPolling();
+            previousApprovals.StopLive();
         }
 
         if (this.FindControl<Control>("WorkspacesPanel")?.DataContext is FoldersViewModel previousFolders)
@@ -173,11 +173,11 @@ public partial class MainWindow : Window
             if (ReferenceEquals(panel, this.FindControl<Control>("ApprovalsPanel")))
             {
                 _ = context.Approvals.LoadAsync();
-                context.Approvals.StartPolling();
+                context.Approvals.StartLive();
             }
             else
             {
-                context.Approvals.StopPolling();
+                context.Approvals.StopLive();
             }
 
             if (ReferenceEquals(panel, this.FindControl<Control>("WorkspacesPanel")))
