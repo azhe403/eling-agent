@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 
+using Eling.Core.Notifications;
 using Eling.Core.Serialization;
 
 namespace Eling.Core.CommitLease;
@@ -14,7 +15,10 @@ namespace Eling.Core.CommitLease;
 /// The file holds two collections: active leases and a recently-released
 /// history capped at 50 entries per checkout. A lease is live while
 /// <c>now - LastHeartbeat &lt; TtlSeconds</c>; at the TTL boundary it is
-/// stale. Reads and mutations sweep stale leases into the recently-released
+/// stale. A lease whose recorded <see cref="CommitLeaseRecord.ProcessId"/>
+/// no longer names a running process is stale as well - its holder died
+/// without releasing, and waiting out the TTL would block the slot for
+/// nothing. Reads and mutations sweep stale leases into the recently-released
 /// list with reason <c>stale</c>; there is no background sweeper.
 /// </summary>
 public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
@@ -24,6 +28,11 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
 
     /// <summary>Recently-released history is kept per checkout.</summary>
     private const int RecentlyReleasedCapPerCheckout = 50;
+
+    /// <summary>Feed kinds for the lifecycle entries: one per lease transition, never per heartbeat.</summary>
+    private const string NotificationEventAcquired = "acquired";
+    private const string NotificationEventReleased = "released";
+    private const string NotificationEventExpired = "expired";
 
     private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(5);
 
@@ -40,18 +49,21 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     private readonly ICommitLeaseChangeNotifier? _notifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<JsonCommitLeaseStore>? _logger;
+    private readonly INotificationPublisher? _notifications;
 
     public JsonCommitLeaseStore(
         string filePath,
         ICommitLeaseChangeNotifier? notifier = null,
         TimeProvider? timeProvider = null,
-        ILogger<JsonCommitLeaseStore>? logger = null)
+        ILogger<JsonCommitLeaseStore>? logger = null,
+        INotificationPublisher? notifications = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = Path.GetFullPath(filePath);
         _notifier = notifier;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
+        _notifications = notifications;
     }
 
     public async Task<IReadOnlyList<CommitLeaseRecord>> ListActiveAsync(string checkout, string? branch, CancellationToken ct = default)
@@ -104,6 +116,10 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     public async Task<CommitLeaseRecord?> TryLeaseAsync(CommitLeaseRecord candidate, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
+        // Stamp the holder's process once, at claim time, so the sweep can tell
+        // a dead holder from a slow one. An explicit id wins: tests and
+        // cross-process writers set their own.
+        candidate = candidate with { ProcessId = candidate.ProcessId ?? Environment.ProcessId };
         CommitLeaseRecord? conflict = null;
         var changed = false;
         WithGate(() =>
@@ -122,6 +138,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
             data.Active.Add(candidate);
             SaveCore(data);
             changed = true;
+            PublishLeaseEvent(candidate, NotificationEventAcquired, now, TimeSpan.Zero);
         });
 
         if (changed) await NotifyChangedAsync(ct);
@@ -156,6 +173,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
                 {
                     data.RecentlyReleased.Add(lease with { ReleasedAt = now, ReleaseReason = "explicit" });
                     data.Active.Remove(lease);
+                    PublishLeaseEvent(lease, NotificationEventReleased, now, now - lease.Since);
                 }
 
                 TrimRecentlyReleasedLocked(data);
@@ -183,11 +201,13 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
             var idx = data.Active.FindIndex(l => string.Equals(l.LeaseId, leaseId, StringComparison.Ordinal));
             if (idx >= 0)
             {
-                data.RecentlyReleased.Add(data.Active[idx] with { ReleasedAt = now, ReleaseReason = "forced" });
+                var forced = data.Active[idx];
+                data.RecentlyReleased.Add(forced with { ReleasedAt = now, ReleaseReason = "forced" });
                 data.Active.RemoveAt(idx);
                 TrimRecentlyReleasedLocked(data);
                 changed = true;
                 releasedTarget = true;
+                PublishLeaseEvent(forced, NotificationEventReleased, now, now - forced.Since, "forced from the dashboard");
             }
 
             if (changed) SaveCore(data);
@@ -301,6 +321,81 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
         {
             _logger?.LogWarning(ex, "Lease change notifier failed; continuing.");
         }
+    }
+
+    /// <summary>
+    /// Records one lease lifecycle event in the shared feed. Low priority by
+    /// construction - born read and Info - so it never raises the attention
+    /// badge and never reaches web push; the dedupe key is per lease and event,
+    /// so a repeated sweep can never multiply entries, and heartbeats publish
+    /// nothing at all. Best-effort and off the store gate: a broken feed never
+    /// fails the lease mutation.
+    /// </summary>
+    private void PublishLeaseEvent(
+        CommitLeaseRecord lease,
+        string eventName,
+        DateTimeOffset now,
+        TimeSpan held,
+        string? detail = null)
+    {
+        if (_notifications is null) return;
+        _ = PublishLeaseEventAsync(lease, eventName, now, held, detail);
+    }
+
+    private async Task PublishLeaseEventAsync(
+        CommitLeaseRecord lease,
+        string eventName,
+        DateTimeOffset now,
+        TimeSpan held,
+        string? detail)
+    {
+        try
+        {
+            var intent = string.IsNullOrWhiteSpace(lease.Intent) ? "no intent" : lease.Intent.Trim();
+            var message = eventName == NotificationEventAcquired
+                ? $"{lease.CallerId} - {intent}"
+                : $"{lease.CallerId} - held {FormatHeld(held)} - {intent}" + (detail is null ? "" : $" - {detail}");
+
+            await _notifications!.PublishAsync(new NotificationDraft(
+                "commit_lease_" + eventName,
+                NotificationLevel.Info,
+                TitleForLeaseEvent(eventName),
+                message,
+                "commit-lease",
+                Link: "/dashboard/commit-lease",
+                TargetId: lease.LeaseId,
+                DedupeKey: $"commit_lease:{lease.LeaseId}:{eventName}",
+                CreatedAt: now,
+                ReadAt: now), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Could not record the commit-lease {Event} notification for {LeaseId}.", eventName, lease.LeaseId);
+        }
+    }
+
+    private static string TitleForLeaseEvent(string eventName) => eventName switch
+    {
+        NotificationEventAcquired => "Commit lease acquired",
+        NotificationEventReleased => "Commit lease released",
+        NotificationEventExpired => "Commit lease expired",
+        _ => "Commit lease changed",
+    };
+
+    /// <summary>Compact held duration: seconds, then minutes, then hours and minutes.</summary>
+    private static string FormatHeld(TimeSpan held)
+    {
+        var seconds = Math.Max(0, (long)held.TotalSeconds);
+        if (seconds < 60) return $"{seconds}s";
+        var minutes = seconds / 60;
+        return minutes < 60 ? $"{minutes}m" : $"{minutes / 60}h{minutes % 60:00}m";
+    }
+
+    /// <summary>How long an expired lease actually stayed live: from its claim to its last heartbeat plus TTL.</summary>
+    private static TimeSpan ExpiredHeldFor(CommitLeaseRecord lease)
+    {
+        var held = lease.LastHeartbeat + TimeSpan.FromSeconds(lease.TtlSeconds) - lease.Since;
+        return held > TimeSpan.Zero ? held : TimeSpan.Zero;
     }
 
     private void WithGate(Action action)
@@ -418,7 +513,8 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
 
     /// <summary>
     /// Moves stale leases from the active collection into recently-released
-    /// with reason <c>stale</c>. Returns true when anything moved.
+    /// with reason <c>stale</c>. A lease is stale when its TTL elapsed OR the
+    /// process that claimed it is gone. Returns true when anything moved.
     /// </summary>
     private bool SweepStaleLocked(LeaseStoreData data, DateTimeOffset now)
     {
@@ -427,11 +523,42 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
         foreach (var lease in stale)
         {
             data.RecentlyReleased.Add(lease with { ReleasedAt = now, ReleaseReason = "stale" });
+            PublishLeaseEvent(lease, NotificationEventExpired, now, ExpiredHeldFor(lease));
         }
 
-        data.Active.RemoveAll(l => !IsLive(l, now));
+        data.Active.RemoveAll(l => stale.Contains(l));
         TrimRecentlyReleasedLocked(data);
         return true;
+    }
+
+    /// <summary>
+    /// True only when the lease recorded a process id and no process has it.
+    /// A missing id (legacy record) or an id that still exists - even a reused
+    /// one - keeps the lease; an uncertain answer always keeps it, so the TTL
+    /// remains the fail-safe expiry.
+    /// </summary>
+    private static bool IsHolderGone(CommitLeaseRecord lease)
+    {
+        if (lease.ProcessId is not { } processId || processId <= 0) return false;
+        try
+        {
+            using var holder = System.Diagnostics.Process.GetProcessById(processId);
+            return false;
+        }
+        catch (ArgumentException)
+        {
+            // No process with that id: the holder died without releasing.
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+        catch (Exception)
+        {
+            // Cannot tell (permissions, platform quirks): keep the lease.
+            return false;
+        }
     }
 
     private static void TrimRecentlyReleasedLocked(LeaseStoreData data)
