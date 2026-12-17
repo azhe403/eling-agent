@@ -22,6 +22,14 @@ public class ApikerViewModelTests
         string Value,
         bool Enabled);
 
+    private sealed record RequestState(
+        string Id,
+        string Name,
+        string Source,
+        string Method,
+        string PathOrUrl,
+        string? Folder);
+
     private sealed record EnvState(
         string Id,
         string Name,
@@ -65,6 +73,12 @@ public class ApikerViewModelTests
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
 
+        public List<RequestState> StoredRequests { get; } =
+        [
+            new("r1", "list orders", "openapi", "GET", "/orders", null),
+            new("r2", "hand written", "manual", "POST", "/manual", "a/b")
+        ];
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -95,6 +109,25 @@ public class ApikerViewModelTests
             if (request.Method == HttpMethod.Post && path.EndsWith("/spec-sources/resolve", StringComparison.Ordinal))
             {
                 return Json(Envelope("{}"));
+            }
+
+            if (request.Method == HttpMethod.Post && path.EndsWith("/requests", StringComparison.Ordinal))
+            {
+                using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                var created = new RequestState(
+                    "req-new",
+                    root.GetProperty("name").ValueKind == JsonValueKind.String
+                        ? root.GetProperty("name").GetString()!
+                        : "new",
+                    "manual",
+                    root.GetProperty("method").GetString()!,
+                    root.GetProperty("pathOrUrl").GetString()!,
+                    root.GetProperty("folder").ValueKind == JsonValueKind.String
+                        ? root.GetProperty("folder").GetString()
+                        : null);
+                StoredRequests.Add(created);
+                return Json(Envelope(JsonSerializer.Serialize(RequestJson(created))));
             }
 
             if (request.Method == HttpMethod.Put && path.EndsWith("/file", StringComparison.Ordinal))
@@ -205,6 +238,26 @@ public class ApikerViewModelTests
             updatedAt = "2026-12-16T05:00:00Z"
         };
 
+        private static object RequestJson(RequestState request) => new
+        {
+            id = request.Id,
+            moduleId = "m1",
+            name = request.Name,
+            source = request.Source,
+            folder = request.Folder,
+            steps = new[]
+            {
+                new
+                {
+                    kind = "http",
+                    method = request.Method,
+                    pathOrUrl = request.PathOrUrl,
+                    headers = Array.Empty<object>(),
+                    body = (string?)null
+                }
+            }
+        };
+
         private static object SourceJson(SourceState source) => new
         {
             id = source.Id,
@@ -244,7 +297,7 @@ public class ApikerViewModelTests
         private string DetailJson() => JsonSerializer.Serialize(new
         {
             module = ModuleJson(),
-            requests = Array.Empty<object>(),
+            requests = StoredRequests.Select(RequestJson),
             environments = Environments.Select(EnvJson),
             specSources = Sources.Select(SourceJson)
         });
@@ -607,5 +660,51 @@ public class ApikerViewModelTests
         var row = vm.SourceRows.Single(source => source.Id == "s3");
         Assert.True(row.NeedsFile);
         Assert.False(row.CanReimportFile);
+    }
+
+    [Fact]
+    public async Task CreateEndpoint_SendsTheMethodPathNameAndFolder()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        await vm.OpenNewEndpointCommand.Execute().FirstAsync().ToTask();
+        Assert.True(vm.IsNewEndpointOpen);
+        vm.NewEndpointMethod = "POST";
+        vm.NewEndpointPath = " /v1/orders ";
+        vm.NewEndpointName = "create order";
+        vm.NewEndpointFolder = "a/b";
+
+        await vm.CreateEndpointCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body => body.Contains("\"pathOrUrl\":\"/v1/orders\"", StringComparison.Ordinal));
+        Assert.Contains(handler.Bodies, body => body.Contains("\"folder\":\"a/b\"", StringComparison.Ordinal));
+        Assert.Contains(vm.RequestRows, row => row.Id == "req-new");
+        Assert.False(vm.IsNewEndpointOpen);
+    }
+
+    [Fact]
+    public async Task CreateEndpoint_RefusesABadPath_WithoutARequest()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        await vm.OpenNewEndpointCommand.Execute().FirstAsync().ToTask();
+        vm.NewEndpointPath = "v1/orders";
+        var before = handler.Requests.Count;
+
+        await vm.CreateEndpointCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Equal(before, handler.Requests.Count);
+        Assert.True(vm.StatusIsError);
+        Assert.True(vm.IsNewEndpointOpen);
+    }
+
+    [Fact]
+    public async Task TheOutOfSyncMarkerFollowsTheUrlSource()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+
+        // The stub module has URL sources, so only the manual request is marked.
+        Assert.True(vm.HasUrlSources);
+        Assert.True(vm.RequestRows.Single(row => row.Id == "r2").ShowsOutOfSync);
+        Assert.False(vm.RequestRows.Single(row => row.Id == "r1").ShowsOutOfSync);
+        Assert.Contains("OpenAPI URL source", vm.NewEndpointWarning);
     }
 }

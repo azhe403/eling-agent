@@ -77,6 +77,7 @@ public sealed record ApikerModuleDetailDto
     public ApikerModuleDto Module { get; init; } = new();
     public IReadOnlyList<ApikerEnvironmentDto> Environments { get; init; } = [];
     public IReadOnlyList<ApikerSpecSourceDto> SpecSources { get; init; } = [];
+    public IReadOnlyList<ApikerRequestDto> Requests { get; init; } = [];
 }
 
 /// <summary>The one reimport schedule a module's URL sources share.</summary>

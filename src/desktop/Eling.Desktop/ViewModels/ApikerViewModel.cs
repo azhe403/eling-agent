@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Eling.Core.Apiker;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging;
@@ -32,6 +33,11 @@ public class ApikerViewModel : ViewModelBase
     private bool _busy;
     private string _statusMessage = "";
     private bool _statusIsError;
+    private bool _isNewEndpointOpen;
+    private string _newEndpointMethod = "GET";
+    private string _newEndpointPath = "";
+    private string _newEndpointName = "";
+    private string _newEndpointFolder = "";
     private bool _scheduleEnabled;
     private string _scheduleInterval = "60";
     private bool _savedScheduleEnabled;
@@ -64,6 +70,9 @@ public class ApikerViewModel : ViewModelBase
         SaveSourceNameCommand = ReactiveCommand.CreateFromTask<ApikerSourceRow>(SaveSourceNameAsync);
         ResolveSourcesCommand = ReactiveCommand.CreateFromTask(ResolveSourcesAsync);
         SaveScheduleCommand = ReactiveCommand.CreateFromTask(SaveScheduleAsync);
+        OpenNewEndpointCommand = ReactiveCommand.Create(OpenNewEndpoint);
+        CreateEndpointCommand = ReactiveCommand.CreateFromTask(CreateEndpointAsync);
+        CancelNewEndpointCommand = ReactiveCommand.Create(CancelNewEndpoint);
     }
 
     public ObservableCollection<ApikerTreeRow> ModuleRows { get; } = [];
@@ -77,6 +86,9 @@ public class ApikerViewModel : ViewModelBase
 
     /// <summary>The OpenAPI source chain, highest priority first, with inline edit state.</summary>
     public ObservableCollection<ApikerSourceRow> SourceRows { get; } = [];
+
+    /// <summary>The selected module's stored requests, spec-generated and manual.</summary>
+    public ObservableCollection<ApikerRequestRow> RequestRows { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetSectionCommand { get; }
@@ -98,6 +110,9 @@ public class ApikerViewModel : ViewModelBase
     public ReactiveCommand<ApikerSourceRow, System.Reactive.Unit> SaveSourceNameCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ResolveSourcesCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveScheduleCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> OpenNewEndpointCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CreateEndpointCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelNewEndpointCommand { get; }
 
     /// <summary>The module detail read in flight, so callers can await it.</summary>
     public Task? PendingDetailLoad { get; private set; }
@@ -181,6 +196,50 @@ public class ApikerViewModel : ViewModelBase
     public bool HasUrlSources => SourceRows.Any(row => row.IsUrlSource);
 
     public bool HasSources => SourceRows.Count > 0;
+
+    /// <summary>The methods a manual endpoint may choose.</summary>
+    public IReadOnlyList<string> Methods => ApikerManualRequestRules.SupportedMethods;
+
+    public bool IsNewEndpointOpen
+    {
+        get => _isNewEndpointOpen;
+        private set => this.RaiseAndSetIfChanged(ref _isNewEndpointOpen, value);
+    }
+
+    public string NewEndpointMethod
+    {
+        get => _newEndpointMethod;
+        set => this.RaiseAndSetIfChanged(ref _newEndpointMethod, value);
+    }
+
+    public string NewEndpointPath
+    {
+        get => _newEndpointPath;
+        set => this.RaiseAndSetIfChanged(ref _newEndpointPath, value);
+    }
+
+    public string NewEndpointName
+    {
+        get => _newEndpointName;
+        set => this.RaiseAndSetIfChanged(ref _newEndpointName, value);
+    }
+
+    /// <summary>Optional folder path; a new endpoint can sit in a folder that has no requests yet.</summary>
+    public string NewEndpointFolder
+    {
+        get => _newEndpointFolder;
+        set => this.RaiseAndSetIfChanged(ref _newEndpointFolder, value);
+    }
+
+    /// <summary>
+    /// The warning the dashboard shows: a manual endpoint under a URL OpenAPI
+    /// source can go out of sync when the spec is reimported. Never blocks.
+    /// </summary>
+    public string NewEndpointWarning => HasUrlSources
+        ? "This module is linked to an OpenAPI URL source. A manual endpoint is not part of that document, so a reimport can leave it out of sync or remove it."
+        : "";
+
+    public bool HasNewEndpointWarning => NewEndpointWarning.Length > 0;
 
     /// <summary>True while the draft differs from the schedule the server last returned.</summary>
     public bool ScheduleDirty =>
@@ -323,6 +382,7 @@ public class ApikerViewModel : ViewModelBase
             ResetHeaders();
             ResetEnvironments();
             ApplySources(detail.SpecSources);
+            RebuildRequestRows(detail.Requests);
         }
         catch (Exception ex)
         {
@@ -605,6 +665,69 @@ public class ApikerViewModel : ViewModelBase
         StatusMessage = message;
     }
 
+    private void RebuildRequestRows(IReadOnlyList<ApikerRequestDto> requests)
+    {
+        RequestRows.Clear();
+        var hasUrlSource = HasUrlSources;
+        foreach (var request in requests)
+        {
+            RequestRows.Add(new ApikerRequestRow(request, hasUrlSource));
+        }
+    }
+
+    private void OpenNewEndpoint()
+    {
+        NewEndpointMethod = "GET";
+        NewEndpointPath = "";
+        NewEndpointName = "";
+        NewEndpointFolder = "";
+        IsNewEndpointOpen = true;
+    }
+
+    private void CancelNewEndpoint() => IsNewEndpointOpen = false;
+
+    private async Task CreateEndpointAsync()
+    {
+        if (_module is not { } module) return;
+        if (!ApikerManualRequestRules.IsSupportedMethod(NewEndpointMethod))
+        {
+            SetStatus("Choose a supported method.", true);
+            return;
+        }
+
+        var pathError = ApikerManualRequestRules.ValidatePath(NewEndpointPath);
+        if (pathError is not null)
+        {
+            SetStatus(pathError, true);
+            return;
+        }
+
+        Busy = true;
+        try
+        {
+            var created = await _apiClient.CreateApikerManualRequestAsync(
+                module.Id,
+                NewEndpointMethod,
+                NewEndpointPath.Trim(),
+                string.IsNullOrWhiteSpace(NewEndpointName) ? null : NewEndpointName.Trim(),
+                string.IsNullOrWhiteSpace(NewEndpointFolder) ? null : NewEndpointFolder.Trim());
+            if (created is null)
+            {
+                SetStatus("Failed to create the endpoint.", true);
+                return;
+            }
+
+            SetStatus($"Created {created.Name}.", false);
+            IsNewEndpointOpen = false;
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        await LoadDetailAsync(module.Id);
+    }
+
     /// <summary>
     /// Rebuilds the source rows and the one shared schedule draft. Old data may
     /// carry a different schedule per source; this reads the one it means: on
@@ -634,6 +757,8 @@ public class ApikerViewModel : ViewModelBase
         this.RaisePropertyChanged(nameof(ScheduleDirty));
         this.RaisePropertyChanged(nameof(HasUrlSources));
         this.RaisePropertyChanged(nameof(HasSources));
+        this.RaisePropertyChanged(nameof(NewEndpointWarning));
+        this.RaisePropertyChanged(nameof(HasNewEndpointWarning));
     }
 
     private void EditSourceUrl(ApikerSourceRow? row)

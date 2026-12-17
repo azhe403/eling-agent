@@ -2390,8 +2390,7 @@ public sealed class ElingApiClient
     }
 
     /// <summary>Removes one source (and its payload file) from its module's chain.</summary>
-    public async Task<bool> DeleteApikerSourceAsync(string id, CancellationToken cancellationToken = default)
-    {
+    public async Task<bool> DeleteApikerSourceAsync(string id, CancellationToken cancellationToken = default)    {
         var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}";
         try
         {
@@ -2410,5 +2409,37 @@ public sealed class ElingApiClient
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Adds a hand-written request to a module or one of its folders. It is a
+    /// manual request, never part of a spec, so a reimport does not own it.
+    /// </summary>
+    public async Task<ApikerRequestDto?> CreateApikerManualRequestAsync(
+        string moduleId,
+        string method,
+        string pathOrUrl,
+        string? name,
+        string? folder,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/modules/{Uri.EscapeDataString(moduleId)}/requests";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsJsonAsync(path, new { method, pathOrUrl, name, folder }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerRequestDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("CreateApikerManualRequest", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error creating a manual endpoint in Apiker module {Module}", moduleId);
+        }
+
+        return null;
     }
 }

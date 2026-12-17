@@ -42,7 +42,7 @@
             <!-- Module settings: every section stays mounted so switching tabs keeps unsaved edits. -->
             <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Padding="16">
-                <Grid RowDefinitions="Auto,*">
+                <Grid RowDefinitions="Auto,Auto,*">
                     <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,8">
                         <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
                                    TextWrapping="Wrap"/>
@@ -50,7 +50,63 @@
                                    FontSize="11" Foreground="#6b7280" IsVisible="{Binding !HasSelection}"/>
                     </StackPanel>
 
-                    <Grid Grid.Row="1" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
+                    <!-- Manual endpoints: method + path (+ optional name/folder), with the out-of-sync warning -->
+                    <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasModule}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Requests" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="+ New endpoint" FontSize="11" Padding="8,2"
+                                    IsVisible="{Binding !IsNewEndpointOpen}"
+                                    Command="{Binding OpenNewEndpointCommand}"/>
+                        </Grid>
+                        <Border IsVisible="{Binding IsNewEndpointOpen}" Background="#1c1c1c"
+                                BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="8" Padding="8">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding NewEndpointWarning}"
+                                           IsVisible="{Binding HasNewEndpointWarning}"
+                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
+                                <Grid ColumnDefinitions="96,*,*,Auto,Auto">
+                                    <ComboBox ItemsSource="{Binding Methods}"
+                                              SelectedItem="{Binding NewEndpointMethod, Mode=TwoWay}"
+                                              FontSize="11" HorizontalAlignment="Stretch"/>
+                                    <TextBox Grid.Column="1" Text="{Binding NewEndpointPath, Mode=TwoWay}"
+                                             PlaceholderText="/v1/orders" FontSize="11" Padding="6,3"
+                                             FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                    <TextBox Grid.Column="2" Text="{Binding NewEndpointName, Mode=TwoWay}"
+                                             PlaceholderText="Name (optional)" FontSize="11" Padding="6,3"/>
+                                    <Button Grid.Column="3" Content="Add" FontSize="11" Padding="8,2" Margin="4,0"
+                                            Command="{Binding CreateEndpointCommand}"/>
+                                    <Button Grid.Column="4" Content="Cancel" FontSize="11" Padding="8,2"
+                                            Command="{Binding CancelNewEndpointCommand}"/>
+                                </Grid>
+                                <TextBox Text="{Binding NewEndpointFolder, Mode=TwoWay}"
+                                         PlaceholderText="Folder (optional), e.g. a/b" FontSize="11" Padding="6,3"/>
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding RequestRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:ApikerRequestRow">
+                                        <Grid ColumnDefinitions="54,*,Auto" Margin="0,1">
+                                            <TextBlock Text="{Binding Method}" FontSize="10"
+                                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                       ToolTip.Tip="{Binding PathOrUrl}"/>
+                                            <Border Grid.Column="2" Background="#2a2013" CornerRadius="4"
+                                                    Padding="4,0" VerticalAlignment="Center"
+                                                    IsVisible="{Binding ShowsOutOfSync}"
+                                                    ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
+                                                <TextBlock Text="out of sync?" FontSize="9" Foreground="#f59e0b"/>
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+
+                    <Grid Grid.Row="2" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
                         <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,12,0">
                             <Button Content="General" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding SetSectionCommand}" CommandParameter="general"/>
