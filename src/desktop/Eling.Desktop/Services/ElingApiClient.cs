@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -2349,6 +2350,63 @@ public sealed class ElingApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error resolving the sources of Apiker module {Module}", moduleId);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Replaces one source's document with a file, in place: the source keeps
+    /// its id, priority and custom name.
+    /// </summary>
+    public async Task<ApikerSpecSourceDto?> ReimportApikerSourceFileAsync(
+        string id,
+        string fileName,
+        byte[] content,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}/file";
+        try
+        {
+            using var client = GetClient();
+            using var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(content);
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            form.Add(file, "file", fileName);
+            var response = await client.PutAsync(path, form, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerSpecSourceDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("ReimportApikerSourceFile", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reimporting Apiker source {Source}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>Removes one source (and its payload file) from its module's chain.</summary>
+    public async Task<bool> DeleteApikerSourceAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.DeleteAsync(path, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            await WarnOnFailureAsync("DeleteApikerSource", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting Apiker source {Source}", id);
         }
 
         return false;

@@ -45,6 +45,7 @@ public class ApikerViewModelTests
         public string? NameOverride { get; set; } = nameOverride;
         public bool ScheduleEnabled { get; set; } = scheduleEnabled;
         public int? IntervalMinutes { get; set; } = intervalMinutes;
+        public string? FileName { get; set; } = kind == "file" ? "openapi.json" : null;
     }
 
     private sealed class StubHandler : HttpMessageHandler
@@ -94,6 +95,21 @@ public class ApikerViewModelTests
             if (request.Method == HttpMethod.Post && path.EndsWith("/spec-sources/resolve", StringComparison.Ordinal))
             {
                 return Json(Envelope("{}"));
+            }
+
+            if (request.Method == HttpMethod.Put && path.EndsWith("/file", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^2];
+                var source = Sources.Single(candidate => candidate.Id == id);
+                source.FileName = "reimported.json";
+                return Json(Envelope(JsonSerializer.Serialize(SourceJson(source))));
+            }
+
+            if (request.Method == HttpMethod.Delete && path.Contains("/spec-sources/", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^1];
+                Sources.RemoveAll(source => source.Id == id);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 
             if (request.Method == HttpMethod.Put && path.Contains("/spec-sources/", StringComparison.Ordinal))
@@ -195,7 +211,7 @@ public class ApikerViewModelTests
             moduleId = "m1",
             kind = source.Kind,
             url = source.Kind == "url" ? source.Url : null,
-            originalFileName = source.Kind == "file" ? "openapi.json" : null,
+            originalFileName = source.FileName,
             payloadFile = "payload.json",
             title = source.Title,
             version = (string?)null,
@@ -546,5 +562,50 @@ public class ApikerViewModelTests
         await vm.SaveEnvironmentsCommand.Execute().FirstAsync().ToTask();
 
         Assert.True(handler.Environments[0].BlocksMutations);
+    }
+
+    [Fact]
+    public async Task ReimportSourceFileAsync_ReplacesTheSourceInPlace()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        var row = vm.SourceRows.Single(source => source.Id == "s3");
+        var path = Path.Combine(Path.GetTempPath(), $"apiker-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(path, "{\"openapi\":\"3.0.3\"}");
+        try
+        {
+            await vm.ReimportSourceFileAsync(row, path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        Assert.Contains("PUT /api/apiker/spec-sources/s3/file", handler.Requests);
+        Assert.Equal("reimported.json", vm.SourceRows.Single(source => source.Id == "s3").FileName);
+    }
+
+    [Fact]
+    public async Task DeleteSourceAsync_RemovesTheSource()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+
+        await vm.DeleteSourceAsync(vm.SourceRows.Single(source => source.Id == "s1"));
+
+        Assert.Contains("DELETE /api/apiker/spec-sources/s1", handler.Requests);
+        Assert.DoesNotContain(vm.SourceRows, source => source.Id == "s1");
+    }
+
+    [Fact]
+    public async Task AFileSourceWithoutAFileNameNeedsAFile()
+    {
+        var (vm, handler) = Create();
+        handler.Sources[2].FileName = null;
+        await vm.LoadAsync();
+        vm.SelectedModule = vm.ModuleRows.Single(row => row.Id == "m1");
+        await vm.PendingDetailLoad!;
+
+        var row = vm.SourceRows.Single(source => source.Id == "s3");
+        Assert.True(row.NeedsFile);
+        Assert.False(row.CanReimportFile);
     }
 }

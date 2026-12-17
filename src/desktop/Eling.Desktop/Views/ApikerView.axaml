@@ -223,6 +223,27 @@
                                                                     CommandParameter="{Binding}"/>
                                                         </Grid>
 
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <Button Content="Reimport file" FontSize="10" Padding="6,1"
+                                                                    IsVisible="{Binding CanReimportFile}"
+                                                                    ToolTip.Tip="Replace this source's document; its position and name stay"
+                                                                    Click="ReimportSourceFile_Click"/>
+                                                            <Button Content="Delete" FontSize="10" Padding="6,1"
+                                                                    ToolTip.Tip="Remove this source from the chain"
+                                                                    Click="DeleteSource_Click"/>
+                                                        </StackPanel>
+                                                        <Border IsVisible="{Binding NeedsFile}" Background="#2a2013"
+                                                                BorderBrush="#5a4a1f" BorderThickness="1" CornerRadius="6"
+                                                                Padding="6">
+                                                            <StackPanel Spacing="3">
+                                                                <TextBlock Text="This source has neither a URL nor a file, so nothing can be fetched."
+                                                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
+                                                                <Button Content="Choose file" FontSize="10" Padding="6,1"
+                                                                        HorizontalAlignment="Left"
+                                                                        Click="ReimportSourceFile_Click"/>
+                                                            </StackPanel>
+                                                        </Border>
+
                                                         <TextBlock Text="{Binding LastError}" IsVisible="{Binding HasError}"
                                                                    FontSize="10" Foreground="#ef4444" TextWrapping="Wrap"/>
                                                     </StackPanel>

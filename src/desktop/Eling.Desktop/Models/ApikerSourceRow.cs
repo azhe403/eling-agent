@@ -25,6 +25,17 @@ public sealed class ApikerSourceRow : ReactiveObject
 
     public bool IsUrlSource => string.Equals(_source.Kind, "url", StringComparison.Ordinal);
 
+    public bool HasLocation =>
+        !string.IsNullOrEmpty(_source.Url) || !string.IsNullOrEmpty(_source.OriginalFileName);
+
+    /// <summary>A source with neither a URL nor a file: the card offers a picker.</summary>
+    public bool NeedsFile => !HasLocation;
+
+    /// <summary>A stored file source: reimport replaces it in place.</summary>
+    public bool CanReimportFile => !IsUrlSource && !NeedsFile;
+
+    public string FileName => _source.OriginalFileName ?? "";
+
     /// <summary>The generated name: Title | Version, then the URL, file name or id.</summary>
     public string GeneratedName
     {
@@ -98,6 +109,10 @@ public sealed class ApikerSourceRow : ReactiveObject
         _source = source;
         this.RaisePropertyChanged(nameof(Source));
         this.RaisePropertyChanged(nameof(IsUrlSource));
+        this.RaisePropertyChanged(nameof(HasLocation));
+        this.RaisePropertyChanged(nameof(NeedsFile));
+        this.RaisePropertyChanged(nameof(CanReimportFile));
+        this.RaisePropertyChanged(nameof(FileName));
         this.RaisePropertyChanged(nameof(GeneratedName));
         this.RaisePropertyChanged(nameof(EffectiveName));
         this.RaisePropertyChanged(nameof(HasNameOverride));

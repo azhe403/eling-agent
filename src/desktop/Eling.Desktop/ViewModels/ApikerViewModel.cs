@@ -532,6 +532,73 @@ public class ApikerViewModel : ViewModelBase
         await LoadDetailAsync(module.Id);
     }
 
+    /// <summary>
+    /// Replaces one source's document from a local file; the source keeps its
+    /// id, priority and name. The view picks the file, the page saves it.
+    /// </summary>
+    public async Task ReimportSourceFileAsync(ApikerSourceRow? row, string filePath)
+    {
+        if (row is null || string.IsNullOrWhiteSpace(filePath)) return;
+        byte[] content;
+        try
+        {
+            content = await File.ReadAllBytesAsync(filePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"Could not read {Path.GetFileName(filePath)}: {ex.Message}", true);
+            return;
+        }
+
+        Busy = true;
+        try
+        {
+            var updated = await _apiClient.ReimportApikerSourceFileAsync(row.Id, Path.GetFileName(filePath), content);
+            if (updated is null)
+            {
+                SetStatus("Failed to reimport the file.", true);
+                return;
+            }
+
+            SetStatus($"Reimported {row.EffectiveName}.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        if (_module is { } module)
+        {
+            await LoadDetailAsync(module.Id);
+        }
+    }
+
+    /// <summary>Removes one source (and its payload file) from the module's chain.</summary>
+    public async Task DeleteSourceAsync(ApikerSourceRow? row)
+    {
+        if (row is null) return;
+        Busy = true;
+        try
+        {
+            if (!await _apiClient.DeleteApikerSourceAsync(row.Id))
+            {
+                SetStatus("Failed to delete the source.", true);
+                return;
+            }
+
+            SetStatus($"Deleted {row.EffectiveName}.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        if (_module is { } module)
+        {
+            await LoadDetailAsync(module.Id);
+        }
+    }
+
     private void SetStatus(string message, bool isError)
     {
         StatusIsError = isError;
