@@ -15,6 +15,7 @@ import type { ApikerBodyType, ApikerEnvironment, ApikerStep } from "./apiker-cli
 import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
 import { MethodName } from "./MethodLabel"
+import { MethodSelect } from "./MethodSelect"
 import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, patchFormField, previewUrl, removeFormField, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
@@ -356,7 +357,7 @@ type Props = {
   /** Duplicate the stored request; absent when it cannot be. */
   onDuplicate?: () => void
   /** Save a new stored path; absent when the path is locked to its spec. */
-  onPathSave?: (pathOrUrl: string) => void
+  onPathSave?: (pathOrUrl: string, method: string) => void
 }
 
 /** One endpoint: its URL as it will be sent, and everything that can be filled in. */
@@ -372,10 +373,21 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
     setDraftFor(step.pathOrUrl)
     setPathDraft(step.pathOrUrl)
   }
+  const [methodDraft, setMethodDraft] = useState(step.method)
+  const [methodFor, setMethodFor] = useState(step.method)
+  if (methodFor !== step.method) {
+    setMethodFor(step.method)
+    setMethodDraft(step.method)
+  }
   const pathDirty = onPathSave !== undefined && pathDraft.trim().length > 0 && pathDraft.trim() !== step.pathOrUrl
-  const savePath = () => { if (pathDirty) onPathSave(pathDraft.trim()) }
-  // Escape and Cancel drop the draft; the stored path returns.
-  const cancelPath = () => setPathDraft(step.pathOrUrl)
+  const methodDirty = onPathSave !== undefined && methodDraft !== step.method
+  const dirty = pathDirty || methodDirty
+  const savePath = () => { if (dirty && pathDraft.trim().length > 0) onPathSave(pathDraft.trim(), methodDraft) }
+  // Escape and Cancel drop the draft; the stored path and method return.
+  const cancelPath = () => {
+    setPathDraft(step.pathOrUrl)
+    setMethodDraft(step.method)
+  }
   // The active environment is already in state - no extra fetch for its base URL.
   const baseUrl = environment?.baseUrl?.trim() || "(no base URL)"
 
@@ -387,7 +399,11 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             <p className="text-xs text-muted-foreground wrap-anywhere">{caption}</p>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex min-w-0 flex-1 basis-64 items-baseline gap-2 rounded-lg border bg-muted/30 px-3 py-1.5">
-                <MethodName method={step.method} />
+                {onPathSave !== undefined ? (
+                  <MethodSelect value={methodDraft} onChange={setMethodDraft} />
+                ) : (
+                  <MethodName method={step.method} />
+                )}
                 {onPathSave !== undefined ? (
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex min-w-0 items-center gap-2">
@@ -402,10 +418,10 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                         className="min-w-0 flex-1 font-mono text-xs"
                         aria-label="Stored path"
                       />
-                      {pathDirty && (
+                      {dirty && (
                         <>
                           <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" onClick={savePath}>
-                            Save path
+                            Save
                           </Button>
                           <Button type="button" variant="ghost" size="sm" className="cursor-pointer shrink-0" onClick={cancelPath}>
                             Cancel
@@ -446,7 +462,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             )}
             {onPathSave !== undefined && (
               <p className="text-xs text-muted-foreground">
-                The stored path is editable. Enter or Save stores it on the server; Escape or Cancel drops the edit; reimporting a spec file resets it.
+                The stored method and path are editable. Enter or Save stores them on the server; Escape or Cancel drops the edit; reimporting a spec file resets them.
               </p>
             )}
           </div>

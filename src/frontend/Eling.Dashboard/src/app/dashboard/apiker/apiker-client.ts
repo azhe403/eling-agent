@@ -185,12 +185,12 @@ export const apikerApi = {
     apiFetch<{ deleted: string }>(`/api/apiker/requests/${encodeURIComponent(id)}`, { method: "DELETE" }),
   deleteScratchEntry: (id: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/scratchpad/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** Replaces the stored path; refused server-side for URL-sourced spec items. */
-  updateRequestPath: (id: string, pathOrUrl: string) =>
+  /** Replaces the stored path (and optionally the method); refused server-side for URL-sourced spec items. */
+  updateRequestPath: (id: string, pathOrUrl: string, method?: string) =>
     apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/path`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pathOrUrl }),
+      body: JSON.stringify({ pathOrUrl, method }),
     }),
   /** Renames a request; the server trims it and suffixes a name taken in the module. */
   renameRequest: (id: string, name: string) =>
@@ -199,11 +199,11 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     }),
-  updateScratchPath: (id: string, pathOrUrl: string) =>
+  updateScratchPath: (id: string, pathOrUrl: string, method?: string) =>
     apiFetch<ApikerScratchEntry>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/path`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pathOrUrl }),
+      body: JSON.stringify({ pathOrUrl, method }),
     }),
   moduleDetail: (id: string) =>
     apiFetch<{

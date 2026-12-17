@@ -684,11 +684,11 @@ export function Apiker() {
     void savePreset(rootTab.id, name)
   }
 
-  const saveRequestPath = async (pathOrUrl: string) => {
+  const saveRequestPath = async (pathOrUrl: string, method: string) => {
     if (!rootTab) return
     try {
-      if (rootTab.moduleId === null) await apikerApi.updateScratchPath(rootTab.id, pathOrUrl)
-      else await apikerApi.updateRequestPath(rootTab.id, pathOrUrl)
+      if (rootTab.moduleId === null) await apikerApi.updateScratchPath(rootTab.id, pathOrUrl, method)
+      else await apikerApi.updateRequestPath(rootTab.id, pathOrUrl, method)
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save the path")
@@ -1024,7 +1024,7 @@ export function Apiker() {
                     sending={sendingTabs.has(activeTab.id)}
                     onChange={(next) => setInputsByTab((prev) => ({ ...prev, [activeTab.id]: next }))}
                     onSend={() => void send()}
-                    onPathSave={pathEditable ? (path) => void saveRequestPath(path) : undefined}
+                    onPathSave={pathEditable ? (path, method) => void saveRequestPath(path, method) : undefined}
                   />
                 ) : (
                   <p className="text-sm text-muted-foreground">Loading this endpoint.</p>

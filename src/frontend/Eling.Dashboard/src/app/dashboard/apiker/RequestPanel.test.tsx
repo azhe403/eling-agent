@@ -111,15 +111,15 @@ describe("RequestPanel", () => {
     expect(screen.getByText("Base: (no base URL)")).toBeTruthy()
   })
 
-  it("shows Save path and Cancel only while the draft differs", () => {
+  it("shows Save and Cancel only while the draft differs", () => {
     renderEditable(environment)
     const input = screen.getByLabelText("Stored path")
-    expect(screen.queryByRole("button", { name: "Save path" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
 
     fireEvent.change(input, { target: { value: "/v2/ping" } })
 
-    expect(screen.getByRole("button", { name: "Save path" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy()
   })
 
@@ -131,7 +131,7 @@ describe("RequestPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
     expect(input.value).toBe("/v1/ping")
-    expect(screen.queryByRole("button", { name: "Save path" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
   })
 
   it("Escape cancels the edit and Enter saves it", () => {
@@ -144,6 +144,23 @@ describe("RequestPanel", () => {
 
     fireEvent.change(input, { target: { value: " /v2/ping " } })
     fireEvent.keyDown(input, { key: "Enter" })
-    expect(onPathSave).toHaveBeenCalledWith("/v2/ping")
+    expect(onPathSave).toHaveBeenCalledWith("/v2/ping", "GET")
+  })
+
+  it("offers every method in the dropdown", async () => {
+    renderEditable(environment)
+
+    fireEvent.click(screen.getByLabelText("Method"))
+
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) {
+      expect(await screen.findByRole("option", { name: method })).toBeTruthy()
+    }
+  })
+
+  it("keeps the method label static when the path is not editable", () => {
+    renderPanel(pingStep)
+
+    expect(screen.queryByLabelText("Method")).toBeNull()
+    expect(screen.getByText("GET")).toBeTruthy()
   })
 })
