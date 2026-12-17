@@ -635,7 +635,7 @@ public sealed class FileSystemService : IFileSystemService
             throw new FileTooLargeException(full, size, cap);
         }
 
-        var bytes = ReadTextBytes(full);
+        var bytes = RetryOnFileLock(() => ReadTextBytes(full), "read", full);
         var content = StripBom(Encoding.UTF8.GetString(bytes));
         var crlf = content.Contains("\r\n", StringComparison.Ordinal);
         var replacement = crlf
@@ -667,17 +667,49 @@ public sealed class FileSystemService : IFileSystemService
             builder.Insert(start, replacement);
         }
 
-        try
-        {
-            File.WriteAllText(full, builder.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _logger?.LogWarning(ex, "EditFile failed for '{Path}'", full);
-            throw;
-        }
+        RetryOnFileLock(
+            () =>
+            {
+                File.WriteAllText(full, builder.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                return true;
+            },
+            "write",
+            full);
 
         return new FileEditResult(full, new FileInfo(full).Length, targets.Count);
+    }
+
+    /// <summary>
+    /// Runs a file operation that another process may hold briefly (a build, a
+    /// watcher, a sibling session). Only sharing violations and I/O errors
+    /// retry; anything else propagates untouched. Bounded: four attempts over
+    /// roughly 175 ms, so a permanently locked file still fails quickly.
+    /// </summary>
+    private T RetryOnFileLock<T>(Func<T> action, string operation, string path)
+    {
+        const int maxAttempts = 4;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= maxAttempts)
+                {
+                    _logger?.LogWarning(
+                        ex, "EditFile {Operation} failed for '{Path}' after {Attempts} attempts",
+                        operation, path, maxAttempts);
+                    throw;
+                }
+
+                _logger?.LogDebug(
+                    ex, "EditFile {Operation} for '{Path}' hit a file lock; retrying ({Attempt}/{Attempts})",
+                    operation, path, attempt, maxAttempts);
+                Thread.Sleep(25 * (1 << (attempt - 1)));
+            }
+        }
     }
 
     public FileAppendResult AppendFile(string path, string content)

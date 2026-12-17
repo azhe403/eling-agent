@@ -321,6 +321,37 @@ public sealed class FileSystemServiceTests : IDisposable
     }
 
     [Fact]
+    public void EditFile_RetriesWhileAnotherProcessHoldsTheFile()
+    {
+        // A sibling process (build, watcher, another session) can hold the file
+        // for a moment; the edit retries instead of failing the tool call.
+        _service.WriteFile("held.txt", "a\nold\nb", overwrite: true);
+        var path = Path.Combine(_root, "held.txt");
+        var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(80);
+            hold.Dispose();
+        });
+
+        var result = _service.EditFile("held.txt", "old", "new");
+        release.Wait();
+
+        Assert.Equal(1, result.Replacements);
+        Assert.Equal("a\nnew\nb", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void EditFile_StillLockedAfterRetries_Throws()
+    {
+        _service.WriteFile("stuck.txt", "a\nold\nb", overwrite: true);
+        using var hold = new FileStream(
+            Path.Combine(_root, "stuck.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.ThrowsAny<IOException>(() => _service.EditFile("stuck.txt", "old", "new"));
+    }
+
+    [Fact]
     public void EditFile_MissingOldString_ThrowsOldStringNotFoundException()
     {
         _service.WriteFile("code.txt", "content", overwrite: true);
