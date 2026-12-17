@@ -36,6 +36,8 @@ export function LogEditor({
   const valueRef = useRef("")
   const textRef = useRef("")
   const onScrollRef = useRef(onScroll)
+  const autoScrollRef = useRef(autoScroll)
+  const lastScrollRef = useRef<{ top: number; height: number } | null>(null)
   const [ready, setReady] = useState(false)
 
   const parsed = useMemo(() => lines.map(parseAnsiLine), [lines])
@@ -48,6 +50,10 @@ export function LogEditor({
   useEffect(() => {
     onScrollRef.current = onScroll
   }, [onScroll])
+
+  useEffect(() => {
+    autoScrollRef.current = autoScroll
+  }, [autoScroll])
 
   useEffect(() => {
     let disposed = false
@@ -99,9 +105,16 @@ export function LogEditor({
       decorationsRef.current = editor.createDecorationsCollection()
       valueRef.current = textRef.current
       editor.onDidScrollChange(() => {
+        const top = editor.getScrollTop()
+        const height = editor.getScrollHeight()
+        const last = lastScrollRef.current
+        lastScrollRef.current = { top, height }
+        // A wrap change reflows the content: the height moves while the top
+        // stays. That is a layout change, not a reader scroll, so it must not
+        // switch auto scroll off behind the reader's back.
+        if (last && height !== last.height && top === last.top) return
         const view = editor.getLayoutInfo().height
-        const atBottom = editor.getScrollTop() + view >= editor.getScrollHeight() - 24
-        onScrollRef.current(atBottom)
+        onScrollRef.current(top + view >= height - 24)
       })
       setReady(true)
     })
@@ -148,7 +161,14 @@ export function LogEditor({
 
   useEffect(() => {
     const editor = editorRef.current
-    if (editor) editor.updateOptions({ wordWrap })
+    if (!editor) return
+    editor.updateOptions({ wordWrap })
+    // Wrapping moved the newest line, not the reader: keep following it when
+    // auto scroll is on.
+    if (autoScrollRef.current) {
+      const model = editor.getModel()
+      if (model) editor.revealLine(model.getLineCount())
+    }
   }, [ready, wordWrap])
 
   useEffect(() => {
