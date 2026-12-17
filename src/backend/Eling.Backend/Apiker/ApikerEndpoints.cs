@@ -620,6 +620,34 @@ public static class ApikerEndpoints
             return Results.Ok(request);
         });
 
+        // A hand-written endpoint saved into a module or one of its folders.
+        // Like the curl import it is a manual request, never part of a spec, so
+        // a reimport or resolve does not own it - the dashboard warns where a
+        // URL source could still make it go stale.
+        group.MapPost("/modules/{id}/requests", (string id, ApikerManualRequest req, JsonApikerStore store) =>
+        {
+            if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
+            var method = (req.Method ?? "").Trim().ToUpperInvariant();
+            if (!ApikerManualRequestRules.IsSupportedMethod(method))
+                return Results.BadRequest($"method must be one of {string.Join(", ", ApikerManualRequestRules.SupportedMethods)}");
+            var path = (req.PathOrUrl ?? "").Trim();
+            var pathError = ApikerManualRequestRules.ValidatePath(path);
+            if (pathError is not null) return Results.BadRequest(pathError);
+
+            var now = DateTimeOffset.UtcNow;
+            var name = string.IsNullOrWhiteSpace(req.Name) ? $"{method} {path}" : req.Name.Trim();
+            var baseName = name;
+            var suffix = 2;
+            while (store.GetSnapshot().Requests.Any(r => r.ModuleId == id
+                && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+                name = $"{baseName}-{suffix++}";
+            var request = new ApikerRequest("req-" + Guid.NewGuid().ToString("N")[..12], id, name,
+                [new ApikerHttpStep("http", method, path, [], null)], "manual", null, null, now, now,
+                string.IsNullOrWhiteSpace(req.Folder) ? null : req.Folder.Trim());
+            store.Update(current => current with { Requests = [.. current.Requests, request] });
+            return Results.Ok(request);
+        });
+
         group.MapPost("/scratchpad/parse", (ApikerScratchRequest req) =>
         {
             var result = ApikerCurlParser.Parse(req.Command);
