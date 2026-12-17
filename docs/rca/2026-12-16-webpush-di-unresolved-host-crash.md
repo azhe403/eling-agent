@@ -25,6 +25,8 @@ System.AggregateException: Some services are not able to be constructed
 |---------|-------|
 | 2026-12-15, full day | 0 |
 | 2026-12-16, to ~16:29 | **64 ERROR** |
+| 2026-12-16, full day | **128 ERROR** |
+| 2026-12-17, to ~16:32 | **0** (the missing registration was not hit again) |
 
 ## Root cause
 

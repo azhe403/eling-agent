@@ -43,6 +43,8 @@ System.InvalidOperationException: fetch failed with HTTP 418
 | 2026-12-15, to ~16:29 | **5** (one is a loopback URL pointing at the dashboard port, which was not listening) |
 | 2026-12-15, full day | **8** |
 | 2026-12-16, to ~16:29 | **9** (a loopback URL for a local spec server, plus the remote connect-timeout shapes) |
+| 2026-12-16, full day | **23** |
+| 2026-12-17, to ~16:32 | **3** |
 
 ### 2026-12-07 / 12-08 update
 

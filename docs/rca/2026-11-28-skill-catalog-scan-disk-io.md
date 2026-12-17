@@ -74,6 +74,8 @@ Skill '{Name}' folder vanished; removing its row from the active index.
 | 2026-12-15, to ~16:29 | **0** | 9 |
 | 2026-12-15, full day | **0** | 30 |
 | 2026-12-16, to ~16:29 | **0** | 34 |
+| 2026-12-16, full day | **0** | 70 |
+| 2026-12-17, to ~16:32 | **0** | 22 |
 
 All 640 records on 12-11 come from three Production/Development processes in the same workspace, then stop. The likely shape is a catalog rescan racing a skill-store sync that renames or replaces folders, so rows are removed for folders that are being rewritten underneath the scan. The sample name is reduced to a skill name only. Whether the rows are re-added by a later scan was not verified in this triage; if they are, the user-visible effect is catalog churn rather than permanent loss. No code was changed.
 
