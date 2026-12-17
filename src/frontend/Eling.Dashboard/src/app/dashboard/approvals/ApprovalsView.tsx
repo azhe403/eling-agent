@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useState } from "react"
 import { Clock, ShieldCheck, Trash2 } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
+import { useDbApprovalStream } from "@/hooks/use-db-approval-stream"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -29,15 +30,12 @@ import {
  * The shared tool-approval queue: agent tool calls waiting for a person,
  * the active auto-allow grants and the machine-wide wait limit.
  *
- * The page polls `GET /api/db-approvals` every two seconds (a request has a
- * deadline of about a minute, so a push channel is not needed yet); every
- * decision also reloads at once. Grants are only offered for what the
- * selected connection permits - a Redis operation needs its own flag, and a
- * Production connection is never auto-allowed.
+ * The page reloads on the approval stream's signal (it falls back to slow
+ * polling while the stream is down), and every decision also reloads at once.
+ * Grants are only offered for what the selected connection permits - a Redis
+ * operation needs its own flag, and a Production connection is never
+ * auto-allowed.
  */
-
-/** How often the queue is re-read while the tab is visible. */
-const POLL_MS = 2000
 
 const DEFAULT_GRANT_MINUTES = 15
 
@@ -68,19 +66,15 @@ export function ApprovalsView() {
     }
   }, [])
 
-  // Poll while the tab is visible; a hidden tab stays quiet until it returns.
-  // The first load is deferred one tick so the effect body does not set state
+  // The queue signals every meaningful change; reload on each signal. The
+  // first load is deferred one tick so the effect body does not set state
   // synchronously (react-hooks/set-state-in-effect); it still runs at once.
   useEffect(() => {
     const first = setTimeout(() => void reload(), 0)
-    const timer = setInterval(() => {
-      if (!document.hidden) void reload()
-    }, POLL_MS)
-    return () => {
-      clearTimeout(first)
-      clearInterval(timer)
-    }
+    return () => clearTimeout(first)
   }, [reload])
+
+  useDbApprovalStream(() => void reload())
 
   useEffect(() => {
     let live = true
@@ -138,7 +132,7 @@ export function ApprovalsView() {
       <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">
         {error && (
           <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            The approval queue failed to load ({error}). Retrying every {POLL_MS / 1000} seconds.
+            The approval queue failed to load ({error}). It retries on the next change signal.
           </div>
         )}
         {actionError && (
