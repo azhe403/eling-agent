@@ -612,6 +612,38 @@ public static class ApikerEndpoints
             return before == 0 ? Results.NotFound("preset not found") : Results.Ok(ApikerPresetsStore.All(store.StorageDirectory).Where(p => p.Id == id).First());
         });
 
+        // Copies a preset - the whole saved input set - under a new name. A blank
+        // name gets the next free "<name> (copy N)"; an explicit name must be free.
+        group.MapPost("/presets/{id}/duplicate", (string id, ApikerPresetNameRequest req, JsonApikerStore store) =>
+        {
+            var all = ApikerPresetsStore.All(store.StorageDirectory);
+            var source = all.FirstOrDefault(p => p.Id == id);
+            if (source is null) return Results.NotFound("preset not found");
+            var snapshot = store.GetSnapshot();
+            if (snapshot.Requests.All(r => r.Id != source.RequestId)
+                && snapshot.ScratchEntries.All(e => e.Id != source.RequestId))
+            {
+                return Results.BadRequest("the request this preset belongs to no longer exists");
+            }
+
+            var siblings = all.Where(p => p.RequestId == source.RequestId).ToList();
+            var name = (req.Name ?? "").Trim();
+            if (name.Length == 0)
+            {
+                name = $"{source.Name} (copy)";
+                var suffix = 2;
+                while (siblings.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    name = $"{source.Name} (copy {suffix++})";
+            }
+            else if (siblings.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Results.BadRequest("a preset with that name already exists for this request");
+            }
+
+            var copy = ApikerPresetsStore.Duplicate(store.StorageDirectory, id, name, DateTimeOffset.UtcNow);
+            return copy is null ? Results.NotFound("preset not found") : Results.Ok(copy);
+        });
+
         group.MapDelete("/presets/{id}", (string id, JsonApikerStore store) =>
             ApikerPresetsStore.Delete(store.StorageDirectory, id) ? Results.Ok() : Results.NotFound("preset not found"));
         // A parsed curl saved into a module as a manual request. It is not part

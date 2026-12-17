@@ -83,6 +83,30 @@ public static class ApikerPresetsStore
         }
     }
 
+    /// <summary>
+    /// Copies one preset - same request, same saved inputs - under a new id and
+    /// the given name. Null when the source is gone.
+    /// </summary>
+    public static ApikerPreset? Duplicate(string directory, string id, string name, DateTimeOffset now)
+    {
+        lock (Gate)
+        {
+            var list = Load(directory);
+            var source = list.FirstOrDefault(p => p.Id == id);
+            if (source is null) return null;
+            var copy = source with
+            {
+                Id = "preset-" + Guid.NewGuid().ToString("N")[..12],
+                Name = name,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            list.Add(copy);
+            Save(directory, list);
+            return copy;
+        }
+    }
+
     public static void DeleteForRequest(string directory, string requestId)
     {
         lock (Gate)
