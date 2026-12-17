@@ -1,3 +1,6 @@
+#:include lib/DevSlotSelection.cs
+
+using DevRelay;
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -43,8 +46,8 @@ void Log(string message)
 
 Log($"[DevRelay] Starting. Repo root: {repoRoot}");
 
-// Ensure initial binary exists in slot A
-EnsureInitialSlot(slotA, backendCsproj, repoRoot);
+// Ensure an initial binary exists, in whichever slot is safe to build into.
+var initialSlot = EnsureInitialSlot(slotA, slotB, backendCsproj, repoRoot);
 
 // Graceful cleanup on process exit
 AppDomain.CurrentDomain.ProcessExit += (_, _) =>
@@ -70,7 +73,7 @@ _ = Task.Run(async () =>
 });
 
 // 2. Start initial child backend
-await StartChildAsync(currentSlot, slotA, isReplay: false);
+await StartChildAsync(initialSlot, initialSlot == "a" ? slotA : slotB, isReplay: false);
 
 // 3. Keep FileSystemWatcher and Timer rooted in top-level variables (prevent GC collection!)
 var backendDir = Path.Combine(repoRoot, "src", "backend");
@@ -189,6 +192,14 @@ async Task TriggerRebuildAsync()
     {
         var nextSlot = (currentSlot == "a") ? "b" : "a";
         var nextDir = (nextSlot == "a") ? slotA : slotB;
+
+        // Never write into a slot whose backend is running: Windows locks the
+        // mapped assemblies and the copy fails with MSB3026/MSB3027.
+        if (!DevSlotSelection.CanBuildInto(IsSlotInUse(nextDir)))
+        {
+            Log($"[DevRelay] Slot {nextSlot.ToUpper()} is in use by a running backend; skipping this build instead of hitting a locked copy.");
+            return;
+        }
 
         Log($"[DevRelay] File change detected. Compiling into slot {nextSlot.ToUpper()}...");
 
@@ -416,8 +427,49 @@ ProcessStartInfo CreateChildPsi(string slotDir, string root)
     return psi;
 }
 
-void EnsureInitialSlot(string targetSlot, string csproj, string root)
+bool IsSlotInUse(string slotDir)
 {
+    // A running backend keeps its exe and dll mapped, so an exclusive open
+    // fails exactly while that slot is live. No process is touched.
+    foreach (var name in new[] { "eling-backend.exe", "eling-backend.dll" })
+    {
+        var path = Path.Combine(slotDir, name);
+        if (!File.Exists(path)) continue;
+        try
+        {
+            using var probe = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+string EnsureInitialSlot(string dirA, string dirB, string csproj, string root)
+{
+    var aInUse = IsSlotInUse(dirA);
+    var bInUse = IsSlotInUse(dirB);
+    var slot = DevSlotSelection.ChooseInitialSlot(aInUse, bInUse);
+    var targetSlot = slot == DevSlotSelection.SlotA ? dirA : dirB;
+
+    if (aInUse || bInUse)
+    {
+        Log($"[DevRelay] Slot in use detected (A={aInUse}, B={bInUse}); using slot {slot.ToUpper()}.");
+    }
+
+    if (!DevSlotSelection.ShouldBuildInitialSlot(aInUse, bInUse))
+    {
+        Log("[DevRelay] Both slots are in use; reusing slot A without building.");
+        return slot;
+    }
+
     var slotExe = Path.Combine(targetSlot, "eling-backend.exe");
     var slotDll = Path.Combine(targetSlot, "eling-backend.dll");
     var hasSlot = File.Exists(slotExe) || File.Exists(slotDll);
@@ -449,10 +501,12 @@ void EnsureInitialSlot(string targetSlot, string csproj, string root)
 
     if (hasSlot && slotTime >= newestSource)
     {
-        return;
+        return slot;
     }
 
-    Log(hasSlot ? "[DevRelay] Slot A is stale; rebuilding from source..." : "[DevRelay] Performing initial build into slot A...");
+    Log(hasSlot
+        ? $"[DevRelay] Slot {slot.ToUpper()} is stale; rebuilding from source..."
+        : $"[DevRelay] Performing initial build into slot {slot.ToUpper()}...");
     var psi = new ProcessStartInfo
     {
         FileName = "dotnet",
@@ -469,14 +523,20 @@ void EnsureInitialSlot(string targetSlot, string csproj, string root)
     p.WaitForExit();
     if (p.ExitCode == 0)
     {
-        return;
+        return slot;
     }
 
     Log($"[DevRelay] Initial slot build failed (exit code {p.ExitCode}).");
     if (hasSlot)
     {
-        Log("[DevRelay] Keeping stale slot A because the rebuild failed.");
+        Log($"[DevRelay] Keeping stale slot {slot.ToUpper()} because the rebuild failed.");
+        return slot;
     }
+
+    // Nothing usable was produced in the chosen slot: fall back to A, whose
+    // binary (if any) is the only one left.
+    Log("[DevRelay] Falling back to slot A after the failed initial build.");
+    return DevSlotSelection.SlotA;
 }
 
 async Task WaitPortFreeAsync(int port, TimeSpan timeout)
