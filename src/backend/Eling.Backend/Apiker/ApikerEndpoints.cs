@@ -501,12 +501,19 @@ public static class ApikerEndpoints
             var request = snapshot.Requests.FirstOrDefault(r => r.Id == id);
             if (request is null) return Results.NotFound("request not found");
             if (string.IsNullOrWhiteSpace(req.PathOrUrl)) return Results.BadRequest("path is required");
+            var method = req.Method?.Trim().ToUpperInvariant();
+            if (req.Method is not null && !ApikerManualRequestRules.IsSupportedMethod(method))
+                return Results.BadRequest($"method must be one of {string.Join(", ", ApikerManualRequestRules.SupportedMethods)}");
             var editable = request.Source != "openapi"
                 || snapshot.SpecSources.FirstOrDefault(s => s.Id == request.SpecSourceId)?.Kind == "file";
             if (!editable) return Results.BadRequest("a request from a URL-sourced spec cannot be edited");
             var updated = request with
             {
-                Steps = [.. request.Steps.Take(1).Select(step => step with { PathOrUrl = req.PathOrUrl.Trim() }), .. request.Steps.Skip(1)],
+                Steps = [.. request.Steps.Take(1).Select(step => step with
+                {
+                    PathOrUrl = req.PathOrUrl.Trim(),
+                    Method = method ?? step.Method,
+                }), .. request.Steps.Skip(1)],
                 UpdatedAt = DateTimeOffset.UtcNow,
             };
             store.Update(current => current with
@@ -521,9 +528,16 @@ public static class ApikerEndpoints
             var entry = store.GetSnapshot().ScratchEntries.FirstOrDefault(e => e.Id == id);
             if (entry is null) return Results.NotFound("scratch entry not found");
             if (string.IsNullOrWhiteSpace(req.PathOrUrl)) return Results.BadRequest("path is required");
+            var method = req.Method?.Trim().ToUpperInvariant();
+            if (req.Method is not null && !ApikerManualRequestRules.IsSupportedMethod(method))
+                return Results.BadRequest($"method must be one of {string.Join(", ", ApikerManualRequestRules.SupportedMethods)}");
             var updated = entry with
             {
-                Steps = [.. entry.Steps.Take(1).Select(step => step with { PathOrUrl = req.PathOrUrl.Trim() }), .. entry.Steps.Skip(1)],
+                Steps = [.. entry.Steps.Take(1).Select(step => step with
+                {
+                    PathOrUrl = req.PathOrUrl.Trim(),
+                    Method = method ?? step.Method,
+                }), .. entry.Steps.Skip(1)],
                 UpdatedAt = DateTimeOffset.UtcNow,
             };
             store.Update(current => current with

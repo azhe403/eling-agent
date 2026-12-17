@@ -80,9 +80,10 @@ public sealed record ApikerPresetRequest(
     // The dashboard input shape as a JSON object; null leaves a stored preset unchanged.
     string? Inputs = null);
 
-/// <summary>Body for replacing a request's stored path.</summary>
+/// <summary>Body for replacing a request's stored path; an omitted method keeps the stored one.</summary>
 public sealed record ApikerRequestPathRequest(
-    string PathOrUrl);
+    string PathOrUrl,
+    string? Method = null);
 
 /// <summary>The request as a curl command.</summary>
 public sealed record ApikerCurlPreview(
