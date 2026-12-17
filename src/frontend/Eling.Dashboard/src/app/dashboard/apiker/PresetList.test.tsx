@@ -31,29 +31,55 @@ function renderList() {
   return { onRename, onDuplicate, onDelete }
 }
 
+const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Preset actions" }))
+
 describe("PresetList actions", () => {
-  it("opens the rename dialog instead of renaming inline", () => {
-    const { onRename } = renderList()
+  it("keeps one kebab instead of a row of inline icons, always visible", () => {
+    renderList()
 
-    fireEvent.click(screen.getByLabelText("Rename preset prod"))
-
-    expect(onRename).toHaveBeenCalledWith(preset)
-    expect(screen.queryByLabelText("New name for prod")).toBeNull()
+    const kebab = screen.getByRole("button", { name: "Preset actions" })
+    expect(kebab.className).not.toContain("opacity-0")
+    expect(screen.queryByLabelText("Rename preset prod")).toBeNull()
+    expect(screen.queryByLabelText("Duplicate preset prod")).toBeNull()
+    expect(screen.queryByLabelText("Delete preset prod")).toBeNull()
   })
 
-  it("asks to duplicate a preset", () => {
+  it("opens the rename dialog from the menu", () => {
+    const { onRename } = renderList()
+
+    openMenu()
+    fireEvent.click(screen.getByText("Rename"))
+
+    expect(onRename).toHaveBeenCalledWith(preset)
+  })
+
+  it("opens the duplicate dialog from the menu", () => {
     const { onDuplicate } = renderList()
 
-    fireEvent.click(screen.getByLabelText("Duplicate preset prod"))
+    openMenu()
+    fireEvent.click(screen.getByText("Duplicate"))
 
     expect(onDuplicate).toHaveBeenCalledWith(preset)
   })
 
-  it("asks to delete a preset", () => {
+  it("opens the delete confirmation from the menu", () => {
     const { onDelete } = renderList()
 
-    fireEvent.click(screen.getByLabelText("Delete preset prod"))
+    openMenu()
+    fireEvent.click(screen.getByText("Delete"))
 
     expect(onDelete).toHaveBeenCalledWith(preset)
+  })
+
+  it("closes the menu on Escape without calling any action", () => {
+    const { onRename, onDuplicate, onDelete } = renderList()
+    openMenu()
+
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+
+    expect(screen.queryByText("Rename")).toBeNull()
+    expect(onRename).not.toHaveBeenCalled()
+    expect(onDuplicate).not.toHaveBeenCalled()
+    expect(onDelete).not.toHaveBeenCalled()
   })
 })

@@ -1,8 +1,9 @@
 "use client"
 
-import { Copy, LoaderCircle, Pencil, Trash2 } from "lucide-react"
+import { Copy, Ellipsis, LoaderCircle, Pencil, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import type { ApikerPreset } from "./apiker-client"
 import { childTabId } from "./tabs-state"
@@ -21,7 +22,11 @@ type Props = {
   onDuplicate: (preset: ApikerPreset) => void
 }
 
-/** Presets are direct children of the request they belong to, never separate requests. */
+/**
+ * Presets are direct children of the request they belong to, never separate
+ * requests. One kebab owns every row action - rename, duplicate, delete - the
+ * same menu shape as the module row's actions.
+ */
 export function PresetList({ presets, indent, runningIds, onOpen, onDelete, onRename, onDuplicate }: Props) {
   if (presets.length === 0) return null
 
@@ -41,36 +46,27 @@ export function PresetList({ presets, indent, runningIds, onOpen, onDelete, onRe
               <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
             )}
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/preset:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-            title={`Duplicate preset ${preset.name}`}
-            aria-label={`Duplicate preset ${preset.name}`}
-            onClick={() => onDuplicate(preset)}
-          >
-            <Copy className="size-3" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/preset:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-            title={`Rename preset ${preset.name}`}
-            aria-label={`Rename preset ${preset.name}`}
-            onClick={() => onRename(preset)}
-          >
-            <Pencil className="size-3" aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/preset:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-            title={`Delete preset ${preset.name}`}
-            aria-label={`Delete preset ${preset.name}`}
-            onClick={() => onDelete(preset)}
-          >
-            <Trash2 className="size-3" aria-hidden="true" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" />}
+              className="size-6 shrink-0 cursor-pointer text-muted-foreground"
+              title="Preset actions"
+              aria-label="Preset actions"
+            >
+              <Ellipsis className="size-3" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem className="cursor-pointer" onClick={() => onRename(preset)}>
+                <Pencil aria-hidden="true" /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem className="cursor-pointer" onClick={() => onDuplicate(preset)}>
+                <Copy aria-hidden="true" /> Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" className="cursor-pointer" onClick={() => onDelete(preset)}>
+                <Trash2 aria-hidden="true" /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ))}
     </div>
