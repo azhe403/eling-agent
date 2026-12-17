@@ -143,6 +143,8 @@ export type ApikerRunResult = {
   timedOut: boolean
   durationMs: number
   error: string | null
+  /** Base64 of the raw bytes when isBinary; absent for text responses. */
+  bodyBase64?: string | null
 }
 
 export const apikerApi = {

@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 import type { ApikerRunResult } from "./apiker-client"
+import { BinaryResponseBody } from "./BinaryResponseBody"
 import { CodeEditor } from "./CodeEditor"
 
 function pretty(body: string) {
@@ -177,7 +178,15 @@ export function ResponsePanel({ result, curl }: { result: ApikerRunResult; curl?
               <p className="text-xs text-muted-foreground">Truncated: only the first part of the body is shown.</p>
             )}
             {result.isBinary
-              ? <p className="text-sm text-muted-foreground">Binary body, not shown.</p>
+              ? result.bodyBase64
+                ? <BinaryResponseBody
+                    bodyBase64={result.bodyBase64}
+                    headers={result.headers}
+                    statusCode={result.statusCode}
+                    reasonPhrase={result.reasonPhrase}
+                    truncated={result.bodyTruncated}
+                  />
+                : <p className="text-sm text-muted-foreground">Binary body, not shown.</p>
               : result.body
                 ? <>
                     <div role="group" aria-label="Body format" className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1">

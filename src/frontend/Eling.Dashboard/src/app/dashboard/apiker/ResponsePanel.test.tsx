@@ -9,6 +9,12 @@ vi.mock("./CodeEditor", () => ({
     <pre aria-label={label}>{value}</pre>,
 }))
 
+// The binary viewer has its own test; here only the wiring from the run result matters.
+vi.mock("./BinaryResponseBody", () => ({
+  BinaryResponseBody: ({ bodyBase64 }: { bodyBase64: string }) =>
+    <pre aria-label="binary body">{bodyBase64}</pre>,
+}))
+
 const success = {
   ok: true, statusCode: 200, reasonPhrase: "OK", headers: { "content-type": "application/json" },
   body: "{}", isBinary: false, bodyTruncated: false, timedOut: false, durationMs: 5,
@@ -42,5 +48,24 @@ describe("ResponsePanel", () => {
     render(<ResponsePanel result={success} />)
 
     expect(screen.queryByRole("tab", { name: "Actual request" })).toBeNull()
+  })
+
+  it("shows the binary body through the binary viewer when the run carries its bytes", () => {
+    render(<ResponsePanel result={{ ...success, isBinary: true, body: null, bodyBase64: "AP8=" }} />)
+
+    expect(screen.getByLabelText("binary body").textContent).toBe("AP8=")
+  })
+
+  it("keeps the plain note for a binary body without bytes", () => {
+    render(<ResponsePanel result={{ ...success, isBinary: true, body: null }} />)
+
+    expect(screen.getByText("Binary body, not shown.")).toBeTruthy()
+  })
+
+  it("keeps a text response in the editor", () => {
+    render(<ResponsePanel result={success} />)
+
+    expect(screen.getByLabelText("Response body").textContent).toBe("{}")
+    expect(screen.queryByLabelText("binary body")).toBeNull()
   })
 })
