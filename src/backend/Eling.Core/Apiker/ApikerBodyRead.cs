@@ -4,4 +4,6 @@ namespace Eling.Core.Apiker;
 public sealed record ApikerBodyRead(
     string? Text,
     bool IsBinary,
-    bool Truncated);
+    bool Truncated,
+    /// <summary>The kept bytes as base64 when IsBinary, so a viewer can show or save them; null for text.</summary>
+    string? Base64 = null);

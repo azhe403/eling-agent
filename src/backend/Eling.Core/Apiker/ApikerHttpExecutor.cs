@@ -99,7 +99,7 @@ public sealed class ApikerHttpExecutor
                     {
                         var capped = await ReadBodyAsync(response, cap, ct);
                         return new ApikerRunResult(true, (int)response.StatusCode, response.ReasonPhrase ?? "",
-                            ProjectHeaders(response), capped.Text, capped.IsBinary, capped.Truncated, stopwatch.ElapsedMilliseconds, false, null, null);
+                            ProjectHeaders(response), capped.Text, capped.IsBinary, capped.Truncated, stopwatch.ElapsedMilliseconds, false, null, null, capped.Base64);
                     }
 
                     var next = new Uri(uri, response.Headers.Location);
@@ -123,7 +123,7 @@ public sealed class ApikerHttpExecutor
                 _logger?.LogInformation("Apiker {Method} {Host}{Path} -> {Status} ({Duration} ms, timedOut: false)",
                     method, uri.Host, uri.AbsolutePath, (int)response.StatusCode, stopwatch.ElapsedMilliseconds);
                 return new ApikerRunResult(true, (int)response.StatusCode, response.ReasonPhrase ?? "",
-                    ProjectHeaders(response), read.Text, read.IsBinary, read.Truncated, stopwatch.ElapsedMilliseconds, false, null, null);
+                    ProjectHeaders(response), read.Text, read.IsBinary, read.Truncated, stopwatch.ElapsedMilliseconds, false, null, null, read.Base64);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -200,22 +200,47 @@ public sealed class ApikerHttpExecutor
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         var truncated = bytes.Length > cap;
         var slice = truncated ? bytes.AsSpan(0, cap).ToArray() : bytes;
+        // An empty body is empty whatever the content type says.
+        if (slice.Length == 0) return new ApikerBodyRead("", false, truncated);
+        if (IsBinaryContentType(response.Content.Headers.ContentType?.MediaType))
+            return new ApikerBodyRead(null, true, truncated, Convert.ToBase64String(slice));
         try
         {
             var strict = new UTF8Encoding(false, true);
             var text = strict.GetString(slice);
-            if (text.Contains('\0')) return new ApikerBodyRead(null, true, truncated);
+            if (text.Contains('\0'))
+                return new ApikerBodyRead(null, true, truncated, Convert.ToBase64String(slice));
             // Keep the body verbatim; pretty-printing is a client-side display choice.
             return new ApikerBodyRead(text, false, truncated);
         }
         catch (DecoderFallbackException)
         {
-            return new ApikerBodyRead(null, true, truncated);
+            return new ApikerBodyRead(null, true, truncated, Convert.ToBase64String(slice));
         }
         catch (JsonException)
         {
             return new ApikerBodyRead(new string(slice.Select(b => (char)b).ToArray()), false, truncated);
         }
+    }
+
+    /// <summary>
+    /// Whether a media type names bytes rather than text: text types and JSON/XML
+    /// stay readable, while images, PDFs, archives and octet-stream are binary
+    /// even when their payload happens to decode as UTF-8. An absent type is not
+    /// binary by itself; the UTF-8 check still decides.
+    /// </summary>
+    private static bool IsBinaryContentType(string? mediaType)
+    {
+        if (string.IsNullOrWhiteSpace(mediaType)) return false;
+        var type = mediaType.Trim().ToLowerInvariant();
+        if (type.StartsWith("image/", StringComparison.Ordinal)) return true;
+        if (type.StartsWith("text/", StringComparison.Ordinal)) return false;
+        if (type.EndsWith("+json", StringComparison.Ordinal) || type.EndsWith("+xml", StringComparison.Ordinal))
+            return false;
+        return type is not ("application/json" or "application/xml" or "application/javascript"
+            or "application/ecmascript" or "application/x-www-form-urlencoded" or "application/graphql"
+            or "application/yaml" or "application/x-yaml" or "application/ndjson" or "application/x-ndjson"
+            or "application/sql" or "application/csv");
     }
 
     private static IReadOnlyDictionary<string, string> ProjectHeaders(HttpResponseMessage response)

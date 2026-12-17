@@ -113,15 +113,90 @@ public class ApikerHttpExecutorTests
     [Fact]
     public async Task Send_BinaryBody_ReportedAsMetadata()
     {
+        byte[] payload = [0x00, 0xFF, 0xFE];
         var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new ByteArrayContent([0x00, 0xFF, 0xFE])
+            Content = new ByteArrayContent(payload)
         });
 
         var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
 
         Assert.Null(result.Body);
         Assert.True(result.IsBinary);
+        Assert.Equal(payload, Convert.FromBase64String(result.BodyBase64!));
+    }
+
+    [Theory]
+    [InlineData("image/png")]
+    [InlineData("application/pdf")]
+    [InlineData("application/octet-stream")]
+    [InlineData("image/svg+xml")]
+    public async Task Send_BinaryContentType_IsBinaryEvenWhenThePayloadIsValidText(string contentType)
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK, "plain words", contentType));
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.Null(result.Body);
+        Assert.True(result.IsBinary);
+        Assert.Equal("plain words", Encoding.UTF8.GetString(Convert.FromBase64String(result.BodyBase64!)));
+    }
+
+    [Fact]
+    public async Task Send_TextResponse_KeepsItsBodyAndCarriesNoBase64()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK, "hello", "text/plain"));
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.Equal("hello", result.Body);
+        Assert.False(result.IsBinary);
+        Assert.Null(result.BodyBase64);
+    }
+
+    [Fact]
+    public async Task Send_JsonResponse_StaysText()
+    {
+        var handler = new FakeHandler((_, _) => Response(HttpStatusCode.OK, "{\"a\":1}", "application/json"));
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.Equal("{\"a\":1}", result.Body);
+        Assert.False(result.IsBinary);
+        Assert.Null(result.BodyBase64);
+    }
+
+    [Fact]
+    public async Task Send_BinaryBodyCap_KeepsOnlyTheFirstBytesAsBase64()
+    {
+        var payload = Enumerable.Range(0, 2000).Select(i => (byte)(i % 251)).ToArray();
+        var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        });
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, 1024, null);
+
+        Assert.True(result.BodyTruncated);
+        Assert.Equal(payload.AsSpan(0, 1024).ToArray(), Convert.FromBase64String(result.BodyBase64!));
+    }
+
+    [Fact]
+    public async Task Send_EmptyBinaryBody_StaysEmptyText()
+    {
+        var handler = new FakeHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([])
+            {
+                Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png") },
+            },
+        });
+
+        var result = await new ApikerHttpExecutor(handler).SendAsync(Request("https://api.example.com/x"), Config(), null, null, null);
+
+        Assert.Equal("", result.Body);
+        Assert.False(result.IsBinary);
+        Assert.Null(result.BodyBase64);
     }
 
     [Fact]

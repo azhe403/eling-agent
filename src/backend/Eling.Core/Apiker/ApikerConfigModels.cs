@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Eling.Core.Apiker;
 
 /// <summary>One host rule in the opt-in allow/block lists.</summary>
@@ -39,7 +41,10 @@ public sealed record ApikerRunResult(
     long DurationMs,
     bool TimedOut,
     string? Error,
-    string? Code);
+    string? Code,
+    /// <summary>Base64 of the raw bytes when the body is binary; null (and absent from JSON) for text.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? BodyBase64 = null);
 
 /// <summary>A tree projection for the dashboard and the modules tool.</summary>
 public sealed record ApikerModuleNode(
