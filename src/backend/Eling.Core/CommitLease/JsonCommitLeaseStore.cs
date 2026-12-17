@@ -518,7 +518,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     /// </summary>
     private bool SweepStaleLocked(LeaseStoreData data, DateTimeOffset now)
     {
-        var stale = data.Active.Where(l => !IsLive(l, now)).ToList();
+        var stale = data.Active.Where(l => !IsLive(l, now) || IsHolderGone(l)).ToList();
         if (stale.Count == 0) return false;
         foreach (var lease in stale)
         {

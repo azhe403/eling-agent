@@ -574,6 +574,68 @@ public sealed class JsonCommitLeaseStoreTests : IDisposable
         Assert.Equal("legacy-released-caller", lease.CallerId);
     }
 
+    [Fact]
+    public async Task TryLease_StampsTheClaimingProcessId()
+    {
+        var store = NewStore();
+
+        await store.TryLeaseAsync(Candidate("s1", Checkout("a")));
+
+        var stored = Assert.Single(await store.ListAllAsync());
+        Assert.Equal(Environment.ProcessId, stored.ProcessId);
+    }
+
+    [Fact]
+    public async Task ListActive_SweepsALeaseWhoseHolderProcessIsGone()
+    {
+        var store = NewStore();
+        var checkout = Checkout("a");
+        // No process can own this id, so the holder is provably dead - while
+        // its 60s TTL would otherwise keep the slot blocked.
+        var abandoned = Candidate("s1", checkout) with { ProcessId = int.MaxValue };
+        await store.TryLeaseAsync(abandoned);
+
+        var active = await store.ListActiveAsync(checkout, "main");
+
+        Assert.Empty(active);
+        var released = Assert.Single(await store.ListRecentlyReleasedAsync(checkout, 10));
+        Assert.Equal(abandoned.LeaseId, released.LeaseId);
+        Assert.Equal("stale", released.ReleaseReason);
+    }
+
+    [Fact]
+    public async Task ListActive_KeepsALeaseWithoutProcessId()
+    {
+        var now = _clock.GetUtcNow();
+        // A legacy record carries no process id: the TTL stays its only expiry,
+        // never a guess that it is dead.
+        var legacyJson = $$"""
+        {
+          "active": [
+            {
+              "leaseId": "legacy-active-0000000000000000001",
+              "callerId": "legacy-active-caller",
+              "kind": 1,
+              "checkout": "{{Checkout("a").Replace('\\', '/')}}",
+              "branch": "main",
+              "since": "{{now:O}}",
+              "lastHeartbeat": "{{now:O}}",
+              "ttlSeconds": 60,
+              "paths": null,
+              "intent": "legacy active lease"
+            }
+          ],
+          "recentlyReleased": []
+        }
+        """;
+        File.WriteAllText(StorePath, legacyJson);
+
+        var store = NewStore();
+
+        var active = Assert.Single(await store.ListActiveAsync(Checkout("a"), "main"));
+        Assert.Equal("legacy-active-0000000000000000001", active.LeaseId);
+    }
+
     private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
     {
         private DateTimeOffset _now = now;

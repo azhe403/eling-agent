@@ -31,6 +31,16 @@ public sealed record CommitLeaseRecord
     public required string? Intent { get; init; }
 
     /// <summary>
+    /// Process id of the claiming backend, stamped by the store at claim time.
+    /// The lease store is machine-global, so a recorded id that no longer names
+    /// a running process proves the holder died without releasing: the sweep
+    /// drops such a lease immediately instead of waiting out the whole TTL.
+    /// Null on legacy records (and on records seeded by a writer that is not a
+    /// process): those keep the TTL as their only expiry, never a guess.
+    /// </summary>
+    public int? ProcessId { get; init; }
+
+    /// <summary>
     /// Secret issued by the server at claim time and returned to the claimant.
     /// Required for release once set (new leases always carry one). Sibling
     /// chats can read every public surface (list_active, SSE, dashboard) but

@@ -165,6 +165,58 @@ public sealed class CommitWaitToolTests : IDisposable
     }
 
     [Fact]
+    public async Task ExpiredLease_DoesNotBlockTheWait()
+    {
+        using var store = NewStore();
+        var cwd = Checkout("a");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", ttlSeconds: 5);
+        // TTL elapsed: the store sweeps it on the next read, so the wait must
+        // end green at once instead of polling out a timeout.
+        _clock.Advance(TimeSpan.FromSeconds(6));
+        var tool = NewTool(store, cwd);
+
+        var stopwatch = Stopwatch.StartNew();
+        var result = await tool.WaitAsync("ses_test_1_000000000000000000000", initial_interval_seconds: 0.05, branch: "main");
+        stopwatch.Stop();
+
+        using var doc = JsonDocument.Parse(result);
+        Assert.Equal("green", doc.RootElement.GetProperty("verdict").GetString());
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5),
+            $"an expired lease must not block the wait; it took {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task DeadHolderLease_DoesNotBlockTheWait()
+    {
+        using var store = NewStore();
+        var cwd = Checkout("a");
+        // The holder process is gone, but its lease (and TTL) is still on disk:
+        // waiting it out would lock the slot for nothing.
+        await store.TryLeaseAsync(new CommitLeaseRecord {
+            LeaseId = Ulid.NewUlid().ToString(),
+            CallerId = "ses_test_2_000000000000000000000",
+            Kind = CommitLeaseKind.Commit,
+            Checkout = cwd,
+            Branch = "main",
+            Since = _clock.GetUtcNow(),
+            LastHeartbeat = _clock.GetUtcNow(),
+            TtlSeconds = 4,
+            Paths = null,
+            Intent = "holder died",
+            ProcessId = int.MaxValue});
+        var tool = NewTool(store, cwd);
+
+        var stopwatch = Stopwatch.StartNew();
+        var result = await tool.WaitAsync("ses_test_1_000000000000000000000", initial_interval_seconds: 0.05, branch: "main");
+        stopwatch.Stop();
+
+        using var doc = JsonDocument.Parse(result);
+        Assert.Equal("green", doc.RootElement.GetProperty("verdict").GetString());
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2),
+            $"a dead holder must not block the wait; it took {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
     public async Task OwnLease_DoesNotBlock()
     {
         using var store = NewStore();
