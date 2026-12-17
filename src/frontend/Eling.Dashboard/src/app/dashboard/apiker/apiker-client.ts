@@ -255,6 +255,13 @@ export const apikerApi = {
       body: form,
     })
   },
+  /** Adds a hand-written request to a module or one of its folders; never part of a spec. */
+  createManualRequest: (moduleId: string, method: string, pathOrUrl: string, name: string | null, folder: string | null) =>
+    apiFetch<ApikerRequest>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ method, pathOrUrl, name, folder }),
+    }),
   /** Sets a custom source name; null or blank clears it back to the generated one. */
   updateSourceName: (specId: string, name: string | null) =>
     apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/name`, {

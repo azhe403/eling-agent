@@ -15,6 +15,7 @@ describe("ModuleRowActions", () => {
         moduleName="Orders"
         importFailed={false}
         onCreateChild={onCreateChild}
+        onCreateEndpoint={noop}
         onImportCurl={onImportCurl}
         onOpenSettings={onOpenSettings}
       />,
@@ -40,6 +41,7 @@ describe("ModuleRowActions", () => {
         importFailed={false}
         canCreateChild={false}
         onCreateChild={noop}
+        onCreateEndpoint={noop}
         onImportCurl={noop}
         onOpenSettings={noop}
       />,
@@ -57,6 +59,7 @@ describe("ModuleRowActions", () => {
         moduleName="Orders"
         importFailed
         onCreateChild={noop}
+        onCreateEndpoint={noop}
         onImportCurl={noop}
         onOpenSettings={noop}
       />,

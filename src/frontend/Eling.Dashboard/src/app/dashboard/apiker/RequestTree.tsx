@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ChevronDown, ChevronRight, Folder, LoaderCircle } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, LoaderCircle, Plus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -62,9 +62,13 @@ type Props = {
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
   onRenamePreset: (preset: ApikerPreset, name: string) => void
+  /** Adds a hand-written endpoint inside a folder (the folder's path). */
+  onCreateEndpoint: (folder: string) => void
+  /** True when the module resolves from a URL source: a manual request can go out of sync. */
+  urlSourceActive: boolean
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onCreateEndpoint, urlSourceActive }: Props) {
   // The request row being renamed, one at a time.
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
 
@@ -83,17 +87,29 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
         const Chevron = open ? ChevronDown : ChevronRight
         return (
           <Collapsible key={key} open={open} onOpenChange={() => onToggle(key)} className="flex flex-col gap-1">
-            <CollapsibleTrigger
-              render={<Button variant="ghost" size="sm" />}
-              className={`w-full shrink-0 cursor-pointer justify-start gap-1 pr-2 font-normal ${TREE_ROW}`}
-              style={{ paddingLeft: left }}
-              title={folder.name}
-            >
-              <Chevron className="size-3 shrink-0" aria-hidden="true" />
-              <Folder className="size-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{folder.name}</span>
-              <span className="ml-auto pl-2 tabular-nums text-muted-foreground">{folder.total}</span>
-            </CollapsibleTrigger>
+            <div className="group/folder flex items-center gap-0.5">
+              <CollapsibleTrigger
+                render={<Button variant="ghost" size="sm" />}
+                className={`min-w-0 flex-1 shrink-0 cursor-pointer justify-start gap-1 pr-2 font-normal ${TREE_ROW}`}
+                style={{ paddingLeft: left }}
+                title={folder.name}
+              >
+                <Chevron className="size-3 shrink-0" aria-hidden="true" />
+                <Folder className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{folder.name}</span>
+                <span className="ml-auto pl-2 tabular-nums text-muted-foreground">{folder.total}</span>
+              </CollapsibleTrigger>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-5 shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                title={`New endpoint in ${folder.path}`}
+                aria-label={`New endpoint in ${folder.name}`}
+                onClick={() => onCreateEndpoint(folder.path)}
+              >
+                <Plus className="size-3" aria-hidden="true" />
+              </Button>
+            </div>
             <CollapsibleContent className="flex flex-col gap-1">{render(folder, left + INDENT)}</CollapsibleContent>
           </Collapsible>
         )
@@ -139,12 +155,21 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                 >
                   <span className="truncate">{request.name}</span>
                   {request.source !== "openapi" && (
-                    <span
-                      className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
-                      title="Not from the spec document"
-                    >
-                      manual
-                    </span>
+                    urlSourceActive ? (
+                      <span
+                        className="shrink-0 rounded border border-amber-500/50 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-700 dark:text-amber-400"
+                        title="The module is linked to an OpenAPI URL source: a reimport can leave this manual request out of sync"
+                      >
+                        out of sync?
+                      </span>
+                    ) : (
+                      <span
+                        className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                        title="Not from the spec document"
+                      >
+                        manual
+                      </span>
+                    )
                   )}
                   {runningIds.has(request.id) && (
                     <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />

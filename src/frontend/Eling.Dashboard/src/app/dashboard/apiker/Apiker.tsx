@@ -52,6 +52,7 @@ import {
 } from "./apiker-client"
 import { EndpointTabList } from "./EndpointTabList"
 import { ImportCurlDialog } from "./ImportCurlDialog"
+import { NewEndpointDialog } from "./NewEndpointDialog"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ModuleRowActions } from "./ModuleRowActions"
@@ -123,6 +124,8 @@ export function Apiker() {
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
   const [curlDialogOpen, setCurlDialogOpen] = useState(false)
+  // The module and folder a New endpoint dialog was opened from.
+  const [newEndpoint, setNewEndpoint] = useState<{ moduleId: string; folder: string | null } | null>(null)
   // The target the curl dialog starts on; null is the Playground.
   const [curlInitialModule, setCurlInitialModule] = useState<string | null>(null)
   // Inputs, results and in-flight runs all belong to one tab, so nothing typed
@@ -413,6 +416,21 @@ export function Apiker() {
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import curl")
+    }
+  }
+
+  // A hand-written endpoint in a module or folder. The dialog warns when the
+  // module has a URL source, because the request is not part of that document.
+  const createEndpoint = async (method: string, path: string, name: string) => {
+    if (!newEndpoint) return
+    try {
+      await apikerApi.createManualRequest(
+        newEndpoint.moduleId, method, path, name.length > 0 ? name : null, newEndpoint.folder)
+      setError(null)
+      setNewEndpoint(null)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to create endpoint")
     }
   }
 
@@ -871,6 +889,11 @@ export function Apiker() {
                           setCurlInitialModule(node.id)
                           setCurlDialogOpen(true)
                         }}
+                        onCreateEndpoint={() => {
+                          setSelected(node.id)
+                          setError(null)
+                          setNewEndpoint({ moduleId: node.id, folder: null })
+                        }}
                         // A child would sit one level deeper than this row.
                         canCreateChild={canNestUnder(depth)}
                         onOpenSettings={() => openTab(moduleTabId(node.id), node.name, node.id)}
@@ -892,6 +915,12 @@ export function Apiker() {
                         onOpenPreset={openPreset}
                         onDeletePreset={(preset) => void deletePreset(preset)}
                         onRenamePreset={(preset, name) => void renamePreset(preset, name)}
+                        onCreateEndpoint={(folder) => {
+                          setSelected(node.id)
+                          setError(null)
+                          setNewEndpoint({ moduleId: node.id, folder })
+                        }}
+                        urlSourceActive={specByModule[node.id]?.some((s) => s.kind === "url") ?? false}
                       />
                     )}
                   </div>
@@ -1060,6 +1089,17 @@ export function Apiker() {
           failure={error}
           onImport={importCurl}
           onClose={() => { setCurlDialogOpen(false); setCurlInitialModule(null); setError(null) }}
+        />
+      )}
+
+      {newEndpoint && (
+        <NewEndpointDialog
+          moduleName={flatten(tree).find(({ node }) => node.id === newEndpoint.moduleId)?.node.name ?? newEndpoint.moduleId}
+          folder={newEndpoint.folder}
+          urlSourceActive={specByModule[newEndpoint.moduleId]?.some((s) => s.kind === "url") ?? false}
+          failure={error}
+          onCreate={createEndpoint}
+          onClose={() => { setNewEndpoint(null); setError(null) }}
         />
       )}
 

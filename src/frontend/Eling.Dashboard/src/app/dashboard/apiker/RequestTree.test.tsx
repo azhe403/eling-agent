@@ -13,14 +13,23 @@ const request: ApikerRequest = {
   folder: null,
 }
 
-function renderTree() {
+function renderTree({
+  requests = [request],
+  urlSourceActive = false,
+  openFolders = new Set<string>(),
+}: {
+  requests?: ApikerRequest[]
+  urlSourceActive?: boolean
+  openFolders?: ReadonlySet<string>
+} = {}) {
   const onRenameRequest = vi.fn()
+  const onCreateEndpoint = vi.fn()
   render(
     <RequestTree
       moduleId="m1"
-      requests={[request]}
+      requests={requests}
       indent={0}
-      openFolders={new Set()}
+      openFolders={openFolders}
       onToggle={() => {}}
       onOpen={() => {}}
       onDeleteRequest={() => {}}
@@ -31,9 +40,11 @@ function renderTree() {
       onOpenPreset={() => {}}
       onDeletePreset={() => {}}
       onRenamePreset={() => {}}
+      onCreateEndpoint={onCreateEndpoint}
+      urlSourceActive={urlSourceActive}
     />,
   )
-  return { onRenameRequest }
+  return { onRenameRequest, onCreateEndpoint }
 }
 
 describe("RequestTree rename", () => {
@@ -62,5 +73,26 @@ describe("RequestTree rename", () => {
 
     expect(onRenameRequest).not.toHaveBeenCalled()
     expect(screen.getByText("username=tester")).toBeTruthy()
+  })
+})
+
+describe("RequestTree manual endpoints", () => {
+  it("marks a manual request as possibly out of sync only with a URL source", () => {
+    renderTree({ urlSourceActive: true })
+    expect(screen.getByText("out of sync?")).toBeTruthy()
+
+    renderTree({ urlSourceActive: false })
+    expect(screen.getAllByText("manual")).toHaveLength(1)
+  })
+
+  it("adds an endpoint from a folder row", () => {
+    const { onCreateEndpoint } = renderTree({
+      requests: [{ ...request, folder: "a/b" }],
+      openFolders: new Set(["m1:a"]),
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "New endpoint in b" }))
+
+    expect(onCreateEndpoint).toHaveBeenCalledWith("a/b")
   })
 })
