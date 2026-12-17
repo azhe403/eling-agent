@@ -26,9 +26,23 @@ internal sealed class ShellJobFrontendProcessHome : IFrontendProcessHome
     /// </summary>
     private const string TurbopackFatalMarker = "unexpected Turbopack error";
 
-    /// <summary>The dashboard's rebuildable Next.js cache, relative to the repo root.</summary>
-    private static readonly string DashboardCachePath =
-        Path.Combine("src", "frontend", "Eling.Dashboard", ".next");
+    /// <summary>
+    /// The dashboard dev build's cache directory, relative to the repo root.
+    /// Only the dev half of <c>.next</c> is rebuilt by a dev server, so a hard
+    /// restart clears this and never the whole <c>.next</c>: the production
+    /// export, the static chunks Next keeps outside the dev cache, and the
+    /// Turbopack persistent cache (~600 MB) would otherwise be thrown away and
+    /// every restart would cold-compile everything.
+    /// </summary>
+    private static readonly string DashboardDevCachePath =
+        Path.Combine("src", "frontend", "Eling.Dashboard", ".next", "dev", "cache", "turbopack");
+
+    /// <summary>
+    /// The dev build directory, relative to the repo root - the fallback when
+    /// the Turbopack cache directory is not the thing on disk.
+    /// </summary>
+    private static readonly string DashboardDevBuildPath =
+        Path.Combine("src", "frontend", "Eling.Dashboard", ".next", "dev");
 
     private readonly ShellJobStore _shellStore;
     private readonly ShellJobLauncher _shellLauncher;
@@ -159,27 +173,36 @@ internal sealed class ShellJobFrontendProcessHome : IFrontendProcessHome
 
     public void ClearBuildCache(ILogger logger)
     {
-        var cache = Path.Combine(_repoRoot, DashboardCachePath);
-        if (!Directory.Exists(cache)) return;
+        // Scope: the dev build's Turbopack cache only. Clearing all of .next
+        // discards the persistent cache (~600 MB) and forces every route to
+        // cold-compile after a hard restart. When the Turbopack cache is not
+        // on disk, the dev build directory is the fallback - still not the
+        // whole .next.
+        var turbopack = Path.Combine(_repoRoot, DashboardDevCachePath);
+        var devBuild = Path.Combine(_repoRoot, DashboardDevBuildPath);
+        var target = Directory.Exists(turbopack)
+            ? turbopack
+            : Directory.Exists(devBuild) ? devBuild : null;
+        if (target is null) return;
 
         for (var attempt = 1; attempt <= 10; attempt++)
         {
             try
             {
-                Directory.Delete(cache, recursive: true);
-                logger.LogInformation("cleared the dashboard build cache at {Path}", cache);
+                Directory.Delete(target, recursive: true);
+                logger.LogInformation("cleared the dashboard dev build cache at {Path}", target);
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (attempt == 10)
                 {
-                    logger.LogWarning(ex, "could not clear the dashboard build cache at {Path}", cache);
+                    logger.LogWarning(ex, "could not clear the dashboard dev build cache at {Path}", target);
                     return;
                 }
 
                 logger.LogDebug(
-                    ex, "dashboard build cache still locked (attempt {Attempt}); retrying", attempt);
+                    ex, "dashboard dev build cache still locked (attempt {Attempt}); retrying", attempt);
                 Thread.Sleep(300);
             }
         }

@@ -70,10 +70,14 @@ internal static class FrontendReconcile
     /// Consecutive silent probes required before a hung frontend is killed.
     /// One slow compile (&gt;10s first hit) must not be treated as a hang:
     /// Next.js compiles routes on demand, so a single silent probe is not
-    /// proof of a hang. Two silent probes (each with the 10s probe timeout)
-    /// in a row is.
+    /// proof of a hang. Every kill throws the in-memory graph away and makes
+    /// the next route hit compile from scratch (a shell-jobs compile took
+    /// ~24s), so the bar has to sit well above one slow route: four silent
+    /// probes, each with the 10s probe timeout and a 5s re-probe gap (about
+    /// a minute of continuous silence while the port stays held), is the
+    /// evidence required before a kill.
     /// </summary>
-    internal const int SilentProbeThreshold = 2;
+    internal const int SilentProbeThreshold = 4;
 
     /// <summary>
     /// Wait before the next attempt. Doubles per consecutive failure and stops

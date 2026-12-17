@@ -25,10 +25,12 @@ public sealed class FrontendReconcileTests
     [Fact]
     public void Decide_WhenListeningButNotResponding_RestartsFrontend()
     {
-        // Two silent probes in a row is what proves the hang: one slow
-        // on-demand compile must not kill a working frontend.
+        // The full streak is what proves the hang: one slow on-demand compile
+        // must not kill a working frontend, and a kill throws the compile
+        // graph away.
         var action = FrontendReconcile.Decide(
-            portListening: true, responding: false, starting: false, consecutiveSilentProbes: 2);
+            portListening: true, responding: false, starting: false,
+            consecutiveSilentProbes: FrontendReconcile.SilentProbeThreshold);
 
         Assert.Equal(FrontendAction.Restart, action);
     }
@@ -127,15 +129,17 @@ public sealed class FrontendReconcileTests
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]
-    [InlineData(2, true)]
-    [InlineData(3, true)]
-    public void Decide_RestartsOnlyAfterTwoConsecutiveSilentProbes(
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, true)]
+    [InlineData(5, true)]
+    public void Decide_RestartsOnlyAfterTheFullSilentProbeStreak(
         int consecutiveSilentProbes,
         bool expectRestart)
     {
-        // A single silent probe can be a slow on-demand compile, so the kill
-        // waits for a second one. The threshold is what separates "still
-        // compiling" from "hung".
+        // A silent probe can be a slow on-demand compile, and each kill costs
+        // a full recompile, so the kill waits for the whole streak. The
+        // threshold is what separates "still compiling" from "hung".
         var action = FrontendReconcile.Decide(
             portListening: true, responding: false, starting: false, consecutiveSilentProbes);
 

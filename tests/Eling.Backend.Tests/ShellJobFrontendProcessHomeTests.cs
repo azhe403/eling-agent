@@ -181,17 +181,57 @@ public sealed class ShellJobFrontendProcessHomeTests : IDisposable
     }
 
     [Fact]
-    public void ClearBuildCache_RemovesTheDashboardNextDirectory()
+    public void ClearBuildCache_RemovesOnlyTheTurbopackDevCache()
     {
-        var cache = Path.Combine(_repoRoot, "src", "frontend", "Eling.Dashboard", ".next", "cache");
-        Directory.CreateDirectory(cache);
-        File.WriteAllText(Path.Combine(cache, "chunk.js"), "x");
+        // A hard restart must not throw away the whole .next: the production
+        // export and the persistent cache are why a restart used to cold
+        // compile every route.
+        var next = Path.Combine(_repoRoot, "src", "frontend", "Eling.Dashboard", ".next");
+        var turbopack = Path.Combine(next, "dev", "cache", "turbopack");
+        Directory.CreateDirectory(turbopack);
+        File.WriteAllText(Path.Combine(turbopack, "cache.bin"), "x");
+        var staticChunk = Path.Combine(next, "static", "chunks");
+        Directory.CreateDirectory(staticChunk);
+        File.WriteAllText(Path.Combine(staticChunk, "app.js"), "x");
         var home = NewHome();
 
         home.ClearBuildCache(NullLogger.Instance);
 
-        Assert.False(Directory.Exists(
-            Path.Combine(_repoRoot, "src", "frontend", "Eling.Dashboard", ".next")));
+        Assert.False(Directory.Exists(turbopack));
+        Assert.True(File.Exists(Path.Combine(staticChunk, "app.js")));
+        Assert.True(Directory.Exists(next));
+    }
+
+    [Fact]
+    public void ClearBuildCache_FallsBackToTheDevBuildDirectory()
+    {
+        // No Turbopack cache on disk: clear the dev build half only.
+        var next = Path.Combine(_repoRoot, "src", "frontend", "Eling.Dashboard", ".next");
+        var devBuild = Path.Combine(next, "dev", "server");
+        Directory.CreateDirectory(devBuild);
+        var staticChunk = Path.Combine(next, "static", "chunks");
+        Directory.CreateDirectory(staticChunk);
+        File.WriteAllText(Path.Combine(staticChunk, "app.js"), "x");
+        var home = NewHome();
+
+        home.ClearBuildCache(NullLogger.Instance);
+
+        Assert.False(Directory.Exists(Path.Combine(next, "dev")));
+        Assert.True(File.Exists(Path.Combine(staticChunk, "app.js")));
+    }
+
+    [Fact]
+    public void ClearBuildCache_DoesNothingWhenThereIsNoDevBuild()
+    {
+        var next = Path.Combine(_repoRoot, "src", "frontend", "Eling.Dashboard", ".next");
+        var staticChunk = Path.Combine(next, "static", "chunks");
+        Directory.CreateDirectory(staticChunk);
+        File.WriteAllText(Path.Combine(staticChunk, "app.js"), "x");
+        var home = NewHome();
+
+        home.ClearBuildCache(NullLogger.Instance);
+
+        Assert.True(File.Exists(Path.Combine(staticChunk, "app.js")));
     }
 
     private static bool WaitForLog(string path, string expected)

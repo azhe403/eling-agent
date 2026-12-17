@@ -477,7 +477,7 @@ internal static class FrontendDevSpawner
 
         // A new spawn starts a fresh grace window: the previous one may have
         // answered, and that must not shield the new process from the startup
-        // policy - two silent probes would kill it mid-compile.
+        // policy - the silent streak would otherwise kill it mid-compile.
         session.RespondedSinceSpawn = false;
         session.Prewarmed = false;
         home.Start(backendPort, logger);
