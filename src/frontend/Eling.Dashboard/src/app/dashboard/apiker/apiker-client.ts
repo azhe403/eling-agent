@@ -392,6 +392,13 @@ export const presetsApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     }),
+  /** Autosaves the inputs of an open preset; the name is untouched. */
+  saveInputs: (id: string, inputs: string) =>
+    apiFetch<ApikerPreset>(`/api/apiker/presets/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inputs }),
+    }),
 }
 
 export const duplicateApi = {

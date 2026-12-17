@@ -76,6 +76,7 @@ import { ResponsePanel } from "./ResponsePanel"
 import { ApprovalsDialog } from "./ApprovalsDialog"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
 import { useAutoRetry } from "./use-auto-retry"
+import { usePresetAutosave } from "./use-preset-autosave"
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
@@ -146,6 +147,8 @@ export function Apiker() {
   // write it straight back, because a leave-flush from the previous page may
   // still be landing and this write would overwrite it with the older copy.
   const hydratedInputs = useRef<Record<string, RequestInputs> | null>(null)
+  // A failed tab-inputs write is shown with a retry instead of vanishing.
+  const [inputsSaveFailure, setInputsSaveFailure] = useState<string | null>(null)
   const isWide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
   const [modulesOpen, setModulesOpen] = useState(false)
 
@@ -202,9 +205,11 @@ export function Apiker() {
     if (!inputsHydrated || inputsByTab === hydratedInputs.current) return
     const payload = serializeInputs(inputsByTab) ?? "{}"
     const id = setTimeout(() => {
-      apikerApi.saveInputs(payload).catch(() => {
-        // The next change saves again; losing one save only loses a keystroke burst.
-      })
+      apikerApi.saveInputs(payload)
+        .then(() => setInputsSaveFailure(null))
+        .catch((e: unknown) => {
+          setInputsSaveFailure(e instanceof Error ? e.message : "Could not save the tab inputs")
+        })
     }, 600)
     // A reload or close inside the debounce window would drop the last edit, and
     // the next visit would restore the older value - a preset saved afterwards
@@ -692,6 +697,18 @@ export function Apiker() {
     ? tabInputs(inputsByTab, activeTab.id, activeStep)
     : null
 
+  // The preset whose sub tab is open, if any: its edited inputs autosave back
+  // into the preset (the tab promise is inputs.json; the preset itself was
+  // only written on create/rename before this).
+  const activePreset = activeTab?.parentId
+    ? (presetsByRequest[activeTab.parentId] ?? []).find((preset) => childTabId(preset.requestId, preset.id) === activeTab.id) ?? null
+    : null
+  const presetAutosave = usePresetAutosave({
+    presetId: activePreset?.id ?? null,
+    inputs: activeTab ? inputsByTab[activeTab.id] : null,
+    save: (id, inputs) => presetsApi.saveInputs(id, JSON.stringify(inputs ?? {})),
+  })
+
   const duplicateRequest = async () => {
     if (!activeTab || !rootTab) return
     try {
@@ -1051,6 +1068,39 @@ export function Apiker() {
                   onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
                   onClose={closeTab}
                 />
+                {activePreset && (
+                  <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {presetAutosave.state === "saving" && "Saving preset…"}
+                    {presetAutosave.state === "saved" && "Preset saved."}
+                    {presetAutosave.state === "error" && (
+                      <>
+                        <span className="text-destructive">Could not save the preset.</span>
+                        <Button type="button" variant="link" className="h-auto cursor-pointer p-0 text-xs" onClick={presetAutosave.retry}>
+                          Retry
+                        </Button>
+                      </>
+                    )}
+                  </p>
+                )}
+                {inputsSaveFailure && (
+                  <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
+                    Tab inputs not saved: {inputsSaveFailure}
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto cursor-pointer p-0 text-xs"
+                      onClick={() => {
+                        const payload = serializeInputs(inputsByTab) ?? "{}"
+                        void apikerApi.saveInputs(payload)
+                          .then(() => setInputsSaveFailure(null))
+                          .catch((e: unknown) =>
+                            setInputsSaveFailure(e instanceof Error ? e.message : "Could not save the tab inputs"))
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </p>
+                )}
                 {activeStep && activeInputs ? (
                   <RequestPanel
                     caption={`${rootTab.moduleId
