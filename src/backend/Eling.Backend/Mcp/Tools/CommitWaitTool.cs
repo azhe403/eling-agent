@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eling.Core.Git;
 using Eling.Core.CommitLease;
+using Eling.Core.Notifications;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 
@@ -60,21 +61,30 @@ public sealed class CommitWaitTool
     /// <summary>Upper bound for the backoff between polls.</summary>
     private static readonly TimeSpan MaxPollInterval = TimeSpan.FromSeconds(20);
 
+    /// <summary>A wait shorter than this is normal contention, not worth a feed entry.</summary>
+    private static readonly TimeSpan DefaultWaitNotificationThreshold = TimeSpan.FromSeconds(30);
+
     private readonly ICommitLeaseStore _leaseStore;
     private readonly TimeProvider _timeProvider;
     private readonly string _cwd;
     private readonly ILogger<CommitWaitTool>? _logger;
+    private readonly INotificationPublisher? _notifications;
+    private readonly TimeSpan _waitNotificationThreshold;
 
     public CommitWaitTool(
         ICommitLeaseStore leaseStore,
         TimeProvider? timeProvider = null,
         string? cwd = null,
-        ILogger<CommitWaitTool>? logger = null)
+        ILogger<CommitWaitTool>? logger = null,
+        INotificationPublisher? notifications = null,
+        TimeSpan? waitNotificationThreshold = null)
     {
         _leaseStore = leaseStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cwd = Path.GetFullPath(string.IsNullOrWhiteSpace(cwd) ? Directory.GetCurrentDirectory() : cwd);
         _logger = logger;
+        _notifications = notifications;
+        _waitNotificationThreshold = waitNotificationThreshold ?? DefaultWaitNotificationThreshold;
     }
 
     // Parameter names below use snake_case deliberately: the MCP host passes
@@ -124,6 +134,9 @@ public sealed class CommitWaitTool
                 : null;
             var delay = TimeSpan.FromSeconds(initial_interval_seconds);
             if (delay > MaxPollInterval) delay = MaxPollInterval;
+            // The first foreign holder seen, kept for the wait entry even when
+            // the wait ends green because it was released.
+            CommitLeaseRecord? waitedHolder = null;
 
             while (true)
             {
@@ -141,6 +154,7 @@ public sealed class CommitWaitTool
                 var elapsed = Stopwatch.GetElapsedTime(started);
                 if (foreignCommitLeases.Count == 0)
                 {
+                    await PublishWaitAsync(waitedHolder, elapsed, cancellationToken);
                     return CommitLeaseToolHelpers.Serialize(new CommitWaitResult
                     {
                         Verdict = "green",
@@ -148,6 +162,8 @@ public sealed class CommitWaitTool
                         Holder = null,
                     });
                 }
+
+                waitedHolder ??= foreignCommitLeases[0];
 
                 // Derived limit, fixed at the first poll that sees a foreign
                 // lease: the longest remaining TTL plus one poll interval, so
@@ -165,6 +181,7 @@ public sealed class CommitWaitTool
 
                 if (elapsed >= timeout.Value)
                 {
+                    await PublishWaitAsync(foreignCommitLeases[0], elapsed, cancellationToken);
                     return CommitLeaseToolHelpers.Serialize(new CommitWaitResult
                     {
                         Verdict = "red",
@@ -212,6 +229,37 @@ public sealed class CommitWaitTool
             LeaseAgeSeconds = CommitLeaseToolHelpers.AgeSeconds(now, holder.Since),
             Intent = CommitLeaseToolHelpers.NormalizeIntent(holder.Intent),
         };
+
+    /// <summary>
+    /// Records one low-priority entry when a wait ran long. The holder's lease
+    /// id is the dedupe key, so repeated waits on one stuck lease refresh one
+    /// entry instead of stacking. Born read, so it never raises the badge or
+    /// reaches web push. Best-effort: a broken feed never fails the wait.
+    /// </summary>
+    private async Task PublishWaitAsync(CommitLeaseRecord? holder, TimeSpan elapsed, CancellationToken ct)
+    {
+        if (_notifications is null || holder is null || elapsed < _waitNotificationThreshold) return;
+        try
+        {
+            var now = _timeProvider.GetUtcNow();
+            var intent = string.IsNullOrWhiteSpace(holder.Intent) ? "no intent" : holder.Intent.Trim();
+            await _notifications.PublishAsync(new NotificationDraft(
+                "commit_lease_wait",
+                NotificationLevel.Info,
+                "Commit lease busy",
+                $"Waited {Math.Max(0, (long)elapsed.TotalSeconds)}s for {holder.CallerId} - {intent}",
+                "commit-lease",
+                Link: "/dashboard/commit-lease",
+                TargetId: holder.LeaseId,
+                DedupeKey: "commit_lease_wait:" + holder.LeaseId,
+                CreatedAt: now,
+                ReadAt: now), ct);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Could not record the commit-wait notification for {LeaseId}.", holder.LeaseId);
+        }
+    }
 
     private sealed record CommitWaitResult
     {

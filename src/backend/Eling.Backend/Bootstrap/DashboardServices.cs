@@ -168,7 +168,8 @@ public static class DashboardServices
                 Path.Combine(globalAgentDir, "commit-leases.json"),
                 sp.GetService<Services.CommitLeaseBroadcaster>(),
                 timeProvider: TimeProvider.System,
-                logger: sp.GetService<ILogger<JsonCommitLeaseStore>>()));
+                logger: sp.GetService<ILogger<JsonCommitLeaseStore>>(),
+                notifications: sp.GetService<INotificationPublisher>()));
         }
 
         services.AddSingleton(sp => new ProviderStore(

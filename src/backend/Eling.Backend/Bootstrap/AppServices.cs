@@ -82,7 +82,8 @@ public sealed class AppServices : IDisposable
             Path.Combine(CentralAgentDirectory.Resolve(), "commit-leases.json"),
             coordinatorPort is int relayPort ? new HttpCoordinatorCommitLeaseChangeNotifier(relayPort) : null,
             TimeProvider.System,
-            minimalLoggerFactory.CreateLogger<JsonCommitLeaseStore>());
+            minimalLoggerFactory.CreateLogger<JsonCommitLeaseStore>(),
+            notifications: notificationStore);
 
         return new AppServices(
             registry,
