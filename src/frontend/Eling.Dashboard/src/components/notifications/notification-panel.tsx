@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { relativeTime } from "@/lib/date-utils"
 
 import { useNotifications } from "./notification-provider"
+import { CATEGORY_LABELS, categoryOf, type NotificationCategory } from "./notification-categories"
 import type { NotificationLevel } from "./notification-types"
 
 const LEVEL_DOT: Record<NotificationLevel, string> = {
@@ -18,7 +19,7 @@ const LEVEL_DOT: Record<NotificationLevel, string> = {
   error: "bg-destructive",
 }
 
-type Filter = "all" | "attention"
+type Filter = "all" | "attention" | NotificationCategory
 
 /** The feed list with its filters, read controls and the per-channel opt-ins. */
 export function NotificationPanel() {
@@ -43,9 +44,20 @@ export function NotificationPanel() {
     () =>
       filter === "attention"
         ? notifications.filter((entry) => entry.level === "warning" || entry.level === "error")
-        : notifications,
+        : filter === "all"
+          ? notifications
+          : notifications.filter((entry) => categoryOf(entry) === filter),
     [notifications, filter]
   )
+
+  // Only the categories the feed actually carries get a chip, so the row never
+  // grows empty filters.
+  const categories = useMemo(() => {
+    const present = new Set(notifications.map(categoryOf))
+    return (Object.keys(CATEGORY_LABELS) as NotificationCategory[]).filter((category) =>
+      present.has(category)
+    )
+  }, [notifications])
 
   const open = (id: string, link: string | null, readAt: string | null) => {
     if (!readAt) markRead([id])
@@ -99,6 +111,7 @@ export function NotificationPanel() {
       <div className="flex items-center gap-1 rounded-lg border-b bg-muted/40 px-3 py-1.5">
         {chip("all", "All")}
         {chip("attention", "Needs attention")}
+        {categories.map((category) => chip(category, CATEGORY_LABELS[category]))}
       </div>
 
       <div className="max-h-80 overflow-y-auto">
