@@ -88,10 +88,23 @@ internal static class GitStatusReader
 
             // Buffered execution captures both streams and kills the process
             // if the timeout trips (same idiom as the other git helpers).
-            var result = await Cli.Wrap(ResolvedGitExecutable.Value)
+            // A caller can inherit GIT_* variables from an enclosing git hook
+            // or shared checkout (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...),
+            // which would point the child at another repository's index. This
+            // reader must answer for `checkout` alone, so every inherited
+            // GIT_* variable is cleared for the child process.
+            var command = Cli.Wrap(ResolvedGitExecutable.Value)
                 .WithArguments(args)
                 .WithWorkingDirectory(checkout)
-                .ExecuteBufferedAsync(timeout.Token);
+                .WithEnvironmentVariables(env =>
+                {
+                    foreach (var name in InheritedGitVariableNames())
+                    {
+                        env.Set(name, null);
+                    }
+                });
+
+            var result = await command.ExecuteBufferedAsync(timeout.Token);
 
             if (result.ExitCode != 0)
             {
@@ -113,6 +126,11 @@ internal static class GitStatusReader
             return null;
         }
     }
+
+    private static IEnumerable<string> InheritedGitVariableNames()
+        => Environment.GetEnvironmentVariables().Keys
+            .OfType<string>()
+            .Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase));
 
     private static readonly Lazy<string> ResolvedGitExecutable = new(
         ResolveGitExecutable,
