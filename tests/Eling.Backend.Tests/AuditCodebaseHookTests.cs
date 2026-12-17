@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Eling.Backend.Approval;
 using Eling.Backend.Bootstrap;
 using Eling.Backend.Codebase;
 using Eling.Backend.Endpoints;
@@ -257,6 +258,8 @@ public sealed class AuditCodebaseHookTests : IAsyncLifetime
         builder.Services.AddSingleton(_ => new NotificationBroadcaster(
             _ => Task.FromResult(new NotificationSnapshot([], 0)),
             NullLogger<NotificationBroadcaster>.Instance));
+        // The approval queue's signal-only channel is mapped by MapSseEvents too.
+        builder.Services.AddSingleton<ToolApprovalBroadcaster>();
         builder.Services.AddSingleton<CodebaseRebuildJobRunner>(sp =>
             new CodebaseRebuildJobRunner(
                 local,
@@ -337,6 +340,8 @@ public sealed class AuditCodebaseHookTests : IAsyncLifetime
         builder.Services.AddSingleton(_ => new NotificationBroadcaster(
             _ => Task.FromResult(new NotificationSnapshot([], 0)),
             NullLogger<NotificationBroadcaster>.Instance));
+        // The approval queue's signal-only channel is mapped by MapSseEvents too.
+        builder.Services.AddSingleton<ToolApprovalBroadcaster>();
         builder.Services.AddSingleton<CodebaseRebuildJobRunner>(sp =>
             new CodebaseRebuildJobRunner(
                 local,
