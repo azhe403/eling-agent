@@ -328,14 +328,17 @@ public sealed class FileSystemServiceTests : IDisposable
         _service.WriteFile("held.txt", "a\nold\nb", overwrite: true);
         var path = Path.Combine(_root, "held.txt");
         var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        // A dedicated thread, not the thread pool: under a loaded parallel run a
+        // pool task can be delayed past the retry budget and flake the test.
+        var release = new Thread(() =>
         {
-            await Task.Delay(80);
+            Thread.Sleep(10);
             hold.Dispose();
         });
+        release.Start();
 
         var result = _service.EditFile("held.txt", "old", "new");
-        release.Wait();
+        release.Join();
 
         Assert.Equal(1, result.Replacements);
         Assert.Equal("a\nnew\nb", File.ReadAllText(path));
