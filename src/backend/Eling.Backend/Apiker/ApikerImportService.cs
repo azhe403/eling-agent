@@ -69,7 +69,7 @@ public static class ApikerImportService
             var source = sources[index];
             if (source.Kind != "url" || source.Url is null)
             {
-                Mark(store, source.Id, "skipped", "file source: reimport it by hand");
+                Mark(store, source.Id, "skipped", "file source: reimport it from the source card");
                 continue;
             }
 
@@ -187,6 +187,46 @@ public static class ApikerImportService
             }
             return Fail(spec, store, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Replaces one source's document with an uploaded file, in place: the same
+    /// source id, priority and custom name, and the module's generated requests
+    /// are merged from the new document. A URL source becomes a file source (its
+    /// URL and schedule are cleared). Returns the updated source.
+    /// </summary>
+    public static async Task<ApikerSpecSource> ReplaceWithFileAsync(
+        ApikerSpecSource spec,
+        string fileName,
+        string json,
+        JsonApikerStore store,
+        CancellationToken ct = default)
+    {
+        var imported = ApikerSpecImporter.Import(json);
+        ApikerSpecSource? applied = null;
+        store.Update(current =>
+        {
+            var live = current.SpecSources.FirstOrDefault(s => s.Id == spec.Id);
+            if (live is null) return current;
+            var asFile = live with
+            {
+                Kind = "file",
+                Url = null,
+                OriginalFileName = fileName,
+                ScheduleEnabled = false,
+                IntervalMinutes = null,
+                NextRunAt = null,
+            };
+            return Merge(current, asFile, imported, out applied);
+        });
+
+        if (applied is null)
+        {
+            throw new InvalidOperationException("the spec source disappeared while the file was being imported");
+        }
+
+        await store.WritePayloadAsync(applied.Id, json, ct);
+        return applied;
     }
 
     /// <summary>Downloads a spec document from an absolute http or https URL.</summary>

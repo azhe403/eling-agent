@@ -342,6 +342,29 @@ public static class ApikerEndpoints
             });
             return Results.Ok(updated);
         });
+        // Reimports one source from an uploaded file, in place: the source keeps
+        // its id, priority and custom name instead of a new source appearing.
+        group.MapPut("spec-sources/{id}/file", async (string id, HttpRequest request, JsonApikerStore store, ILoggerFactory loggers) =>
+        {
+            var source = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
+            if (source is null) return Results.NotFound("spec source not found");
+            var form = await request.ReadFormAsync();
+            var file = form.Files.GetFile("file");
+            if (file is null) return Results.BadRequest("file is required");
+            try
+            {
+                using var reader = new StreamReader(file.OpenReadStream());
+                var json = await reader.ReadToEndAsync();
+                var applied = await ApikerImportService.ReplaceWithFileAsync(source, file.FileName, json, store);
+                return Results.Ok(applied);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            {
+                loggers.CreateLogger("Eling.Backend.Apiker")
+                    .LogWarning(ex, "Apiker file reimport failed for spec source {SpecSourceId}", id);
+                return Results.BadRequest(ex.Message);
+            }
+        });
         // Resolves the chain: the first source that fetches and parses wins,
         // the rest are skipped. Statuses are recorded on each source.
         group.MapPost("/modules/{id}/spec-sources/resolve", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
