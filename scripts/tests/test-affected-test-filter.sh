@@ -96,9 +96,19 @@ run_case "hook file forces full layers" ".husky/pre-commit" "FILTER core FULL
 FILTER api FULL
 FILTER desktop FULL"
 
-run_case "script file forces full layers" "scripts/hooks/affected-test-filter.sh" "FILTER core FULL
+run_case "hook script maps to no C# layer" "scripts/hooks/affected-test-filter.sh" "SKIP core
+SKIP api
+SKIP desktop"
+
+run_case "hook test script maps to no C# layer" "scripts/tests/test-affected-test-filter.sh" "SKIP core
+SKIP api
+SKIP desktop"
+
+run_case "other script file forces full layers" "scripts/ci-check.sh" "FILTER core FULL
 FILTER api FULL
 FILTER desktop FULL"
+
+run_case_contains "relay maps to shell job tests" "scripts/DevRelay.cs" "SKIP core" "FullyQualifiedName~ShellJobLauncherTests" "FullyQualifiedName~ShellJobToolTests" "SKIP desktop"
 
 run_case "package props forces full layers" "Directory.Packages.props" "FILTER core FULL
 FILTER api FULL

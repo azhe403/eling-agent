@@ -164,6 +164,12 @@ emit_list() {
 is_global_build_file() {
     p=$1
     case "$p" in
+        # The hook's own shell code is covered by scripts/tests/*.sh, not by
+        # the C# suites; a shell edit must not rebuild three C# layers.
+        scripts/hooks/*|scripts/tests/*) return 1 ;;
+        # The relay's job setup is backend behavior: it maps to the shell-job
+        # tests in the main loop below, not to a full three-layer rebuild.
+        scripts/DevRelay.cs) return 1 ;;
         # Exact names are rooted at the repo root: a nested package.json
         # belongs to that package only and must not force every C# layer.
         Directory.Build|Directory.Build.*|Eling.slnx|mise.toml|package.json|pnpm-lock.yaml) return 0 ;;
@@ -316,6 +322,14 @@ while IFS= read -r path || [ -n "$path" ]; do
             CORE_FULL=1
             API_FULL=1
             DESKTOP_FULL=1
+            ;;
+        scripts/DevRelay.cs)
+            # The relay hosts the backend and assigns it to its job object, so
+            # its changes are backend behavior; the shell-job tests are the
+            # ones that cover that seam.
+            API_TOUCHED=1
+            append_unique API_LIST "FullyQualifiedName~ShellJobLauncherTests"
+            append_unique API_LIST "FullyQualifiedName~ShellJobToolTests"
             ;;
     esac
 
