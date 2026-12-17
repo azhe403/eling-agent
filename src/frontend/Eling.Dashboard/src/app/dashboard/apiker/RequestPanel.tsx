@@ -374,6 +374,10 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
   }
   const pathDirty = onPathSave !== undefined && pathDraft.trim().length > 0 && pathDraft.trim() !== step.pathOrUrl
   const savePath = () => { if (pathDirty) onPathSave(pathDraft.trim()) }
+  // Escape and Cancel drop the draft; the stored path returns.
+  const cancelPath = () => setPathDraft(step.pathOrUrl)
+  // The active environment is already in state - no extra fetch for its base URL.
+  const baseUrl = environment?.baseUrl?.trim() || "(no base URL)"
 
   return (
     <Card>
@@ -385,18 +389,33 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
               <div className="flex min-w-0 flex-1 basis-64 items-baseline gap-2 rounded-lg border bg-muted/30 px-3 py-1.5">
                 <MethodName method={step.method} />
                 {onPathSave !== undefined ? (
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <Input
-                      id="apiker-path-editor"
-                      value={pathDraft}
-                      onChange={(e) => setPathDraft(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); savePath() } }}
-                      className="min-w-0 flex-1 font-mono text-xs"
-                      aria-label="Stored path"
-                    />
-                    <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" disabled={!pathDirty} onClick={savePath}>
-                      Save path
-                    </Button>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Input
+                        id="apiker-path-editor"
+                        value={pathDraft}
+                        onChange={(e) => setPathDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") { e.preventDefault(); savePath() }
+                          if (e.key === "Escape") { e.preventDefault(); cancelPath() }
+                        }}
+                        className="min-w-0 flex-1 font-mono text-xs"
+                        aria-label="Stored path"
+                      />
+                      {pathDirty && (
+                        <>
+                          <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" onClick={savePath}>
+                            Save path
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" className="cursor-pointer shrink-0" onClick={cancelPath}>
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    <p className="truncate font-mono text-[11px] text-muted-foreground" title={baseUrl}>
+                      Base: {baseUrl}
+                    </p>
                   </div>
                 ) : (
                   <p className="min-w-0 font-mono text-xs wrap-anywhere">{url ?? previewUrl(step.pathOrUrl, inputs)}</p>
@@ -427,7 +446,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             )}
             {onPathSave !== undefined && (
               <p className="text-xs text-muted-foreground">
-                The stored path is editable. Enter or Save stores it on the server; reimporting a spec file resets it.
+                The stored path is editable. Enter or Save stores it on the server; Escape or Cancel drops the edit; reimporting a spec file resets it.
               </p>
             )}
           </div>

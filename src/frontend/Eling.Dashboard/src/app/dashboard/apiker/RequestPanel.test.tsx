@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-import type { ApikerStep } from "./apiker-client"
+import type { ApikerEnvironment, ApikerStep } from "./apiker-client"
 import { RequestPanel } from "./RequestPanel"
 import { emptyInputs } from "./request-inputs"
 
@@ -23,6 +23,35 @@ function renderPanel(step: ApikerStep) {
       onSend={() => {}}
     />,
   )
+}
+
+const environment: ApikerEnvironment = {
+  id: "e1",
+  moduleId: "m1",
+  name: "dev",
+  baseUrl: "https://dev-bbauth.bluebird.id",
+  headers: [],
+  isDefault: true,
+  createdAt: "2026-12-01T00:00:00Z",
+  updatedAt: "2026-12-01T00:00:00Z",
+}
+
+const pingStep: ApikerStep = { method: "GET", pathOrUrl: "/v1/ping", body: null, bodyType: null, formFields: null }
+
+function renderEditable(env: ApikerEnvironment | undefined, onPathSave = vi.fn()) {
+  render(
+    <RequestPanel
+      caption="x"
+      step={pingStep}
+      environment={env}
+      inputs={emptyInputs(pingStep.body, pingStep)}
+      sending={false}
+      onChange={() => {}}
+      onSend={() => {}}
+      onPathSave={onPathSave}
+    />,
+  )
+  return onPathSave
 }
 
 describe("RequestPanel", () => {
@@ -66,5 +95,55 @@ describe("RequestPanel", () => {
 
     expect(screen.queryByLabelText("Request body")).toBeNull()
     expect((screen.getByLabelText("Field 1 name") as HTMLInputElement).value).toBe("a")
+  })
+
+  it("shows the active base URL beside the editable path, read-only", () => {
+    renderEditable(environment)
+
+    expect(screen.getByText("Base: https://dev-bbauth.bluebird.id")).toBeTruthy()
+    // It is information, not an input: the URL is not editable in place.
+    expect(screen.queryByDisplayValue("https://dev-bbauth.bluebird.id")).toBeNull()
+  })
+
+  it("says (no base URL) when the active environment has none", () => {
+    renderEditable(undefined)
+
+    expect(screen.getByText("Base: (no base URL)")).toBeTruthy()
+  })
+
+  it("shows Save path and Cancel only while the draft differs", () => {
+    renderEditable(environment)
+    const input = screen.getByLabelText("Stored path")
+    expect(screen.queryByRole("button", { name: "Save path" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
+
+    fireEvent.change(input, { target: { value: "/v2/ping" } })
+
+    expect(screen.getByRole("button", { name: "Save path" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy()
+  })
+
+  it("Cancel restores the stored path and leaves edit mode", () => {
+    renderEditable(environment)
+    const input = screen.getByLabelText("Stored path") as HTMLInputElement
+    fireEvent.change(input, { target: { value: "/v2/ping" } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    expect(input.value).toBe("/v1/ping")
+    expect(screen.queryByRole("button", { name: "Save path" })).toBeNull()
+  })
+
+  it("Escape cancels the edit and Enter saves it", () => {
+    const onPathSave = renderEditable(environment)
+    const input = screen.getByLabelText("Stored path")
+
+    fireEvent.change(input, { target: { value: " /v2/ping " } })
+    fireEvent.keyDown(input, { key: "Escape" })
+    expect((input as HTMLInputElement).value).toBe("/v1/ping")
+
+    fireEvent.change(input, { target: { value: " /v2/ping " } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onPathSave).toHaveBeenCalledWith("/v2/ping")
   })
 })
