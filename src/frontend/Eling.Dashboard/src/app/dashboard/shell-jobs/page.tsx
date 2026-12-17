@@ -2,12 +2,13 @@ import type { Metadata } from "next"
 import { Suspense } from "react"
 
 import { ShellJobs } from "./ShellJobs"
+import { pageTitle } from "@/lib/page-title"
 
 // The client component lives in ./ShellJobs so this file stays a Server
 // Component — `metadata` can only be exported from one.
-// Title is exactly `Shell Jobs`, with no `Eling Dev -` / `Background` prefix.
+// Same shape as every other route: "Eling - Shell Jobs" (or "Eling Dev - ...").
 export const metadata: Metadata = {
-  title: "Shell Jobs",
+  title: pageTitle("Shell Jobs"),
 }
 
 export default function ShellJobsPage() {
