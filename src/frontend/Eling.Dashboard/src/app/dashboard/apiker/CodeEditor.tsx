@@ -13,6 +13,12 @@ type Props = {
   label: string
   /** A number for a fixed height, or 100% to fill a flex parent. */
   height: number | string
+  /**
+   * Wraps long lines instead of scrolling sideways. Monaco keeps the line
+   * numbers aligned on wrapped lines, so there is no separate gutter to fix.
+   * Defaults to on.
+   */
+  wrap?: boolean
 }
 
 /**
@@ -21,7 +27,7 @@ type Props = {
  * main-thread features are used (highlighting, folding, find), so the worker
  * is a quiet no-op, as in the SQL editor.
  */
-export function CodeEditor({ value, onChange, onSubmit, language = "json", label, height }: Props) {
+export function CodeEditor({ value, onChange, onSubmit, language = "json", label, height, wrap = true }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const valueRef = useRef(value)
@@ -56,7 +62,9 @@ export function CodeEditor({ value, onChange, onSubmit, language = "json", label
         fontSize: 12,
         lineNumbers: "on",
         scrollBeyondLastLine: false,
-        wordWrap: "on",
+        wordWrap: wrap ? "on" : "off",
+        // No sideways scrollbar while wrapped; the lines wrap instead.
+        scrollbar: { horizontal: wrap ? "hidden" : "auto" },
         folding: true,
         renderLineHighlight: readOnly ? "none" : "line",
         overviewRulerLanes: 0,
@@ -80,6 +88,14 @@ export function CodeEditor({ value, onChange, onSubmit, language = "json", label
     const editor = editorRef.current
     if (editor && editor.getValue() !== value) editor.setValue(value)
   }, [value])
+
+  // Toggling Wrap re-lays the same document; nothing is reloaded.
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      wordWrap: wrap ? "on" : "off",
+      scrollbar: { horizontal: wrap ? "hidden" : "auto" },
+    })
+  }, [wrap])
 
   return <div ref={hostRef} style={{ height }} className="w-full overflow-hidden rounded-lg border" />
 }

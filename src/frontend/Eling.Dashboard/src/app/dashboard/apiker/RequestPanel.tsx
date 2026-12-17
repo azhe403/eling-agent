@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { usePersistedState } from "@/lib/persisted-state"
 
 
 import type { ApikerBodyType, ApikerEnvironment, ApikerStep } from "./apiker-client"
@@ -391,6 +392,15 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
   // The active environment is already in state - no extra fetch for its base URL.
   const baseUrl = environment?.baseUrl?.trim() || "(no base URL)"
 
+  // The raw body's line wrap: a display preference, remembered per client.
+  // On by default, like the other wrap toggles on the page.
+  const [bodyWrap, setBodyWrap] = usePersistedState<"on" | "off">({
+    page: "apiker",
+    param: "wrap",
+    defaultValue: "on",
+    allowed: ["on", "off"],
+  })
+
   return (
     <Card>
       <CardContent>
@@ -522,17 +532,27 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                   </Select>
                 </div>
                 {!isForm && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="cursor-pointer gap-1.5"
-                    disabled={prettyBody === null}
-                    title={prettyBody === null ? "The body is not valid JSON" : "Format the JSON body"}
-                    onClick={() => { if (prettyBody !== null) onChange({ ...inputs, body: prettyBody }) }}
-                  >
-                    <Braces aria-hidden="true" /> Beautify
-                  </Button>
+                  <>
+                    <Label className="flex cursor-pointer items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                      <Checkbox
+                        checked={bodyWrap === "on"}
+                        onCheckedChange={(on) => setBodyWrap(on ? "on" : "off")}
+                        aria-label="Word wrap"
+                      />
+                      Wrap
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="cursor-pointer gap-1.5"
+                      disabled={prettyBody === null}
+                      title={prettyBody === null ? "The body is not valid JSON" : "Format the JSON body"}
+                      onClick={() => { if (prettyBody !== null) onChange({ ...inputs, body: prettyBody }) }}
+                    >
+                      <Braces aria-hidden="true" /> Beautify
+                    </Button>
+                  </>
                 )}
               </div>
               {isForm && (
@@ -550,6 +570,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                     label="Request body"
                     height={240}
                     value={inputs.body}
+                    wrap={bodyWrap === "on"}
                     onChange={(body) => onChange({ ...inputs, body })}
                     onSubmit={() => { if (!sending && url !== null && missing.length === 0) onSend() }}
                   />

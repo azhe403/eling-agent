@@ -5,10 +5,18 @@ import type { ApikerEnvironment, ApikerStep } from "./apiker-client"
 import { RequestPanel } from "./RequestPanel"
 import { emptyInputs } from "./request-inputs"
 
+// The body wrap preference is persisted through the page URL; a router stub
+// is enough for it.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/dashboard/apiker",
+  useSearchParams: () => new URLSearchParams(),
+}))
+
 // Monaco cannot run in jsdom; the body wiring is what this test pins.
 vi.mock("./CodeEditor", () => ({
-  CodeEditor: ({ value, label }: { value: string; label: string }) =>
-    <pre aria-label={label}>{value}</pre>,
+  CodeEditor: ({ value, label, wrap }: { value: string; label: string; wrap?: boolean }) =>
+    <pre aria-label={label} data-wrap={String(wrap)}>{value}</pre>,
 }))
 
 function renderPanel(step: ApikerStep) {
@@ -162,5 +170,17 @@ describe("RequestPanel", () => {
 
     expect(screen.queryByLabelText("Method")).toBeNull()
     expect(screen.getByText("GET")).toBeTruthy()
+  })
+
+  it("toggles body word wrap and remembers it", () => {
+    window.localStorage.clear()
+    renderPanel({ method: "POST", pathOrUrl: "https://x/api", body: "AAAA", bodyType: null, formFields: null })
+
+    expect(screen.getByLabelText("Request body").getAttribute("data-wrap")).toBe("true")
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Word wrap" }))
+
+    expect(screen.getByLabelText("Request body").getAttribute("data-wrap")).toBe("false")
+    expect(window.localStorage.getItem("eling:apiker:wrap")).toBe("off")
   })
 })
