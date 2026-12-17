@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eling.Backend.Agent.Infrastructure.Ai;
+using Eling.Backend.Approval;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Agent.Services.Tools;
@@ -361,6 +362,14 @@ public static class DashboardServices
             services.AddSingleton(sp => new NotificationFileWatcher(
                 sp.GetRequiredService<NotificationBroadcaster>(),
                 logger: sp.GetService<ILogger<NotificationFileWatcher>>()));
+
+            // Approval changes are signal-only: the queue file is shared and a
+            // waiting request rewrites it every 400 ms, so the content-aware
+            // watcher decides what is worth a frame.
+            services.AddSingleton<ToolApprovalBroadcaster>();
+            services.AddSingleton(sp => new ToolApprovalChangeWatcher(
+                sp.GetRequiredService<ToolApprovalBroadcaster>(),
+                logger: sp.GetService<ILogger<ToolApprovalChangeWatcher>>()));
 
             // Browser push: one VAPID identity (environment override or a
             // persisted pair) plus the dispatcher that turns new attention

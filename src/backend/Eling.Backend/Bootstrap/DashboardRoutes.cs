@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Eling.Backend.Apiker;
+using Eling.Backend.Approval;
 using Eling.Backend.Codebase;
 using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
@@ -69,6 +70,7 @@ public static class DashboardRoutes
         app.Services.GetService<SkillCatalogDirWatcher>()?.Start();
         app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
         app.Services.GetService<NotificationFileWatcher>()?.Start();
+        app.Services.GetService<ToolApprovalChangeWatcher>()?.Start();
         // Attention entries leave the app here: the dispatcher consumes the
         // same snapshot channel and sends browser pushes for new unread ones.
         app.Services.GetService<WebPushDispatcher>()?.Start();
@@ -145,6 +147,14 @@ public static class DashboardRoutes
         {
             var ct = context.RequestAborted;
             return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct);
+        });
+
+        // Approval queue changes are signal-only: a frame says "reload the
+        // queue over REST", so no snapshot is built here.
+        app.MapGet("/api/db-approvals/stream", (HttpContext context, ToolApprovalBroadcaster broadcaster) =>
+        {
+            var ct = context.RequestAborted;
+            return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), _ => "changed", ct);
         });
 
         // Rebuild progress is a typed payload, so it rides its own channel
