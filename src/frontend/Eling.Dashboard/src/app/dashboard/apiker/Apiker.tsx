@@ -59,6 +59,7 @@ import { ModuleRowActions } from "./ModuleRowActions"
 import { canNestUnder } from "./module-depth"
 import { moduleTreeLabel } from "./module-tree-label"
 import { ModuleSettings } from "./ModuleSettings"
+import { PresetNameDialog, copyNameFor } from "./PresetNameDialog"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
@@ -108,6 +109,12 @@ export function Apiker() {
   // Module tabs with unsaved edits, and the one waiting for a discard answer.
   const [dirtyModules, setDirtyModules] = useState<ReadonlySet<string>>(() => new Set())
   const [closingTabId, setClosingTabId] = useState<string | null>(null)
+  // The preset being renamed or duplicated, and its dialog's own state.
+  const [presetDialog, setPresetDialog] = useState<{ mode: "duplicate" | "rename"; preset: ApikerPreset } | null>(null)
+  const [presetDialogFailure, setPresetDialogFailure] = useState<string | null>(null)
+  const [presetDialogBusy, setPresetDialogBusy] = useState(false)
+  // The preset whose delete confirmation is open.
+  const [presetToDelete, setPresetToDelete] = useState<ApikerPreset | null>(null)
   // The request or Playground entry waiting for the delete confirmation.
   const [deleting, setDeleting] = useState<{ kind: "request" | "entry"; id: string; name: string } | null>(null)
   // A copy of a URL-sourced spec item leaves the sync; duplicating it asks
@@ -511,6 +518,8 @@ export function Apiker() {
     }
   }
 
+  // Delete is confirmed in a dialog first; afterwards the request tab is the
+  // natural place to land.
   const deletePreset = async (preset: ApikerPreset) => {
     try {
       await presetsApi.remove(preset.id)
@@ -519,23 +528,48 @@ export function Apiker() {
         ...prev,
         [preset.requestId]: (prev[preset.requestId] ?? []).filter((p) => p.id !== preset.id),
       }))
+      if (activeTabId === childTabId(preset.requestId, preset.id)) setActiveTabId(preset.requestId)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete preset")
     }
   }
 
-  const renamePreset = async (preset: ApikerPreset, name: string) => {
+  const openPresetDialog = (mode: "duplicate" | "rename", preset: ApikerPreset) => {
+    setPresetDialogFailure(null)
+    setPresetDialog({ mode, preset })
+  }
+
+  // The dialog's confirm: duplicate copies every saved input under a new name,
+  // rename keeps the inputs. A failure stays inside the dialog.
+  const confirmPresetDialog = async (name: string) => {
+    if (!presetDialog) return
+    const { mode, preset } = presetDialog
+    setPresetDialogBusy(true)
     try {
-      const updated = await presetsApi.rename(preset.id, name)
-      setPresetsByRequest((prev) => ({
-        ...prev,
-        [preset.requestId]: (prev[preset.requestId] ?? []).map((p) => (p.id === preset.id ? updated : p)),
-      }))
-      // An open preset sub tab follows the new name.
-      setOpenTabs((prev) => prev.map((tab) =>
-        tab.id === childTabId(preset.requestId, preset.id) ? { ...tab, name: updated.name } : tab))
+      if (mode === "duplicate") {
+        const copy = await presetsApi.duplicate(preset.id, name)
+        setPresetsByRequest((prev) => ({
+          ...prev,
+          [preset.requestId]: [...(prev[preset.requestId] ?? []), copy]
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        }))
+        openPreset(copy)
+      } else {
+        const updated = await presetsApi.rename(preset.id, name)
+        setPresetsByRequest((prev) => ({
+          ...prev,
+          [preset.requestId]: (prev[preset.requestId] ?? []).map((p) => (p.id === preset.id ? updated : p)),
+        }))
+        // An open preset sub tab follows the new name.
+        setOpenTabs((prev) => prev.map((tab) =>
+          tab.id === childTabId(preset.requestId, preset.id) ? { ...tab, name: updated.name } : tab))
+      }
+      setPresetDialog(null)
+      setPresetDialogFailure(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to rename preset")
+      setPresetDialogFailure(e instanceof Error ? e.message : "Failed to save the preset")
+    } finally {
+      setPresetDialogBusy(false)
     }
   }
 
@@ -728,6 +762,9 @@ export function Apiker() {
     })
   }
 
+  // Named in the delete confirmation: a request takes its presets with it.
+  const deletingPresetCount = deleting ? (presetsByRequest[deleting.id]?.length ?? 0) : 0
+
   return (
     <>
       <DashboardHeader label="Apiker">
@@ -837,8 +874,9 @@ export function Apiker() {
                 runningIds={sendingTabs}
                 onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                 onOpenPreset={openPreset}
-                onDeletePreset={(preset) => void deletePreset(preset)}
-                onRenamePreset={(preset, name) => void renamePreset(preset, name)}
+                onDeletePreset={(preset) => setPresetToDelete(preset)}
+                onRenamePreset={(preset) => openPresetDialog("rename", preset)}
+                onDuplicatePreset={(preset) => openPresetDialog("duplicate", preset)}
               />
               {flatten(tree, collapsedModules).map(({ node, depth }) => {
                 const requests = requestsByModule[node.id] ?? []
@@ -913,8 +951,9 @@ export function Apiker() {
                         runningIds={sendingTabs}
                         onSavePreset={(requestId, name) => void savePreset(requestId, name)}
                         onOpenPreset={openPreset}
-                        onDeletePreset={(preset) => void deletePreset(preset)}
-                        onRenamePreset={(preset, name) => void renamePreset(preset, name)}
+                        onDeletePreset={(preset) => setPresetToDelete(preset)}
+                        onRenamePreset={(preset) => openPresetDialog("rename", preset)}
+                        onDuplicatePreset={(preset) => openPresetDialog("duplicate", preset)}
                         onCreateEndpoint={(folder) => {
                           setSelected(node.id)
                           setError(null)
@@ -1187,20 +1226,68 @@ export function Apiker() {
       <AlertDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Delete {deleting?.kind === "entry" ? "Playground entry" : "request"} &quot;{deleting?.name}&quot;?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the {deleting?.kind === "entry" ? "Playground entry" : "request"} and its saved presets.
+              Its {deletingPresetCount} saved {deletingPresetCount === 1 ? "preset is" : "presets are"} removed too.
               A request generated from a spec comes back on the next reimport.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction className="cursor-pointer" onClick={() => void confirmDelete()}>
+            {/* Cancel is focused, so Enter can never confirm the destructive action. */}
+            <AlertDialogCancel autoFocus className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void confirmDelete()}
+            >
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog open={presetToDelete !== null} onOpenChange={(open) => { if (!open) setPresetToDelete(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete preset &quot;{presetToDelete?.name}&quot;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The preset&apos;s saved inputs are removed. The request itself stays.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            {/* Cancel is focused, so Enter can never confirm the destructive action. */}
+            <AlertDialogCancel autoFocus className="cursor-pointer">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => {
+                const target = presetToDelete
+                setPresetToDelete(null)
+                if (target) void deletePreset(target)
+              }}
+            >
+              Delete preset
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {presetDialog && (
+        <PresetNameDialog
+          mode={presetDialog.mode}
+          sourceName={presetDialog.preset.name}
+          initialName={presetDialog.mode === "duplicate"
+            ? copyNameFor(presetDialog.preset.name, (presetsByRequest[presetDialog.preset.requestId] ?? []).map((p) => p.name))
+            : presetDialog.preset.name}
+          takenNames={(presetsByRequest[presetDialog.preset.requestId] ?? [])
+            .filter((preset) => preset.id !== presetDialog.preset.id)
+            .map((preset) => preset.name)}
+          busy={presetDialogBusy}
+          failure={presetDialogFailure}
+          onCancel={() => { setPresetDialog(null); setPresetDialogFailure(null) }}
+          onConfirm={(name) => void confirmPresetDialog(name)}
+        />
+      )}
     </>
   )
 }

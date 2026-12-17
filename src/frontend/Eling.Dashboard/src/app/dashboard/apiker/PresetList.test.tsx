@@ -15,38 +15,45 @@ const preset: ApikerPreset = {
 
 function renderList() {
   const onRename = vi.fn()
+  const onDuplicate = vi.fn()
+  const onDelete = vi.fn()
   render(
     <PresetList
       presets={[preset]}
       indent={0}
       runningIds={new Set()}
       onOpen={() => {}}
-      onDelete={() => {}}
+      onDelete={onDelete}
       onRename={onRename}
+      onDuplicate={onDuplicate}
     />,
   )
-  return { onRename }
+  return { onRename, onDuplicate, onDelete }
 }
 
-describe("PresetList rename", () => {
-  it("renames a preset inline", () => {
+describe("PresetList actions", () => {
+  it("opens the rename dialog instead of renaming inline", () => {
     const { onRename } = renderList()
 
     fireEvent.click(screen.getByLabelText("Rename preset prod"))
-    fireEvent.change(screen.getByLabelText("New name for prod"), { target: { value: "production" } })
-    fireEvent.click(screen.getByLabelText("Save preset name"))
 
-    expect(onRename).toHaveBeenCalledWith(preset, "production")
+    expect(onRename).toHaveBeenCalledWith(preset)
+    expect(screen.queryByLabelText("New name for prod")).toBeNull()
   })
 
-  it("cancels the rename without calling it", () => {
-    const { onRename } = renderList()
+  it("asks to duplicate a preset", () => {
+    const { onDuplicate } = renderList()
 
-    fireEvent.click(screen.getByLabelText("Rename preset prod"))
-    fireEvent.change(screen.getByLabelText("New name for prod"), { target: { value: "x" } })
-    fireEvent.click(screen.getByLabelText("Cancel preset rename"))
+    fireEvent.click(screen.getByLabelText("Duplicate preset prod"))
 
-    expect(onRename).not.toHaveBeenCalled()
-    expect(screen.getByText("prod")).toBeTruthy()
+    expect(onDuplicate).toHaveBeenCalledWith(preset)
+  })
+
+  it("asks to delete a preset", () => {
+    const { onDelete } = renderList()
+
+    fireEvent.click(screen.getByLabelText("Delete preset prod"))
+
+    expect(onDelete).toHaveBeenCalledWith(preset)
   })
 })

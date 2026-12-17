@@ -61,14 +61,16 @@ type Props = {
   onSavePreset: (requestId: string, name: string) => void
   onOpenPreset: (preset: ApikerPreset) => void
   onDeletePreset: (preset: ApikerPreset) => void
-  onRenamePreset: (preset: ApikerPreset, name: string) => void
+  onRenamePreset: (preset: ApikerPreset) => void
+  /** Opens the duplicate dialog for a preset. */
+  onDuplicatePreset: (preset: ApikerPreset) => void
   /** Adds a hand-written endpoint inside a folder (the folder's path). */
   onCreateEndpoint: (folder: string) => void
   /** True when the module resolves from a URL source: a manual request can go out of sync. */
   urlSourceActive: boolean
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onCreateEndpoint, urlSourceActive }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, urlSourceActive }: Props) {
   // The request row being renamed, one at a time.
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
 
@@ -189,6 +191,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
               onOpen={onOpenPreset}
               onDelete={onDeletePreset}
               onRename={onRenamePreset}
+              onDuplicate={onDuplicatePreset}
             />
           </div>
         )

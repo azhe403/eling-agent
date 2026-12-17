@@ -385,6 +385,13 @@ export const presetsApi = {
     }),
   remove: (id: string) =>
     apiFetch<unknown>(`/api/apiker/presets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Copies the whole saved input set; a blank name gets the server's unique "(copy)" name. */
+  duplicate: (id: string, name: string | null) =>
+    apiFetch<ApikerPreset>(`/api/apiker/presets/${encodeURIComponent(id)}/duplicate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
 }
 
 export const duplicateApi = {

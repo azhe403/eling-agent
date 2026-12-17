@@ -40,6 +40,7 @@ function renderTree({
       onOpenPreset={() => {}}
       onDeletePreset={() => {}}
       onRenamePreset={() => {}}
+      onDuplicatePreset={() => {}}
       onCreateEndpoint={onCreateEndpoint}
       urlSourceActive={urlSourceActive}
     />,
