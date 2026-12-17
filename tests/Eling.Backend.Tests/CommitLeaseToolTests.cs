@@ -58,7 +58,15 @@ public sealed class CommitLeaseToolTests : IDisposable
 
     private static async Task<string> RunGit(string workingDirectory, params string[] args)
     {
-        var result = await Cli.Wrap("git").WithEnvironmentVariables(b => b.Set("GIT_DIR", ".git").Set("GIT_WORK_TREE", "."))
+        // GIT_INDEX_FILE is pinned away: a partial commit (`git commit -- <path>`)
+        // exports its temporary index to the pre-commit hook, and that hook runs
+        // this suite. Without the pin, `git add` below writes into the hook's
+        // index instead of this test repository's.
+        var result = await Cli.Wrap("git")
+            .WithEnvironmentVariables(b => b
+                .Set("GIT_DIR", ".git")
+                .Set("GIT_WORK_TREE", ".")
+                .Set("GIT_INDEX_FILE", null))
             .WithArguments(args)
             .WithWorkingDirectory(workingDirectory)
             .ExecuteBufferedAsync();
