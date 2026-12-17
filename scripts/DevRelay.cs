@@ -518,14 +518,17 @@ string ResolveRepoRoot()
 }
 
 /// <summary>
-/// Windows Job Object with KILL_ON_JOB_CLOSE. Processes assigned to it (and their
-/// descendants) are terminated by the OS when the relay exits, even if the relay
-/// is killed without running its ProcessExit handler.
+/// Windows Job Object with KILL_ON_JOB_CLOSE and BREAKAWAY_OK. Processes assigned
+/// to it (and their descendants) are terminated by the OS when the relay exits,
+/// even if the relay is killed without running its ProcessExit handler - except a
+/// child that explicitly asks to break away (a detached shell job), which needs
+/// BREAKAWAY_OK or the creation is refused with ERROR_ACCESS_DENIED (5).
 /// </summary>
 sealed class KillOnCloseJob
 {
     private const int ExtendedLimitInformationClass = 9;
     private const uint KillOnJobCloseFlag = 0x2000;
+    private const uint BreakawayOkFlag = 0x0800;
 
     private readonly IntPtr _handle;
 
@@ -539,7 +542,7 @@ sealed class KillOnCloseJob
         if (handle == IntPtr.Zero) return null;
 
         var info = new ExtendedLimitInformation();
-        info.Basic.LimitFlags = KillOnJobCloseFlag;
+        info.Basic.LimitFlags = KillOnJobCloseFlag | BreakawayOkFlag;
 
         var size = Marshal.SizeOf<ExtendedLimitInformation>();
         var ptr = Marshal.AllocHGlobal(size);

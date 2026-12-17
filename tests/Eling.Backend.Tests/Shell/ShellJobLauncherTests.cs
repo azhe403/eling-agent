@@ -201,6 +201,26 @@ public sealed class ShellJobLauncherTests : IDisposable
         Assert.True((ShellJobLauncher.WindowsCreationFlags & createBreakawayFromJob) != 0);
     }
 
+    [Fact]
+    public void DevRelayJobAllowsChildBreakaway()
+    {
+        // The relay's job carries KILL_ON_JOB_CLOSE, so without BREAKAWAY_OK every
+        // detached shell job is refused with error 5 and dies with the relay. The
+        // flag is the regression this can pin: a restart proof would kill the
+        // session running the test, so the relay source is checked instead.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 12 && dir is not null; i++, dir = dir.Parent)
+        {
+            if (!File.Exists(Path.Combine(dir.FullName, "Eling.slnx"))) continue;
+
+            var source = File.ReadAllText(Path.Combine(dir.FullName, "scripts", "DevRelay.cs"));
+            Assert.Matches(@"LimitFlags\s*=\s*KillOnJobCloseFlag\s*\|\s*BreakawayOkFlag", source);
+            return;
+        }
+
+        throw new InvalidOperationException("Repo root (Eling.slnx) not found from test output.");
+    }
+
     public void Dispose()
     {
         foreach (var record in _store.List())
