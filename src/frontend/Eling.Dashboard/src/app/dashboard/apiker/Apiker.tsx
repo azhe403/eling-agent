@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { ApiError } from "@/lib/api"
 import { loadPageParam, savePageParam, usePersistedState } from "@/lib/persisted-state"
 
 import {
@@ -63,7 +64,7 @@ import { PresetNameDialog, copyNameFor } from "./PresetNameDialog"
 import { inheritedHeaders } from "./header-text"
 import { isModuleTab, moduleTabId } from "./module-tabs"
 import { ParentSelect } from "./ParentSelect"
-import { buildRun, emptyInputs, parseInputsObject, parseStoredInputs, serializeInputs, tabInputs, type RequestInputs } from "./request-inputs"
+import { buildRun, emptyInputs, parseInputsObject, parseStoredInputs, pruneInputs, serializeInputs, tabInputs, type RequestInputs } from "./request-inputs"
 import { PresetTabRow } from "./PresetTabRow"
 import { RequestPanel, showsBody } from "./RequestPanel"
 import { childTabId, fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, type OpenTab } from "./tabs-state"
@@ -75,7 +76,7 @@ import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-
 import { ResponsePanel } from "./ResponsePanel"
 import { ApprovalsDialog } from "./ApprovalsDialog"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
-import { useAutoRetry } from "./use-auto-retry"
+import { isTransientError, RETRY_MAX_ATTEMPTS, useAutoRetry } from "./use-auto-retry"
 import { usePresetAutosave } from "./use-preset-autosave"
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -168,6 +169,8 @@ export function Apiker() {
   const loadFailed = useRef(false)
   /** Consecutive failed loads, the step of the retry backoff. */
   const [loadFailures, setLoadFailures] = useState(0)
+  /** The failure behind the retry ladder, kept whole so its kind can be read. */
+  const [loadFailure, setLoadFailure] = useState<{ error: unknown } | null>(null)
   const [openTabs, setOpenTabs] = useState<OpenTab[]>(
     () => parseStoredTabs(loadPageParam("apiker", "tabs")))
   const [activeTabId, setActiveTabId] = usePersistedState<string>(
@@ -203,7 +206,9 @@ export function Apiker() {
 
   useEffect(() => {
     if (!inputsHydrated || inputsByTab === hydratedInputs.current) return
-    const payload = serializeInputs(inputsByTab) ?? "{}"
+    // A tab pruned away (a deleted request, a preset replaced by a reimport)
+    // is not written back: its id would otherwise live on in inputs.json.
+    const payload = serializeInputs(pruneInputs(inputsByTab, new Set(openTabs.map((t) => t.id)))) ?? "{}"
     const id = setTimeout(() => {
       apikerApi.saveInputs(payload)
         .then(() => setInputsSaveFailure(null))
@@ -226,7 +231,7 @@ export function Apiker() {
       clearTimeout(id)
       window.removeEventListener("pagehide", flush)
     }
-  }, [inputsByTab, inputsHydrated])
+  }, [inputsByTab, inputsHydrated, openTabs])
   // Nothing renders from this until the tree has loaded, so reading storage in
   // the initializer cannot cause a hydration mismatch.
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
@@ -322,16 +327,19 @@ export function Apiker() {
       }
       loadFailed.current = false
       setLoadFailures(0)
+      setLoadFailure(null)
       setLoaded(true)
     } catch (e) {
       loadFailed.current = true
       setLoadFailures((count) => count + 1)
-      setError(e instanceof Error ? e.message : "Failed to load Apiker")
+      setLoadFailure({ error: e })
     }
   }, [moduleOrder])
 
-  // A failed load retries on a doubling delay; a success clears the ladder.
-  const recovery = useAutoRetry(loadFailures, () => void load())
+  // A failed load retries on a doubling delay, but only while the failure may
+  // heal by itself: a missing request or preset never comes back by waiting.
+  const transientFailure = loadFailure !== null && isTransientError(loadFailure.error)
+  const recovery = useAutoRetry(loadFailures, () => void load(), { enabled: transientFailure })
 
   useEffect(() => {
     const id = setTimeout(() => void load(), 0)
@@ -467,9 +475,22 @@ export function Apiker() {
     }
   }
 
+  // A pending retry belongs to the failure the user was looking at: acting on
+  // a tab ends it, and Retry is still offered by hand.
+  const stopRetrying = () => {
+    setLoadFailures(0)
+    setLoadFailure(null)
+    loadFailed.current = false
+  }
+
+  const selectTab = (id: string) => {
+    stopRetrying()
+    setActiveTabId(id)
+  }
+
   const openTab = (id: string, name: string, moduleId: string | null) => {
     setOpenTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, name, moduleId }]))
-    setActiveTabId(id)
+    selectTab(id)
     if (moduleId !== null) setSelected(moduleId)
     // On a narrow screen the list is an overlay; picking an endpoint is its job.
     setModulesOpen(false)
@@ -517,7 +538,7 @@ export function Apiker() {
       setOpenTabs((prev) => prev.some((t) => t.id === childId)
         ? prev
         : [...prev, { id: childId, name: preset.name, moduleId: request?.moduleId ?? null, parentId: preset.requestId }])
-      setActiveTabId(childId)
+      selectTab(childId)
     } catch {
       setError("Preset is not readable")
     }
@@ -533,7 +554,7 @@ export function Apiker() {
         ...prev,
         [preset.requestId]: (prev[preset.requestId] ?? []).filter((p) => p.id !== preset.id),
       }))
-      if (activeTabId === childTabId(preset.requestId, preset.id)) setActiveTabId(preset.requestId)
+      if (activeTabId === childTabId(preset.requestId, preset.id)) selectTab(preset.requestId)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete preset")
     }
@@ -630,6 +651,7 @@ export function Apiker() {
   }
 
   const closeTabs = (ids: ReadonlySet<string>) => {
+    stopRetrying()
     // Closing a request closes its preset sub tabs with it.
     const all = new Set(ids)
     for (const tab of openTabs) if (tab.parentId && all.has(tab.parentId)) all.add(tab.id)
@@ -781,6 +803,31 @@ export function Apiker() {
 
   // Named in the delete confirmation: a request takes its presets with it.
   const deletingPresetCount = deleting ? (presetsByRequest[deleting.id]?.length ?? 0) : 0
+
+  // What the failed load means, in the panel: a gone request/preset is final,
+  // a network or server fault is retried (up to the limit), anything else is
+  // reported as it is.
+  const notFoundFailure = loadFailure !== null && loadFailure.error instanceof ApiError
+    && (loadFailure.error.status === 404 || loadFailure.error.code === "not_found")
+  const permanentFailure = loadFailure !== null && !transientFailure
+  const failureText = loadFailure === null
+    ? null
+    : notFoundFailure
+      ? "This request or preset no longer exists (it may have been deleted or replaced by a spec reimport)."
+      : transientFailure
+        ? recovery.exhausted
+          ? `Automatic retries stopped after ${RETRY_MAX_ATTEMPTS} attempts.`
+          : `Retrying automatically (attempt ${recovery.attempt} of ${RETRY_MAX_ATTEMPTS})…`
+        : loadFailure.error instanceof Error
+          ? loadFailure.error.message
+          : "The load failed and will not heal by retrying."
+
+  // Leaving a gone tab behind: close it and, on a narrow screen, bring the
+  // module list back so another endpoint can be picked.
+  const pickAnother = () => {
+    if (activeTab) closeTab(activeTab.id)
+    if (!isWide) setModulesOpen(true)
+  }
 
   return (
     <>
@@ -1007,11 +1054,26 @@ export function Apiker() {
           {error && !moduleDialogOpen && !curlDialogOpen && (
             <p className="text-sm text-destructive">{error}</p>
           )}
-          {loadFailures > 0 && !moduleDialogOpen && !curlDialogOpen && (
+          {failureText !== null && !moduleDialogOpen && !curlDialogOpen && (
             <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-              <span className="text-muted-foreground">
-                Retrying automatically (attempt {recovery.attempt})…
+              <span className={permanentFailure ? "text-destructive" : "text-muted-foreground"}>
+                {failureText}
               </span>
+              {notFoundFailure && activeTab && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="cursor-pointer"
+                    onClick={() => closeTab(activeTab.id)}
+                  >
+                    Close tab
+                  </Button>
+                  <Button size="sm" variant="ghost" className="cursor-pointer" onClick={pickAnother}>
+                    Pick another
+                  </Button>
+                </>
+              )}
               <Button size="sm" variant="outline" className="cursor-pointer" onClick={recovery.retryNow}>
                 Retry now
               </Button>
@@ -1023,7 +1085,7 @@ export function Apiker() {
           )}
 
           {activeTab && rootTab && (
-            <Tabs value={rootTab.id} onValueChange={(value) => setActiveTabId(String(value))}>
+            <Tabs value={rootTab.id} onValueChange={(value) => selectTab(String(value))}>
               <EndpointTabList tabs={openTabs.filter((t) => !t.parentId)} activeId={rootTab.id} runningIds={sendingTabs} onClose={requestCloseTab} />
               {openTabs.map((tab) => {
                 // A preset sub tab lives inside its parent's content, not here.
@@ -1065,7 +1127,7 @@ export function Apiker() {
                   activeId={activeTab.parentId === rootTab.id ? activeTab.id : null}
                   runningIds={sendingTabs}
                   requestRunning={sendingTabs.has(rootTab.id)}
-                  onSelect={(childId) => setActiveTabId(childId ?? rootTab.id)}
+                  onSelect={(childId) => selectTab(childId ?? rootTab.id)}
                   onClose={closeTab}
                 />
                 {activePreset && (
@@ -1090,7 +1152,8 @@ export function Apiker() {
                       variant="link"
                       className="h-auto cursor-pointer p-0 text-xs"
                       onClick={() => {
-                        const payload = serializeInputs(inputsByTab) ?? "{}"
+                        const payload = serializeInputs(
+                          pruneInputs(inputsByTab, new Set(openTabs.map((t) => t.id)))) ?? "{}"
                         void apikerApi.saveInputs(payload)
                           .then(() => setInputsSaveFailure(null))
                           .catch((e: unknown) =>

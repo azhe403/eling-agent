@@ -248,6 +248,21 @@ export function serializeInputs(inputsByTab: Record<string, RequestInputs>): str
   return entries.length === 0 ? null : JSON.stringify(Object.fromEntries(entries))
 }
 
+/**
+ * The inputs of tabs that are still open. A tab pruned away - a deleted
+ * request, a preset replaced by a reimport - must not be written back to
+ * inputs.json, where its id would otherwise live on forever. The same object
+ * comes back when nothing was dropped, so no save is re-armed needlessly.
+ */
+export function pruneInputs(
+  inputsByTab: Record<string, RequestInputs>,
+  liveTabIds: ReadonlySet<string>,
+): Record<string, RequestInputs> {
+  const kept = Object.entries(inputsByTab).filter(([id]) => liveTabIds.has(id))
+  if (kept.length === Object.keys(inputsByTab).length) return inputsByTab
+  return Object.fromEntries(kept)
+}
+
 /** The path or URL as it will be sent, before the base URL is put in front. */
 export function previewUrl(template: string, inputs: RequestInputs): string {
   const { path, pairs } = splitUrl(template)

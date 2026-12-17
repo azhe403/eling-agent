@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildRun, emptyInputs, isQueryOn, missingPathParams, parameterType, parseStoredInputs, parseTemplate, previewUrl, removeQueryParam, renameQueryParam, serializeInputs, setAllQueryOn, tabInputs } from "./request-inputs"
+import { buildRun, emptyInputs, isQueryOn, missingPathParams, parameterType, parseStoredInputs, parseTemplate, previewUrl, pruneInputs, removeQueryParam, renameQueryParam, serializeInputs, setAllQueryOn, tabInputs } from "./request-inputs"
 
 const spec = "/v1/items/{item_id}?verbose={{verbose}}&fixed=1"
 
@@ -266,5 +266,21 @@ describe("form body inputs", () => {
       bodyType: "multipart",
       formFields: inputs.formFields,
     })
+  })
+})
+
+describe("pruneInputs", () => {
+  it("drops the inputs of tabs that are gone", () => {
+    const kept = { ...emptyInputs(null), body: "kept" }
+    const pruned = pruneInputs({ "tab-1": kept, "tab-2": emptyInputs(null) }, new Set(["tab-1"]))
+
+    expect(Object.keys(pruned)).toEqual(["tab-1"])
+    expect(pruned["tab-1"]).toBe(kept)
+  })
+
+  it("returns the same object while every tab is open", () => {
+    const inputs = { "tab-1": emptyInputs(null) }
+
+    expect(pruneInputs(inputs, new Set(["tab-1", "tab-2"]))).toBe(inputs)
   })
 })
