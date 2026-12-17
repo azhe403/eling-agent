@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   updateSourceName: vi.fn(),
   resolveSources: vi.fn(),
   setModuleSchedule: vi.fn(),
+  reimportSourceFile: vi.fn(),
+  deleteSource: vi.fn(),
 }))
 
 vi.mock("./apiker-client", async (importOriginal) => {
@@ -118,5 +120,35 @@ describe("ModuleSource", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
     await waitFor(() => expect(mocks.updateSourceName).toHaveBeenCalledWith("s1", null))
+  })
+
+  it("reimports a file source in place from its detail card", async () => {
+    const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
+    mocks.reimportSourceFile.mockResolvedValue(fileSource)
+    renderPanel([fileSource])
+    const file = new File(["{}"], "new.json", { type: "application/json" })
+
+    fireEvent.change(screen.getByLabelText("Reimport Files | v1"), { target: { files: [file] } })
+
+    await waitFor(() => expect(mocks.reimportSourceFile).toHaveBeenCalledWith("s1", file))
+  })
+
+  it("offers a picker instead of a by-hand message when a source has neither URL nor file", () => {
+    renderPanel([spec("s1", "Empty", "", 0, { kind: "file", url: null, originalFileName: null })])
+
+    expect(screen.getByText(/neither a URL nor a file/)).toBeTruthy()
+    expect(screen.queryByText(/reimport it by hand/)).toBeNull()
+    expect(screen.getByLabelText("Choose a file for Empty | v1")).toBeTruthy()
+  })
+
+  it("deletes a source after the confirmation", async () => {
+    mocks.deleteSource.mockResolvedValue({ deleted: "s1" })
+    renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226)])
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete source" }))
+    expect(screen.getByText("Delete source First API | v1?")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+
+    await waitFor(() => expect(mocks.deleteSource).toHaveBeenCalledWith("s1"))
   })
 })

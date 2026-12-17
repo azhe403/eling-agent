@@ -31,7 +31,7 @@ type Props = {
  * markup; this component owns the state and the API calls they share.
  */
 export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyChange }: Props) {
-  const [busy, setBusy] = useState<"import" | "resolve" | "schedule" | "order" | "delete" | "edit" | null>(null)
+  const [busy, setBusy] = useState<"import" | "resolve" | "schedule" | "order" | "delete" | "edit" | "file" | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(null)
@@ -104,6 +104,12 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
     if (done && selectedId === spec.id) setSelectedId(null)
   }
 
+  // Replaces one source's document from an uploaded file: same source, order and name.
+  const reimportFile = async (spec: ApikerSpecSource, file: File | null) => {
+    if (!file) return
+    await perform("file", () => apikerApi.reimportSourceFile(spec.id, file))
+  }
+
   // Saves the inline URL edit; resolving right after applies it.
   const saveUrl = async (resolveAfter: boolean) => {
     if (urlDraft === null) return
@@ -158,7 +164,13 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
         onDelete={(spec) => setDeleting(spec)}
       />
 
-      {selected && <SourceDetail source={selected} />}
+      {selected && (
+        <SourceDetail
+          source={selected}
+          onReimportFile={(file) => void reimportFile(selected, file)}
+          onDelete={() => setDeleting(selected)}
+        />
+      )}
 
       <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void importSource() }}>
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}

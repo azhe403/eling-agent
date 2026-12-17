@@ -246,6 +246,15 @@ export const apikerApi = {
     }),
   deleteSource: (specId: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}`, { method: "DELETE" }),
+  /** Replaces one source's document from an uploaded file; its id, order and name stay. */
+  reimportSourceFile: (specId: string, file: File) => {
+    const form = new FormData()
+    form.set("file", file)
+    return apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/file`, {
+      method: "PUT",
+      body: form,
+    })
+  },
   /** Sets a custom source name; null or blank clears it back to the generated one. */
   updateSourceName: (specId: string, name: string | null) =>
     apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/name`, {
