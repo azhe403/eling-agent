@@ -697,14 +697,79 @@ public class ApikerViewModelTests
     }
 
     [Fact]
-    public async Task TheOutOfSyncMarkerFollowsTheUrlSource()
+    public async Task TheTrackingBadgeFollowsTheSpecSource()
     {
         var (vm, _) = await CreateLoadedAsync();
 
-        // The stub module has URL sources, so only the manual request is marked.
+        // The stub module has URL sources, so only the manual request is marked, as detached.
         Assert.True(vm.HasUrlSources);
-        Assert.True(vm.RequestRows.Single(row => row.Id == "r2").ShowsOutOfSync);
-        Assert.False(vm.RequestRows.Single(row => row.Id == "r1").ShowsOutOfSync);
+        var manual = vm.RequestRows.Single(row => row.Id == "r2");
+        Assert.True(manual.IsDetached);
+        Assert.False(manual.IsManualOnly);
+        Assert.False(vm.RequestRows.Single(row => row.Id == "r1").ShowsTrackingBadge);
         Assert.Contains("OpenAPI URL source", vm.NewEndpointWarning);
     }
+
+    [Fact]
+    public async Task TheTrackingBadgeIsManualForAFileSource_AndHiddenWithoutAnySource()
+    {
+        var (vm, handler) = Create();
+        handler.Sources.Clear();
+        handler.Sources.Add(new SourceState("s3", "file", null, "Uploaded", null, false, null));
+        await vm.LoadAsync();
+        vm.SelectedModule = vm.ModuleRows.Single(row => row.Id == "m1");
+        await vm.PendingDetailLoad!;
+
+        var manual = vm.RequestRows.Single(row => row.Id == "r2");
+        Assert.True(manual.IsManualOnly);
+        Assert.False(manual.IsDetached);
+
+        handler.Sources.Clear();
+        await vm.LoadAsync();
+
+        Assert.False(vm.RequestRows.Single(row => row.Id == "r2").ShowsTrackingBadge);
+    }
+
+    [Fact]
+    public async Task ARequestRow_ShowsTheMethodAsItsOwnBadge_AndDropsItFromTheName()
+    {
+        var (vm, handler) = Create();
+        handler.StoredRequests.Add(new RequestState("r3", "GET /v1/applications", "manual", "GET", "/v1/applications", null));
+        await vm.LoadAsync();
+        vm.SelectedModule = vm.ModuleRows.Single(row => row.Id == "m1");
+        await vm.PendingDetailLoad!;
+
+        var row = vm.RequestRows.Single(candidate => candidate.Id == "r3");
+        Assert.Equal("GET", row.Method);
+        Assert.Equal("/v1/applications", row.DisplayName);
+        Assert.Equal("#34d399", row.MethodColor);
+        // A name that does not start with its own method is shown as stored.
+        Assert.Equal("hand written", vm.RequestRows.Single(candidate => candidate.Id == "r2").DisplayName);
+    }
+
+    [Fact]
+    public void AMethodBadge_KeepsItsOwnColourPerMethod_AndStaysMutedForHeadAndOptions()
+    {
+        Assert.Equal("#fbbf24", Row("x", "POST").MethodColor);
+        Assert.Equal("#38bdf8", Row("x", "PUT").MethodColor);
+        Assert.Equal("#a78bfa", Row("x", "PATCH").MethodColor);
+        Assert.Equal("#f87171", Row("x", "DELETE").MethodColor);
+        Assert.Equal("#9ca3af", Row("x", "HEAD").MethodColor);
+        Assert.Equal("#9ca3af", Row("x", "OPTIONS").MethodColor);
+        // The prefix is only dropped when it is the row's own method.
+        Assert.Equal("GET /x", Row("GET /x", "POST").DisplayName);
+    }
+
+    private static ApikerRequestRow Row(string name, string method, string source = "manual",
+        bool hasSpecSource = true, bool hasUrlSource = true) =>
+        new(
+            new ApikerRequestDto
+            {
+                Id = "r",
+                Name = name,
+                Source = source,
+                Steps = [new ApikerStepDto { Method = method, PathOrUrl = "/x" }],
+            },
+            hasSpecSource,
+            hasUrlSource);
 }

@@ -86,19 +86,31 @@
                             <ItemsControl ItemsSource="{Binding RequestRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="models:ApikerRequestRow">
-                                        <Grid ColumnDefinitions="54,*,Auto" Margin="0,1">
-                                            <TextBlock Text="{Binding Method}" FontSize="10"
-                                                       FontFamily="Cascadia Code,Consolas,Menlo"
-                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="11"
+                                        <Grid ColumnDefinitions="66,*,Auto" Margin="0,1">
+                                            <Border Background="{Binding MethodBackground}" CornerRadius="3"
+                                                    Padding="5,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                <TextBlock Text="{Binding Method}" FontSize="10" FontWeight="SemiBold"
+                                                           FontFamily="Cascadia Code,Consolas,Menlo"
+                                                           Foreground="{Binding MethodColor}"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="11"
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                        ToolTip.Tip="{Binding PathOrUrl}"/>
-                                            <Border Grid.Column="2" Background="#2a2013" CornerRadius="4"
-                                                    Padding="4,0" VerticalAlignment="Center"
-                                                    IsVisible="{Binding ShowsOutOfSync}"
-                                                    ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
-                                                <TextBlock Text="out of sync?" FontSize="9" Foreground="#f59e0b"/>
-                                            </Border>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                                        VerticalAlignment="Center">
+                                                <Border Background="#2a2013" CornerRadius="4"
+                                                        Padding="4,0" VerticalAlignment="Center"
+                                                        IsVisible="{Binding IsDetached}"
+                                                        ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
+                                                    <TextBlock Text="detached" FontSize="9" Foreground="#f59e0b"/>
+                                                </Border>
+                                                <Border Background="#1f2937" CornerRadius="4"
+                                                        Padding="4,0" VerticalAlignment="Center"
+                                                        IsVisible="{Binding IsManualOnly}"
+                                                        ToolTip.Tip="Not from the spec document">
+                                                    <TextBlock Text="manual" FontSize="9" Foreground="#9ca3af"/>
+                                                </Border>
+                                            </StackPanel>
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

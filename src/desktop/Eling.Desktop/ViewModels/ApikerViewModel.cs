@@ -668,10 +668,11 @@ public class ApikerViewModel : ViewModelBase
     private void RebuildRequestRows(IReadOnlyList<ApikerRequestDto> requests)
     {
         RequestRows.Clear();
+        var hasSpecSource = HasSources;
         var hasUrlSource = HasUrlSources;
         foreach (var request in requests)
         {
-            RequestRows.Add(new ApikerRequestRow(request, hasUrlSource));
+            RequestRows.Add(new ApikerRequestRow(request, hasSpecSource, hasUrlSource));
         }
     }
 
