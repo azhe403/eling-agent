@@ -37,6 +37,8 @@ import {
   workspaceName,
 } from "./job-sorting"
 import { jobInWorkspace } from "./shell-jobs-scope"
+import { detectLogHealth, type LogHealthKind } from "./log-health"
+import { parseHealthUrl, probeJobHealth, type HealthProbe } from "./health-probe"
 import {
   type ShellJobLogTail,
   type ShellJobRecord,
@@ -57,6 +59,13 @@ const statusTone: Record<ShellJobRecord["status"], string> = {
   Exited: "text-muted-foreground",
   Stopped: "text-muted-foreground",
   Lost: "text-destructive",
+}
+
+/** Log health is a warning about the output, never a change of the job status. */
+const logHealthTone: Record<LogHealthKind, string> = {
+  "build-error": "border-amber-600/40 bg-amber-600/10 text-amber-600",
+  exception: "border-destructive/40 bg-destructive/10 text-destructive",
+  crash: "border-destructive/40 bg-destructive/10 text-destructive",
 }
 
 /** The most lines kept in the viewer while a stream appends to it. */
@@ -182,6 +191,70 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // The editor still receives the raw lines and paints the colours as ranges.
   const logRows = (tail?.lines ?? []).map((raw) => ({ raw, clean: stripAnsi(raw) }))
   const logLines = logRows.map((row) => row.clean)
+  // Derived from the tail on every render: it clears itself when the log
+  // recovers or the job restarts, and the job status is left alone.
+  const logHealth = detectLogHealth(logLines)
+
+  // A command that names a local port is probed on the standard paths every
+  // 12 s, and only while the page is visible; the log heuristic above is the
+  // fallback for jobs that serve nothing. Neither changes the job status.
+  const healthUrl = selected ? parseHealthUrl(selected.command) : null
+  const [probe, setProbe] = useState<HealthProbe | null>(null)
+  useEffect(() => {
+    setProbe(null)
+    if (!healthUrl) return
+    let stopped = false
+    let timer: number | undefined
+    const controller = new AbortController()
+
+    const tick = async () => {
+      if (document.visibilityState === "hidden") return
+      const result = await probeJobHealth(healthUrl, fetch, controller.signal)
+      if (stopped) return
+      setProbe(result)
+      timer = window.setTimeout(() => void tick(), 12_000)
+    }
+
+    void tick()
+    const wake = () => {
+      if (document.visibilityState === "visible") {
+        window.clearTimeout(timer)
+        void tick()
+      }
+    }
+    document.addEventListener("visibilitychange", wake)
+    return () => {
+      stopped = true
+      controller.abort()
+      window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", wake)
+    }
+  }, [healthUrl])
+
+  const healthBadge = healthUrl
+    ? probe && {
+        label:
+          probe.kind === "ok"
+            ? `health: ok ${probe.path}`
+            : probe.kind === "non-2xx"
+              ? `health: HTTP ${probe.status ?? "error"} ${probe.path}`
+              : "health: unreachable",
+        tone:
+          probe.kind === "ok"
+            ? "border-emerald-600/40 bg-emerald-600/10 text-emerald-600"
+            : probe.kind === "non-2xx"
+              ? "border-amber-600/40 bg-amber-600/10 text-amber-600"
+              : "border-destructive/40 bg-destructive/10 text-destructive",
+        summary:
+          probe.kind === "unreachable"
+            ? `${healthUrl} did not answer on /hc, /health or /healthz.`
+            : `${healthUrl}${probe.path} answered ${probe.status}.`,
+      }
+    : logHealth && {
+        label: logHealth.label,
+        tone: logHealthTone[logHealth.kind],
+        summary: logHealth.summary,
+      }
   const matchedRows = logRows.filter((row) => row.clean.toLowerCase().includes(logNeedle))
   const visibleRawLines = matchedRows.map((row) => row.raw)
   const visibleLines = matchedRows.map((row) => row.clean)
@@ -497,6 +570,14 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                         ↻ {POLICY_LABELS[job.restartPolicy]}
                       </span>
                     ) : null}
+                    {job.id === selectedId && healthBadge ? (
+                      <span
+                        title={healthBadge.summary}
+                        className={`shrink-0 rounded border px-1 py-px font-medium ${healthBadge.tone}`}
+                      >
+                        {healthBadge.label}
+                      </span>
+                    ) : null}
                     <span aria-hidden className="shrink-0">·</span>
                     <span className="shrink-0 tabular-nums">PID {job.pid || "—"}</span>
                     <span aria-hidden className="shrink-0">·</span>
@@ -601,6 +682,14 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                 >
                   {selected ? selected.command : "Select a job to see its log"}
                 </span>
+                {healthBadge ? (
+                  <span
+                    title={healthBadge.summary}
+                    className={`shrink-0 rounded border px-1 py-px text-[10px] font-medium ${healthBadge.tone}`}
+                  >
+                    {healthBadge.label}
+                  </span>
+                ) : null}
                 {logNeedle && tail ? (
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     {visibleLines.length} of {logLines.length} lines

@@ -995,6 +995,51 @@ describe("ShellJobsCard", () => {
     expect(screen.getByText("1 of 2 lines")).toBeDefined()
   })
 
+  it("shows a log health badge without touching the job status, and drops it when the log recovers", async () => {
+    render(<ShellJobsCard />)
+    await selectJob()
+
+    expect(screen.queryByText("log: build error")).toBeNull()
+    await act(async () => {
+      FakeEventSource.open[0].emit({
+        reset: false,
+        lines: ["error CS0246: missing type", "dotnet watch ⚠ Fix the error to continue or press Ctrl+C to exit"],
+        status: "Running",
+      })
+    })
+
+    expect(screen.getAllByText("log: build error").length).toBeGreaterThan(0)
+    // The badge is about the log: the process status is untouched.
+    expect(screen.getAllByText("Running").length).toBeGreaterThan(0)
+
+    await act(async () => {
+      FakeEventSource.open[0].emit({ reset: false, lines: ["Build succeeded."], status: "Running" })
+    })
+    expect(screen.queryByText("log: build error")).toBeNull()
+  })
+
+  it("probes a job's local port instead of guessing from the log", async () => {
+    currentJobs = currentJobs.map((job) => ({ ...job, command: "node server.js --port 4427" }))
+    const fetchMock = vi.fn((url: string) =>
+      String(url).endsWith("/hc")
+        ? Promise.resolve(new Response(null, { status: 404 }))
+        : String(url).endsWith("/health")
+          ? Promise.resolve(new Response(null, { status: 200 }))
+          : Promise.reject(new Error("down")),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    try {
+      render(<ShellJobsCard />)
+      await selectJob("node server.js --port 4427")
+      await flush()
+
+      expect(screen.getAllByText("health: ok /health").length).toBeGreaterThan(0)
+      expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:4427/hc", expect.objectContaining({ cache: "no-store" }))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
     const bbone = "C:\\work\\bbone-rbac-mgmt-go"
