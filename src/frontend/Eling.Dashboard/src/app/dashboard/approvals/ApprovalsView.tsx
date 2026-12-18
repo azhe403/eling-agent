@@ -40,7 +40,10 @@ import { EnableWriteDialog, type WritePermissions } from "./EnableWriteDialog"
  * auto-allowed.
  */
 
-const DEFAULT_GRANT_MINUTES = 15
+const DEFAULT_GRANT_MINUTES = 10
+
+/** The grant lengths offered; a grant is minutes, not a free number. */
+const GRANT_MINUTES = [10, 15, 30, 60]
 
 // Not a legal connection id: it stands for "nothing chosen yet", so the
 // trigger can show the placeholder instead of an empty option.
@@ -379,13 +382,13 @@ function GrantPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="grid gap-1">
+          <div className="grid min-w-0 gap-1">
             <Label htmlFor="grant-connection">Connection</Label>
             <Select
               value={connectionId || NO_CONNECTION}
               onValueChange={(next) => choose(!next || next === NO_CONNECTION ? "" : next)}
             >
-              <SelectTrigger id="grant-connection" className="h-9 w-56 cursor-pointer" aria-label="Connection">
+              <SelectTrigger id="grant-connection" className="h-9 w-auto min-w-0 max-w-full cursor-pointer" aria-label="Connection">
                 <SelectValue>
                   {() => connection ? `${connection.name} · ${connection.environment}` : "Choose a connection…"}
                 </SelectValue>

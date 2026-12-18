@@ -101,6 +101,12 @@ const connections = [
     allowAgentDelete: false,
     allowAgentDdl: false,
   },
+  {
+    id: "conn-long",
+    name: "stg_reference@dev-ibl-mysql-very-long-connection-name",
+    provider: "MySql",
+    environment: "Development",
+  },
 ]
 
 type Call = { url: string; method: string }
@@ -114,15 +120,18 @@ async function chooseConnection(name: RegExp) {
   fireEvent.click(option)
 }
 let calls: Call[] = []
+let bodies: Array<{ url: string; body: unknown }> = []
 
 beforeEach(() => {
   calls = []
+  bodies = []
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? "GET"
       calls.push({ url, method })
+      if (typeof init?.body === "string") bodies.push({ url, body: JSON.parse(init.body) as unknown })
       const ok = (data: unknown) =>
         new Response(envelope(data), { status: 200, headers: { "Content-Type": "application/json" } })
       if (url === "/api/db-approvals") return ok(snapshot)
@@ -247,5 +256,33 @@ describe("ApprovalsView", () => {
     await renderLoaded()
     const card = screen.getByRole("listitem", { name: "redis.expire on Redis Dev" })
     expect(within(card).getByText("ttlSeconds=30 key=session:42")).toBeTruthy()
+  })
+
+  it("sizes the connection trigger to its name instead of clipping it", async () => {
+    await renderLoaded()
+    const trigger = screen.getByRole("combobox", { name: "Connection" })
+    expect(trigger.className).toContain("w-auto")
+    expect(trigger.className).toContain("max-w-full")
+
+    await chooseConnection(/stg_reference@dev-ibl-mysql/)
+
+    expect(screen.getByRole("combobox", { name: "Connection" }).textContent)
+      .toContain("stg_reference@dev-ibl-mysql-very-long-connection-name")
+  })
+
+  it("grants with the default 10 minutes", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Dev/)
+    expect(screen.getByLabelText("Minutes")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "redis.set" }))
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/db-approvals/grants/conn-dev",
+        body: expect.objectContaining({ minutes: 10 }),
+      }),
+    )
   })
 })
