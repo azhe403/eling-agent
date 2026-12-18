@@ -43,4 +43,30 @@ public sealed class ShellToolsRegistrationTests
         Assert.Equal(typeof(string), parameter.ParameterType);
         Assert.False(parameter.IsOptional);
     }
+
+    [Fact]
+    public void ShellTool_IsRegisteredAsShell_WithAnOptionalBackgroundFlag()
+    {
+        var method = typeof(ShellTool).GetMethod(nameof(ShellTool.RunAsync));
+        var attribute = method?.GetCustomAttribute<McpServerToolAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal("shell", attribute!.Name);
+
+        var background = method!.GetParameters().Single(p => p.Name == "background");
+        Assert.Equal(typeof(bool), background.ParameterType);
+        Assert.True(background.IsOptional);
+        Assert.Equal(false, background.DefaultValue);
+    }
+
+    [Fact]
+    public void StartAsync_IsStillRegisteredAsTheDeprecatedShellJobStartAlias()
+    {
+        var attribute = typeof(ShellJobTools)
+            .GetMethod(nameof(ShellJobTools.StartAsync))
+            ?.GetCustomAttribute<McpServerToolAttribute>();
+
+        Assert.NotNull(attribute);
+        Assert.Equal("shell_job_start", attribute!.Name);
+    }
 }

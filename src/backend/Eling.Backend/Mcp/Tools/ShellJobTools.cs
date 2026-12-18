@@ -46,7 +46,7 @@ public sealed class ShellJobTools
         _shellLogger = logger;
     }
 
-    [McpServerTool(Name = "shell_job_start"), Description("Start a long-running detached shell job and return its jobId and pid. The same security gates as shell_execute apply. environment is merged over the inherited environment and kept for a restart. Use shell_job_log to read its output and shell_job_stop to terminate it. Disabled by default with shell_execute.")]
+    [McpServerTool(Name = "shell_job_start"), Description("Deprecated alias of `shell` with background=true. Start a long-running detached shell job and return its jobId and pid. The same security gates as `shell` apply. environment is merged over the inherited environment and kept for a restart. Use shell_job_log to read its output and shell_job_stop to terminate it. Disabled by default with `shell`.")]
     public Task<string> StartAsync(
         [Description("Command line to run, with pipes and redirection supported.")] string command,
         [Description("One sentence on what the job is for.")] string description,
@@ -92,7 +92,7 @@ public sealed class ShellJobTools
 
     [McpServerTool(Name = "shell_job_log"), Description("Read a shell job's log. With no options it returns the last lines. contains searches the whole log (case-insensitive text, not regex) and returns the last matches. sinceOffset reads forward from a byte position and returns the first lines after it: pass the nextOffset of an earlier result to get only new output, and repeat while truncated is true. The two can be combined. While the job runs, an unfinished last line is held back from searches and offset reads. tail is the maximum number of lines, default 200 (clamped to 1-2000); maxBytes defaults to the configured output cap (clamped to 1024-1048576).")]
     public Task<string> LogAsync(
-        [Description("Job id returned by shell_job_start.")] string jobId,
+        [Description("Job id returned by shell (background=true) or the deprecated shell_job_start.")] string jobId,
         [Description("Maximum number of lines to return.")] int? tail = null,
         [Description("Maximum bytes to return across those lines.")] int? maxBytes = null,
         [Description("Only return lines containing this text.")] string? contains = null,
@@ -118,7 +118,7 @@ public sealed class ShellJobTools
 
     [McpServerTool(Name = "shell_job_wait"), Description("Wait for a shell job to finish, like commit_wait: it blocks until the job leaves Running or timeoutMs runs out, then returns the final status, exit code and log tail. A timeout is reported as timedOut=true and leaves the job running. The registry is polled, so a dead process is reconciled from its exit file. tail is the maximum number of lines, default 200 (clamped to 1-2000).")]
     public async Task<string> WaitAsync(
-        [Description("Job id returned by shell_job_start.")] string jobId,
+        [Description("Job id returned by shell (background=true) or the deprecated shell_job_start.")] string jobId,
         [Description("How long to wait in milliseconds, clamped to [1000, 600000]. Omit to use the configured shell timeout.")] int? timeoutMs = null,
         [Description("Maximum number of log lines to return.")] int? tail = null,
         CancellationToken cancellationToken = default)
@@ -189,7 +189,7 @@ public sealed class ShellJobTools
     }
 
     [McpServerTool(Name = "shell_job_stop"), Description("Stop a running shell job by terminating its whole process tree. Returns the updated job record with status Stopped.")]
-    public Task<string> StopAsync([Description("Job id returned by shell_job_start.")] string jobId)
+    public Task<string> StopAsync([Description("Job id returned by shell (background=true) or the deprecated shell_job_start.")] string jobId)
     {
         try
         {
