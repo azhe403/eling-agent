@@ -395,17 +395,23 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                             key={`edit:${index}`}
                             role="listitem"
                             className="flex flex-wrap items-center gap-1.5 rounded-md border px-1.5 py-1"
+                            onKeyDownCapture={(e) => {
+                              // Escape cancels this edit, not the whole condition dialog.
+                              if (e.key !== "Escape") return
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setEntryEdit(null)
+                            }}
                           >
-                            <Input
+                            <EnvironmentCombobox
+                              id={`apiker-condition-edit-${kind}-${index}`}
+                              ariaLabel="Condition name"
                               autoFocus
                               value={editing.name}
-                              aria-label="Condition name"
-                              className="h-7 min-w-0 flex-1 basis-32"
-                              onChange={(e) => setEntryEdit({ ...editing, name: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") { e.preventDefault(); saveEntryEdit() }
-                                if (e.key === "Escape") { e.preventDefault(); setEntryEdit(null) }
-                              }}
+                              options={environmentNames}
+                              onChange={(name) => setEntryEdit({ ...editing, name })}
+                              onEnter={saveEntryEdit}
+                              onEscape={() => setEntryEdit(null)}
                             />
                             <Select
                               value={editing.mode}

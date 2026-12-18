@@ -16,6 +16,12 @@ type Props = {
   placeholder?: string
   /** Enter in the field, for the caller's own submit (e.g. adding the entry). */
   onEnter?: () => void
+  /** Escape in the field, after the suggestion popover closes. */
+  onEscape?: () => void
+  /** The field's accessible name; "Environment name" unless a caller needs its own. */
+  ariaLabel?: string
+  /** Focus the field when it appears, e.g. when an inline editor opens. */
+  autoFocus?: boolean
 }
 
 /**
@@ -24,7 +30,7 @@ type Props = {
  * valid - the popover only suggests, filtered as you type. It replaces the
  * native datalist, whose popup cannot be styled, filtered or tested.
  */
-export function EnvironmentCombobox({ id, value, onChange, options, placeholder, onEnter }: Props) {
+export function EnvironmentCombobox({ id, value, onChange, options, placeholder, onEnter, onEscape, ariaLabel = "Environment name", autoFocus = false }: Props) {
   const [open, setOpen] = useState(false)
   const needle = value.trim().toLowerCase()
   const matching = needle.length === 0
@@ -36,9 +42,10 @@ export function EnvironmentCombobox({ id, value, onChange, options, placeholder,
       <div className="flex min-w-0 flex-1 basis-40 items-center gap-1">
         <Input
           id={id}
+          autoFocus={autoFocus}
           value={value}
           placeholder={placeholder}
-          aria-label="Environment name"
+          aria-label={ariaLabel}
           className="h-8 min-w-0 flex-1"
           onChange={(e) => {
             onChange(e.target.value)
@@ -50,7 +57,13 @@ export function EnvironmentCombobox({ id, value, onChange, options, placeholder,
               setOpen(false)
               onEnter?.()
             }
-            if (e.key === "Escape") setOpen(false)
+            if (e.key === "Escape") {
+              setOpen(false)
+              if (onEscape) {
+                e.preventDefault()
+                onEscape()
+              }
+            }
           }}
         />
         <PopoverTrigger

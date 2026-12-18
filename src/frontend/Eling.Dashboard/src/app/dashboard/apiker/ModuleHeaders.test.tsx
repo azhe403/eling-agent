@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import type { ApikerModule } from "./apiker-client"
@@ -72,6 +72,29 @@ describe("ModuleHeaders", () => {
 
     expect(screen.queryByLabelText("Condition name")).toBeNull()
     expect(screen.getByRole("button", { name: "Edit condition outernal" })).toBeTruthy()
+  })
+
+  it("suggests the known environments while editing a condition inline", () => {
+    renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "exact" }] }])
+
+    fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition internal" }))
+    fireEvent.change(screen.getByLabelText("Condition name"), { target: { value: "ext" } })
+
+    const names = screen.getByRole("listbox", { name: "Environment names" })
+    expect(within(names).getByRole("option", { name: "external" })).toBeTruthy()
+  })
+
+  it("cancels an inline condition edit on Escape", () => {
+    renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "exact" }] }])
+
+    fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition internal" }))
+    fireEvent.change(screen.getByLabelText("Condition name"), { target: { value: "changed" } })
+    fireEvent.keyDown(screen.getByLabelText("Condition name"), { key: "Escape" })
+
+    expect(screen.queryByLabelText("Condition name")).toBeNull()
+    expect(screen.getByRole("button", { name: "Edit condition internal" })).toBeTruthy()
   })
 
   it("removes a condition chip", () => {
