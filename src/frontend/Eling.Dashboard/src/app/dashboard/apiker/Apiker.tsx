@@ -79,6 +79,8 @@ import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResiz
 import { TabContextMenu } from "./TabContextMenu"
 import { isTransientError, RETRY_MAX_ATTEMPTS, useAutoRetry } from "./use-auto-retry"
 import { usePresetAutosave } from "./use-preset-autosave"
+import { SourceTrackingNotice } from "./SourceTrackingNotice"
+import { isTrackedByUrlSource } from "./source-tracking"
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
@@ -724,6 +726,18 @@ export function Apiker() {
   // entries may edit their stored path. The server enforces the same rule.
   const pathEditable = !rootTab?.moduleId
     || (activeRequest !== undefined && (activeRequest.source !== "openapi" || activeSource?.kind === "file"))
+  // The notice's two actions: detaching frees the request from the source,
+  // reverting restores what the source last declared.
+  const detachActiveRequest = async () => {
+    if (!activeRequest) return
+    await apikerApi.detachRequest(activeRequest.id)
+    await load()
+  }
+  const revertActiveRequest = async () => {
+    if (!activeRequest) return
+    await apikerApi.revertRequest(activeRequest.id)
+    await load()
+  }
   // Duplicating a generated item always detaches the copy, but only a
   // URL-sourced spec would have kept updating the original unattended -- that
   // is the loss the confirmation names.
@@ -1188,6 +1202,12 @@ export function Apiker() {
                       Retry
                     </Button>
                   </p>
+                )}
+                {isTrackedByUrlSource(activeRequest, activeSource) && (
+                  <SourceTrackingNotice
+                    onDetach={detachActiveRequest}
+                    onRevert={revertActiveRequest}
+                  />
                 )}
                 {activeStep && activeInputs ? (
                   <RequestPanel

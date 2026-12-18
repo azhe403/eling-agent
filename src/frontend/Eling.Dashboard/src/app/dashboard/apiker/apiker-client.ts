@@ -201,6 +201,12 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
     }),
+  /** Turns a spec request into a manual one: the source no longer updates it. */
+  detachRequest: (id: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/detach`, { method: "POST" }),
+  /** Puts the source's last imported definition back on this request. */
+  revertRequest: (id: string) =>
+    apiFetch<ApikerRequest>(`/api/apiker/requests/${encodeURIComponent(id)}/revert`, { method: "POST" }),
   updateScratchPath: (id: string, pathOrUrl: string, method?: string) =>
     apiFetch<ApikerScratchEntry>(`/api/apiker/scratchpad/${encodeURIComponent(id)}/path`, {
       method: "PUT",
