@@ -570,6 +570,56 @@ public static class ApikerEndpoints
             return Results.Ok(updated);
         });
 
+        // Detaching makes a spec request manual: the source no longer owns it,
+        // so local edits are safe from the next reimport. The operation id is
+        // kept, and the merge skips an operation a detached request still names.
+        group.MapPost("/requests/{id}/detach", (string id, JsonApikerStore store) =>
+        {
+            var request = store.GetSnapshot().Requests.FirstOrDefault(r => r.Id == id);
+            if (request is null) return Results.NotFound("request not found");
+            if (request.Source != "openapi") return Results.BadRequest("request is not tracked by a spec source");
+            var updated = request with
+            {
+                Source = "manual",
+                SpecSourceId = null,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
+            store.Update(current => current with
+            {
+                Requests = current.Requests.Select(r => r.Id == id ? updated : r).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
+        // Reverting re-reads the source's last imported document and puts the
+        // operation's definition back on this request: a local edit is undone
+        // without waiting for the next reimport.
+        group.MapPost("/requests/{id}/revert", async (string id, JsonApikerStore store, CancellationToken ct) =>
+        {
+            var request = store.GetSnapshot().Requests.FirstOrDefault(r => r.Id == id);
+            if (request is null) return Results.NotFound("request not found");
+            if (request.SpecSourceId is null || request.OperationId is null)
+                return Results.BadRequest("request is not tracked by a spec source");
+            string json;
+            try
+            {
+                json = await store.ReadPayloadAsync(request.SpecSourceId, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Results.NotFound("the source document is not stored; resolve the source first");
+            }
+            var imported = ApikerSpecImporter.Import(json);
+            var draft = imported.Requests.FirstOrDefault(r => r.OperationId == request.OperationId);
+            if (draft is null) return Results.NotFound("the source no longer declares this operation");
+            var updated = request with { Steps = [draft.Step], UpdatedAt = DateTimeOffset.UtcNow };
+            store.Update(current => current with
+            {
+                Requests = current.Requests.Select(r => r.Id == id ? updated : r).ToList(),
+            });
+            return Results.Ok(updated);
+        });
+
         // Removing a request also removes the presets saved for it.
         group.MapDelete("/requests/{id}", (string id, JsonApikerStore store) =>
         {

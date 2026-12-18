@@ -95,11 +95,15 @@ public static class ApikerOpenApiImporter
     }
 
     // The first tag is the operation's folder; "/" in a tag nests folders.
-    private static string? Folder(JsonObject operation)
+    // An untagged operation still gets a folder, so it cannot drown the module root.
+    private static string Folder(JsonObject operation)
     {
-        if (operation["tags"] is not JsonArray { Count: > 0 } tags) return null;
-        return FolderPath(tags[0]?.GetValue<string>());
+        if (operation["tags"] is not JsonArray { Count: > 0 } tags) return DefaultFolder;
+        return FolderPath(tags[0]?.GetValue<string>()) ?? DefaultFolder;
     }
+
+    /// <summary>Where operations without a usable tag are grouped, the way Swagger UIs show them.</summary>
+    public const string DefaultFolder = "default";
 
     private static string? FolderPath(string? tag)
     {

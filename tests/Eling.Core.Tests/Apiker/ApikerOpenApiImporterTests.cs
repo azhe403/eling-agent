@@ -161,8 +161,8 @@ public class ApikerOpenApiImporterTests
     [InlineData("""["Orders","Extra"]""", "Orders")]
     [InlineData("""["Billing/Invoice"]""", "Billing/Invoice")]
     [InlineData("""[" /Billing// Invoice / "]""", "Billing/Invoice")]
-    [InlineData("""["  "]""", null)]
-    [InlineData("[]", null)]
+    [InlineData("""["  "]""", "default")]
+    [InlineData("[]", "default")]
     public void Folder_ComesFromFirstTag(string tags, string? expected)
     {
         var spec = $$"""{ "openapi":"3.0.0", "paths": { "/a": { "get": { "tags": {{tags}} } } } }""";
@@ -170,6 +170,27 @@ public class ApikerOpenApiImporterTests
         var result = ApikerOpenApiImporter.Import(spec);
 
         Assert.Equal(expected, Assert.Single(result.Requests).Folder);
+    }
+
+    [Fact]
+    public void Import_GroupsOperationsUnderTheirFirstTag()
+    {
+        const string spec = """
+        { "openapi":"3.0.0", "tags": [ { "name":"Orders" }, { "name":"Billing" } ], "paths": {
+          "/orders": { "get": { "operationId":"listOrders", "tags":["Orders"] } },
+          "/orders/{id}": { "put": { "operationId":"updateOrder", "tags":["Orders","Extra"] } },
+          "/invoices": { "get": { "operationId":"listInvoices", "tags":["Billing/Invoice"] } },
+          "/misc": { "get": { "operationId":"misc" } }
+        } }
+        """;
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        Assert.Equal("Orders", result.Requests.Single(r => r.Name == "listOrders").Folder);
+        // The first tag wins when an operation carries several.
+        Assert.Equal("Orders", result.Requests.Single(r => r.Name == "updateOrder").Folder);
+        Assert.Equal("Billing/Invoice", result.Requests.Single(r => r.Name == "listInvoices").Folder);
+        Assert.Equal("default", result.Requests.Single(r => r.Name == "misc").Folder);
     }
 
     [Fact]

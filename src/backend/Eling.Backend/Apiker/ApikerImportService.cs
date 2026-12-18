@@ -314,10 +314,18 @@ public static class ApikerImportService
             .Select(r => r.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        // A detached request keeps its operation id: the source must not
+        // generate that operation again beside it.
+        var detached = kept
+            .Where(r => r.ModuleId == spec.ModuleId && r.OperationId is not null)
+            .Select(r => r.OperationId!)
+            .ToHashSet(StringComparer.Ordinal);
+
         var specId = updated.Id;
         var generated = new List<ApikerRequest>();
         foreach (var draft in imported.Requests)
         {
+            if (detached.Contains(draft.OperationId)) continue;
             var name = draft.Name;
             var suffix = 2;
             while (!names.Add(name)) name = $"{draft.Name}-{suffix++}";
