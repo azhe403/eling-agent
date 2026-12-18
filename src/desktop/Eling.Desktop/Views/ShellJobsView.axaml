@@ -121,16 +121,18 @@
                 <Grid RowDefinitions="Auto,*">
                     <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
                         <StackPanel Spacing="6">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding SelectedCommand}" FontSize="11"
-                                       Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                <ComboBox ItemsSource="{Binding Policies}"
-                                          SelectedItem="{Binding SelectedPolicy, Mode=TwoWay}"
-                                          Width="150" FontSize="11"
-                                          IsEnabled="{Binding HasSelection}"
-                                          ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
+                        <TextBlock Text="{Binding SelectedCommand}" FontSize="11"
+                                   FontFamily="Cascadia Code,Consolas,Menlo"
+                                   Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding SelectedCommand}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="Restart policy" FontSize="10" Foreground="#6b7280"
+                                       VerticalAlignment="Center"/>
+                            <ComboBox ItemsSource="{Binding Policies}"
+                                      SelectedItem="{Binding SelectedPolicy, Mode=TwoWay}"
+                                      Width="150" FontSize="11"
+                                      IsEnabled="{Binding HasSelection}"
+                                      ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
                                 <CheckBox Content="Ask" IsChecked="{Binding AskBeforeRestart, Mode=OneWay}"
                                           Click="OnToggleAskBeforeRestart" FontSize="11" VerticalAlignment="Center"
                                           ToolTip.Tip="Ask before Start/Restart; untick to run right away"/>
@@ -142,7 +144,6 @@
                                 <Button Content="Forget" Command="{Binding ForgetCommand}"
                                         IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4"/>
                             </StackPanel>
-                        </Grid>
                         <!-- Inline confirmation, so a restart never opens another window. -->
                         <Border Background="#2a2013" BorderBrush="#3a2f1a" BorderThickness="1"
                                 CornerRadius="6" Padding="8,4" IsVisible="{Binding HasPendingRestart}">
