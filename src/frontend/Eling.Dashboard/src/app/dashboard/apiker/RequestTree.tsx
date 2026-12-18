@@ -178,8 +178,11 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
           title="Rename request"
           description="The request keeps its method, path and saved inputs; only its name changes."
           initialName={renaming.name}
-          takenNames={requests.filter((request) => request.id !== renaming.id).map((request) => request.name)}
-          takenMessage="A request with that name already exists in this module"
+          takenNames={requests
+            .filter((request) => request.id !== renaming.id
+              && request.steps[0]?.method === renaming.steps[0]?.method)
+            .map((request) => request.name)}
+          takenMessage="A request with that name and method already exists in this module"
           confirmLabel="Rename"
           onCancel={() => setRenaming(null)}
           onConfirm={(name) => {

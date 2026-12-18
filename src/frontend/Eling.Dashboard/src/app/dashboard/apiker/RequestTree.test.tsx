@@ -92,6 +92,23 @@ describe("RequestTree rename", () => {
     expect(onRenameRequest).not.toHaveBeenCalled()
   })
 
+  it("allows the name of a request with another method", () => {
+    const other: ApikerRequest = {
+      ...request,
+      id: "req-2",
+      name: "other",
+      steps: [{ method: "POST", pathOrUrl: "https://x/other", body: null }],
+    }
+    const { onRenameRequest } = renderTree({ requests: [request, other] })
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Request actions" })[0])
+    fireEvent.click(screen.getByText("Rename"))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "other" } })
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+
+    expect(onRenameRequest).toHaveBeenCalledWith(request, "other")
+  })
+
   it("refuses a blank name", () => {
     const { onRenameRequest } = renderTree()
 
