@@ -709,6 +709,30 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         Assert.Contains("\"enabled\":false", body, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task ModuleHeader_Conditions_RoundTrip()
+    {
+        var module = await CreateModule("Conditions", null);
+        var headers = new[]
+        {
+            new ApikerHeader(
+                "X-Conditioned",
+                "1",
+                true,
+                [new ApikerEnvironmentMatch("Staging", ApikerMatchMode.Contains)],
+                [new ApikerEnvironmentMatch("Prod")]),
+        };
+
+        await UpdateModule(module.Id, new ApikerModuleRequest(module.Name, module.ParentId, module.Description, headers));
+
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var header = detail.GetProperty("module").GetProperty("headers")[0];
+        var only = header.GetProperty("onlyInEnvironments")[0];
+        Assert.Equal("Staging", only.GetProperty("name").GetString());
+        Assert.Equal("contains", only.GetProperty("mode").GetString());
+        Assert.Equal("Prod", header.GetProperty("exceptInEnvironments")[0].GetProperty("name").GetString());
+    }
+
     private async Task<ApikerModule> CreateModule(string name, string? parentId)
     {
         var response = await _client!.PostAsJsonAsync("/api/apiker/modules",

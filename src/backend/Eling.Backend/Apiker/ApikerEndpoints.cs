@@ -175,7 +175,12 @@ public static class ApikerEndpoints
             {
                 var invalid = req.Headers.Select(h => InvalidHeader(h)).FirstOrDefault(message => message is not null);
                 if (invalid is not null) return Results.BadRequest(invalid);
-                headers = [.. req.Headers.Select(h => new ApikerHeader((h.Name ?? "").Trim(), (h.Value ?? "").Trim(), h.Enabled))];
+                headers = [.. req.Headers.Select(h => new ApikerHeader(
+                    (h.Name ?? "").Trim(),
+                    (h.Value ?? "").Trim(),
+                    h.Enabled,
+                    h.OnlyInEnvironments,
+                    h.ExceptInEnvironments))];
             }
             var updated = existing with
             {
