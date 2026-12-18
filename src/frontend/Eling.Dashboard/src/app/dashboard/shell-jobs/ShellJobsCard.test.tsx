@@ -995,8 +995,8 @@ describe("ShellJobsCard", () => {
     expect(screen.getByText("1 of 2 lines")).toBeDefined()
   })
 
-  it("shows a log health badge without touching the job status, and drops it when the log recovers", async () => {
-    render(<ShellJobsCard />)
+  it("shows a log health badge only in the detail header, without touching the job status", async () => {
+    const { container } = render(<ShellJobsCard />)
     await selectJob()
 
     expect(screen.queryByText("log: build error")).toBeNull()
@@ -1008,14 +1008,23 @@ describe("ShellJobsCard", () => {
       })
     })
 
-    expect(screen.getAllByText("log: build error").length).toBeGreaterThan(0)
+    // One indicator, in the detail header: a per-row badge would mean reading
+    // every job's tail all the time.
+    expect(screen.getAllByText("log: build error")).toHaveLength(1)
+    expect(container.querySelector("[data-job-row]")!.textContent).not.toContain("log: build error")
+    expect(screen.getByText("log: build error").getAttribute("title")).toContain("Fix the error")
     // The badge is about the log: the process status is untouched.
     expect(screen.getAllByText("Running").length).toBeGreaterThan(0)
 
     await act(async () => {
+      FakeEventSource.open[0].emit({ reset: false, lines: ["Unhandled exception. System.Exception: boom"], status: "Running" })
+    })
+    expect(screen.getAllByText("log: exception")).toHaveLength(1)
+
+    await act(async () => {
       FakeEventSource.open[0].emit({ reset: false, lines: ["Build succeeded."], status: "Running" })
     })
-    expect(screen.queryByText("log: build error")).toBeNull()
+    expect(screen.queryByText(/log: (build error|exception)/)).toBeNull()
   })
 
   it("probes a job's local port instead of guessing from the log", async () => {

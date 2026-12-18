@@ -570,14 +570,6 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
                         ↻ {POLICY_LABELS[job.restartPolicy]}
                       </span>
                     ) : null}
-                    {job.id === selectedId && healthBadge ? (
-                      <span
-                        title={healthBadge.summary}
-                        className={`shrink-0 rounded border px-1 py-px font-medium ${healthBadge.tone}`}
-                      >
-                        {healthBadge.label}
-                      </span>
-                    ) : null}
                     <span aria-hidden className="shrink-0">·</span>
                     <span className="shrink-0 tabular-nums">PID {job.pid || "—"}</span>
                     <span aria-hidden className="shrink-0">·</span>
