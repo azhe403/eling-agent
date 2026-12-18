@@ -133,6 +133,13 @@ public sealed class ShellJobLauncher
                 StopReason = null,
             });
 
+            // One job object per job: stop and restart can then terminate the
+            // whole tree, grandchildren included, in a single call.
+            if (OperatingSystem.IsWindows())
+            {
+                ShellJobObjects.TryAttach(id, pid);
+            }
+
             // Keeping the task alive prevents a finalizer from disposing the
             // child handle while the job is still running. This is not a job
             // registry: the file-backed store remains authoritative.

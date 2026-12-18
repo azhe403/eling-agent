@@ -233,6 +233,50 @@ public sealed class ShellJobStoreTests : IDisposable
         Assert.False(all.Truncated);
     }
 
+    [Fact]
+    public async Task Reads_WaitForTheLock_InsteadOfThrowing()
+    {
+        var store = NewStore();
+        var lockPath = RegistryPath + ".lock";
+        var held = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            using var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            held.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        });
+        holder.Start();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+        try
+        {
+            var read = Task.Run(() => store.List());
+            // It keeps waiting instead of throwing after the first retries.
+            var early = await Task.WhenAny(read, Task.Delay(300));
+            Assert.NotSame(read, early);
+            release.Set();
+            await read.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            release.Set();
+            holder.Join();
+        }
+    }
+
+    [Fact]
+    public void Reads_ReportAClearError_WhenTheLockNeverFrees()
+    {
+        var store = new ShellJobStore(
+            _scope, _probe, NullLogger<ShellJobStore>.Instance, () => _now, TimeSpan.FromMilliseconds(150));
+        using var locked = new FileStream(
+            RegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+        var ex = Assert.Throws<IOException>(() => store.List());
+
+        Assert.Contains("busy", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

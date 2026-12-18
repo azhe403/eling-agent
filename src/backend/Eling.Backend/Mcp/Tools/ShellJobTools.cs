@@ -114,6 +114,11 @@ public sealed class ShellJobTools
             _shellLogger?.LogDebug(ex, "shell_job_log got a bad offset for job {JobId}", jobId);
             return Task.FromResult(ShellGuard.ErrorEnvelope(ex.Message, "invalid_argument"));
         }
+        catch (IOException ex)
+        {
+            _shellLogger?.LogWarning(ex, "shell_job_log could not read the registry for {JobId}", jobId);
+            return Task.FromResult(BusyEnvelope());
+        }
     }
 
     [McpServerTool(Name = "shell_job_wait"), Description("Wait for a shell job to finish, like commit_wait: it blocks until the job leaves Running or timeoutMs runs out, then returns the final status, exit code and log tail. A timeout is reported as timedOut=true and leaves the job running. The registry is polled, so a dead process is reconciled from its exit file. tail is the maximum number of lines, default 200 (clamped to 1-2000).")]
@@ -137,6 +142,11 @@ public sealed class ShellJobTools
             _shellLogger?.LogDebug(ex, "shell_job_wait asked for an unknown job {JobId}", jobId);
             return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
         }
+        catch (IOException ex)
+        {
+            _shellLogger?.LogWarning(ex, "shell_job_wait could not read the registry for {JobId}", jobId);
+            return BusyEnvelope();
+        }
 
         var interval = 250;
         while (record.Status == ShellJobStatus.Running
@@ -153,6 +163,11 @@ public sealed class ShellJobTools
                 _shellLogger?.LogDebug(ex, "shell_job_wait lost job {JobId} while waiting", jobId);
                 return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
             }
+            catch (IOException ex)
+            {
+                _shellLogger?.LogWarning(ex, "shell_job_wait could not read the registry for {JobId}", jobId);
+                return BusyEnvelope();
+            }
         }
 
         ShellJobLogTail log;
@@ -164,6 +179,11 @@ public sealed class ShellJobTools
         {
             _shellLogger?.LogDebug(ex, "shell_job_wait lost job {JobId} before reading its log", jobId);
             return ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found");
+        }
+        catch (IOException ex)
+        {
+            _shellLogger?.LogWarning(ex, "shell_job_wait could not read the log of {JobId}", jobId);
+            return BusyEnvelope();
         }
 
         var timedOut = record.Status == ShellJobStatus.Running;
@@ -223,7 +243,11 @@ public sealed class ShellJobTools
                 return Task.FromResult(ShellGuard.ErrorEnvelope($"Job {jobId} is no longer running under its recorded pid.", "invalid_state"));
             }
 
-            _shellProbe.KillTree(record.Pid);
+            if (!ShellJobObjects.TryTerminate(jobId))
+            {
+                _shellProbe.KillTree(record.Pid);
+            }
+
             var stopped = _shellStore.Update(jobId, current => current with
             {
                 Status = ShellJobStatus.Stopped,
@@ -238,6 +262,10 @@ public sealed class ShellJobTools
             return Task.FromResult(ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found"));
         }
     }
+
+    private static string BusyEnvelope()
+        => ShellGuard.ErrorEnvelope(
+            "The shell job registry is busy; another Eling process is writing it. Try again.", "busy");
 
     /// <summary>
     /// The chat-facing job shape is deliberately narrower than the stored

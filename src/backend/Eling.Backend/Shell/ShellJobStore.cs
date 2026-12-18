@@ -29,6 +29,7 @@ public sealed class ShellJobStore
     private readonly ShellProcessProbe _shellProbe;
     private readonly ILogger<ShellJobStore>? _shellLogger;
     private readonly Func<DateTimeOffset> _shellClock;
+    private readonly TimeSpan _shellLockTimeout;
 
     private List<ShellJobRecord> _shellJobs = [];
     private DateTime? _shellStamp;
@@ -37,13 +38,15 @@ public sealed class ShellJobStore
         UserScope userScope,
         ShellProcessProbe probe,
         ILogger<ShellJobStore>? logger,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        TimeSpan? lockTimeout = null)
     {
         _shellRoot = Path.Combine(userScope.ConfigRoot, "shell-jobs");
         _shellRegistryPath = Path.Combine(_shellRoot, "registry.json");
         _shellProbe = probe;
         _shellLogger = logger;
         _shellClock = clock ?? (() => DateTimeOffset.UtcNow);
+        _shellLockTimeout = lockTimeout ?? TimeSpan.FromSeconds(10);
         Directory.CreateDirectory(_shellRoot);
         Reclaim();
     }
@@ -103,6 +106,8 @@ public sealed class ShellJobStore
 
             var record = _shellJobs[index];
             _shellJobs.RemoveAt(index);
+            // The job object handle belongs to the record: drop it with it.
+            ShellJobObjects.Release(id);
             DeleteFiles(record);
             return true;
         });
@@ -225,13 +230,16 @@ public sealed class ShellJobStore
 
     /// <summary>
     /// Exclusive handle for one read-modify-write. The operating system drops
-    /// the handle when a process dies, so there is no stale-lock TTL; callers
-    /// retry briefly and report exhaustion rather than writing unlocked.
+    /// the handle when a process dies, so there is no stale-lock TTL; a busy
+    /// registry is waited out with a bounded backoff and then reported, never
+    /// written without the lock.
     /// </summary>
     private FileStream AcquireLock()
     {
         var path = _shellRegistryPath + ".lock";
-        for (var attempt = 0; attempt < 20; attempt++)
+        var deadline = Environment.TickCount64 + (long)_shellLockTimeout.TotalMilliseconds;
+        var delay = 10;
+        while (true)
         {
             try
             {
@@ -243,13 +251,22 @@ public sealed class ShellJobStore
                     bufferSize: 1,
                     FileOptions.DeleteOnClose);
             }
-            catch (IOException) when (attempt < 19)
+            catch (IOException ex) when (Environment.TickCount64 < deadline)
             {
-                Thread.Sleep(25);
+                _shellLogger?.LogDebug(
+                    ex,
+                    "Shell job registry lock is held by another process; retrying in {DelayMs} ms",
+                    delay);
+                Thread.Sleep(delay);
+                delay = Math.Min(delay * 2, 250);
+            }
+            catch (IOException ex)
+            {
+                throw new IOException(
+                    $"The shell job registry lock stayed busy for {_shellLockTimeout.TotalSeconds:0.#} s; another Eling process is writing it.",
+                    ex);
             }
         }
-
-        throw new IOException($"Could not acquire the shell registry lock at {path}.");
     }
 
     private void LoadLocked(bool force = false)

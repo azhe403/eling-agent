@@ -152,7 +152,14 @@ public static class ShellEndpoints
                         return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
                     }
 
-                    probe.KillTree(current.Pid);
+                    // The job object kills every descendant in one call; the
+                    // tree walk is the fallback for a job launched by an older
+                    // backend generation, whose handle died with that process.
+                    if (!ShellJobObjects.TryTerminate(id))
+                    {
+                        probe.KillTree(current.Pid);
+                    }
+
                     WaitForExit(probe, current.Pid, current.ProcessStartTicks);
                     // Unconditional like the stop route: the store reconciles the
                     // killed pid to Lost before this body runs, and the stop was ours.
@@ -235,7 +242,11 @@ public static class ShellEndpoints
                     return Results.Conflict($"Job {id} is no longer running under its recorded pid.");
                 }
 
-                probe.KillTree(record.Pid);
+                if (!ShellJobObjects.TryTerminate(id))
+                {
+                    probe.KillTree(record.Pid);
+                }
+
                 var stopped = store.Update(id, current => current with
                 {
                     Status = ShellJobStatus.Stopped,

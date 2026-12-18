@@ -148,6 +148,80 @@ public sealed class ShellJobEndpointTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Stop_TerminatesGrandchildren_NotJustTheRecordedRoot()
+    {
+        EnableShell();
+        var root = WorkspaceRoot();
+        var childPidFile = Path.Combine(root, $"grandchild-{Guid.NewGuid():N}.pid");
+        // The recorded root is the cmd wrapper; the long child is a grandchild.
+        var command = OperatingSystem.IsWindows()
+            ? $"powershell -NoProfile -Command \"$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden; $p.Id | Set-Content '{childPidFile}'; Start-Sleep 60\""
+            : $"sh -c 'sleep 60 & echo $! > \"{childPidFile}\"; wait'";
+
+        var launcher = _app!.Services.GetRequiredService<ShellJobLauncher>();
+        var record = launcher.Start(command, root);
+        var childPid = 0;
+        try
+        {
+            Assert.True(
+                WaitFor(
+                    () => File.Exists(childPidFile)
+                        && int.TryParse(File.ReadAllText(childPidFile).Trim(), out childPid),
+                    TimeSpan.FromSeconds(20)));
+
+            var response = await _client!.PostAsync($"/api/shell/jobs/{record.Id}/stop", content: null);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(
+                WaitFor(
+                    () =>
+                    {
+                        try
+                        {
+                            return System.Diagnostics.Process.GetProcessById(childPid).HasExited;
+                        }
+                        catch (ArgumentException)
+                        {
+                            return true;
+                        }
+                    },
+                    TimeSpan.FromSeconds(10)),
+                $"the grandchild {childPid} survived the stop of {record.Id}");
+        }
+        finally
+        {
+            try
+            {
+                if (childPid > 0)
+                {
+                    using var process = System.Diagnostics.Process.GetProcessById(childPid);
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                TestLogs.Log("shell endpoint test cleanup: grandchild already gone", ex);
+            }
+        }
+    }
+
+    private static bool WaitFor(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        return condition();
+    }
+
+    [Fact]
     public async Task Forget_RunningJob_Is409()
     {
         Seed("running", ShellJobStatus.Running, Environment.ProcessId);
