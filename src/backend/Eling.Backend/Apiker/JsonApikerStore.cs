@@ -174,7 +174,7 @@ public sealed class JsonApikerStore
             Modules = modules,
             Requests = snapshot.Requests
                 .Where(r => r is not null && !string.IsNullOrWhiteSpace(r.Name) && validIds.Contains(r.ModuleId))
-                .Select(r => r with { Name = r.Name.Trim() })
+                .Select(NormalizeRequestName)
                 .ToList(),
             Environments = snapshot.Environments
                 .Where(e => e is not null && validIds.Contains(e.ModuleId))
@@ -185,6 +185,26 @@ public sealed class JsonApikerStore
             ScratchEntries = snapshot.ScratchEntries
                 .Where(e => e is not null && !string.IsNullOrWhiteSpace(e.Name))
                 .ToList(),
+        };
+    }
+
+    /// <summary>
+    /// Strips a leading method from an old request name. The stripped name is
+    /// what the next write persists, so this is a one-way migration that needs
+    /// no write of its own at load. A generated request that had no operation
+    /// id keeps its old name there: a later reimport still matches it by id
+    /// instead of replacing it and losing its presets.
+    /// </summary>
+    private static ApikerRequest NormalizeRequestName(ApikerRequest request)
+    {
+        var name = request.Name.Trim();
+        var stripped = ApikerRequestName.StripMethodPrefix(name);
+        return request with
+        {
+            Name = stripped,
+            OperationId = stripped != name && request.OperationId is null && request.Source == "openapi"
+                ? name
+                : request.OperationId,
         };
     }
 

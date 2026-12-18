@@ -329,9 +329,11 @@ public static class ApikerImportService
         foreach (var draft in imported.Requests)
         {
             if (detached.Contains(draft.OperationId)) continue;
-            var name = draft.Name;
+            // The method is the badge beside the name, never part of it.
+            var name = ApikerRequestName.StripMethodPrefix(draft.Name);
+            var baseName = name;
             var suffix = 2;
-            while (!names.Add(NameKey(name, draft.Step.Method))) name = $"{draft.Name}-{suffix++}";
+            while (!names.Add(NameKey(name, draft.Step.Method))) name = $"{baseName}-{suffix++}";
 
             var match = previous.TryGetValue(draft.OperationId, out var queue) && queue.Count > 0
                 ? queue.Dequeue()

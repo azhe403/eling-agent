@@ -400,6 +400,29 @@ public sealed class ApikerImportServiceTests : IDisposable
         Assert.Equal("New/Nested", request.Folder);
     }
 
+    [Fact]
+    public void Bind_OperationIdWithMethodPrefix_StoresTheNameWithoutIt()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("GET /ping"), Store);
+
+        var request = Assert.Single(Store.GetSnapshot().Requests);
+        Assert.Equal("/ping", request.Name);
+        Assert.Equal("GET /ping", request.OperationId);
+    }
+
+    [Fact]
+    public void Reimport_StripsTheMethodFromTheName_AndKeepsTheRequestId()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("GET /ping"), Store);
+        var originalId = Assert.Single(Store.GetSnapshot().Requests).Id;
+
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("GET /ping"), Store);
+
+        var request = Assert.Single(Store.GetSnapshot().Requests);
+        Assert.Equal(originalId, request.Id);
+        Assert.Equal("/ping", request.Name);
+    }
+
     private static string Tagged(string tag) => $$"""
         { "openapi": "3.0.3", "paths": { "/ping": { "get": { "operationId": "ping", "tags": ["{{tag}}"] } } } }
         """;

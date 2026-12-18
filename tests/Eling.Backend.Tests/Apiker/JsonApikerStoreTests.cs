@@ -138,6 +138,46 @@ public sealed class JsonApikerStoreTests : IDisposable
         Assert.False(header.Enabled);
     }
 
+    [Fact]
+    public void OldMethodPrefixedName_IsNormalizedOnLoad()
+    {
+        var store = NewStore();
+        File.WriteAllText(IndexPath, """
+            {
+              "Modules": [ { "Id": "m1", "Name": "X", "ParentId": null, "Description": null, "SortOrder": 0, "CreatedAt": "2026-11-30T00:00:00+00:00", "UpdatedAt": "2026-11-30T00:00:00+00:00" } ],
+              "Requests": [
+                { "Id": "r1", "ModuleId": "m1", "Name": "GET /api/memories", "Steps": [ { "Kind": "http", "Method": "GET", "PathOrUrl": "/api/memories", "Headers": [], "Body": null } ], "Source": "openapi", "SpecSourceId": "s1", "OperationId": null, "CreatedAt": "2026-11-30T00:00:00+00:00", "UpdatedAt": "2026-11-30T00:00:00+00:00", "Folder": null },
+                { "Id": "r2", "ModuleId": "m1", "Name": "Get List Users", "Steps": [ { "Kind": "http", "Method": "GET", "PathOrUrl": "/users", "Headers": [], "Body": null } ], "Source": "manual", "SpecSourceId": null, "OperationId": null, "CreatedAt": "2026-11-30T00:00:00+00:00", "UpdatedAt": "2026-11-30T00:00:00+00:00", "Folder": null }
+              ],
+              "Environments": [], "SpecSources": [], "ScratchEntries": []
+            }
+            """);
+
+        var requests = store.GetSnapshot().Requests;
+
+        // The stripped name is shown at once, and the old name becomes the
+        // operation id so a reimport still matches this request (and keeps its presets).
+        var generated = requests.Single(r => r.Id == "r1");
+        Assert.Equal("/api/memories", generated.Name);
+        Assert.Equal("GET /api/memories", generated.OperationId);
+        Assert.Equal("Get List Users", requests.Single(r => r.Id == "r2").Name);
+    }
+
+    [Fact]
+    public void ManualMethodPrefixedName_IsNormalized_WithoutAnOperationId()
+    {
+        var store = NewStore();
+
+        var snapshot = store.Update(current => current with
+        {
+            Modules = [Module("m1", "Users")],
+            Requests = [new ApikerRequest("r1", "m1", "POST /orders", [], "manual", null, null, Stamp, Stamp)],
+        });
+
+        Assert.Equal("/orders", Assert.Single(snapshot.Requests).Name);
+        Assert.Null(Assert.Single(snapshot.Requests).OperationId);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
