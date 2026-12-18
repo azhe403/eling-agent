@@ -76,6 +76,7 @@ import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-
 import { ResponsePanel } from "./ResponsePanel"
 import { ApprovalsDialog } from "./ApprovalsDialog"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
+import { TabContextMenu } from "./TabContextMenu"
 import { isTransientError, RETRY_MAX_ATTEMPTS, useAutoRetry } from "./use-auto-retry"
 import { usePresetAutosave } from "./use-preset-autosave"
 
@@ -110,7 +111,9 @@ export function Apiker() {
   const [moduleById, setModuleById] = useState<Record<string, ApikerModule | undefined>>({})
   // Module tabs with unsaved edits, and the one waiting for a discard answer.
   const [dirtyModules, setDirtyModules] = useState<ReadonlySet<string>>(() => new Set())
-  const [closingTabId, setClosingTabId] = useState<string | null>(null)
+  const [closingTabIds, setClosingTabIds] = useState<string[] | null>(null)
+  // The tab strip menu: where it opened, and on which tab.
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; tabId: string } | null>(null)
   // The preset being renamed or duplicated, and its dialog's own state.
   const [presetDialog, setPresetDialog] = useState<{ mode: "duplicate" | "rename"; preset: ApikerPreset } | null>(null)
   const [presetDialogFailure, setPresetDialogFailure] = useState<string | null>(null)
@@ -621,7 +624,7 @@ export function Apiker() {
 
   const requestCloseTab = (id: string) => {
     const tab = openTabs.find((t) => t.id === id)
-    if (tab && isModuleTab(id) && tab.moduleId && dirtyModules.has(tab.moduleId)) setClosingTabId(id)
+    if (tab && isModuleTab(id) && tab.moduleId && dirtyModules.has(tab.moduleId)) setClosingTabIds([id])
     else closeTab(id)
   }
 
@@ -666,6 +669,18 @@ export function Apiker() {
   }
 
   const closeTab = (id: string) => closeTabs(new Set([id]))
+
+  // The tab strip's bulk closes: clean tabs go at once, while dirty module tabs
+  // go through the same discard confirmation, asked once for all of them.
+  const closeMany = (ids: string[]) => {
+    const dirty = ids.filter((id) => {
+      const tab = openTabs.find((t) => t.id === id)
+      return tab !== undefined && isModuleTab(id) && tab.moduleId !== null && dirtyModules.has(tab.moduleId)
+    })
+    const clean = ids.filter((id) => !dirty.includes(id))
+    if (clean.length > 0) closeTabs(new Set(clean))
+    if (dirty.length > 0) setClosingTabIds(dirty)
+  }
 
   // A reimport may close the active tab; fall back to the last one still open.
   const activeTab = loaded
@@ -728,6 +743,7 @@ export function Apiker() {
   const presetAutosave = usePresetAutosave({
     presetId: activePreset?.id ?? null,
     inputs: activeTab ? inputsByTab[activeTab.id] : null,
+    hydrated: inputsHydrated,
     save: (id, inputs) => presetsApi.saveInputs(id, JSON.stringify(inputs ?? {})),
   })
 
@@ -1086,7 +1102,16 @@ export function Apiker() {
 
           {activeTab && rootTab && (
             <Tabs value={rootTab.id} onValueChange={(value) => selectTab(String(value))}>
-              <EndpointTabList tabs={openTabs.filter((t) => !t.parentId)} activeId={rootTab.id} runningIds={sendingTabs} onClose={requestCloseTab} />
+              <EndpointTabList
+                tabs={openTabs.filter((t) => !t.parentId)}
+                activeId={rootTab.id}
+                runningIds={sendingTabs}
+                onClose={requestCloseTab}
+                onContextMenu={(event, id) => {
+                  event.preventDefault()
+                  setTabMenu({ x: event.clientX, y: event.clientY, tabId: id })
+                }}
+              />
               {openTabs.map((tab) => {
                 // A preset sub tab lives inside its parent's content, not here.
                 if (tab.parentId) return null
@@ -1266,19 +1291,23 @@ export function Apiker() {
         />
       )}
 
-      <AlertDialog open={closingTabId !== null} onOpenChange={(open) => { if (!open) setClosingTabId(null) }}>
+      <AlertDialog open={closingTabIds !== null} onOpenChange={(open) => { if (!open) setClosingTabIds(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-            <AlertDialogDescription>This module tab has edits that have not been saved.</AlertDialogDescription>
+            <AlertDialogDescription>
+              {(closingTabIds?.length ?? 0) === 1
+                ? "This module tab has edits that have not been saved."
+                : `${closingTabIds?.length ?? 0} module tabs have edits that have not been saved.`}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer">Keep editing</AlertDialogCancel>
             <AlertDialogAction
               className="cursor-pointer"
               onClick={() => {
-                if (closingTabId) closeTab(closingTabId)
-                setClosingTabId(null)
+                if (closingTabIds) closeTabs(new Set(closingTabIds))
+                setClosingTabIds(null)
               }}
             >
               Discard
@@ -1286,6 +1315,22 @@ export function Apiker() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {tabMenu && (
+        <TabContextMenu
+          menu={tabMenu}
+          onCloseTab={() => requestCloseTab(tabMenu.tabId)}
+          onCloseOtherTabs={() => closeMany(
+            openTabs.filter((t) => !t.parentId && t.id !== tabMenu.tabId).map((t) => t.id))}
+          onCloseTabsToTheRight={() => {
+            const strip = openTabs.filter((t) => !t.parentId)
+            const at = strip.findIndex((t) => t.id === tabMenu.tabId)
+            closeMany(strip.slice(at + 1).map((t) => t.id))
+          }}
+          onCloseAllTabs={() => closeMany(openTabs.filter((t) => !t.parentId).map((t) => t.id))}
+          onClose={() => setTabMenu(null)}
+        />
+      )}
 
       <AlertDialog
         open={confirmingDuplicate}

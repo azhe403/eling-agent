@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type MouseEvent } from "react"
 import { LoaderCircle, Settings2, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -16,10 +16,12 @@ type Props = {
   /** Tabs with a run in flight; they show a spinner. */
   runningIds: ReadonlySet<string>
   onClose: (id: string) => void
+  /** A right-click on a tab row, with the row it happened on. */
+  onContextMenu?: (event: MouseEvent, id: string) => void
 }
 
 /** One scrolling row of open endpoints and module settings. Must be rendered inside Tabs. */
-export function EndpointTabList({ tabs, activeId, runningIds, onClose }: Props) {
+export function EndpointTabList({ tabs, activeId, runningIds, onClose, onContextMenu }: Props) {
   const list = useRef<HTMLDivElement>(null)
 
   // The scrollbar is hidden, so a plain mouse wheel moves the strip sideways.
@@ -61,6 +63,7 @@ export function EndpointTabList({ tabs, activeId, runningIds, onClose }: Props) 
           <div
             key={tab.id}
             data-current={active}
+            onContextMenu={onContextMenu === undefined ? undefined : (event) => onContextMenu(event, tab.id)}
             className={cn(
               "flex h-full shrink-0 items-center gap-0.5 border-b-2 pr-1",
               active ? "border-foreground bg-muted/50" : "border-transparent hover:bg-muted/30",
