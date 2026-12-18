@@ -77,8 +77,18 @@ describe("RequestTree rename", () => {
   })
 })
 
-describe("RequestTree manual endpoints", () => {
-  it("marks a manual request as detached only with a URL source", () => {
+describe("RequestTree method badge", () => {
+  it("shows the method as its own badge beside the name", () => {
+    renderTree({
+      requests: [{ ...request, name: "/api/memories", steps: [{ method: "POST", pathOrUrl: "https://x/api", body: null }] }],
+    })
+
+    expect(screen.getByText("POST")).toBeTruthy()
+    expect(screen.getByText("/api/memories")).toBeTruthy()
+  })
+})
+
+describe("RequestTree manual endpoints", () => {  it("marks a manual request as detached only with a URL source", () => {
     renderTree({ urlSourceActive: true })
     expect(screen.getByText("detached")).toBeTruthy()
 

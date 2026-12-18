@@ -15,7 +15,7 @@ import { usePersistedState } from "@/lib/persisted-state"
 import type { ApikerBodyType, ApikerEnvironment, ApikerStep } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
-import { MethodName } from "./MethodLabel"
+import { MethodBadge } from "./MethodLabel"
 import { MethodSelect } from "./MethodSelect"
 import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, patchFormField, previewUrl, removeFormField, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
 
@@ -412,7 +412,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                 {onPathSave !== undefined ? (
                   <MethodSelect value={methodDraft} onChange={setMethodDraft} />
                 ) : (
-                  <MethodName method={step.method} />
+                  <MethodBadge method={step.method} className="self-center" />
                 )}
                 {onPathSave !== undefined ? (
                   <div className="flex min-w-0 flex-1 flex-col gap-1">

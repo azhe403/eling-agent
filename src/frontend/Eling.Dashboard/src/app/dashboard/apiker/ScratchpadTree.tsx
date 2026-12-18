@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import type { ApikerPreset, ApikerScratchEntry } from "./apiker-client"
+import { MethodBadge } from "./MethodLabel"
 import { PresetList } from "./PresetList"
 import { PresetSaveControl } from "./PresetSaveControl"
 import { TREE_ROW } from "./RequestTree"
@@ -114,6 +115,7 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
           title={entry.name}
           onClick={() => onOpen(entry)}
         >
+          <MethodBadge method={entry.steps[0]?.method} />
           <span className="truncate">{entry.name}</span>
           {runningIds.has(entry.id) && (
             <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />

@@ -11,7 +11,7 @@ import { MethodLabel } from "./MethodLabel"
 import { isModuleTab } from "./module-tabs"
 
 type Props = {
-  tabs: Array<{ id: string; name: string }>
+  tabs: Array<{ id: string; name: string; method?: string }>
   activeId: string
   /** Tabs with a run in flight; they show a spinner. */
   runningIds: ReadonlySet<string>
@@ -73,7 +73,7 @@ export function EndpointTabList({ tabs, activeId, runningIds, onClose, onContext
               value={tab.id}
               className="h-full max-w-72 flex-none cursor-pointer rounded-none px-2.5 text-xs font-normal after:hidden"
               title={tab.name}
-              aria-label={isModuleTab(tab.id) ? `${tab.name} settings` : tab.name}
+              aria-label={isModuleTab(tab.id) ? `${tab.name} settings` : `${tab.method ? `${tab.method} ` : ""}${tab.name}`}
             >
               {isModuleTab(tab.id) ? (
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -82,7 +82,7 @@ export function EndpointTabList({ tabs, activeId, runningIds, onClose, onContext
                 </span>
               ) : (
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <MethodLabel name={tab.name} />
+                  <MethodLabel method={tab.method} name={tab.name} />
                   {runningIds.has(tab.id) && (
                     <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
                   )}

@@ -506,6 +506,9 @@ export function Apiker() {
     ?? scratchpad.find((e) => e.id === requestId)?.steps[0]
     ?? null
 
+  // The method a tab's badge shows; a module settings or preset sub tab has none.
+  const stepMethod = (requestId: string): string | undefined => storedStep(requestId)?.method
+
   const storedBody = (requestId: string): string | null => storedStep(requestId)?.body ?? null
 
   const savePreset = async (requestId: string, name: string) => {
@@ -1117,7 +1120,7 @@ export function Apiker() {
           {activeTab && rootTab && (
             <Tabs value={rootTab.id} onValueChange={(value) => selectTab(String(value))}>
               <EndpointTabList
-                tabs={openTabs.filter((t) => !t.parentId)}
+                tabs={openTabs.filter((t) => !t.parentId).map((t) => ({ ...t, method: stepMethod(t.id) }))}
                 activeId={rootTab.id}
                 runningIds={sendingTabs}
                 onClose={requestCloseTab}

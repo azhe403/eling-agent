@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input"
 
 import type { ApikerPreset, ApikerRequest } from "./apiker-client"
+import { MethodBadge } from "./MethodLabel"
 import { PresetList } from "./PresetList"
 import { PresetSaveControl } from "./PresetSaveControl"
 
@@ -155,6 +156,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                   title={request.name}
                   onClick={() => onOpen(request)}
                 >
+                  <MethodBadge method={request.steps[0]?.method} />
                   <span className="truncate">{request.name}</span>
                   {request.source !== "openapi" && (
                     urlSourceActive ? (

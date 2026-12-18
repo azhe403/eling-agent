@@ -9,7 +9,7 @@ function renderStrip(onContextMenu = vi.fn()) {
   render(
     <Tabs value="a">
       <EndpointTabList
-        tabs={[{ id: "a", name: "GET /a" }, { id: "b", name: "POST /b" }]}
+        tabs={[{ id: "a", name: "/a", method: "GET" }, { id: "b", name: "/b", method: "POST" }]}
         activeId="a"
         runningIds={new Set()}
         onClose={() => {}}
@@ -28,5 +28,15 @@ describe("EndpointTabList", () => {
 
     expect(onContextMenu).toHaveBeenCalledOnce()
     expect(onContextMenu.mock.calls[0][1]).toBe("b")
+  })
+
+  it("shows the method as its own badge beside the name", () => {
+    renderStrip()
+
+    // Two requests with the same path stay distinguishable by their badge.
+    expect(screen.getByText("GET")).toBeTruthy()
+    expect(screen.getByText("POST")).toBeTruthy()
+    expect(screen.getByRole("tab", { name: "GET /a" })).toBeTruthy()
+    expect(screen.getByRole("tab", { name: "POST /b" })).toBeTruthy()
   })
 })
