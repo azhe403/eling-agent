@@ -38,6 +38,7 @@ Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 5: 'database is
 | 2026-12-16, to ~16:29 | **1** (`Codebase watcher batch index failed`, same call site) |
 | 2026-12-16, full day | **2** |
 | 2026-12-17, to ~16:32 | **0** |
+| 2026-12-18, to ~16:19 | **1** (`Codebase watcher batch index failed`, `database is locked`) |
 
 ## Root cause
 

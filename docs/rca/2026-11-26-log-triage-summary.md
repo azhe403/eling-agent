@@ -1,40 +1,41 @@
 # Log triage summary
 
-Rolling summary of ERROR/WARN triage of the backend logs with the Eling log tools. Latest pass: **2026-12-17, active file up to about 16:32 UTC+7**: **0 ERROR / 62 WARN / 0 FATAL**. Full day 2026-12-16 (archived file): **130 ERROR / 539 WARN / 0 FATAL**. Full day 2026-12-15: **0 / 205**.
+Rolling summary of ERROR/WARN triage of the backend logs with the Eling log tools. Latest pass: **2026-12-18, active file up to about 16:19 UTC+7**: **6 ERROR / 270 WARN / 0 FATAL**. Full day 2026-12-17 (archived file): **2 ERROR / 120 WARN / 0 FATAL**.
 
 **Counting method:** counts use a literal filter on the `Level` and `MessageTemplate` fields (`filteredTotal`). Log lines can be concatenated, and the tool then counts a match on each line, so treat totals as approximate. The tool's `level` filter also matches other records, so do not mix it with literal filters. Apostrophes in templates are JSON-escaped (`\u0027`), so a filter containing `'` can miss records - filter on a prefix without it. The active log is still being written; counts move between reads. Identifiers are redacted.
 
-## Top 5 (2026-12-17, to ~16:32)
+## Top 5 (2026-12-18, to ~16:19)
 
-| # | Issue family | 12-17 | 12-16 full | RCA |
+| # | Issue family | 12-18 | 12-17 full | RCA |
 |---|--------------|-------|------------|-----|
-| 1 | `Skipping skill folder` | **22 WARN** | 70 | [skill catalog](2026-11-28-skill-catalog-scan-disk-io.md) |
-| 2 | `{Tool} failed` (EditFile) | **15 WARN** | 38 | [tool failed](2026-12-13-tool-failed-file-contention.md) |
-| 3 | MCP `subscriptions/listen` request handler cancelled | **6 WARN** | 19 | [MCP cancel](2026-11-28-mcp-request-handler-cancel.md) |
-| 4 | `Docs watcher error in {Root}` / `Apiker reimport failed` (tie) | **3 / 3 WARN** | 62 / 23 | [docs watcher](2026-11-25-docs-watcher-buffer-overflow.md), [Apiker](2026-12-01-apiker-reimport-http-418.md) |
+| 1 | `Shell job supervisor could not read the registry` (lock contention) | **41 WARN** (+1 ERROR in `shell_job_wait`) | 6 | [shell registry lock](2026-12-17-shell-job-registry-lock.md) (**new**) |
+| 2 | `Docs watcher error in {Root}` | **21 WARN** | 8 | [docs watcher](2026-11-25-docs-watcher-buffer-overflow.md) |
+| 3 | `{Tool} failed` (EditFile) | **14 WARN** | 28 | [tool failed](2026-12-13-tool-failed-file-contention.md) |
+| 4 | `Skipping skill folder` | **8 WARN** | 37 | [skill catalog](2026-11-28-skill-catalog-scan-disk-io.md) |
+| 5 | MCP `subscriptions/listen` request handler cancelled | **8 WARN** | 6 | [MCP cancel](2026-11-28-mcp-request-handler-cancel.md) |
 
-Long tail ~13. **0 on 12-17:** `HTTP host crashed`, `Shell job ... could not break away`, `Database unavailable`, `Unhandled exception`, `Could not enumerate`, `Skill folder vanished`, `Scan failed`.
+Also on 12-18: dashboard owner lease 10, Apiker reimport 6, codebase watcher overflow 4, audit flush failed 4, `Failed to read codebase status` 1 ERROR, `Codebase watcher batch index failed` 1 ERROR. Long tail ~150 of many small templates. **0 on 12-18:** `Could not enumerate`, `Skill folder vanished`, `Database unavailable`, `Unhandled exception` (other than the shell_job_wait one), `HTTP host crashed`, `Peer promotion timeout`, `Hosting failed to start`.
 
-## Top 5 (2026-12-16, full day)
+## Top 5 (2026-12-17, full day)
 
 | # | Issue family | Count | RCA |
 |---|--------------|-------|-----|
-| 1 | `HTTP host crashed on attempt #N` (DI cannot resolve the web-push store) | **128 ERROR** | [webpush DI](2026-12-16-webpush-di-unresolved-host-crash.md) |
-| 2 | `Shell job ... could not break away from this host's job object` | **265 WARN** | [shell breakaway](2026-12-16-shell-job-breakaway-denied.md) (**new**) |
-| 3 | `Skipping skill folder` | **70 WARN** | [skill catalog](2026-11-28-skill-catalog-scan-disk-io.md) |
-| 4 | `Docs watcher error in {Root}` | **62 WARN** | [docs watcher](2026-11-25-docs-watcher-buffer-overflow.md) |
-| 5 | `{Tool} failed` (EditFile) | **38 WARN** | [tool failed](2026-12-13-tool-failed-file-contention.md) |
+| 1 | `Skipping skill folder` | **37 WARN** | [skill catalog](2026-11-28-skill-catalog-scan-disk-io.md) |
+| 2 | `{Tool} failed` (EditFile) | **28 WARN** | [tool failed](2026-12-13-tool-failed-file-contention.md) |
+| 3 | `Docs watcher error in {Root}` | **8 WARN** | [docs watcher](2026-11-25-docs-watcher-buffer-overflow.md) |
+| 4 | MCP cancel / `Shell job supervisor` (tie) | **6 / 6 WARN** | [MCP cancel](2026-11-28-mcp-request-handler-cancel.md), [shell registry lock](2026-12-17-shell-job-registry-lock.md) |
+| 5 | Apiker reimport failed | **3 WARN** | [Apiker reimport](2026-12-01-apiker-reimport-http-418.md) |
 
-Also on 12-16: Apiker 23, MCP cancel 19, `Codebase watcher ... database is locked` 2 ERROR. No `Database unavailable` and no `Unhandled exception`.
+The **2 ERROR** records on 12-17 are `Codebase watcher batch index failed` with `FileNotFoundException` on a temp file in the frontend tree (a file deleted mid-scan) - same watcher family as [codebase index locked](2026-12-11-codebase-index-database-locked.md), different exception.
 
-## What changed since the 2026-12-16 pass
+## What changed since the 2026-12-17 pass
 
-- **12-17 is quiet again** (62 WARN, no ERROR): the web-push crash loop and the shell-breakaway records are both at zero.
-- **12-16 was dominated by two new-ish families**: the web-push DI crash loop (128 ERROR) and detached shell jobs that cannot break away from the host job object (265 WARN). Both now have RCAs.
-- **The former giants stay at zero**: `Could not enumerate` and `Skill folder vanished` are 0 on 12-16 and 12-17.
-- **`Skipping skill folder` is the largest steady WARN family** across both days.
+- **ERROR volume fell from 130 (12-16) to 2 (12-17) and 6 (12-18)**: the web-push crash loop is gone (0 both days), and the codebase-index family is now sparse.
+- **A new lock-contention family appeared**: the machine-global shell-job registry lock (41 supervisor WARNs on 12-18, plus one unhandled `shell_job_wait` ERROR). New RCA.
+- **Docs watcher, EditFile and the skill catalog remain the steady background trio**, in the low tens per day.
+- `Could not enumerate` and `Skill folder vanished` are 0 on both days.
 
 ## Notes
 
-- Git: `git fetch --all --prune` succeeded; local `main` is 19 ahead of `origin/main` and 0 behind, so no pull was needed.
-- No production code was changed by this triage. Two new RCAs were created (shell breakaway, plus the web-push one from the previous pass updated to its full-day count); the docs-watcher, skill-catalog, Apiker, MCP, tool-failed and codebase-index RCAs were updated in place.
+- Git: `git fetch --all --prune` succeeded; local `main` is 89 ahead of `origin/main` and 0 behind, so no pull was needed.
+- No production code was changed by this triage. One new RCA was created (shell-job registry lock); the docs-watcher, skill-catalog, Apiker, MCP, tool-failed, codebase-index and web-push RCAs were updated in place.

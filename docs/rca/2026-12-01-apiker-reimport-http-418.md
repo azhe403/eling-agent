@@ -45,6 +45,8 @@ System.InvalidOperationException: fetch failed with HTTP 418
 | 2026-12-16, to ~16:29 | **9** (a loopback URL for a local spec server, plus the remote connect-timeout shapes) |
 | 2026-12-16, full day | **23** |
 | 2026-12-17, to ~16:32 | **3** |
+| 2026-12-17, full day | **3** |
+| 2026-12-18, to ~16:19 | **6** |
 
 ### 2026-12-07 / 12-08 update
 
