@@ -70,7 +70,13 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
 
     private static void RunGit(string workdir, params string[] arguments)
     {
+        // Pin every repository-selecting variable: the test must set up its
+        // own repo even when an enclosing hook exported GIT_DIR or GIT_INDEX_FILE.
         var result = CliWrap.Cli.Wrap("git")
+            .WithEnvironmentVariables(b => b
+                .Set("GIT_DIR", ".git")
+                .Set("GIT_WORK_TREE", ".")
+                .Set("GIT_INDEX_FILE", null))
             .WithArguments(arguments)
             .WithWorkingDirectory(workdir)
             .WithValidation(CliWrap.CommandResultValidation.None)
