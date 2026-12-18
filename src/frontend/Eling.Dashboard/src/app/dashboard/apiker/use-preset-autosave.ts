@@ -14,6 +14,8 @@ type Args<T> = {
   save: (presetId: string, inputs: T) => Promise<unknown>
   /** Quiet period before a write, in ms. */
   delay?: number
+  /** False until the caller restored the tab's inputs; nothing is written before that. */
+  hydrated?: boolean
 }
 
 export type AutosaveHandle = {
@@ -29,13 +31,15 @@ export type AutosaveHandle = {
  * fire time, so a timer that outlives a tab switch never writes stale inputs
  * under the new preset.
  */
-export function usePresetAutosave<T>({ presetId, inputs, save, delay = 600 }: Args<T>): AutosaveHandle {
+export function usePresetAutosave<T>({ presetId, inputs, save, delay = 600, hydrated = true }: Args<T>): AutosaveHandle {
   // The status belongs to the preset it was written for: switching tabs shows
   // "idle" instead of the previous tab's saved/error line.
   const [status, setStatus] = useState<{ presetId: string; state: AutosaveState } | null>(null)
   const latest = useRef({ presetId, inputs })
   const saveRef = useRef(save)
   const inFlight = useRef(false)
+  // A change that landed during a save: only the newest payload is written, once it completes.
+  const queued = useRef(false)
   // A stable key for the debounce: a re-render with the same values must not
   // re-arm the timer (the status updates themselves would never let it fire).
   const payloadKey = JSON.stringify(inputs)
@@ -47,25 +51,36 @@ export function usePresetAutosave<T>({ presetId, inputs, save, delay = 600 }: Ar
   })
 
   const write = useCallback(async () => {
-    const { presetId: id, inputs: payload } = latest.current
-    if (!id || inFlight.current) return
+    if (inFlight.current) {
+      queued.current = true
+      return
+    }
     inFlight.current = true
-    setStatus({ presetId: id, state: "saving" })
     try {
-      await saveRef.current(id, payload)
-      setStatus({ presetId: id, state: "saved" })
-    } catch {
-      setStatus({ presetId: id, state: "error" })
+      // A change during the save only marks the queue; the loop then sends the
+      // newest payload once instead of dropping it or sending every step.
+      do {
+        queued.current = false
+        const { presetId: id, inputs: payload } = latest.current
+        if (!id) return
+        setStatus({ presetId: id, state: "saving" })
+        try {
+          await saveRef.current(id, payload)
+          if (!queued.current) setStatus({ presetId: id, state: "saved" })
+        } catch {
+          if (!queued.current) setStatus({ presetId: id, state: "error" })
+        }
+      } while (queued.current)
     } finally {
       inFlight.current = false
     }
   }, [])
 
   useEffect(() => {
-    if (!presetId) return
+    if (!presetId || !hydrated) return
     const timer = setTimeout(() => void write(), delay)
     return () => clearTimeout(timer)
-  }, [presetId, payloadKey, delay, write])
+  }, [presetId, hydrated, payloadKey, delay, write])
 
   return {
     state: presetId !== null && status?.presetId === presetId ? status.state : "idle",
