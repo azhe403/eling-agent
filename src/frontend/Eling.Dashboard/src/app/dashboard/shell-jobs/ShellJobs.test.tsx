@@ -12,6 +12,9 @@ vi.mock("@/lib/api", () => ({
 
 const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }))
 
+// The workspace breakpoint is the only media query on this page.
+const media = vi.hoisted(() => ({ wide: false }))
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: vi.fn() }),
   usePathname: () => "/dashboard/shell-jobs",
@@ -46,7 +49,19 @@ vi.mock("@/components/workspaces/workspace-scope-panel", () => ({
 }))
 
 vi.mock("@/components/workspaces/workspace-select", () => ({
-  WorkspaceSelect: () => <div>Workspace select</div>,
+  WorkspaceSelect: ({
+    onSelectOnly,
+    onSelectAll,
+  }: {
+    onSelectOnly: (root: string) => void
+    onSelectAll: () => void
+  }) => (
+    <div>
+      Workspace select
+      <button onClick={() => onSelectOnly("/workspace/bbone")}>Pick svc</button>
+      <button onClick={onSelectAll}>Pick all</button>
+    </div>
+  ),
 }))
 
 const job = (id: string, command: string, workingDirectory: string) => ({
@@ -66,6 +81,17 @@ const job = (id: string, command: string, workingDirectory: string) => ({
 
 describe("ShellJobs page", () => {
   beforeEach(() => {
+    media.wide = false
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: media.wide && query.includes("1536"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
     nav.search = ""
     nav.replace.mockReset()
     nav.replace.mockImplementation((url: string) => {
@@ -83,7 +109,8 @@ describe("ShellJobs page", () => {
     )
   })
 
-  it("shows the workspace scope panel beside the list, like the other pages", async () => {
+  it("shows the static workspace panel beside the list above the workspace breakpoint", async () => {
+    media.wide = true
     render(<ShellJobs />)
 
     expect(screen.getByRole("navigation", { name: "Workspace scope" })).toBeDefined()
@@ -91,7 +118,30 @@ describe("ShellJobs page", () => {
     expect(screen.getByText("wails dev")).toBeDefined()
   })
 
+  it("replaces the panel with the floating picker below the breakpoint", async () => {
+    media.wide = false
+    render(<ShellJobs />)
+    await screen.findByText("pnpm dev")
+
+    expect(screen.queryByRole("navigation", { name: "Workspace scope" })).toBeNull()
+    expect(screen.getByText("Workspace select")).toBeDefined()
+  })
+
+  it("narrows the list from the picker and writes the scope to the address and storage", async () => {
+    media.wide = false
+    render(<ShellJobs />)
+    await screen.findByText("pnpm dev")
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick svc" }))
+
+    await waitFor(() => expect(screen.queryByText("pnpm dev")).toBeNull())
+    expect(screen.getByText("wails dev")).toBeDefined()
+    expect(nav.replace.mock.calls.at(-1)?.[0]).toContain("workspace=")
+    expect(window.localStorage.getItem("eling:shell-jobs:workspace")).toBe("/workspace/bbone")
+  })
+
   it("narrows the list to the picked workspace and writes it to the address and storage", async () => {
+    media.wide = true
     render(<ShellJobs />)
     await screen.findByText("pnpm dev")
 
@@ -104,6 +154,7 @@ describe("ShellJobs page", () => {
   })
 
   it("clears the address and storage again on All workspaces", async () => {
+    media.wide = true
     render(<ShellJobs />)
     await screen.findByText("pnpm dev")
 

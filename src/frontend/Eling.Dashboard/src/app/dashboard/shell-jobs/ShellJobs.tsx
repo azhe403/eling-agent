@@ -9,6 +9,8 @@ import { selectAll, selectOnly, toggleRoots, type WorkspaceSelection } from "@/c
 import { useWorkspaceRows } from "@/components/workspaces/use-workspace-rows"
 import { WorkspaceScopePanel } from "@/components/workspaces/workspace-scope-panel"
 import { WorkspaceSelect } from "@/components/workspaces/workspace-select"
+import { useMediaQuery } from "@/hooks/use-media-query"
+import { WORKSPACE_PANEL_BREAKPOINT } from "@/lib/constants"
 import { loadPageParam, savePageParam } from "@/lib/persisted-state"
 
 import { ShellJobsCard } from "./ShellJobsCard"
@@ -21,6 +23,9 @@ export function ShellJobs() {
   const router = useRouter()
   const { rows } = useWorkspaceRows()
   const allRoots = useMemo(() => rows.map((row) => row.root), [rows])
+  // The full workspace tree is a very-wide-screen surface; below it the same
+  // scope is reachable through the compact picker (same rule as Docs).
+  const workspaceSidebar = useMediaQuery(`(min-width: ${WORKSPACE_PANEL_BREAKPOINT}px)`)
 
   // URL, then the saved scope on a bare address, then every workspace.
   const [selection, setSelection] = useState<WorkspaceSelection>(() => {
@@ -53,10 +58,10 @@ export function ShellJobs() {
       <DashboardHeader label="Shell Jobs" />
 
       <div className="flex min-h-0 w-full flex-1">
-        <WorkspaceScopePanel {...handlers} />
+        {workspaceSidebar ? <WorkspaceScopePanel {...handlers} /> : null}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
-          <div className="lg:hidden">
+          <div className={workspaceSidebar ? "hidden" : ""}>
             <WorkspaceSelect {...handlers} />
           </div>
           <ShellJobsCard workspaceSelection={selection} />
