@@ -56,6 +56,9 @@ public class ShellJobsViewModelTests
         /// <summary>Makes the list read fail, as a dead backend would.</summary>
         public bool FailList { get; set; }
 
+        /// <summary>The log tail the log route answers with.</summary>
+        public string[] LogLines { get; set; } = ["first line", "second line"];
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -90,7 +93,7 @@ public class ShellJobsViewModelTests
                 {
                     jobId = id,
                     status = "Running",
-                    lines = new[] { "first line", "second line" },
+                    lines = LogLines,
                     truncated = false,
                     nextOffset = 21
                 })));
@@ -394,5 +397,60 @@ public class ShellJobsViewModelTests
         var finished = vm.Jobs.First(job => job.Id == "j2");
         await vm.ForgetRowAsync(finished);
         Assert.Contains("DELETE /api/shell/jobs/j2", handler.Requests);
+    }
+
+    [Fact]
+    public void ParseTargetReadsThePortFromTheCommand()
+    {
+        Assert.Equal("http://127.0.0.1:4427", JobHealthProbe.ParseTarget("next dev -p 4427"));
+        Assert.Equal("http://127.0.0.1:14031", JobHealthProbe.ParseTarget("dotnet run --urls http://*:14031"));
+        Assert.Null(JobHealthProbe.ParseTarget("dotnet watch --non-interactive"));
+    }
+
+    [Fact]
+    public void LogFallbackFlagsABuildError_AndClearsWhenTheLogRecovers()
+    {
+        Assert.Null(JobHealthProbe.FromLog("GET / 200 in 3ms"));
+        var failed = JobHealthProbe.FromLog("error CS0246: missing type");
+        Assert.NotNull(failed);
+        Assert.Contains("build error", failed!.Label);
+        Assert.Null(JobHealthProbe.FromLog("error CS0246: missing type" + Environment.NewLine + "Build succeeded."));
+    }
+
+    [Fact]
+    public async Task ProbeUsesTheFirstStandardPathThatAnswers()
+    {
+        var probe = new JobHealthProbe(() => new HttpClient(new PathHandler()));
+
+        var health = await probe.ProbeAsync("http://127.0.0.1:1");
+
+        Assert.Equal("ok", health.Kind);
+        Assert.Contains("/health", health.Label);
+    }
+
+    [Fact]
+    public async Task SelectingAJobWithAFailingLogShowsTheHealthBadge()
+    {
+        var (vm, handler) = Create();
+        handler.LogLines = ["error CS0246: missing type"];
+        await vm.LoadAsync();
+
+        vm.SelectedJob = vm.Jobs[0];
+        await vm.PendingLogLoad!;
+
+        Assert.True(vm.HasHealthBadge);
+        Assert.Contains("build error", vm.HealthLabel);
+        Assert.Equal("#ef4444", vm.HealthForeground);
+    }
+
+    private sealed class PathHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            return Task.FromResult(path == "/health"
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 }

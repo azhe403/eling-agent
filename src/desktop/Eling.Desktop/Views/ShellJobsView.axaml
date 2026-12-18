@@ -121,10 +121,16 @@
                 <Grid RowDefinitions="Auto,*">
                     <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
                         <StackPanel Spacing="6">
-                        <TextBlock Text="{Binding SelectedCommand}" FontSize="11"
-                                   FontFamily="Cascadia Code,Consolas,Menlo"
-                                   Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
-                                   ToolTip.Tip="{Binding SelectedCommand}"/>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{Binding SelectedCommand}" FontSize="11"
+                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                       Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding SelectedCommand}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding HealthLabel}"
+                                       IsVisible="{Binding HasHealthBadge}"
+                                       Foreground="{Binding HealthForeground}" FontSize="10"
+                                       FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Text="Restart policy" FontSize="10" Foreground="#6b7280"
                                        VerticalAlignment="Center"/>

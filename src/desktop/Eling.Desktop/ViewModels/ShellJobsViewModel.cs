@@ -22,6 +22,8 @@ public class ShellJobsViewModel : ViewModelBase
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<ShellJobsViewModel> _logger;
     private readonly List<ShellJobRow> _allJobs = [];
+    private readonly JobHealthProbe _healthProbe;
+    private JobHealth? _health;
 
     private Avalonia.Threading.DispatcherTimer? _refreshTimer;
     private bool _refreshing;
@@ -44,11 +46,13 @@ public class ShellJobsViewModel : ViewModelBase
     public ShellJobsViewModel(
         ElingApiClient apiClient,
         ILogger<ShellJobsViewModel> logger,
-        DesktopSettingsStore? settingsStore = null)
+        DesktopSettingsStore? settingsStore = null,
+        JobHealthProbe? healthProbe = null)
     {
         _apiClient = apiClient;
         _logger = logger;
         _settingsStore = settingsStore;
+        _healthProbe = healthProbe ?? new JobHealthProbe();
         _askBeforeRestart = settingsStore?.GetAskBeforeRestart() ?? true;
 
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
@@ -85,6 +89,11 @@ public class ShellJobsViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(CanStop));
             this.RaisePropertyChanged(nameof(CanRestart));
             SyncPolicyToSelection();
+            Health = null;
+            if (value is not null)
+            {
+                _ = ProbeHealthAsync(value);
+            }
 
             if (value is not null && value.Id != previousId)
             {
@@ -156,6 +165,31 @@ public class ShellJobsViewModel : ViewModelBase
     public bool IsIdle => !Loading && !Busy;
 
     public bool HasSelection => SelectedJob is not null;
+
+    /// <summary>The endpoint or log health badge; null when nothing is wrong.</summary>
+    public JobHealth? Health
+    {
+        get => _health;
+        private set
+        {
+            if (Equals(_health, value)) return;
+            this.RaiseAndSetIfChanged(ref _health, value);
+            this.RaisePropertyChanged(nameof(HasHealthBadge));
+            this.RaisePropertyChanged(nameof(HealthLabel));
+            this.RaisePropertyChanged(nameof(HealthForeground));
+        }
+    }
+
+    public bool HasHealthBadge => Health is not null;
+
+    public string HealthLabel => Health?.Label ?? "";
+
+    public string HealthForeground => Health?.Kind switch
+    {
+        "ok" => "#34d399",
+        "non-2xx" => "#f59e0b",
+        _ => "#ef4444"
+    };
 
     public bool CanStop => SelectedJob is { IsRunning: true } && !Busy;
 
@@ -504,10 +538,34 @@ public class ShellJobsViewModel : ViewModelBase
 
             var body = string.Join(Environment.NewLine, tail.Lines);
             LogText = tail.Truncated ? "… (older lines truncated)" + Environment.NewLine + body : body;
+            // The endpoint, when the command names one, is the authority; the
+            // log heuristic is the fallback for commands that serve nothing.
+            if (JobHealthProbe.ParseTarget(job.Command) is null)
+            {
+                Health = JobHealthProbe.FromLog(body);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to read the log of {Job}", job.Id);
+        }
+    }
+
+    /// <summary>Asks the job's own endpoint once per selection; never touches its status.</summary>
+    private async Task ProbeHealthAsync(ShellJobRow job)
+    {
+        if (JobHealthProbe.ParseTarget(job.Command) is not { } target) return;
+        try
+        {
+            var health = await _healthProbe.ProbeAsync(target);
+            if (string.Equals(SelectedJob?.Id, job.Id, StringComparison.Ordinal))
+            {
+                Health = health;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Shell job health probe failed for {Job}", job.Id);
         }
     }
 
