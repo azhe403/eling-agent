@@ -302,6 +302,9 @@ public static class ApikerImportService
 
         bool IsGenerated(ApikerRequest r) => r.ModuleId == spec.ModuleId && r.Source == "openapi";
 
+        // A name is unique per method: a GET and a POST may both be "/users".
+        static string NameKey(string name, string method) => $"{name}\u0000{method}";
+
         // Earlier imports could leave several copies of one operation; the first
         // one wins the match and the others are dropped.
         var previous = current.Requests
@@ -311,7 +314,7 @@ public static class ApikerImportService
         var kept = current.Requests.Where(r => !IsGenerated(r)).ToList();
         var names = kept
             .Where(r => r.ModuleId == spec.ModuleId)
-            .Select(r => r.Name)
+            .Select(r => NameKey(r.Name, r.Steps.Count > 0 ? r.Steps[0].Method : ""))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // A detached request keeps its operation id: the source must not
@@ -328,7 +331,7 @@ public static class ApikerImportService
             if (detached.Contains(draft.OperationId)) continue;
             var name = draft.Name;
             var suffix = 2;
-            while (!names.Add(name)) name = $"{draft.Name}-{suffix++}";
+            while (!names.Add(NameKey(name, draft.Step.Method))) name = $"{draft.Name}-{suffix++}";
 
             var match = previous.TryGetValue(draft.OperationId, out var queue) && queue.Count > 0
                 ? queue.Dequeue()

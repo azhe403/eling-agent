@@ -552,9 +552,10 @@ public static class ApikerEndpoints
             return Results.Ok(updated);
         });
 
-        // Renaming keeps the request and its presets. A name already taken in
-        // the module gets the -2 suffix the importer uses. A request generated
-        // from a spec is renamed again from the document on the next reimport.
+        // Renaming keeps the request and its presets. A name already taken by a
+        // request of the same method in the module gets the -2 suffix the
+        // importer uses. A request generated from a spec is renamed again from
+        // the document on the next reimport.
         group.MapPut("/requests/{id}/name", (string id, ApikerRequestNameRequest req, JsonApikerStore store) =>
         {
             var snapshot = store.GetSnapshot();
@@ -564,8 +565,12 @@ public static class ApikerEndpoints
             if (name.Length == 0) return Results.BadRequest("name is required");
             var unique = name;
             var suffix = 2;
+            // A name is only taken by a request of the same method: GET /users
+            // and POST /users may both be called "/users", their badges tell them apart.
+            var method = request.Steps.Count > 0 ? request.Steps[0].Method : "";
             while (snapshot.Requests.Any(r => r.Id != id && r.ModuleId == request.ModuleId
-                && string.Equals(r.Name, unique, StringComparison.OrdinalIgnoreCase)))
+                && string.Equals(r.Name, unique, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(r.Steps.Count > 0 ? r.Steps[0].Method : "", method, StringComparison.OrdinalIgnoreCase)))
                 unique = $"{name}-{suffix++}";
             var updated = request with { Name = unique, UpdatedAt = DateTimeOffset.UtcNow };
             store.Update(current => current with

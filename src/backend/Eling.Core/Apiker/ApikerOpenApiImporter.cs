@@ -66,11 +66,12 @@ public static class ApikerOpenApiImporter
                             // reimport and is renamed in place.
                             operationId = $"{method.ToUpperInvariant()} {pathEntry.Key}";
                             var summary = operation["summary"]?.GetValue<string>();
-                            name = Unique(names, string.IsNullOrWhiteSpace(summary) ? pathEntry.Key : summary.Trim());
+                            name = Unique(names, string.IsNullOrWhiteSpace(summary) ? pathEntry.Key : summary.Trim(),
+                                method.ToUpperInvariant());
                         }
                         else
                         {
-                            name = Unique(names, operationId);
+                            name = Unique(names, operationId, method.ToUpperInvariant());
                         }
 
                         var step = new ApikerHttpStep(
@@ -100,11 +101,14 @@ public static class ApikerOpenApiImporter
     private static InvalidOperationException Failure(string code, string message)
         => new($"{code}: {message}");
 
-    private static string Unique(HashSet<string> names, string candidate)
+    // A name is unique per method, not per module: GET /users and POST /users
+    // may both be named "/users" because the dashboard shows the method as its
+    // own badge. A same-name same-method pair gets the -2 suffix.
+    private static string Unique(HashSet<string> names, string candidate, string method)
     {
         var name = candidate;
         var suffix = 2;
-        while (!names.Add(name)) name = $"{candidate}-{suffix++}";
+        while (!names.Add($"{name}\u0000{method}")) name = $"{candidate}-{suffix++}";
         return name;
     }
 

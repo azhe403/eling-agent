@@ -52,11 +52,28 @@ public class ApikerOpenApiImporterTests
 
         var result = ApikerOpenApiImporter.Import(spec);
 
-        // The method is a separate badge, so it is not part of the name; a
-        // same-path sibling is set apart by the suffix and the badge.
-        Assert.Equal(["/users", "/users-2", "/health"], result.Requests.Select(r => r.Name));
+        // The method is a separate badge, so it is not part of the name, and a
+        // GET and a POST on one path may share the name: the badge tells them apart.
+        Assert.Equal(["/users", "/users", "/health"], result.Requests.Select(r => r.Name));
         Assert.Equal(["GET", "POST", "GET"], result.Requests.Select(r => r.Step.Method));
         Assert.All(result.Requests, r => Assert.DoesNotContain(" ", r.Name));
+    }
+
+    [Fact]
+    public void Name_SameNameAndMethod_SuffixedWithMinusTwo()
+    {
+        const string spec = """
+        { "openapi":"3.0.0", "paths": {
+          "/a": { "get": { "summary":"List" } },
+          "/b": { "get": { "summary":"List" } },
+          "/c": { "post": { "summary":"List" } }
+        } }
+        """;
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        // The same method cannot share a name; another method can.
+        Assert.Equal(["List", "List-2", "List"], result.Requests.Select(r => r.Name));
     }
 
     [Fact]

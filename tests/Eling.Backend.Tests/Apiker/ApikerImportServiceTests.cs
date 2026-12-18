@@ -126,7 +126,8 @@ public sealed class ApikerImportServiceTests : IDisposable
         var keepId = Store.GetSnapshot().Requests.Single(r => r.Name == "keep").Id;
         Store.Update(current => current with
         {
-            Requests = [.. current.Requests, new ApikerRequest("manual", "m1", "fresh", [], "manual", null, null, Stamp, Stamp)],
+            Requests = [.. current.Requests, new ApikerRequest("manual", "m1", "fresh",
+                [new ApikerHttpStep("http", "GET", "/manual", [], null)], "manual", null, null, Stamp, Stamp)],
         });
 
         var result = await ApikerImportService.RefreshAsync(

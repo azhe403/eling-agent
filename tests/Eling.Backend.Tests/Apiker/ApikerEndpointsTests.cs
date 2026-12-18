@@ -378,12 +378,22 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
         var updated = await renamed.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
         Assert.Equal("username=tester", updated!.Name);
 
-        // The importer's suffix pattern: a name taken in the module gets -2.
+        // The importer's suffix pattern: a name taken by the same method gets -2.
         var taken = await _client.PutAsJsonAsync($"/api/apiker/requests/{second}/name",
             new ApikerRequestNameRequest("username=tester"), WebJson);
         Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
         Assert.Equal("username=tester-2",
             (await taken.Content.ReadFromJsonAsync<ApikerRequest>(WebJson))!.Name);
+
+        // Another method may take the same name: the method badge tells them apart.
+        var switched = await _client.PutAsJsonAsync($"/api/apiker/requests/{second}/path",
+            new ApikerRequestPathRequest("/copy/ping", "POST"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, switched.StatusCode);
+        var shared = await _client.PutAsJsonAsync($"/api/apiker/requests/{second}/name",
+            new ApikerRequestNameRequest("username=tester"), WebJson);
+        Assert.Equal(HttpStatusCode.OK, shared.StatusCode);
+        Assert.Equal("username=tester",
+            (await shared.Content.ReadFromJsonAsync<ApikerRequest>(WebJson))!.Name);
 
         var blank = await _client.PutAsJsonAsync($"/api/apiker/requests/{first}/name",
             new ApikerRequestNameRequest("   "), WebJson);
