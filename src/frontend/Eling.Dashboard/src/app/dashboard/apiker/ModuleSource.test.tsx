@@ -125,6 +125,14 @@ describe("ModuleSource", () => {
     await waitFor(() => expect(mocks.updateSourceName).toHaveBeenCalledWith("s1", null))
   })
 
+  it("keeps the name pencil beside the name, not in the right action cluster", () => {
+    renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226)])
+
+    const name = screen.getByText("First API | v1")
+    const pencil = screen.getByLabelText("Edit the name of First API | v1")
+    expect(name.parentElement).toBe(pencil.parentElement)
+  })
+
   it("reimports a file source in place from its row", async () => {
     const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
     mocks.reimportSourceFile.mockResolvedValue(fileSource)

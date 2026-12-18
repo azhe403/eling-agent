@@ -115,26 +115,27 @@ export function SourceList({
             ) : (
               <>
                 <div
-                  className="flex min-w-0 flex-1 items-baseline gap-2"
+                  className="flex min-w-0 flex-1 items-center gap-2"
                   title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
                 >
                   <span className="truncate text-sm">{effectiveSourceName(spec)}</span>
+                  {/* Beside the name it edits, not in the right action cluster. */}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-5 shrink-0 cursor-pointer text-muted-foreground"
+                    disabled={busy}
+                    title="Edit the name"
+                    aria-label={`Edit the name of ${effectiveSourceName(spec)}`}
+                    onClick={() => onOpenName(spec)}
+                  >
+                    <Pencil className="size-3" aria-hidden="true" />
+                  </Button>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
                     {spec.lastRunAt && ` · last run ${formatTime(spec.lastRunAt)}`}
                   </span>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-6 cursor-pointer text-muted-foreground"
-                  disabled={busy}
-                  title="Edit the name"
-                  aria-label={`Edit the name of ${effectiveSourceName(spec)}`}
-                  onClick={() => onOpenName(spec)}
-                >
-                  <Pencil className="size-3" aria-hidden="true" />
-                </Button>
               </>
             )}
             <SourceStatusBadge spec={spec} />
