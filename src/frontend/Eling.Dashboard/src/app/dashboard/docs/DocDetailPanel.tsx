@@ -20,6 +20,7 @@ import remarkGfm from "remark-gfm"
 import { RelativeTime } from "@/components/relative-time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Collapsible,
@@ -761,15 +762,21 @@ export function DocDetailPanel({
           <div className="space-y-4 py-4">
             <div>
               <label className="text-sm font-medium mb-1 block">Relation Type</label>
-              <select
-                value={relationKind}
-                onChange={(e) => setRelationKind(Number(e.target.value) as RelationKindDto)}
-                className="w-full rounded border bg-background px-3 py-2 text-sm"
+              <Select
+                value={String(relationKind)}
+                onValueChange={(next) => {
+                  if (next !== null) setRelationKind(Number(next) as RelationKindDto)
+                }}
               >
-                <option value={0}>Implements (Plan → Spec)</option>
-                <option value={1}>Supersedes (same kind)</option>
-                <option value={2}>References (any)</option>
-              </select>
+                <SelectTrigger className="h-9 w-full" aria-label="Relation Type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0">Implements (Plan → Spec)</SelectItem>
+                  <SelectItem value="1">Supersedes (same kind)</SelectItem>
+                  <SelectItem value="2">References (any)</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <label className="text-sm font-medium mb-1 block">Source Document ID</label>
@@ -880,16 +887,22 @@ function DocEditor({
       </div>
       <div className="space-y-2">
         <label className="text-sm font-medium">Kind</label>
-        <select
-          value={formData.kind}
-          onChange={(e) => setFormData({ ...formData, kind: Number(e.target.value) as DocKindDto })}
-          className="w-full rounded border bg-background px-3 py-2 text-sm"
+        <Select
+          value={String(formData.kind)}
+          onValueChange={(next) => {
+            if (next !== null) setFormData({ ...formData, kind: Number(next) as DocKindDto })
+          }}
         >
-          <option value={0}>Spec</option>
-          <option value={1}>Plan</option>
-          <option value={2}>Doc</option>
-          <option value={3}>Scratch</option>
-        </select>
+          <SelectTrigger className="h-9 w-full" aria-label="Kind">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">Spec</SelectItem>
+            <SelectItem value="1">Plan</SelectItem>
+            <SelectItem value="2">Doc</SelectItem>
+            <SelectItem value="3">Scratch</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <div className="space-y-2">
         <label className="text-sm font-medium">Topic</label>
