@@ -1591,10 +1591,12 @@ export function Databases() {
                 allowAgentInsert={create.allowAgentInsert}
                 allowAgentUpdate={create.allowAgentUpdate}
                 allowAgentDelete={create.allowAgentDelete}
+                allowAgentDdl={create.allowAgentDdl}
                 onReadOnlyChange={(value) => setCreate((prev) => ({ ...prev, readOnly: value }))}
                 onAllowAgentInsertChange={(value) => setCreate((prev) => ({ ...prev, allowAgentInsert: value }))}
                 onAllowAgentUpdateChange={(value) => setCreate((prev) => ({ ...prev, allowAgentUpdate: value }))}
                 onAllowAgentDeleteChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDelete: value }))}
+                onAllowAgentDdlChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDdl: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1656,6 +1658,7 @@ export function Databases() {
                 allowAgentInsert={edit.allowAgentInsert}
                 allowAgentUpdate={edit.allowAgentUpdate}
                 allowAgentDelete={edit.allowAgentDelete}
+                allowAgentDdl={edit.allowAgentDdl}
                 onReadOnlyChange={(value) => setEdit((prev) => (prev ? { ...prev, readOnly: value } : prev))}
                 onAllowAgentInsertChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentInsert: value } : prev))}
                 onAllowAgentUpdateChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentUpdate: value } : prev))}

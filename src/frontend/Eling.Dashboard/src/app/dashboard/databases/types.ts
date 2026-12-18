@@ -29,6 +29,7 @@ export type DbConn = {
   allowAgentInsert?: boolean
   allowAgentUpdate?: boolean
   allowAgentDelete?: boolean
+  allowAgentDdl?: boolean
 }
 
 export type DbConnDetails = {

@@ -66,6 +66,7 @@ export type ApprovalConnection = {
   allowAgentInsert?: boolean
   allowAgentUpdate?: boolean
   allowAgentDelete?: boolean
+  allowAgentDdl?: boolean
 }
 
 /** An auto-allow window: how long it stays open and which operations it covers. */
@@ -130,6 +131,8 @@ export function permittedSqlOperations(connection: ApprovalConnection): string[]
   const permitted: string[] = []
   if (connection.allowAgentInsert) permitted.push("db.insert")
   if (connection.allowAgentUpdate) permitted.push("db.update")
+  // A grant for DDL still never covers a DROP: the tool always asks for one.
+  if (connection.allowAgentDdl) permitted.push("db.ddl")
   return permitted
 }
 
@@ -144,6 +147,16 @@ export const approvalsApi = {
   list: () => apiFetch<ApprovalSnapshot>("/api/db-approvals"),
   /** Registered connections, for the grant form's permissions and names. */
   connections: () => apiFetch<ApprovalConnection[]>("/api/databases"),
+  /** Saves the agent's SQL/DDL write permissions - the same endpoint the Databases form uses. */
+  setConnectionPermissions: (
+    id: string,
+    permissions: {
+      allowAgentInsert: boolean
+      allowAgentUpdate: boolean
+      allowAgentDelete: boolean
+      allowAgentDdl: boolean
+    },
+  ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
   /** Approve one request; an auto-allow window opens with it when given. */
   approve: (id: string, autoAllow?: AutoAllow) =>
     apiFetch<ApprovalRequest>(
