@@ -1,10 +1,11 @@
 "use client"
 
 import { useState } from "react"
-import { ChevronDown, ChevronRight, Folder, LoaderCircle, Plus } from "lucide-react"
+import { ChevronDown, ChevronRight, Folder, LoaderCircle, Plus, Terminal } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 import type { ApikerPreset, ApikerRequest } from "./apiker-client"
 import { MethodBadge } from "./MethodLabel"
@@ -67,13 +68,15 @@ type Props = {
   onDuplicatePreset: (preset: ApikerPreset) => void
   /** Adds a hand-written endpoint inside a folder (the folder's path). */
   onCreateEndpoint: (folder: string) => void
+  /** Imports a curl command into a folder (the folder's path). */
+  onImportCurl: (folder: string) => void
   /** True when the module or an ancestor owns at least one spec source; without one there is no tracking badge to show. */
   hasSpecSource: boolean
   /** True when the module resolves from a URL source: a manual request reads as detached. */
   urlSourceActive: boolean
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, hasSpecSource, urlSourceActive }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, onImportCurl, hasSpecSource, urlSourceActive }: Props) {
   // The request whose rename dialog is open, one at a time.
   const [renaming, setRenaming] = useState<ApikerRequest | null>(null)
 
@@ -97,16 +100,24 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                 <span className="truncate">{folder.name}</span>
                 <span className="ml-auto pl-2 tabular-nums text-muted-foreground">{folder.total}</span>
               </CollapsibleTrigger>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="size-5 shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                title={`New endpoint in ${folder.path}`}
-                aria-label={`New endpoint in ${folder.name}`}
-                onClick={() => onCreateEndpoint(folder.path)}
-              >
-                <Plus className="size-3" aria-hidden="true" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="ghost" size="icon-sm" />}
+                  className="size-5 shrink-0 cursor-pointer text-muted-foreground opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                  title={`New endpoint in ${folder.path}`}
+                  aria-label={`New endpoint in ${folder.name}`}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-40">
+                  <DropdownMenuItem className="cursor-pointer" onClick={() => onCreateEndpoint(folder.path)}>
+                    <Plus aria-hidden="true" /> New endpoint
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="cursor-pointer" onClick={() => onImportCurl(folder.path)}>
+                    <Terminal aria-hidden="true" /> Import curl
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             <CollapsibleContent className="flex flex-col gap-1">{render(folder, left + INDENT)}</CollapsibleContent>
           </Collapsible>

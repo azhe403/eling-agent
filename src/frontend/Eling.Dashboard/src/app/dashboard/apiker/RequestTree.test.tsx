@@ -26,6 +26,7 @@ function renderTree({
 } = {}) {
   const onRenameRequest = vi.fn()
   const onCreateEndpoint = vi.fn()
+  const onImportCurl = vi.fn()
   render(
     <RequestTree
       moduleId="m1"
@@ -44,11 +45,12 @@ function renderTree({
       onRenamePreset={() => {}}
       onDuplicatePreset={() => {}}
       onCreateEndpoint={onCreateEndpoint}
+      onImportCurl={onImportCurl}
       hasSpecSource={hasSpecSource}
       urlSourceActive={urlSourceActive}
     />,
   )
-  return { onRenameRequest, onCreateEndpoint }
+  return { onRenameRequest, onCreateEndpoint, onImportCurl }
 }
 
 describe("RequestTree rename", () => {
@@ -156,7 +158,20 @@ describe("RequestTree manual endpoints", () => {
     })
 
     fireEvent.click(screen.getByRole("button", { name: "New endpoint in b" }))
+    fireEvent.click(screen.getByText("New endpoint"))
 
     expect(onCreateEndpoint).toHaveBeenCalledWith("a/b")
+  })
+
+  it("imports a curl command into the folder row", () => {
+    const { onImportCurl } = renderTree({
+      requests: [{ ...request, folder: "a/b" }],
+      openFolders: new Set(["m1:a"]),
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "New endpoint in b" }))
+    fireEvent.click(screen.getByText("Import curl"))
+
+    expect(onImportCurl).toHaveBeenCalledWith("a/b")
   })
 })

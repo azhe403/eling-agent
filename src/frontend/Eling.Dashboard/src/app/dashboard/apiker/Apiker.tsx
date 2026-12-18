@@ -142,6 +142,9 @@ export function Apiker() {
   const [newEndpoint, setNewEndpoint] = useState<{ moduleId: string; folder: string | null } | null>(null)
   // The target the curl dialog starts on; null is the Playground.
   const [curlInitialModule, setCurlInitialModule] = useState<string | null>(null)
+  // The folder inside that target the request lands in, when the dialog was
+  // opened from a folder row.
+  const [curlInitialFolder, setCurlInitialFolder] = useState<string | null>(null)
   // Inputs, results and in-flight runs all belong to one tab, so nothing typed
   // or received for one endpoint can show up on, or be sent with, another.
   // What was typed is kept on the server per tab, so a reload or another
@@ -432,9 +435,9 @@ export function Apiker() {
   // Curl goes either to the Playground or into a module as a manual request;
   // the dialog warns first when that module has a spec. The module a dialog was
   // opened from is only its starting target.
-  const importCurl = async (targetModuleId: string | null, name: string, command: string) => {
+  const importCurl = async (targetModuleId: string | null, folder: string | null, name: string, command: string) => {
     try {
-      if (targetModuleId) await apikerApi.importCurlToModule(targetModuleId, name, command)
+      if (targetModuleId) await apikerApi.importCurlToModule(targetModuleId, name, command, folder)
       else await apikerApi.importCurl(name, command)
       setError(null)
       setCurlDialogOpen(false)
@@ -960,7 +963,7 @@ export function Apiker() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer"
-                      onClick={() => { setError(null); setCurlInitialModule(null); setCurlDialogOpen(true) }}
+                      onClick={() => { setError(null); setCurlInitialModule(null); setCurlInitialFolder(null); setCurlDialogOpen(true) }}
                     >
                       <Terminal aria-hidden="true" />
                       Import curl
@@ -1034,6 +1037,7 @@ export function Apiker() {
                           setSelected(node.id)
                           setError(null)
                           setCurlInitialModule(node.id)
+                          setCurlInitialFolder(null)
                           setCurlDialogOpen(true)
                         }}
                         onCreateEndpoint={() => {
@@ -1067,6 +1071,13 @@ export function Apiker() {
                           setSelected(node.id)
                           setError(null)
                           setNewEndpoint({ moduleId: node.id, folder })
+                        }}
+                        onImportCurl={(folder) => {
+                          setSelected(node.id)
+                          setError(null)
+                          setCurlInitialModule(node.id)
+                          setCurlInitialFolder(folder)
+                          setCurlDialogOpen(true)
                         }}
                         urlSourceActive={specByModule[node.id]?.some((s) => s.kind === "url") ?? false}
                         hasSpecSource={moduleHasSpecSource(node.id)}
@@ -1301,9 +1312,10 @@ export function Apiker() {
             hasSpec: (specByModule[node.id]?.length ?? 0) > 0,
           }))}
           initialModuleId={curlInitialModule}
+          initialFolder={curlInitialFolder}
           failure={error}
           onImport={importCurl}
-          onClose={() => { setCurlDialogOpen(false); setCurlInitialModule(null); setError(null) }}
+          onClose={() => { setCurlDialogOpen(false); setCurlInitialModule(null); setCurlInitialFolder(null); setError(null) }}
         />
       )}
 

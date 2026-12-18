@@ -323,12 +323,12 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folder }),
     }),
-  /** Saves a parsed curl into a module as a manual request. */
-  importCurlToModule: (moduleId: string, name: string, command: string) =>
+  /** Saves a parsed curl into a module (or one of its folders) as a manual request. */
+  importCurlToModule: (moduleId: string, name: string, command: string, folder: string | null = null) =>
     apiFetch<ApikerRequest>(`/api/apiker/modules/${encodeURIComponent(moduleId)}/requests/curl`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, command }),
+      body: JSON.stringify({ name, command, folder }),
     }),
   importCurl: (name: string, command: string) =>
     apiFetch<ApikerScratchEntry>("/api/apiker/scratchpad", {

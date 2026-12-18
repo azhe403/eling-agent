@@ -42,7 +42,7 @@ describe("ImportCurlDialog", () => {
     expect(screen.getByText("Playground")).toBeTruthy()
     expect(screen.queryByRole("alert")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Import curl" }))
-    expect(onImport).toHaveBeenCalledWith(null, "lint", "curl https://x/y")
+    expect(onImport).toHaveBeenCalledWith(null, null, "lint", "curl https://x/y")
   })
 
   it("shows the module name, not its id, when it starts on a module", () => {
@@ -75,7 +75,26 @@ describe("ImportCurlDialog", () => {
     expect(onImport).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Add anyway" }))
-    expect(onImport).toHaveBeenCalledWith("m1", "lint", "curl https://x/y")
+    expect(onImport).toHaveBeenCalledWith("m1", null, "lint", "curl https://x/y")
+  })
+
+  it("carries the folder it was opened from into the import", () => {
+    const onImport = renderDialog({ initialModuleId: "m2", initialFolder: "a/b" })
+    fill()
+
+    expect(screen.getByText(/Saved in folder/).textContent).toContain("a/b")
+    fireEvent.click(screen.getByRole("button", { name: "Import curl" }))
+    expect(onImport).toHaveBeenCalledWith("m2", "a/b", "lint", "curl https://x/y")
+  })
+
+  it("drops the folder when it is cleared", () => {
+    const onImport = renderDialog({ initialModuleId: "m2", initialFolder: "a/b" })
+    fill()
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }))
+    fireEvent.click(screen.getByRole("button", { name: "Import curl" }))
+
+    expect(onImport).toHaveBeenCalledWith("m2", null, "lint", "curl https://x/y")
   })
 
   it("cancels the confirmation without importing", () => {

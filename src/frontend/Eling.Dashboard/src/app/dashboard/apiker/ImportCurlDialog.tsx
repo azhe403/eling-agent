@@ -35,10 +35,12 @@ type Props = {
   modules: CurlTargetModule[]
   /** The target chosen when the dialog opened; null starts on the Playground. */
   initialModuleId: string | null
+  /** The folder inside that target the request lands in; null for its root. */
+  initialFolder?: string | null
   /** The last failure, from the page's shared error line. */
   failure: string | null
   /** Resolves when the import was accepted; a rejection is shown through failure. */
-  onImport: (targetModuleId: string | null, name: string, command: string) => Promise<void>
+  onImport: (targetModuleId: string | null, folder: string | null, name: string, command: string) => Promise<void>
   onClose: () => void
 }
 
@@ -47,10 +49,13 @@ type Props = {
  * request. A manual request in a module linked to a spec does not come from the
  * document, so that target warns and asks for confirmation first.
  */
-export function ImportCurlDialog({ modules, initialModuleId, failure, onImport, onClose }: Props) {
+export function ImportCurlDialog({ modules, initialModuleId, initialFolder = null, failure, onImport, onClose }: Props) {
   const [name, setName] = useState("")
   const [command, setCommand] = useState("")
   const [target, setTarget] = useState<string | null>(initialModuleId)
+  // The folder belongs to the target it was opened from; choosing another
+  // module clears it rather than saving into a same-named folder elsewhere.
+  const [folder, setFolder] = useState<string | null>(initialFolder)
   const [confirming, setConfirming] = useState(false)
   const [localFailure, setLocalFailure] = useState<string | null>(null)
 
@@ -60,7 +65,7 @@ export function ImportCurlDialog({ modules, initialModuleId, failure, onImport, 
 
   const send = async () => {
     setConfirming(false)
-    await onImport(targetModule?.id ?? null, name.trim(), command.trim())
+    await onImport(targetModule?.id ?? null, folder, name.trim(), command.trim())
   }
 
   const submit = () => {
@@ -103,9 +108,25 @@ export function ImportCurlDialog({ modules, initialModuleId, failure, onImport, 
               id="apiker-curl-target"
               options={modules.map((module) => ({ id: module.id, name: module.name, depth: module.depth }))}
               value={target}
-              onChange={(moduleId) => setTarget(moduleId)}
+              onChange={(moduleId) => {
+                if (moduleId !== target) setFolder(null)
+                setTarget(moduleId)
+              }}
               rootLabel="Playground"
             />
+            {folder !== null && targetModule !== null && (
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                <span>Saved in folder <span className="font-mono">{folder}</span> of {targetModule.name}.</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto cursor-pointer p-0 text-xs"
+                  onClick={() => setFolder(null)}
+                >
+                  Clear
+                </Button>
+              </p>
+            )}
             {needsWarning && (
               <p
                 role="alert"
