@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -822,11 +823,11 @@ export function WorkspacesList() {
                 {/* Always deleted before: now one optable component, because
                     clearing only the index cache is a legitimate request. */}
                 <label className="flex items-start gap-2.5 rounded-lg border bg-card p-3 cursor-pointer hover:bg-accent/40 transition-colors">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={deleteRegistry}
-                    onChange={(e) => setDeleteRegistry(e.target.checked)}
-                    className="mt-0.5 accent-primary"
+                    onCheckedChange={(checked) => setDeleteRegistry(checked === true)}
+                    className="mt-0.5"
+                    aria-label="Workspace Registry Record"
                   />
                   <div className="flex-1">
                     <div className="font-medium text-foreground">
@@ -840,11 +841,11 @@ export function WorkspacesList() {
 
                 {/* Option: Codebase Index SQLite DB */}
                 <label className="flex items-start gap-2.5 rounded-lg border bg-card p-3 cursor-pointer hover:bg-accent/40 transition-colors">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={deleteCodebaseIndex}
-                    onChange={(e) => setDeleteCodebaseIndex(e.target.checked)}
-                    className="mt-0.5 accent-primary"
+                    onCheckedChange={(checked) => setDeleteCodebaseIndex(checked === true)}
+                    className="mt-0.5"
+                    aria-label="Codebase FTS Index Cache (SQLite)"
                   />
                   <div className="flex-1">
                     <div className="font-medium text-foreground">
@@ -858,11 +859,11 @@ export function WorkspacesList() {
 
                 {/* Option: Local .eling folder */}
                 <label className="flex items-start gap-2.5 rounded-lg border bg-card p-3 cursor-pointer hover:bg-destructive/10 transition-colors">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={deleteDotEling}
-                    onChange={(e) => setDeleteDotEling(e.target.checked)}
-                    className="mt-0.5 accent-primary"
+                    onCheckedChange={(checked) => setDeleteDotEling(checked === true)}
+                    className="mt-0.5"
+                    aria-label="Local .eling Directory & Memories"
                   />
                   <div className="flex-1">
                     <div className="font-medium text-destructive">
