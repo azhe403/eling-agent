@@ -404,15 +404,22 @@ function GrantPanel({
           </div>
           <div className="grid gap-1">
             <Label htmlFor="grant-minutes">Minutes</Label>
-            <Input
-              id="grant-minutes"
-              type="number"
-              min={1}
+            <Select
               value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
+              onValueChange={(next) => setMinutes(next ?? String(DEFAULT_GRANT_MINUTES))}
               disabled={offered.length === 0}
-              className="w-24"
-            />
+            >
+              <SelectTrigger id="grant-minutes" className="w-24 cursor-pointer" aria-label="Minutes">
+                <SelectValue>{() => minutes}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {GRANT_MINUTES.map((value) => (
+                  <SelectItem key={value} value={String(value)} className="cursor-pointer">
+                    {value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button
             disabled={!canGrant || busy}
