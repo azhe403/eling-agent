@@ -1,11 +1,6 @@
 "use client"
 
-import { useState } from "react"
-
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { NameDialog } from "./NameDialog"
 
 type Props = {
   mode: "duplicate" | "rename"
@@ -38,9 +33,8 @@ export function copyNameFor(sourceName: string, takenNames: string[]): string {
 }
 
 /**
- * The preset name dialog: duplicate and rename both ask here, with a
- * full-width name that starts selected. Enter confirms, Escape cancels, and the
- * blank/taken checks are shown inside the dialog.
+ * The preset name dialog: duplicate and rename both ask here, on the shared
+ * name dialog with the preset's own wording and taken-name check.
  */
 export function PresetNameDialog({
   mode,
@@ -52,64 +46,22 @@ export function PresetNameDialog({
   onCancel,
   onConfirm,
 }: Props) {
-  const [name, setName] = useState(initialName)
-  const [localFailure, setLocalFailure] = useState<string | null>(null)
-
-  const trimmed = name.trim()
-  const taken = takenNames.some((candidate) => candidate.toLowerCase() === trimmed.toLowerCase())
-
-  const submit = () => {
-    if (!trimmed) {
-      setLocalFailure("Name is required")
-      return
-    }
-    if (taken) {
-      setLocalFailure("A preset with that name already exists")
-      return
-    }
-    setLocalFailure(null)
-    onConfirm(trimmed)
-  }
-
-  const shown = localFailure ?? failure
-  const title = mode === "duplicate" ? "Duplicate preset" : "Rename preset"
-
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onCancel() }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {mode === "duplicate"
-              ? `A copy of ${sourceName} with the same saved inputs.`
-              : "The preset keeps its saved inputs; only its name changes."}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2">
-          {shown && <p role="alert" className="text-sm text-destructive">{shown}</p>}
-          <Label htmlFor="apiker-preset-name" className="text-xs font-normal text-muted-foreground">Name</Label>
-          <Input
-            id="apiker-preset-name"
-            autoFocus
-            value={name}
-            className="w-full"
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => { setLocalFailure(null); setName(e.target.value) }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") { e.preventDefault(); submit() }
-              if (e.key === "Escape") { e.preventDefault(); onCancel() }
-            }}
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" className="cursor-pointer" onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
-          <Button className="cursor-pointer" onClick={submit} disabled={busy}>
-            {busy ? "Saving" : mode === "duplicate" ? "Duplicate" : "Rename"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <NameDialog
+      inputId="apiker-preset-name"
+      title={mode === "duplicate" ? "Duplicate preset" : "Rename preset"}
+      description={mode === "duplicate"
+        ? `A copy of ${sourceName} with the same saved inputs.`
+        : "The preset keeps its saved inputs; only its name changes."}
+      initialName={initialName}
+      takenNames={takenNames}
+      takenMessage="A preset with that name already exists"
+      busy={busy}
+      failure={failure}
+      confirmLabel={mode === "duplicate" ? "Duplicate" : "Rename"}
+      busyLabel="Saving"
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   )
 }

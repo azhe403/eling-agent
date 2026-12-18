@@ -5,10 +5,10 @@ import { ChevronDown, ChevronRight, Folder, LoaderCircle, Plus } from "lucide-re
 
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Input } from "@/components/ui/input"
 
 import type { ApikerPreset, ApikerRequest } from "./apiker-client"
 import { MethodBadge } from "./MethodLabel"
+import { NameDialog } from "./NameDialog"
 import { PresetList } from "./PresetList"
 import { PresetSaveControl } from "./PresetSaveControl"
 
@@ -74,15 +74,8 @@ type Props = {
 }
 
 export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, hasSpecSource, urlSourceActive }: Props) {
-  // The request row being renamed, one at a time.
-  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
-
-  const commitRename = (request: ApikerRequest) => {
-    const name = renaming?.value.trim() ?? ""
-    if (!name) return
-    setRenaming(null)
-    onRenameRequest(request, name)
-  }
+  // The request whose rename dialog is open, one at a time.
+  const [renaming, setRenaming] = useState<ApikerRequest | null>(null)
 
   const render = (node: FolderNode, left: number) => (
     <>
@@ -124,68 +117,41 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
         return (
           <div key={request.id} className="flex flex-col gap-1">
             <div className="group/request flex items-center gap-0.5">
-              {renaming?.id === request.id ? (
-                <div className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: left + (node.path ? 4 : 0) }}>
-                  <Input
-                    autoFocus
-                    value={renaming.value}
-                    aria-label={`New name for ${request.name}`}
-                    className="h-6 min-w-0 flex-1 text-xs"
-                    onChange={(e) => setRenaming({ id: request.id, value: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setRenaming(null)
-                      if (e.key === "Enter") { e.preventDefault(); commitRename(request) }
-                    }}
-                  />
-                  <Button
-                    size="xs"
-                    className="h-6 cursor-pointer"
-                    disabled={!renaming.value.trim()}
-                    onClick={() => commitRename(request)}
-                  >
-                    Save
-                  </Button>
-                  <Button size="xs" variant="ghost" className="h-6 cursor-pointer" onClick={() => setRenaming(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="min-w-0 flex-1 shrink cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
-                  style={{ paddingLeft: left + (node.path ? 4 : 0) }}
-                  title={request.name}
-                  onClick={() => onOpen(request)}
-                >
-                  <MethodBadge method={request.steps[0]?.method} />
-                  <span className="truncate">{request.name}</span>
-                  {request.source !== "openapi" && hasSpecSource && (
-                    urlSourceActive ? (
-                      <span
-                        className="shrink-0 rounded border border-amber-500/50 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-700 dark:text-amber-400"
-                        title="Added by hand - not tracked by the OpenAPI source. A reimport will not update it."
-                      >
-                        detached
-                      </span>
-                    ) : (
-                      <span
-                        className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
-                        title="Not from the spec document"
-                      >
-                        manual
-                      </span>
-                    )
-                  )}
-                  {runningIds.has(request.id) && (
-                    <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-                  )}
-                </Button>
-              )}
+              <Button
+                variant="ghost"
+                size="xs"
+                className="min-w-0 flex-1 shrink cursor-pointer justify-start pr-2 font-normal text-muted-foreground"
+                style={{ paddingLeft: left + (node.path ? 4 : 0) }}
+                title={request.name}
+                onClick={() => onOpen(request)}
+              >
+                <MethodBadge method={request.steps[0]?.method} />
+                <span className="truncate">{request.name}</span>
+                {request.source !== "openapi" && hasSpecSource && (
+                  urlSourceActive ? (
+                    <span
+                      className="shrink-0 rounded border border-amber-500/50 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-700 dark:text-amber-400"
+                      title="Added by hand - not tracked by the OpenAPI source. A reimport will not update it."
+                    >
+                      detached
+                    </span>
+                  ) : (
+                    <span
+                      className="shrink-0 rounded border px-1 text-[10px] leading-4 text-muted-foreground"
+                      title="Not from the spec document"
+                    >
+                      manual
+                    </span>
+                  )
+                )}
+                {runningIds.has(request.id) && (
+                  <LoaderCircle className="size-3 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                )}
+              </Button>
               <PresetSaveControl
                 onSave={(name) => onSavePreset(request.id, name)}
                 onDelete={() => onDeleteRequest(request)}
-                onRename={() => setRenaming({ id: request.id, value: request.name })}
+                onRename={() => setRenaming(request)}
               />
             </div>
             <PresetList
@@ -203,5 +169,26 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
     </>
   )
 
-  return render(buildFolders(requests), indent)
+  return (
+    <>
+      {render(buildFolders(requests), indent)}
+      {renaming && (
+        <NameDialog
+          inputId="apiker-request-name"
+          title="Rename request"
+          description="The request keeps its method, path and saved inputs; only its name changes."
+          initialName={renaming.name}
+          takenNames={requests.filter((request) => request.id !== renaming.id).map((request) => request.name)}
+          takenMessage="A request with that name already exists in this module"
+          confirmLabel="Rename"
+          onCancel={() => setRenaming(null)}
+          onConfirm={(name) => {
+            const target = renaming
+            setRenaming(null)
+            onRenameRequest(target, name)
+          }}
+        />
+      )}
+    </>
+  )
 }

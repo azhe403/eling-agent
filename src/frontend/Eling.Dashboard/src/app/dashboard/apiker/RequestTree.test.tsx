@@ -52,15 +52,16 @@ function renderTree({
 }
 
 describe("RequestTree rename", () => {
-  it("renames a request inline from its actions menu", () => {
+  it("renames a request from its dialog", () => {
     const { onRenameRequest } = renderTree()
 
     fireEvent.click(screen.getByRole("button", { name: "Request actions" }))
     fireEvent.click(screen.getByText("Rename"))
-    fireEvent.change(screen.getByLabelText("New name for username=tester"), {
-      target: { value: "  custom name  " },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    const input = screen.getByLabelText("Name") as HTMLInputElement
+    fireEvent.focus(input)
+    expect(input.value).toBe("username=tester")
+    fireEvent.change(input, { target: { value: "  custom name  " } })
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }))
 
     expect(onRenameRequest).toHaveBeenCalledWith(request, "custom name")
   })
@@ -70,13 +71,37 @@ describe("RequestTree rename", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Request actions" }))
     fireEvent.click(screen.getByText("Rename"))
-    fireEvent.change(screen.getByLabelText("New name for username=tester"), {
-      target: { value: "changed" },
-    })
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "changed" } })
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
 
     expect(onRenameRequest).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText("Name")).toBeNull()
     expect(screen.getByText("username=tester")).toBeTruthy()
+  })
+
+  it("refuses a name another request of the module already has", () => {
+    const other: ApikerRequest = { ...request, id: "req-2", name: "other" }
+    const { onRenameRequest } = renderTree({ requests: [request, other] })
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Request actions" })[0])
+    fireEvent.click(screen.getByText("Rename"))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "OTHER" } })
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+
+    expect(screen.getByRole("alert").textContent).toContain("already exists")
+    expect(onRenameRequest).not.toHaveBeenCalled()
+  })
+
+  it("refuses a blank name", () => {
+    const { onRenameRequest } = renderTree()
+
+    fireEvent.click(screen.getByRole("button", { name: "Request actions" }))
+    fireEvent.click(screen.getByText("Rename"))
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "   " } })
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+
+    expect(screen.getByRole("alert").textContent).toContain("required")
+    expect(onRenameRequest).not.toHaveBeenCalled()
   })
 })
 
