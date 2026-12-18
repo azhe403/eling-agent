@@ -30,7 +30,7 @@ const expiredLease = {
   lease_age_seconds: 500,
   ttl_seconds: 0,
   paths: ["a.ts", "b.ts", "c.ts", "d.ts"],
-  intent: "expired lease fixture",
+  description: "expired lease fixture",
   checkout: "C:\\repo-alpha",
 }
 
@@ -41,7 +41,7 @@ const nullReleasedLease = {
   since: "2026-11-14T09:00:00Z",
   released_at: null,
   release_reason: null,
-  intent: null,
+  description: null,
   paths: null,
   checkout: "C:\\repo-beta",
 }
@@ -53,7 +53,7 @@ const heldReleasedLease = {
   since: "2026-11-14T09:10:00Z",
   released_at: "2026-11-14T09:12:30Z",
   release_reason: "explicit",
-  intent: "held lease fixture",
+  description: "held lease fixture",
   paths: ["src/held.ts"],
   checkout: "C:\\repo-delta",
   ttl_seconds: 600,
@@ -68,7 +68,7 @@ const normalLease = {
   lease_age_seconds: 100,
   ttl_seconds: 3600,
   paths: ["src/gamma.ts"],
-  intent: "live lease fixture",
+  description: "live lease fixture",
   checkout: "C:\\repo-gamma",
 }
 
@@ -133,9 +133,9 @@ describe("CommitLease cards", () => {
     expect(await screen.findByText("0s · expired")).toBeTruthy()
   })
 
-  it("shows the intent directly on the card", async () => {
+  it("shows the description directly on the card", async () => {
     render(<CommitLease />)
-    // The fixture's intent must be reachable without opening any dialog
+    // The fixture's description must be reachable without opening any dialog
     expect(await screen.findByText("expired lease fixture")).toBeTruthy()
   })
 
@@ -150,7 +150,7 @@ describe("CommitLease cards", () => {
     }
   })
 
-  it("shows the full lease detail — ids, intent, branch, TTL — in the dialog", async () => {
+  it("shows the full lease detail — ids, description, branch, TTL — in the dialog", async () => {
     render(<CommitLease />)
     await screen.findByText("repo-alpha")
     fireEvent.click(screen.getByRole("button", { name: /lease details for repo-alpha/i }))

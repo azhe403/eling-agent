@@ -19,7 +19,7 @@ type LeaseDetailActive = {
   last_heartbeat: string
   ttl_seconds: number
   paths: string[] | null
-  intent: string | null
+  description: string | null
   checkout: string
 }
 
@@ -31,7 +31,7 @@ type LeaseDetailReleased = {
   released_at: string | null
   release_reason: string | null
   paths: string[] | null
-  intent: string | null
+  description: string | null
   checkout: string
 }
 
@@ -80,7 +80,7 @@ export function LeaseDetailDialog({
                 ? `${formatAge(ttlRemainingSeconds)} remaining of ${(lease as LeaseDetailActive).ttl_seconds}s`
                 : "—",
           ],
-          ["Intent", lease.intent ?? "—"],
+          ["Description", lease.description ?? "—"],
         ]
       : [
           ["Lease ID", lease.lease_id],
@@ -95,7 +95,7 @@ export function LeaseDetailDialog({
               : "—",
           ],
           ["Release reason", (lease as LeaseDetailReleased).release_reason ?? "—"],
-          ["Intent", lease.intent ?? "—"],
+          ["Description", lease.description ?? "—"],
         ]
 
   return (
@@ -114,7 +114,7 @@ export function LeaseDetailDialog({
                 <dt className="shrink-0 text-muted-foreground">{label}</dt>
                 <dd
                   className={
-                    label === "Intent"
+                    label === "Description"
                       ? "min-w-0 break-words text-right"
                       : "min-w-0 break-all text-right font-mono"
                   }

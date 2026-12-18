@@ -76,7 +76,7 @@ type CommitLeaseRow = {
   lease_age_seconds: number
   ttl_seconds: number
   paths: string[] | null
-  intent: string | null
+  description: string | null
   checkout: string
 }
 
@@ -87,7 +87,7 @@ type CommitLeaseReleasedRow = {
   since: string
   released_at: string | null
   release_reason: string | null
-  intent: string | null
+  description: string | null
   paths: string[] | null
   checkout: string
 }
@@ -468,7 +468,7 @@ export function CommitLease() {
                           Heartbeat {relativeTime(lease.last_heartbeat)}
                         </span>
                       </div>
-                      <div className="break-words text-sm text-foreground/90">{lease.intent ?? "—"}</div>
+                      <div className="break-words text-sm text-foreground/90">{lease.description ?? "—"}</div>
                     </div>
                     <div className="flex shrink-0 flex-col justify-center self-stretch sm:w-40">
                       <Button
@@ -569,7 +569,7 @@ export function CommitLease() {
                         Since {utcToLocal(lease.since) || lease.since}
                       </span>
                     </div>
-                    <div className="break-words text-sm text-foreground/90">{lease.intent ?? "—"}</div>
+                    <div className="break-words text-sm text-foreground/90">{lease.description ?? "—"}</div>
                   </div>
                 </div>
               ))}
@@ -631,8 +631,8 @@ export function CommitLease() {
                 <dt className="uppercase tracking-wide text-muted-foreground">Lease</dt>
                 <dd className="break-all font-mono text-muted-foreground" title={forceTarget.lease_id}>{forceTarget.lease_id}</dd>
 
-                <dt className="uppercase tracking-wide text-muted-foreground">Intent</dt>
-                <dd className="text-foreground">{forceTarget.intent ?? "-"}</dd>
+                <dt className="uppercase tracking-wide text-muted-foreground">Description</dt>
+                <dd className="text-foreground">{forceTarget.description ?? "-"}</dd>
 
                 <dt className="uppercase tracking-wide text-muted-foreground">Age / left</dt>
                 <dd className="font-mono text-foreground">
