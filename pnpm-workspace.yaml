@@ -1,0 +1,11 @@
+overrides:
+  '@hono/node-server@2': 2.1.6
+  body-parser: 2.4.0
+  cross-spawn: 7.1.1
+  hono@4: 4.13.16
+  semver@6: 6.3.2
+  semver@7: 7.8.6
+  shell-quote: 1.11.0
+  systeminformation: 5.33.16
+  undici@7: 7.30.1
+  vite@8: 8.3.7
