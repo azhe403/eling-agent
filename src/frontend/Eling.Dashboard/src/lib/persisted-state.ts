@@ -58,12 +58,19 @@ export type PersistedStateConfig<T extends string> = {
   readonly defaultValue: T
   /** Allowed values; anything else in the URL falls back to the default. */
   readonly allowed?: readonly T[]
+  /**
+   * Read the saved value whenever the URL has no value for this param, even
+   * if it carries other params. Off by default: the URL stays authoritative
+   * for a page that shares its address, and only a page whose params are
+   * independent (the Shell Jobs sort beside a workspace scope) opts in.
+   */
+  readonly resume?: boolean
 }
 
 export function usePersistedState<T extends string>(
   config: PersistedStateConfig<T>,
 ): [T, (next: T) => void] {
-  const { page, param, defaultValue, allowed } = config
+  const { page, param, defaultValue, allowed, resume = false } = config
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -82,11 +89,9 @@ export function usePersistedState<T extends string>(
   const [value, setValue] = useState<T>(() => {
     const fromUrl = searchParams.get(param)
     if (fromUrl !== null) return coerce(fromUrl)
-    // Completely bare address: fall back to the saved position without
-    // depending on a URL rewrite landing (App Router does not remount the
-    // page on a bare-visit resume, so reading localStorage here is the only
-    // reliable path).
-    if (searchParams.toString() === "") {
+    // Completely bare address, or a page that opted into resuming each param
+    // on its own: fall back to the saved position.
+    if (resume || searchParams.toString() === "") {
       const saved = loadPageParam(page, param)
       if (saved !== null) return coerce(saved)
     }

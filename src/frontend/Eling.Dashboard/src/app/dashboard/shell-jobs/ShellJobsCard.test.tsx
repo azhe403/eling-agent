@@ -525,6 +525,18 @@ describe("ShellJobsCard", () => {
     })
     expect(nav.replace).toHaveBeenLastCalledWith("/dashboard/shell-jobs", { scroll: false })
   })
+  it("resumes the saved sort even when the address carries another param", async () => {
+    window.localStorage.setItem("eling:shell-jobs:sort", "status")
+    window.localStorage.setItem("eling:shell-jobs:order", "desc")
+    nav.search = "workspace=%2Fworkspace%2Fbbone"
+
+    render(<ShellJobsCard />)
+    await flush()
+
+    expect(listUrls()).toContain("/api/shell/jobs?sort=status&order=desc")
+    expect(screen.getByRole("button", { name: "Status" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
   it("on a bare address it resumes the saved pair, and the URL wins over it", async () => {
     window.localStorage.setItem("eling:shell-jobs:sort", "workspace")
     window.localStorage.setItem("eling:shell-jobs:order", "desc")
@@ -537,7 +549,8 @@ describe("ShellJobsCard", () => {
     nav.search = "sort=started"
     render(<ShellJobsCard />)
     await flush()
-    expect(listUrls()[0]).toBe("/api/shell/jobs?sort=started&order=asc")
+    // The URL wins where it carries a value; the missing order resumes.
+    expect(listUrls()[0]).toBe("/api/shell/jobs?sort=started&order=desc")
   })
   it("renders an inline error for an unknown finished job instead of a toast", async () => {
     apiFetch.mockImplementation((url: string, options?: RequestInit) => {

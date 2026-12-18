@@ -171,12 +171,16 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
     param: "sort",
     defaultValue: DEFAULT_JOB_SORT,
     allowed: JOB_SORT_KEYS,
+    // The workspace scope is a separate param; the sort still resumes when
+    // the address carries only that one.
+    resume: true,
   })
   const [jobOrder, setJobOrder] = usePersistedState<(typeof JOB_ORDERS)[number]>({
     page: "shell-jobs",
     param: "order",
     defaultValue: DEFAULT_JOB_ORDER,
     allowed: JOB_ORDERS,
+    resume: true,
   })
   const sortQuery = jobSortQuery(jobSort, jobOrder)
   // The rows keep the server's order; the scope and the search only drop rows.
