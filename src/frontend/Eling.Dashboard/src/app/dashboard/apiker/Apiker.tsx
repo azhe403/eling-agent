@@ -80,7 +80,7 @@ import { TabContextMenu } from "./TabContextMenu"
 import { isTransientError, RETRY_MAX_ATTEMPTS, useAutoRetry } from "./use-auto-retry"
 import { usePresetAutosave } from "./use-preset-autosave"
 import { SourceTrackingNotice } from "./SourceTrackingNotice"
-import { isTrackedByUrlSource } from "./source-tracking"
+import { hasLocalEdits, isTrackedByUrlSource } from "./source-tracking"
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
@@ -1221,6 +1221,8 @@ export function Apiker() {
                 )}
                 {isTrackedByUrlSource(activeRequest, activeSource) && (
                   <SourceTrackingNotice
+                    dirty={activeStep !== undefined && activeTab !== null
+                      && hasLocalEdits(inputsByTab[activeTab.id], emptyInputs(activeStep.body, activeStep))}
                     onDetach={detachActiveRequest}
                     onRevert={revertActiveRequest}
                   />
