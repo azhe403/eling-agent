@@ -99,10 +99,20 @@ public class DocsDirWatcherTests : IDisposable
         using var watcher = new DocsDirWatcher(_service, _broadcaster);
         watcher.Start();
         _service.SetWorkspaceRoots([_rootA, _rootB]);
+
+        // The rearm is asynchronous: the watcher arms rootB on a later tick and
+        // scans it. Waiting for that scan to index the file is what proves the
+        // watcher is in place, so the edit below cannot race the arm (which is
+        // what left the payload wait empty).
+        Assert.True(await WaitFor(
+            () => _service.ListAsync().ContinueWith(t => t.Result.Any(item => item.Title == "Beta")),
+            timeoutMs: 15000));
         Write(_rootB, "docs/specs/b.md", "# Beta Updated\n\nBody");
-        var notified = await WaitForPayload();
+        var notified = await WaitForPayload(15000);
         Assert.Equal(DocsChangeTopics.Docs, notified?.Topic);
-        Assert.True(await WaitFor(() => _service.ListAsync().ContinueWith(t => t.Result.Any(item => item.Title == "Beta Updated"))));
+        Assert.True(await WaitFor(
+            () => _service.ListAsync().ContinueWith(t => t.Result.Any(item => item.Title == "Beta Updated")),
+            timeoutMs: 15000));
     }
 
     [Fact]

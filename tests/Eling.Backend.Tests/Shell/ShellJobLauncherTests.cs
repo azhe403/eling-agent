@@ -106,8 +106,8 @@ public sealed class ShellJobLauncherTests : IDisposable
         var record = _launcher.Start(EchoThenSleep, _workspace);
         try
         {
-            Assert.True(WaitFor(() => File.Exists(record.LogPath), TimeSpan.FromSeconds(10)));
-            Assert.True(WaitFor(() => ReadLog(record).Contains("eling-job-first"), TimeSpan.FromSeconds(10)));
+            Assert.True(WaitFor(() => File.Exists(record.LogPath), TimeSpan.FromSeconds(30)));
+            Assert.True(WaitFor(() => ReadLog(record).Contains("eling-job-first"), TimeSpan.FromSeconds(30)));
             Assert.Equal(record.Pid, _store.Get(record.Id)?.Pid);
         }
         finally

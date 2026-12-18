@@ -100,18 +100,38 @@ public sealed class ShellJobFrontendProcessHomeTests : IDisposable
     [Fact]
     public void Start_RecordsDashboardTagAndEnvironment()
     {
+        // Long enough to survive the launcher's start-identity read: a command
+        // that exits in milliseconds can be gone before it is read, which marks
+        // the launch Lost and never writes the environment sidecar.
         var command = OperatingSystem.IsWindows()
-            ? "echo %ELING_BACKEND_PORT%"
-            : "echo $ELING_BACKEND_PORT";
+            ? "echo %ELING_BACKEND_PORT% & ping -n 30 127.0.0.1 >nul"
+            : "echo $ELING_BACKEND_PORT; sleep 30";
         var home = NewHome(command);
 
         home.Start(4417, NullLogger.Instance);
 
         var record = Assert.Single(_store.List());
-        Assert.Equal(ShellJobFrontendProcessHome.DashboardTag, record.Tag);
-        Assert.Equal("4417", _store.ReadEnvironment(record.Id)["ELING_BACKEND_PORT"]);
-        Assert.True(WaitForLog(record.LogPath, "4417"));
-        Assert.True(home.IsAlive);
+        try
+        {
+            Assert.Equal(ShellJobFrontendProcessHome.DashboardTag, record.Tag);
+            Assert.Equal("4417", _store.ReadEnvironment(record.Id)["ELING_BACKEND_PORT"]);
+            Assert.True(WaitForLog(record.LogPath, "4417"));
+            Assert.True(home.IsAlive);
+        }
+        finally
+        {
+            // This job now outlives the echo, so the test ends it itself.
+            ShellJobObjects.TryTerminate(record.Id);
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(record.Pid);
+                process.WaitForExit(TimeSpan.FromSeconds(5));
+            }
+            catch (ArgumentException ex)
+            {
+                TestLogs.Log("frontend home test cleanup: job already gone", ex);
+            }
+        }
     }
 
     [Fact]
