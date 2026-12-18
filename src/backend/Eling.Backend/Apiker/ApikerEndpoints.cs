@@ -356,12 +356,13 @@ public static class ApikerEndpoints
             var form = await request.ReadFormAsync();
             var file = form.Files.GetFile("file");
             if (file is null) return Results.BadRequest("file is required");
+            var removeMissing = bool.TryParse(form["removeMissing"], out var prune) && prune;
             try
             {
                 using var reader = new StreamReader(file.OpenReadStream());
                 var json = await reader.ReadToEndAsync();
-                var applied = await ApikerImportService.ReplaceWithFileAsync(source, file.FileName, json, store);
-                return Results.Ok(applied);
+                var outcome = await ApikerImportService.ReplaceWithFileAsync(source, file.FileName, json, store, removeMissing);
+                return Results.Ok(outcome);
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException)
             {
@@ -372,15 +373,16 @@ public static class ApikerEndpoints
         });
         // Resolves the chain: the first source that fetches and parses wins,
         // the rest are skipped. Statuses are recorded on each source.
-        group.MapPost("/modules/{id}/spec-sources/resolve", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
+        group.MapPost("/modules/{id}/spec-sources/resolve", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct, bool removeMissing = false) =>
         {
             if (store.GetSnapshot().Modules.All(m => m.Id != id)) return Results.NotFound("module not found");
             var result = await ApikerImportService.ResolveAsync(
-                id, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), ct: ct);
+                id, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), removeMissing: removeMissing, ct: ct);
             return Results.Ok(new
             {
                 used = result.Spec?.Id,
                 error = result.Error,
+                removed = result.Removed,
                 sources = ApikerImportService.OrderedSources(store.GetSnapshot(), id),
             });
         });
@@ -409,14 +411,14 @@ public static class ApikerEndpoints
             return spec is null ? Results.NotFound("spec source not found") : ApplySchedule(store, spec.ModuleId, req);
         });
 
-        group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct) =>
+        group.MapPost("/spec-sources/{id}/refresh", async (string id, JsonApikerStore store, ILoggerFactory loggers, CancellationToken ct, bool removeMissing = false) =>
         {
             var spec = store.GetSnapshot().SpecSources.FirstOrDefault(s => s.Id == id);
             if (spec is null) return Results.NotFound("spec source not found");
             if (spec.Kind != "url" || spec.Url is null) return Results.BadRequest("spec source is not URL-sourced");
             var result = await ApikerImportService.RefreshAsync(
-                spec, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), ct: ct);
-            return result.Spec is null ? Results.BadRequest(result.Error) : Results.Ok(result.Spec);
+                spec, store, null, loggers.CreateLogger("Eling.Backend.Apiker"), removeMissing: removeMissing, ct: ct);
+            return result.Spec is null ? Results.BadRequest(result.Error) : Results.Ok(result);
         });
 
         group.MapGet("/inputs", (JsonApikerStore store) =>

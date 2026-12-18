@@ -74,12 +74,17 @@ public sealed class ApikerSourceFileReimportTests : IAsyncLifetime, IDisposable
         return (await response.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson))!;
     }
 
-    private async Task<ApikerSpecSource> ReimportFileAsync(string id, string fileName, string json)
+    private sealed record ReimportOutcome(
+        ApikerSpecSource? Spec,
+        int Removed);
+
+    private async Task<ReimportOutcome> ReimportFileAsync(string id, string fileName, string json, bool removeMissing = false)
     {
         using var form = FileForm(json, fileName);
+        if (removeMissing) form.Add(new StringContent("true"), "removeMissing");
         var response = await _client!.PutAsync($"/api/apiker/spec-sources/{id}/file", form);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<ApikerSpecSource>(WebJson))!;
+        return (await response.Content.ReadFromJsonAsync<ReimportOutcome>(WebJson))!;
     }
 
     [Fact]
@@ -95,7 +100,7 @@ public sealed class ApikerSourceFileReimportTests : IAsyncLifetime, IDisposable
                 .ToList(),
         });
 
-        var reimported = await ReimportFileAsync(imported.Id, "orders.json", OrdersSpec);
+        var reimported = (await ReimportFileAsync(imported.Id, "orders.json", OrdersSpec)).Spec!;
 
         Assert.Equal(imported.Id, reimported.Id);
         Assert.Equal("file", reimported.Kind);
@@ -116,8 +121,9 @@ public sealed class ApikerSourceFileReimportTests : IAsyncLifetime, IDisposable
         var module = await CreateModuleAsync("Files");
         var imported = await ImportFileAsync(module.Id, "ping.json", PingSpec);
 
-        await ReimportFileAsync(imported.Id, "orders.json", OrdersSpec);
+        var outcome = await ReimportFileAsync(imported.Id, "orders.json", OrdersSpec, removeMissing: true);
 
+        Assert.Equal(1, outcome.Removed);
         var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
         var names = detail.GetProperty("requests").EnumerateArray()
             .Select(request => request.GetProperty("name").GetString())
@@ -126,6 +132,25 @@ public sealed class ApikerSourceFileReimportTests : IAsyncLifetime, IDisposable
         Assert.Contains("listOrders", names);
         Assert.Contains("getOrder", names);
         Assert.DoesNotContain("verifyPing", names);
+    }
+
+    [Fact]
+    public async Task ReimportFile_WithoutRemoval_KeepsRequestsThatLeftTheDocument()
+    {
+        var module = await CreateModuleAsync("Files");
+        var imported = await ImportFileAsync(module.Id, "ping.json", PingSpec);
+
+        var outcome = await ReimportFileAsync(imported.Id, "orders.json", OrdersSpec);
+
+        Assert.Equal(0, outcome.Removed);
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var names = detail.GetProperty("requests").EnumerateArray()
+            .Select(request => request.GetProperty("name").GetString())
+            .ToList();
+        Assert.Equal(3, names.Count);
+        Assert.Contains("verifyPing", names);
+        Assert.Contains("listOrders", names);
+        Assert.Contains("getOrder", names);
     }
 
     [Fact]

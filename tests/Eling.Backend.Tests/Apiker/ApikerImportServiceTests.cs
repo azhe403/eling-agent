@@ -120,7 +120,21 @@ public sealed class ApikerImportServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Refresh_AddsAndRemovesOperations_LeavesManualRequestsAlone()
+    public async Task Refresh_WithoutRemoval_KeepsOperationsThatLeftTheDocument()
+    {
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("keep", "gone"), Store);
+
+        var result = await ApikerImportService.RefreshAsync(
+            Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance,
+            Client(HttpStatusCode.OK, SpecWith("keep")));
+
+        Assert.Null(result.Error);
+        Assert.Equal(0, result.Removed);
+        Assert.Equal(["gone", "keep"], Store.GetSnapshot().Requests.Select(r => r.Name).Order());
+    }
+
+    [Fact]
+    public async Task Refresh_WithRemoval_DropsOnlyThatSourcesMissingRequests_AndLeavesManualRequestsAlone()
     {
         ApikerImportService.Bind(Spec("spec-a"), SpecWith("keep", "gone"), Store);
         var keepId = Store.GetSnapshot().Requests.Single(r => r.Name == "keep").Id;
@@ -132,13 +146,32 @@ public sealed class ApikerImportServiceTests : IDisposable
 
         var result = await ApikerImportService.RefreshAsync(
             Store.GetSnapshot().SpecSources[0], Store, null, NullLogger.Instance,
-            Client(HttpStatusCode.OK, SpecWith("keep", "fresh")));
+            Client(HttpStatusCode.OK, SpecWith("keep", "fresh")), removeMissing: true);
 
         Assert.Null(result.Error);
+        Assert.Equal(1, result.Removed);
         var requests = Store.GetSnapshot().Requests;
         Assert.Equal(["fresh", "fresh-2", "keep"], requests.Select(r => r.Name).Order());
         Assert.Equal(keepId, requests.Single(r => r.Name == "keep").Id);
         Assert.Equal("manual", requests.Single(r => r.Name == "fresh").Id);
+    }
+
+    [Fact]
+    public async Task Refresh_WithRemoval_LeavesAnotherSourcesRequestsAlone()
+    {
+        Store.Update(current => current with { SpecSources = [Spec("spec-a"), Spec("spec-b")] });
+        ApikerImportService.Bind(Spec("spec-a"), SpecWith("shared", "old-a"), Store);
+        ApikerImportService.Bind(Spec("spec-b") with { SortOrder = 1 }, SpecWith("shared", "old-b"), Store);
+
+        var result = await ApikerImportService.RefreshAsync(
+            Store.GetSnapshot().SpecSources.Single(s => s.Id == "spec-b"), Store, null, NullLogger.Instance,
+            Client(HttpStatusCode.OK, SpecWith("shared")), removeMissing: true);
+
+        Assert.Equal(1, result.Removed);
+        var requests = Store.GetSnapshot().Requests;
+        Assert.Contains(requests, r => r.Name == "old-a" && r.SpecSourceId == "spec-a");
+        Assert.DoesNotContain(requests, r => r.Name == "old-b");
+        Assert.Contains(requests, r => r.Name == "shared");
     }
 
     [Fact]

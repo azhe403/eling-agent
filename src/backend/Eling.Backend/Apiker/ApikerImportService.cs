@@ -31,7 +31,7 @@ public static class ApikerImportService
         {
             var last = current.SpecSources.Where(s => s.ModuleId == spec.ModuleId)
                 .Select(s => s.SortOrder).DefaultIfEmpty(-1).Max();
-            return Merge(current, spec with { SortOrder = last + 1 }, imported, out bound);
+            return Merge(current, spec with { SortOrder = last + 1 }, imported, false, out bound, out _);
         });
 
         return bound!;
@@ -58,6 +58,7 @@ public static class ApikerImportService
         ILogger logger,
         HttpClient? client = null,
         RepeatLogLimiter? logLimit = null,
+        bool removeMissing = false,
         CancellationToken ct = default)
     {
         var sources = OrderedSources(store.GetSnapshot(), moduleId);
@@ -79,17 +80,20 @@ public static class ApikerImportService
                 var imported = ApikerSpecImporter.Import(json);
 
                 ApikerSpecSource? applied = null;
+                var removed = 0;
                 store.Update(current =>
                 {
                     var live = current.SpecSources.FirstOrDefault(s => s.Id == source.Id);
-                    return live is null ? current : Merge(current, live, imported, out applied);
+                    return live is null
+                        ? current
+                        : Merge(current, live, imported, removeMissing, out applied, out removed);
                 });
                 if (applied is null) return new ApikerResolveResult(null, BindingChanged);
 
                 await store.WritePayloadAsync(applied.Id, json, ct);
                 for (var below = index + 1; below < sources.Count; below++)
                     Mark(store, sources[below].Id, "skipped", null);
-                return new ApikerResolveResult(applied, null);
+                return new ApikerResolveResult(applied, null, removed);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException
                 or UriFormatException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -150,6 +154,7 @@ public static class ApikerImportService
         ILogger logger,
         HttpClient? client = null,
         RepeatLogLimiter? logLimit = null,
+        bool removeMissing = false,
         CancellationToken ct = default)
     {
         try
@@ -159,6 +164,7 @@ public static class ApikerImportService
             var imported = ApikerSpecImporter.Import(json);
 
             ApikerSpecSource? applied = null;
+            var removed = 0;
             store.Update(current =>
             {
                 // Decide against the snapshot as it is now: the schedule may have
@@ -166,12 +172,12 @@ public static class ApikerImportService
                 var live = current.SpecSources.FirstOrDefault(s => s.Id == spec.Id);
                 return live is null || live.Url != spec.Url
                     ? current
-                    : Merge(current, live, imported, out applied);
+                    : Merge(current, live, imported, removeMissing, out applied, out removed);
             });
             if (applied is null) return new ApikerRefreshResult(null, BindingChanged);
 
             await store.WritePayloadAsync(applied.Id, json, ct);
-            return new ApikerRefreshResult(applied, null);
+            return new ApikerRefreshResult(applied, null, removed);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException
             or UriFormatException or TaskCanceledException && !ct.IsCancellationRequested)
@@ -195,15 +201,17 @@ public static class ApikerImportService
     /// are merged from the new document. A URL source becomes a file source (its
     /// URL and schedule are cleared). Returns the updated source.
     /// </summary>
-    public static async Task<ApikerSpecSource> ReplaceWithFileAsync(
+    public static async Task<ApikerRefreshResult> ReplaceWithFileAsync(
         ApikerSpecSource spec,
         string fileName,
         string json,
         JsonApikerStore store,
+        bool removeMissing = false,
         CancellationToken ct = default)
     {
         var imported = ApikerSpecImporter.Import(json);
         ApikerSpecSource? applied = null;
+        var removed = 0;
         store.Update(current =>
         {
             var live = current.SpecSources.FirstOrDefault(s => s.Id == spec.Id);
@@ -217,7 +225,7 @@ public static class ApikerImportService
                 IntervalMinutes = null,
                 NextRunAt = null,
             };
-            return Merge(current, asFile, imported, out applied);
+            return Merge(current, asFile, imported, removeMissing, out applied, out removed);
         });
 
         if (applied is null)
@@ -226,7 +234,7 @@ public static class ApikerImportService
         }
 
         await store.WritePayloadAsync(applied.Id, json, ct);
-        return applied;
+        return new ApikerRefreshResult(applied, null, removed);
     }
 
     /// <summary>Downloads a spec document from an absolute http or https URL.</summary>
@@ -285,7 +293,9 @@ public static class ApikerImportService
         ApikerSnapshot current,
         ApikerSpecSource spec,
         ApikerImportResult imported,
-        out ApikerSpecSource updated)
+        bool removeMissing,
+        out ApikerSpecSource updated,
+        out int removed)
     {
         var now = DateTimeOffset.UtcNow;
         updated = spec with
@@ -324,6 +334,34 @@ public static class ApikerImportService
             .Select(r => r.OperationId!)
             .ToHashSet(StringComparer.Ordinal);
 
+        // A request whose operation the document no longer declares is kept by
+        // default - it may just have moved to another source in the chain.
+        // Removal is asked for per reimport and then touches only this source's
+        // own requests: another source's request and a detached one stay.
+        var incoming = imported.Requests.Select(r => r.OperationId).ToHashSet(StringComparer.Ordinal);
+        var leftovers = new List<ApikerRequest>();
+        removed = 0;
+        foreach (var group in previous)
+        {
+            var stillDeclared = incoming.Contains(group.Key);
+            var keptOne = false;
+            foreach (var request in group.Value)
+            {
+                // A copy beyond the first is always collapsed, declared or not.
+                if (!stillDeclared && removeMissing && request.SpecSourceId == spec.Id)
+                {
+                    removed++;
+                    continue;
+                }
+                if (!stillDeclared && !keptOne)
+                {
+                    keptOne = true;
+                    leftovers.Add(request);
+                    names.Add(NameKey(request.Name, request.Steps.Count > 0 ? request.Steps[0].Method : ""));
+                }
+            }
+        }
+
         var specId = updated.Id;
         var generated = new List<ApikerRequest>();
         foreach (var draft in imported.Requests)
@@ -354,7 +392,7 @@ public static class ApikerImportService
         return current with
         {
             SpecSources = [.. current.SpecSources.Where(s => s.Id != spec.Id), updated],
-            Requests = [.. kept, .. generated],
+            Requests = [.. kept, .. leftovers, .. generated],
         };
     }
 }
