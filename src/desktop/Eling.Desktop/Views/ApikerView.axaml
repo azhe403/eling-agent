@@ -26,14 +26,36 @@
             <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Margin="0,0,8,0">
                 <ListBox ItemsSource="{Binding ModuleRows}"
-                         SelectedItem="{Binding SelectedModule, Mode=TwoWay}"
+                         SelectedItem="{Binding SelectedTreeRow, Mode=TwoWay}"
                          Background="Transparent" BorderThickness="0">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="models:ApikerTreeRow">
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="{Binding Indent}">
-                                <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" Spacing="5" Margin="{Binding Indent}">
+                                <Button Content="{Binding Chevron}" IsVisible="{Binding CanExpand}"
+                                        FontSize="9" Padding="2,0" MinWidth="16" Background="Transparent"
+                                        BorderThickness="0" VerticalAlignment="Center"
+                                        Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).ToggleModuleCommand}"
+                                        CommandParameter="{Binding}"/>
+                                <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center"
+                                           IsVisible="{Binding !IsRequest}"/>
+                                <Border Background="{Binding MethodBackground}" CornerRadius="3" Padding="5,0"
+                                        VerticalAlignment="Center" IsVisible="{Binding IsRequest}">
+                                    <TextBlock Text="{Binding Method}" FontSize="10" FontWeight="SemiBold"
+                                               FontFamily="Cascadia Code,Consolas,Menlo"
+                                               Foreground="{Binding MethodColor}"/>
+                                </Border>
                                 <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis"
                                            VerticalAlignment="Center"/>
+                                <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
+                                        VerticalAlignment="Center" IsVisible="{Binding Request.IsDetached}"
+                                        ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
+                                    <TextBlock Text="detached" FontSize="9" Foreground="#f59e0b"/>
+                                </Border>
+                                <Border Background="#1f2937" CornerRadius="4" Padding="4,0"
+                                        VerticalAlignment="Center" IsVisible="{Binding Request.IsManualOnly}"
+                                        ToolTip.Tip="Not from the spec document">
+                                    <TextBlock Text="manual" FontSize="9" Foreground="#9ca3af"/>
+                                </Border>
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -83,40 +105,9 @@
                                          PlaceholderText="Folder (optional), e.g. a/b" FontSize="11" Padding="6,3"/>
                             </StackPanel>
                         </Border>
-                        <ListBox ItemsSource="{Binding RequestRows}"
-                                 SelectedItem="{Binding SelectedRequest, Mode=TwoWay}"
-                                 MaxHeight="160" Background="Transparent" BorderThickness="0">
-                            <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="models:ApikerRequestRow">
-                                        <Grid ColumnDefinitions="66,*,Auto" Margin="0,1">
-                                            <Border Background="{Binding MethodBackground}" CornerRadius="3"
-                                                    Padding="5,0" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                                <TextBlock Text="{Binding Method}" FontSize="10" FontWeight="SemiBold"
-                                                           FontFamily="Cascadia Code,Consolas,Menlo"
-                                                           Foreground="{Binding MethodColor}"/>
-                                            </Border>
-                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="11"
-                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                       ToolTip.Tip="{Binding PathOrUrl}"/>
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
-                                                        VerticalAlignment="Center">
-                                                <Border Background="#2a2013" CornerRadius="4"
-                                                        Padding="4,0" VerticalAlignment="Center"
-                                                        IsVisible="{Binding IsDetached}"
-                                                        ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
-                                                    <TextBlock Text="detached" FontSize="9" Foreground="#f59e0b"/>
-                                                </Border>
-                                                <Border Background="#1f2937" CornerRadius="4"
-                                                        Padding="4,0" VerticalAlignment="Center"
-                                                        IsVisible="{Binding IsManualOnly}"
-                                                        ToolTip.Tip="Not from the spec document">
-                                                    <TextBlock Text="manual" FontSize="9" Foreground="#9ca3af"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                        <!-- Requests live in the module tree; a row there opens the editor. -->
+                        <TextBlock Text="Pick a request in the tree to open its editor."
+                                   FontSize="10" Foreground="#6b7280" IsVisible="{Binding !HasSelectedRequest}"/>
                     </StackPanel>
 
                     <!-- Request panel: the selected request's method, path, query, body, send and response. -->

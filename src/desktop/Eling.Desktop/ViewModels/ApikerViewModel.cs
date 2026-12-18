@@ -46,6 +46,10 @@ public class ApikerViewModel : ViewModelBase
     private bool _savedScheduleEnabled;
     private int _savedScheduleInterval = 60;
     private ApikerRequestRow? _selectedRequest;
+    private ApikerTreeRow? _selectedTreeRow;
+    private IReadOnlyList<ApikerModuleNodeDto> _moduleTree = [];
+    private readonly HashSet<string> _collapsedModules = new(StringComparer.Ordinal);
+    private bool _suppressTreeSelection;
     private string _requestMethodDraft = "GET";
     private string _requestPathDraft = "";
     private string _requestBodyDraft = "";
@@ -81,6 +85,7 @@ public class ApikerViewModel : ViewModelBase
         _logger = logger;
 
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
+        ToggleModuleCommand = ReactiveCommand.Create<ApikerTreeRow>(ToggleModule);
         SetSectionCommand = ReactiveCommand.Create<string>(section => SelectedSection = section ?? "general");
         SaveGeneralCommand = ReactiveCommand.CreateFromTask(SaveGeneralAsync);
         CancelGeneralCommand = ReactiveCommand.Create(ResetGeneral);
@@ -132,6 +137,7 @@ public class ApikerViewModel : ViewModelBase
     public ObservableCollection<ApikerRequestRow> RequestRows { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
+    public ReactiveCommand<ApikerTreeRow, System.Reactive.Unit> ToggleModuleCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetSectionCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveGeneralCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelGeneralCommand { get; }
@@ -182,6 +188,29 @@ public class ApikerViewModel : ViewModelBase
             {
                 PendingDetailLoad = LoadDetailAsync(value.Id);
             }
+        }
+    }
+
+    /// <summary>
+    /// The tree's selected row: a module loads its detail, a request opens its
+    /// editor while the module stays selected. The list binds this, not
+    /// <see cref="SelectedModule"/>.
+    /// </summary>
+    public ApikerTreeRow? SelectedTreeRow
+    {
+        get => _selectedTreeRow;
+        set
+        {
+            if (ReferenceEquals(_selectedTreeRow, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedTreeRow, value);
+            if (_suppressTreeSelection || value is null) return;
+            if (value.IsRequest)
+            {
+                SelectedRequest = value.Request;
+                return;
+            }
+
+            SelectedModule = value;
         }
     }
 
@@ -601,12 +630,8 @@ public class ApikerViewModel : ViewModelBase
             }
 
             var selectedId = SelectedModule?.Id;
-            ModuleRows.Clear();
-            foreach (var row in ApikerTreeRow.Flatten(tree))
-            {
-                ModuleRows.Add(row);
-            }
-
+            _moduleTree = tree;
+            RebuildTreeRows();
             SelectedModule = selectedId is null ? null : FindById(selectedId);
             if (SelectedModule is not null)
             {
@@ -628,7 +653,7 @@ public class ApikerViewModel : ViewModelBase
     {
         foreach (var row in ModuleRows)
         {
-            if (row.Id == id) return row;
+            if (!row.IsRequest && row.Id == id) return row;
         }
 
         return null;
@@ -681,6 +706,8 @@ public class ApikerViewModel : ViewModelBase
         var skipDepth = 0;
         foreach (var row in ModuleRows)
         {
+            // Request rows are not modules and cannot be a parent.
+            if (row.IsRequest) continue;
             if (skipping)
             {
                 if (row.Depth > skipDepth) continue;
@@ -960,6 +987,54 @@ public class ApikerViewModel : ViewModelBase
         {
             SelectedRequest = RequestRows.FirstOrDefault(row => row.Id == selectedId);
         }
+
+        // The selected module's requests live under its tree row.
+        RebuildTreeRows();
+    }
+
+    /// <summary>
+    /// Rebuilds the tree list from the last loaded module tree, nesting the
+    /// selected module's requests under it (the dashboard's layout) and keeping
+    /// the current module or request selected across the rebuild.
+    /// </summary>
+    private void RebuildTreeRows()
+    {
+        _suppressTreeSelection = true;
+        try
+        {
+            ModuleRows.Clear();
+            foreach (var row in ApikerTreeRow.Flatten(_moduleTree))
+            {
+                row.IsExpanded = !_collapsedModules.Contains(row.Id);
+                row.CanExpand = row.Id == SelectedModule?.Id && RequestRows.Count > 0;
+                ModuleRows.Add(row);
+                if (!row.IsExpanded || !row.CanExpand) continue;
+                foreach (var request in RequestRows)
+                {
+                    ModuleRows.Add(ApikerTreeRow.ForRequest(request, row.Depth + 1));
+                }
+            }
+
+            SelectedTreeRow = SelectedRequest is { } selected
+                ? ModuleRows.FirstOrDefault(row => row.Request?.Id == selected.Id)
+                : ModuleRows.FirstOrDefault(row => !row.IsRequest && row.Id == SelectedModule?.Id);
+        }
+        finally
+        {
+            _suppressTreeSelection = false;
+        }
+    }
+
+    /// <summary>Opens or closes one module row; the requests under it follow.</summary>
+    private void ToggleModule(ApikerTreeRow? row)
+    {
+        if (row is null || row.IsRequest) return;
+        if (!_collapsedModules.Remove(row.Id))
+        {
+            _collapsedModules.Add(row.Id);
+        }
+
+        RebuildTreeRows();
     }
 
     /// <summary>The panel's drafts return to the stored step; Cancel and a reload use it.</summary>

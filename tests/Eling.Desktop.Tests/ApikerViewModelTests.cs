@@ -509,6 +509,54 @@ public class ApikerViewModelTests
     }
 
     [Fact]
+    public async Task SelectingAModule_NestsItsRequestsUnderItsTreeRow()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+
+        var ids = vm.ModuleRows.Select(row => row.Id).ToList();
+        var module = ids.IndexOf("m1");
+        Assert.Equal(["r1", "r2"], ids.Skip(module + 1).Take(2));
+        var requestRow = vm.ModuleRows[module + 1];
+        Assert.True(requestRow.IsRequest);
+        Assert.Equal("GET", requestRow.Method);
+        Assert.Equal(vm.ModuleRows[module].Depth + 1, requestRow.Depth);
+    }
+
+    [Fact]
+    public async Task SelectingARequestInTheTree_OpensItsEditor_AndKeepsTheModuleSelected()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        var requestRow = vm.ModuleRows.Single(row => row.Request?.Id == "r1");
+
+        vm.SelectedTreeRow = requestRow;
+
+        Assert.Same(vm.RequestRows.Single(row => row.Id == "r1"), vm.SelectedRequest);
+        Assert.True(vm.HasSelectedRequest);
+        Assert.Equal("m1", vm.SelectedModule!.Id);
+        Assert.Equal("/orders", vm.RequestPathDraft);
+    }
+
+    [Fact]
+    public async Task CollapsingAModule_HidesItsRequests_AndExpandingBringsThemBack()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        var moduleRow = vm.ModuleRows.Single(row => !row.IsRequest && row.Id == "m1");
+        Assert.True(moduleRow.CanExpand);
+
+        await vm.ToggleModuleCommand.Execute(moduleRow).FirstAsync().ToTask();
+
+        Assert.DoesNotContain(vm.ModuleRows, row => row.IsRequest);
+        Assert.False(vm.ModuleRows.Single(row => !row.IsRequest && row.Id == "m1").IsExpanded);
+
+        await vm.ToggleModuleCommand
+            .Execute(vm.ModuleRows.Single(row => !row.IsRequest && row.Id == "m1"))
+            .FirstAsync().ToTask();
+
+        Assert.Contains(vm.ModuleRows, row => row.Request?.Id == "r1");
+        Assert.True(vm.ModuleRows.Single(row => !row.IsRequest && row.Id == "m1").IsExpanded);
+    }
+
+    [Fact]
     public async Task SelectingAModule_FillsEveryFormDraft_AndOffersNoParentFromItsOwnSubtree()
     {
         var (vm, _) = await CreateLoadedAsync();
