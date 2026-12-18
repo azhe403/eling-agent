@@ -67,11 +67,13 @@ type Props = {
   onDuplicatePreset: (preset: ApikerPreset) => void
   /** Adds a hand-written endpoint inside a folder (the folder's path). */
   onCreateEndpoint: (folder: string) => void
+  /** True when the module or an ancestor owns at least one spec source; without one there is no tracking badge to show. */
+  hasSpecSource: boolean
   /** True when the module resolves from a URL source: a manual request reads as detached. */
   urlSourceActive: boolean
 }
 
-export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, urlSourceActive }: Props) {
+export function RequestTree({ moduleId, requests, indent, openFolders, onToggle, onOpen, onDeleteRequest, onRenameRequest, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset, onCreateEndpoint, hasSpecSource, urlSourceActive }: Props) {
   // The request row being renamed, one at a time.
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null)
 
@@ -158,7 +160,7 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                 >
                   <MethodBadge method={request.steps[0]?.method} />
                   <span className="truncate">{request.name}</span>
-                  {request.source !== "openapi" && (
+                  {request.source !== "openapi" && hasSpecSource && (
                     urlSourceActive ? (
                       <span
                         className="shrink-0 rounded border border-amber-500/50 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-700 dark:text-amber-400"

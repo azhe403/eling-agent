@@ -509,6 +509,18 @@ export function Apiker() {
   // The method a tab's badge shows; a module settings or preset sub tab has none.
   const stepMethod = (requestId: string): string | undefined => storedStep(requestId)?.method
 
+  // A manual/detached badge only means something when a spec source can own
+  // the module's requests; a source on an ancestor counts, since the module is
+  // part of that subtree. Without any source the badge is hidden.
+  const moduleHasSpecSource = (moduleId: string): boolean => {
+    const seen = new Set<string>()
+    for (let at: string | null = moduleId; at !== null && !seen.has(at); at = moduleById[at]?.parentId ?? null) {
+      seen.add(at)
+      if ((specByModule[at]?.length ?? 0) > 0) return true
+    }
+    return false
+  }
+
   const storedBody = (requestId: string): string | null => storedStep(requestId)?.body ?? null
 
   const savePreset = async (requestId: string, name: string) => {
@@ -1057,6 +1069,7 @@ export function Apiker() {
                           setNewEndpoint({ moduleId: node.id, folder })
                         }}
                         urlSourceActive={specByModule[node.id]?.some((s) => s.kind === "url") ?? false}
+                        hasSpecSource={moduleHasSpecSource(node.id)}
                       />
                     )}
                   </div>

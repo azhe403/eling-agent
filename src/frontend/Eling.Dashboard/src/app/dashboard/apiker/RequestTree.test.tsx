@@ -15,10 +15,12 @@ const request: ApikerRequest = {
 
 function renderTree({
   requests = [request],
+  hasSpecSource = true,
   urlSourceActive = false,
   openFolders = new Set<string>(),
 }: {
   requests?: ApikerRequest[]
+  hasSpecSource?: boolean
   urlSourceActive?: boolean
   openFolders?: ReadonlySet<string>
 } = {}) {
@@ -42,6 +44,7 @@ function renderTree({
       onRenamePreset={() => {}}
       onDuplicatePreset={() => {}}
       onCreateEndpoint={onCreateEndpoint}
+      hasSpecSource={hasSpecSource}
       urlSourceActive={urlSourceActive}
     />,
   )
@@ -88,12 +91,20 @@ describe("RequestTree method badge", () => {
   })
 })
 
-describe("RequestTree manual endpoints", () => {  it("marks a manual request as detached only with a URL source", () => {
-    renderTree({ urlSourceActive: true })
+describe("RequestTree manual endpoints", () => {
+  it("marks a manual request as detached only with a URL source", () => {
+    renderTree({ hasSpecSource: true, urlSourceActive: true })
     expect(screen.getByText("detached")).toBeTruthy()
 
-    renderTree({ urlSourceActive: false })
+    renderTree({ hasSpecSource: true, urlSourceActive: false })
     expect(screen.getAllByText("manual")).toHaveLength(1)
+  })
+
+  it("hides the badge when the module has no spec source", () => {
+    renderTree({ hasSpecSource: false, urlSourceActive: false })
+
+    expect(screen.queryByText("manual")).toBeNull()
+    expect(screen.queryByText("detached")).toBeNull()
   })
 
   it("adds an endpoint from a folder row", () => {
