@@ -99,7 +99,8 @@ public static class DatabaseEndpoints
                     readOnly: req.ReadOnly,
                     allowAgentInsert: req.AllowAgentInsert,
                     allowAgentUpdate: req.AllowAgentUpdate,
-                    allowAgentDelete: req.AllowAgentDelete);
+                    allowAgentDelete: req.AllowAgentDelete,
+                    allowAgentDdl: req.AllowAgentDdl);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -143,6 +144,7 @@ public static class DatabaseEndpoints
             var allowAgentInsert = req.AllowAgentInsert ?? existing.AllowAgentInsert;
             var allowAgentUpdate = req.AllowAgentUpdate ?? existing.AllowAgentUpdate;
             var allowAgentDelete = req.AllowAgentDelete ?? existing.AllowAgentDelete;
+            var allowAgentDdl = req.AllowAgentDdl ?? existing.AllowAgentDdl;
 
             try
             {
@@ -161,7 +163,8 @@ public static class DatabaseEndpoints
                     ReadOnly = readOnly,
                     AllowAgentInsert = allowAgentInsert,
                     AllowAgentUpdate = allowAgentUpdate,
-                    AllowAgentDelete = allowAgentDelete
+                    AllowAgentDelete = allowAgentDelete,
+                    AllowAgentDdl = allowAgentDdl
                 };
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
@@ -1068,7 +1071,8 @@ public static class DatabaseEndpoints
         c.ReadOnly,
         c.AllowAgentInsert,
         c.AllowAgentUpdate,
-        c.AllowAgentDelete);
+        c.AllowAgentDelete,
+        c.AllowAgentDdl);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

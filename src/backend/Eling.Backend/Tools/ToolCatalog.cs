@@ -74,6 +74,7 @@ public static class ToolCatalog
         new("db_insert", DatabaseGroup, "Insert rows with one approved INSERT statement (bounded transaction)."),
         new("db_update", DatabaseGroup, "Update rows with one approved UPDATE statement (bounded transaction)."),
         new("db_delete", DatabaseGroup, "Delete rows with one person-approved DELETE statement (bounded transaction)."),
+        new("db_ddl", DatabaseGroup, "Run one approved DDL statement (CREATE/ALTER/DROP table, view or index)."),
         new("redis_scan", DatabaseGroup, "Browse a Redis connection as a lazy key tree, one page at a time."),
         new("redis_inspect", DatabaseGroup, "Inspect a single Redis key: type, TTL, length, encoding, and a capped value preview."),
         new("redis_set", DatabaseGroup, "Set one Redis string key, optionally with a TTL (needs approval or an auto-allow window)."),

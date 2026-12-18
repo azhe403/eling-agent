@@ -194,7 +194,9 @@ public static class ToolApprovalEndpoints
                 return "a delete is never auto-allowed; approve it once when it asks.";
             }
             if (connection.ReadOnly
-                && operation is DatabaseWriteService.InsertOperation or DatabaseWriteService.UpdateOperation)
+                && operation is DatabaseWriteService.InsertOperation
+                    or DatabaseWriteService.UpdateOperation
+                    or DatabaseWriteService.DdlOperation)
             {
                 return $"connection '{connection.Name}' is read-only; no grant can allow writes on it.";
             }
@@ -206,6 +208,7 @@ public static class ToolApprovalEndpoints
                 RedisApprovalOperations.Delete => connection.AllowRedisDelete,
                 DatabaseWriteService.InsertOperation => connection.AllowAgentInsert,
                 DatabaseWriteService.UpdateOperation => connection.AllowAgentUpdate,
+                DatabaseWriteService.DdlOperation => connection.AllowAgentDdl,
                 _ => null,
             };
 

@@ -1,0 +1,12 @@
+namespace Eling.Core.Database.Writes;
+
+/// <summary>
+/// What the DDL guard accepted: the object the statement acts on, its kind,
+/// and whether it can destroy data (a DROP of any sort). A destructive
+/// statement is never covered by a standing grant.
+/// </summary>
+public sealed record SqlDdlPlan(
+    string Target,
+    string ObjectKind,
+    bool Destructive,
+    string Sql);

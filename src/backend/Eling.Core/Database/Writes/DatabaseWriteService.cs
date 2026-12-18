@@ -30,6 +30,7 @@ public sealed class DatabaseWriteService(
     public const string InsertOperation = "db.insert";
     public const string UpdateOperation = "db.update";
     public const string DeleteOperation = "db.delete";
+    public const string DdlOperation = "db.ddl";
 
     /// <summary>The grant operation name for a verb: db.insert, db.update, db.delete.</summary>
     public static string OperationName(SqlWriteVerb verb) => verb switch
@@ -156,6 +157,161 @@ public sealed class DatabaseWriteService(
             DatabaseWriteResult.Executed, result.AffectedRows, approval,
             $"{result.AffectedRows} rows changed ({approval} approval)");
     }
+
+    /// <summary>
+    /// Runs one DDL statement: the same approval queue and audit as a write,
+    /// but no provenance and no row limit - DDL reports no meaningful affected
+    /// count. A DROP is never covered by a grant.
+    /// </summary>
+    public async Task<DatabaseWriteResult> ExecuteDdlAsync(
+        string connectionId,
+        string sql,
+        string reason,
+        string? database,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return Refused("reason is required: it is shown to the approver");
+        }
+
+        var row = await store.FindAsync(connectionId, ct);
+        if (row is null) return Refused($"connection '{connectionId}' not found");
+
+        var refusal = DdlEligibility(row);
+        if (refusal is not null) return Refused(refusal);
+
+        SqlDdlPlan plan;
+        try
+        {
+            plan = SqlDdlGuard.Check(sql);
+        }
+        catch (SqlWriteGuardException ex)
+        {
+            return Refused(ex.Message);
+        }
+
+        var now = time.GetUtcNow();
+        var request = new ToolApprovalRequest(
+            Id: Ulid.NewUlid().ToString().ToLowerInvariant(),
+            Kind: ToolApprovalKind.Sql,
+            Operation: DdlOperation,
+            ConnectionId: row.Id,
+            ConnectionName: row.Name,
+            Environment: row.Environment,
+            Reason: reason.Trim(),
+            Payload: DdlPayload(plan, database),
+            Status: ToolApprovalStatus.Pending,
+            CreatedAt: now,
+            HeartbeatAt: now,
+            DecidedAt: null,
+            Approval: null,
+            RequesterId: $"pid:{Environment.ProcessId}",
+            // A DROP always asks a person, even when a db.ddl grant names
+            // the connection.
+            AllowAuto: !plan.Destructive);
+
+        ToolApprovalOutcome outcome;
+        try
+        {
+            outcome = await gate.RequestAsync(request, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            await RecordDdlAsync(row, plan.Target, AuditOutcome.Error, "cancelled", CancellationToken.None);
+            throw;
+        }
+
+        if (!outcome.Approved)
+        {
+            var status = outcome.Expired ? DatabaseWriteResult.Expired : DatabaseWriteResult.Denied;
+            await RecordDdlAsync(row, plan.Target, AuditOutcome.Denied, outcome.Expired ? "expired" : "denied", CancellationToken.None);
+            return new DatabaseWriteResult(status, null, null, outcome.Message ?? status);
+        }
+        var approval = outcome.Auto ? "auto" : "manual";
+
+        var fresh = await store.FindAsync(connectionId, ct);
+        if (fresh is null) return Refused($"connection '{connectionId}' no longer exists");
+        refusal = DdlEligibility(fresh);
+        if (refusal is not null)
+        {
+            await RecordDdlAsync(fresh, plan.Target, AuditOutcome.Denied, "recheck refused", CancellationToken.None);
+            return Refused(refusal);
+        }
+
+        BoundedExecuteResult result;
+        try
+        {
+            var adapter = DatabaseAdapterFactory.CreateAdapter(DatabaseConnectionStringFactory.Target(fresh, database));
+            result = await adapter.ExecuteBoundedAsync(plan.Sql, int.MaxValue, ct);
+        }
+        catch (DatabaseCommitUnknownException)
+        {
+            await RecordDdlAsync(fresh, plan.Target, AuditOutcome.Error, "commit outcome unknown", CancellationToken.None);
+            return new DatabaseWriteResult(
+                DatabaseWriteResult.Unknown, null, approval,
+                "the commit may or may not have been applied; check the schema before retrying");
+        }
+        catch (Exception ex)
+        {
+            await RecordDdlAsync(fresh, plan.Target, AuditOutcome.Error, ex.Message, CancellationToken.None);
+            return new DatabaseWriteResult(DatabaseWriteResult.Failed, null, approval, $"nothing was committed: {ex.Message}");
+        }
+
+        await RecordDdlAsync(fresh, plan.Target, AuditOutcome.Success, approval, CancellationToken.None, result.AffectedRows);
+        return new DatabaseWriteResult(
+            DatabaseWriteResult.Executed, result.AffectedRows, approval,
+            $"DDL executed on {plan.Target} ({approval} approval)");
+    }
+
+    private static string? DdlEligibility(DatabaseConnection row)
+    {
+        if (row.Provider is not (DatabaseProvider.Sqlite or DatabaseProvider.MySql or DatabaseProvider.PostgreSql))
+        {
+            return $"db.ddl needs a SQLite, MySQL or PostgreSQL connection; '{row.Name}' is {row.Provider}";
+        }
+        if (row.ReadOnly)
+        {
+            return "mutations are not allowed on a read-only connection";
+        }
+        return row.AllowAgentDdl
+            ? null
+            : $"agent DDL is not allowed on '{row.Name}': enable it for this connection";
+    }
+
+    private static string DdlPayload(SqlDdlPlan plan, string? database)
+    {
+        var payload = new JsonObject
+        {
+            ["verb"] = "ddl",
+            ["objectKind"] = plan.ObjectKind,
+            ["target"] = plan.Target,
+            ["destructive"] = plan.Destructive,
+            ["sql"] = plan.Sql,
+            ["database"] = database,
+        };
+        return payload.ToJsonString();
+    }
+
+    private async Task RecordDdlAsync(
+        DatabaseConnection row,
+        string target,
+        AuditOutcome outcome,
+        string detail,
+        CancellationToken ct,
+        int? affected = null) =>
+        await audit.RecordAsync(new AuditEvent
+        {
+            Trail = AuditTrail.Change,
+            Category = AuditCategory.Database,
+            Action = DdlOperation,
+            Actor = "agent",
+            Target = row.Id,
+            Outcome = outcome,
+            Query = target,
+            Verb = detail,
+            ResultCount = affected,
+        }, ct);
 
     /// <summary>Why the connection cannot carry this write, or null when it can.</summary>
     private static string? Eligibility(DatabaseConnection row, SqlWriteVerb verb)

@@ -21,7 +21,8 @@ public sealed record DatabaseConnection(
     /// <summary>Each write tool is permitted separately; off by default.</summary>
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
-    bool AllowAgentDelete = false)
+    bool AllowAgentDelete = false,
+    bool AllowAgentDdl = false)
 {
     public static DatabaseConnection Create(
         string name,
@@ -38,7 +39,8 @@ public sealed record DatabaseConnection(
         bool readOnly = false,
         bool allowAgentInsert = false,
         bool allowAgentUpdate = false,
-        bool allowAgentDelete = false)
+        bool allowAgentDelete = false,
+        bool allowAgentDdl = false)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -79,7 +81,8 @@ public sealed record DatabaseConnection(
             readOnly,
             allowAgentInsert,
             allowAgentUpdate,
-            allowAgentDelete);
+            allowAgentDelete,
+            allowAgentDdl);
     }
 
     /// <summary>

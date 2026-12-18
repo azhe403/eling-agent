@@ -67,7 +67,7 @@ public sealed class DatabaseWriteServiceTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    private async Task<string> AddConnection(bool insert = true, bool readOnly = false)
+    private async Task<string> AddConnection(bool insert = true, bool readOnly = false, bool ddl = true)
     {
         var conn = DatabaseConnection.Create(
             "items@local",
@@ -77,9 +77,20 @@ public sealed class DatabaseWriteServiceTests : IDisposable
             allowAgentInsert: insert,
             allowAgentUpdate: true,
             allowAgentDelete: true,
-            readOnly: readOnly);
+            readOnly: readOnly,
+            allowAgentDdl: ddl);
         await _store.UpsertAsync(conn);
         return conn.Id;
+    }
+
+    private bool TableExists(string name)
+    {
+        using var conn = new SqliteConnection($"Data Source={_dbPath};Pooling=False");
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n";
+        cmd.Parameters.AddWithValue("$n", name);
+        return (long)cmd.ExecuteScalar()! > 0;
     }
 
     private static string InsertSql(string values) =>
@@ -199,6 +210,87 @@ public sealed class DatabaseWriteServiceTests : IDisposable
 
         Assert.Equal(DatabaseWriteResult.Refused, result.Status);
         Assert.Contains("updated_at", result.Message);
+    }
+
+    [Fact]
+    public async Task Ddl_Approved_CreatesTheTable()
+    {
+        var id = await AddConnection();
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id INTEGER PRIMARY KEY)", "add a table", null);
+
+        Assert.Equal(DatabaseWriteResult.Executed, result.Status);
+        Assert.True(TableExists("extra"));
+    }
+
+    [Fact]
+    public async Task Ddl_Denied_ChangesNothing()
+    {
+        var id = await AddConnection();
+        _gate.Approve = false;
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id INTEGER PRIMARY KEY)", "add a table", null);
+
+        Assert.Equal(DatabaseWriteResult.Denied, result.Status);
+        Assert.False(TableExists("extra"));
+    }
+
+    [Fact]
+    public async Task Ddl_WithoutThePermission_IsRefused()
+    {
+        var id = await AddConnection(ddl: false);
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id INTEGER PRIMARY KEY)", "add a table", null);
+
+        Assert.Equal(DatabaseWriteResult.Refused, result.Status);
+        Assert.Null(_gate.Last);
+    }
+
+    [Fact]
+    public async Task Ddl_OnAReadOnlyDatabase_IsRefused()
+    {
+        var id = await AddConnection(readOnly: true);
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id INTEGER PRIMARY KEY)", "add a table", null);
+
+        Assert.Equal(DatabaseWriteResult.Refused, result.Status);
+        Assert.Contains("read-only", result.Message);
+    }
+
+    [Fact]
+    public async Task Ddl_DropIsNeverCoveredByAGrant_ButCreateIs()
+    {
+        var id = await AddConnection();
+
+        await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id INTEGER PRIMARY KEY)", "add", null);
+        Assert.True(_gate.Last!.AllowAuto);
+
+        await _writes.ExecuteDdlAsync(id, "DROP TABLE extra", "remove", null);
+        Assert.False(_gate.Last!.AllowAuto);
+        Assert.Equal(DatabaseWriteService.DdlOperation, _gate.Last.Operation);
+    }
+
+    [Fact]
+    public async Task Ddl_Failure_ReportsFailedAndLeavesNothing()
+    {
+        var id = await AddConnection();
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE broken (id INTEGER PRIMARY KEY, )", "add", null);
+
+        Assert.Equal(DatabaseWriteResult.Failed, result.Status);
+        Assert.False(TableExists("broken"));
+    }
+
+    [Fact]
+    public async Task Ddl_MultipleStatements_AreRefused()
+    {
+        var id = await AddConnection();
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE TABLE extra (id int); DROP TABLE items", "sneaky", null);
+
+        Assert.Equal(DatabaseWriteResult.Refused, result.Status);
+        Assert.Null(_gate.Last);
+        Assert.True(TableExists("items"));
     }
 
     private string? ReadColumn(string column)

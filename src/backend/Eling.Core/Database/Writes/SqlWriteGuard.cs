@@ -37,33 +37,7 @@ public static class SqlWriteGuard
             throw new SqlWriteGuardException("sql is required");
         }
 
-        var tokens = Tokenize(sql);
-        if (tokens.Count == 0)
-        {
-            throw new SqlWriteGuardException("sql is required");
-        }
-
-        // One trailing semicolon is tolerated; anything after a semicolon is a
-        // second statement.
-        var end = tokens.Count;
-        if (tokens[^1].Kind == SqlTokenKind.Punctuation && tokens[^1].Text == ";")
-        {
-            end--;
-        }
-        else if (tokens.Any(t => t.Kind == SqlTokenKind.Punctuation && t.Text == ";"))
-        {
-            throw new SqlWriteGuardException("only a single statement is allowed");
-        }
-        if (tokens.Take(end).Any(t => t.Kind == SqlTokenKind.Punctuation && t.Text == ";"))
-        {
-            throw new SqlWriteGuardException("only a single statement is allowed");
-        }
-
-        var body = end == tokens.Count ? tokens : tokens.Take(end).ToList();
-        if (body.Count == 0)
-        {
-            throw new SqlWriteGuardException("sql is required");
-        }
+        var body = SingleStatement(Tokenize(sql));
 
         var verbWord = verb switch
         {
@@ -175,6 +149,26 @@ public static class SqlWriteGuard
         }
 
         return new SqlWritePlan(verb, table, body, sql);
+    }
+
+    /// <summary>
+    /// The tokens of exactly one statement: a single trailing semicolon is
+    /// dropped, any other semicolon refuses. Shared with the DDL guard.
+    /// </summary>
+    public static IReadOnlyList<SqlToken> SingleStatement(IReadOnlyList<SqlToken> tokens)
+    {
+        if (tokens.Count == 0) throw new SqlWriteGuardException("sql is required");
+        var end = tokens.Count;
+        if (tokens[^1].Kind == SqlTokenKind.Punctuation && tokens[^1].Text == ";")
+        {
+            end--;
+        }
+        if (tokens.Take(end).Any(t => t.Kind == SqlTokenKind.Punctuation && t.Text == ";"))
+        {
+            throw new SqlWriteGuardException("only a single statement is allowed");
+        }
+        if (end == 0) throw new SqlWriteGuardException("sql is required");
+        return end == tokens.Count ? tokens : tokens.Take(end).ToList();
     }
 
     private static int Expect(IReadOnlyList<SqlToken> tokens, int index, string word)

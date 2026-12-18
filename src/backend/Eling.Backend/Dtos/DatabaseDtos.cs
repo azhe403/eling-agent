@@ -21,7 +21,8 @@ public sealed record DatabaseConnectionView(
     bool ReadOnly = false,
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
-    bool AllowAgentDelete = false);
+    bool AllowAgentDelete = false,
+    bool AllowAgentDdl = false);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -49,7 +50,8 @@ public sealed record CreateDatabaseConnectionRequest(
     bool ReadOnly = false,
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
-    bool AllowAgentDelete = false);
+    bool AllowAgentDelete = false,
+    bool AllowAgentDdl = false);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -65,7 +67,8 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? ReadOnly = null,
     bool? AllowAgentInsert = null,
     bool? AllowAgentUpdate = null,
-    bool? AllowAgentDelete = null);
+    bool? AllowAgentDelete = null,
+    bool? AllowAgentDdl = null);
 
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,
