@@ -648,6 +648,18 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ImportCurlIntoModule_KeepsTheFolder()
+    {
+        var module = await CreateModule("CurlFolder", null);
+        var response = await _client!.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests/curl",
+            new ApikerScratchRequest("nested", "curl https://example.test/x", "a/b"), WebJson);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<ApikerRequest>(WebJson);
+        Assert.Equal("a/b", created!.Folder);
+    }
+
+    [Fact]
     public async Task Config_OutOfRange_ReturnsBadRequest()
     {
         var response = await _client!.PutAsJsonAsync("/api/apiker/config",

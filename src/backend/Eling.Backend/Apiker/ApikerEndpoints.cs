@@ -723,7 +723,8 @@ public static class ApikerEndpoints
                 && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
                 name = $"{req.Name.Trim()}-{suffix++}";
             var request = new ApikerRequest("req-" + Guid.NewGuid().ToString("N")[..12], id, name,
-                [parsed.Step], "manual", null, null, now, now);
+                [parsed.Step], "manual", null, null, now, now,
+                string.IsNullOrWhiteSpace(req.Folder) ? null : req.Folder.Trim());
             store.Update(current => current with { Requests = [.. current.Requests, request] });
             return Results.Ok(request);
         });

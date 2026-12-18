@@ -33,11 +33,6 @@ public sealed record ApikerScheduleState(
 public sealed record ApikerScratchFolderRequest(
     string? Folder);
 
-/// <summary>Body for saving a parsed curl command in the Scratchpad.</summary>
-public sealed record ApikerScratchRequest(
-    string Name,
-    string Command);
-
 /// <summary>Body for executing a stored request.</summary>
 public sealed record ApikerRunRequest(
     string? RequestId = null,
