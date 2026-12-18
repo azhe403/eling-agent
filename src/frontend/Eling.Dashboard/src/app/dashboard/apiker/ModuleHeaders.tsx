@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { apikerApi, type ApikerHeaderResolution, type ApikerModule } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
+import { EnvironmentCombobox } from "./EnvironmentCombobox"
 import { conditionLabel, draftIsDirty, draftToHeaders, headerValueHasLineBreak, headersToDraft, MATCH_MODES, modeLabel, type ConditionEntry, type HeaderDraft, type InheritedGroup, type MatchMode } from "./header-text"
 
 type Props = {
@@ -478,21 +479,17 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
-                    <Input
+                    <EnvironmentCombobox
                       id={`apiker-condition-${kind}`}
-                      list={`apiker-condition-${kind}-names`}
                       value={condition.drafts[kind].name}
+                      options={environmentNames}
                       placeholder="Environment name"
-                      className="h-8 min-w-0 flex-1 basis-40"
-                      onChange={(e) => setCondition((current) => current && ({
+                      onChange={(name) => setCondition((current) => current && ({
                         ...current,
-                        drafts: { ...current.drafts, [kind]: { ...current.drafts[kind], name: e.target.value } },
+                        drafts: { ...current.drafts, [kind]: { ...current.drafts[kind], name } },
                       }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addConditionEntry(kind) } }}
+                      onEnter={() => addConditionEntry(kind)}
                     />
-                    <datalist id={`apiker-condition-${kind}-names`}>
-                      {environmentNames.map((name) => <option key={name} value={name} />)}
-                    </datalist>
                     <Select
                       value={condition.drafts[kind].mode}
                       onValueChange={(mode) => setCondition((current) => current && ({
