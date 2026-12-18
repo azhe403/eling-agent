@@ -42,6 +42,12 @@ public class ApikerViewModel : ViewModelBase
     private string _scheduleInterval = "60";
     private bool _savedScheduleEnabled;
     private int _savedScheduleInterval = 60;
+    private ApikerRequestRow? _selectedRequest;
+    private string _requestMethodDraft = "GET";
+    private string _requestPathDraft = "";
+    private string _requestBodyDraft = "";
+    private string _responseText = "";
+    private bool _hasResponse;
 
     public ApikerViewModel(
         ElingApiClient apiClient,
@@ -73,6 +79,9 @@ public class ApikerViewModel : ViewModelBase
         OpenNewEndpointCommand = ReactiveCommand.Create(OpenNewEndpoint);
         CreateEndpointCommand = ReactiveCommand.CreateFromTask(CreateEndpointAsync);
         CancelNewEndpointCommand = ReactiveCommand.Create(CancelNewEndpoint);
+        SaveRequestPathCommand = ReactiveCommand.CreateFromTask(SaveRequestPathAsync);
+        CancelRequestPathCommand = ReactiveCommand.Create(ResetRequestDrafts);
+        SendRequestCommand = ReactiveCommand.CreateFromTask(SendRequestAsync);
     }
 
     public ObservableCollection<ApikerTreeRow> ModuleRows { get; } = [];
@@ -113,6 +122,9 @@ public class ApikerViewModel : ViewModelBase
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> OpenNewEndpointCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CreateEndpointCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelNewEndpointCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveRequestPathCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelRequestPathCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SendRequestCommand { get; }
 
     /// <summary>The module detail read in flight, so callers can await it.</summary>
     public Task? PendingDetailLoad { get; private set; }
@@ -240,6 +252,79 @@ public class ApikerViewModel : ViewModelBase
         : "";
 
     public bool HasNewEndpointWarning => NewEndpointWarning.Length > 0;
+
+    /// <summary>The request whose panel is open; null closes the panel.</summary>
+    public ApikerRequestRow? SelectedRequest
+    {
+        get => _selectedRequest;
+        set
+        {
+            if (ReferenceEquals(_selectedRequest, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedRequest, value);
+            this.RaisePropertyChanged(nameof(HasSelectedRequest));
+            this.RaisePropertyChanged(nameof(SelectedRequestTitle));
+            this.RaisePropertyChanged(nameof(ActiveBaseUrl));
+            ResetRequestDrafts();
+        }
+    }
+
+    public bool HasSelectedRequest => SelectedRequest is not null;
+
+    public string SelectedRequestTitle => SelectedRequest is null
+        ? ""
+        : $"{SelectedRequest.DisplayName} ({SelectedRequest.Method})";
+
+    /// <summary>The method being edited; Save writes it with the path.</summary>
+    public string RequestMethodDraft
+    {
+        get => _requestMethodDraft;
+        set
+        {
+            if (_requestMethodDraft == value) return;
+            this.RaiseAndSetIfChanged(ref _requestMethodDraft, value);
+            this.RaisePropertyChanged(nameof(RequestPathDirty));
+        }
+    }
+
+    public string RequestPathDraft
+    {
+        get => _requestPathDraft;
+        set
+        {
+            if (_requestPathDraft == value) return;
+            this.RaiseAndSetIfChanged(ref _requestPathDraft, value);
+            this.RaisePropertyChanged(nameof(RequestPathDirty));
+        }
+    }
+
+    /// <summary>The body sent by this run; seeded from the stored step.</summary>
+    public string RequestBodyDraft
+    {
+        get => _requestBodyDraft;
+        set => this.RaiseAndSetIfChanged(ref _requestBodyDraft, value);
+    }
+
+    /// <summary>True while the method or path draft differs from the stored step.</summary>
+    public bool RequestPathDirty => SelectedRequest is not null
+        && (RequestPathDraft != SelectedRequest.PathOrUrl || RequestMethodDraft != SelectedRequest.Method);
+
+    /// <summary>The base URL of the environment a run would use, read-only.</summary>
+    public string ActiveBaseUrl => ActiveEnvironment?.BaseUrl ?? "";
+
+    /// <summary>The query parameters of the stored path, with editable values.</summary>
+    public ObservableCollection<ApikerQueryRow> QueryRows { get; } = [];
+
+    public string ResponseText
+    {
+        get => _responseText;
+        private set => this.RaiseAndSetIfChanged(ref _responseText, value);
+    }
+
+    public bool HasResponse
+    {
+        get => _hasResponse;
+        private set => this.RaiseAndSetIfChanged(ref _hasResponse, value);
+    }
 
     /// <summary>True while the draft differs from the schedule the server last returned.</summary>
     public bool ScheduleDirty =>
@@ -470,6 +555,7 @@ public class ApikerViewModel : ViewModelBase
     private void RefreshMutationGuard()
     {
         this.RaisePropertyChanged(nameof(ActiveEnvironment));
+        this.RaisePropertyChanged(nameof(ActiveBaseUrl));
         this.RaisePropertyChanged(nameof(IsMutationGuarded));
         this.RaisePropertyChanged(nameof(MutationGuardNotice));
     }
@@ -667,6 +753,9 @@ public class ApikerViewModel : ViewModelBase
 
     private void RebuildRequestRows(IReadOnlyList<ApikerRequestDto> requests)
     {
+        // Clearing the list drops the list's selection; the same request is
+        // selected again by id afterwards, so the panel survives a reload.
+        var selectedId = _selectedRequest?.Id;
         RequestRows.Clear();
         var hasSpecSource = HasSources;
         var hasUrlSource = HasUrlSources;
@@ -674,6 +763,115 @@ public class ApikerViewModel : ViewModelBase
         {
             RequestRows.Add(new ApikerRequestRow(request, hasSpecSource, hasUrlSource));
         }
+
+        if (selectedId is not null)
+        {
+            SelectedRequest = RequestRows.FirstOrDefault(row => row.Id == selectedId);
+        }
+    }
+
+    /// <summary>The panel's drafts return to the stored step; Cancel and a reload use it.</summary>
+    private void ResetRequestDrafts()
+    {
+        var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
+        RequestMethodDraft = step?.Method.ToUpperInvariant() ?? "GET";
+        RequestPathDraft = step?.PathOrUrl ?? "";
+        RequestBodyDraft = step?.Body ?? "";
+        QueryRows.Clear();
+        foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl)) QueryRows.Add(row);
+        ResponseText = "";
+        HasResponse = false;
+    }
+
+    private async Task SaveRequestPathAsync()
+    {
+        if (SelectedRequest is not { } request) return;
+        if (string.IsNullOrWhiteSpace(RequestPathDraft))
+        {
+            SetStatus("The path is required.", true);
+            return;
+        }
+
+        Busy = true;
+        try
+        {
+            var updated = await _apiClient.UpdateApikerRequestPathAsync(
+                request.Id, RequestPathDraft.Trim(), RequestMethodDraft);
+            if (updated is null)
+            {
+                SetStatus("Failed to save the path. A URL-sourced spec request is locked to its document.", true);
+                return;
+            }
+
+            SetStatus($"Saved {updated.Name}.", false);
+        }
+        finally
+        {
+            Busy = false;
+        }
+
+        if (_module is not null) await LoadDetailAsync(_module.Id);
+    }
+
+    private async Task SendRequestAsync()
+    {
+        if (SelectedRequest is not { } request) return;
+        // One value per name: the last row wins, like the URL the user sees.
+        var query = QueryRows
+            .Where(row => row.IsEnabled && row.Name.Length > 0)
+            .GroupBy(row => row.Name)
+            .ToDictionary(group => group.Key, group => group.Last().Value);
+        var environment = ActiveEnvironment?.Name;
+
+        Busy = true;
+        try
+        {
+            var result = await _apiClient.RunApikerRequestAsync(
+                request.Id,
+                RequestBodyDraft,
+                query,
+                variables: null,
+                string.IsNullOrWhiteSpace(environment) ? null : environment);
+            if (result is null)
+            {
+                SetStatus("Failed to send the request.", true);
+                return;
+            }
+
+            ResponseText = FormatResponse(result);
+            HasResponse = true;
+            SetStatus(
+                result.Error is null ? $"Sent: HTTP {result.StatusCode} {result.ReasonPhrase}." : result.Error,
+                result.Error is not null || !result.Ok);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    /// <summary>The run result as text: the status line, the headers, then the body.</summary>
+    private static string FormatResponse(ApikerRunResult result)
+    {
+        var lines = new List<string>
+        {
+            $"HTTP {result.StatusCode} {result.ReasonPhrase} · {result.DurationMs} ms",
+        };
+        if (result.Error is not null) lines.Add($"Error: {result.Error}");
+        if (result.TimedOut) lines.Add("The request timed out.");
+        foreach (var header in result.Headers) lines.Add($"{header.Key}: {header.Value}");
+        lines.Add("");
+        if (result.IsBinary)
+        {
+            lines.Add("Binary response - the binary viewer comes in a later stage.");
+        }
+        else
+        {
+            lines.Add(result.Body ?? "");
+        }
+
+        if (result.BodyTruncated) lines.Add("(the body was truncated at the response cap)");
+        return string.Join(Environment.NewLine, lines);
     }
 
     private void OpenNewEndpoint()

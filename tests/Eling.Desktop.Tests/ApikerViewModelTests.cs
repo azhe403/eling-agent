@@ -28,7 +28,8 @@ public class ApikerViewModelTests
         string Source,
         string Method,
         string PathOrUrl,
-        string? Folder);
+        string? Folder,
+        string? Body = null);
 
     private sealed record EnvState(
         string Id,
@@ -195,6 +196,43 @@ public class ApikerViewModelTests
                 return Json(Envelope(JsonSerializer.Serialize(Environments.Select(EnvJson))));
             }
 
+            if (request.Method == HttpMethod.Put && path.Contains("/requests/", StringComparison.Ordinal)
+                && path.EndsWith("/path", StringComparison.Ordinal))
+            {
+                using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                var id = path.Split('/')[^2];
+                var index = StoredRequests.FindIndex(candidate => candidate.Id == id);
+                var stored = StoredRequests[index];
+                var updated = stored with
+                {
+                    Method = root.TryGetProperty("method", out var method) && method.ValueKind == JsonValueKind.String
+                        ? method.GetString()!
+                        : stored.Method,
+                    PathOrUrl = root.GetProperty("pathOrUrl").GetString() ?? stored.PathOrUrl,
+                };
+                StoredRequests[index] = updated;
+                return Json(Envelope(JsonSerializer.Serialize(RequestJson(updated))));
+            }
+
+            if (request.Method == HttpMethod.Post && path.EndsWith("/run", StringComparison.Ordinal))
+            {
+                return Json(Envelope(JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    statusCode = 200,
+                    reasonPhrase = "OK",
+                    headers = new Dictionary<string, string> { ["content-type"] = "application/json" },
+                    body = "{\"pong\":true}",
+                    isBinary = false,
+                    bodyTruncated = false,
+                    durationMs = 12,
+                    timedOut = false,
+                    error = (string?)null,
+                    code = (string?)null
+                })));
+            }
+
             if (request.Method == HttpMethod.Put && path.Contains("/modules/", StringComparison.Ordinal))
             {
                 using var document = JsonDocument.Parse(body!);
@@ -253,7 +291,7 @@ public class ApikerViewModelTests
                     method = request.Method,
                     pathOrUrl = request.PathOrUrl,
                     headers = Array.Empty<object>(),
-                    body = (string?)null
+                    body = request.Body
                 }
             }
         };
@@ -758,6 +796,84 @@ public class ApikerViewModelTests
         Assert.Equal("#9ca3af", Row("x", "OPTIONS").MethodColor);
         // The prefix is only dropped when it is the row's own method.
         Assert.Equal("GET /x", Row("GET /x", "POST").DisplayName);
+    }
+
+    [Fact]
+    public async Task SelectingARequest_FillsThePanelDrafts()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+
+        Assert.True(vm.HasSelectedRequest);
+        Assert.Equal("GET", vm.RequestMethodDraft);
+        Assert.Equal("/orders", vm.RequestPathDraft);
+        Assert.Equal("", vm.RequestBodyDraft);
+        Assert.False(vm.RequestPathDirty);
+    }
+
+    [Fact]
+    public async Task SaveRequestPath_PutsTheDraft_AndReloadsTheSelection()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        vm.RequestMethodDraft = "POST";
+        vm.RequestPathDraft = "/orders?page=2";
+        Assert.True(vm.RequestPathDirty);
+
+        await vm.SaveRequestPathCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body =>
+            body.Contains("\"pathOrUrl\":\"/orders?page=2\"", StringComparison.Ordinal)
+            && body.Contains("\"method\":\"POST\"", StringComparison.Ordinal));
+        // The reload keeps the same request selected, now with the stored values.
+        Assert.Equal("r1", vm.SelectedRequest!.Id);
+        Assert.Equal("/orders?page=2", vm.RequestPathDraft);
+        Assert.False(vm.RequestPathDirty);
+    }
+
+    [Fact]
+    public async Task CancelRequestPath_RestoresTheStoredDraft()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        vm.RequestMethodDraft = "DELETE";
+        vm.RequestPathDraft = "/changed";
+
+        await vm.CancelRequestPathCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Equal("GET", vm.RequestMethodDraft);
+        Assert.Equal("/orders", vm.RequestPathDraft);
+        Assert.False(vm.RequestPathDirty);
+    }
+
+    [Fact]
+    public async Task Send_PostsTheDraft_AndShowsTheResponseText()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        vm.RequestBodyDraft = "{\"a\":1}";
+        vm.QueryRows.Add(new ApikerQueryRow("page", "2"));
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        var runBody = Assert.Single(handler.Bodies, body => body.Contains("\"requestId\":\"r1\"", StringComparison.Ordinal));
+        Assert.Contains("\"page\":\"2\"", runBody, StringComparison.Ordinal);
+        Assert.Contains("\"env\":\"Dev\"", runBody, StringComparison.Ordinal);
+        Assert.True(vm.HasResponse);
+        Assert.Contains("HTTP 200 OK", vm.ResponseText, StringComparison.Ordinal);
+        Assert.Contains("pong", vm.ResponseText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void QueryRows_ParseTheStoredPathTemplate()
+    {
+        var rows = ApikerQueryRow.Parse("/v1/items?q={{q}}&page=2&flag");
+
+        Assert.Equal(["q", "page", "flag"], rows.Select(row => row.Name));
+        Assert.Equal("", rows[0].Value);
+        Assert.Equal("2", rows[1].Value);
+        Assert.All(rows, row => Assert.True(row.IsEnabled));
     }
 
     private static ApikerRequestRow Row(string name, string method, string source = "manual",

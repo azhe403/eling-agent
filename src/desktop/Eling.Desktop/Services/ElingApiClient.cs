@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Eling.Core.Apiker;
 using Eling.Desktop.Models;
 using Microsoft.Extensions.Logging;
 
@@ -2390,7 +2391,8 @@ public sealed class ElingApiClient
     }
 
     /// <summary>Removes one source (and its payload file) from its module's chain.</summary>
-    public async Task<bool> DeleteApikerSourceAsync(string id, CancellationToken cancellationToken = default)    {
+    public async Task<bool> DeleteApikerSourceAsync(string id, CancellationToken cancellationToken = default)
+    {
         var path = $"api/apiker/spec-sources/{Uri.EscapeDataString(id)}";
         try
         {
@@ -2438,6 +2440,69 @@ public sealed class ElingApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating a manual endpoint in Apiker module {Module}", moduleId);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Replaces a request's stored method and path. A URL-sourced spec request is
+    /// refused by the server, which the failure log and the status message report.
+    /// </summary>
+    public async Task<ApikerRequestDto?> UpdateApikerRequestPathAsync(
+        string id,
+        string pathOrUrl,
+        string? method = null,
+        CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/requests/{Uri.EscapeDataString(id)}/path";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(path, new { pathOrUrl, method }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerRequestDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateApikerRequestPath", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving the path of Apiker request {Request}", id);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Executes a stored request. The body and query values are this run's
+    /// overrides; the environment is applied by the server and its headers are
+    /// never returned.
+    /// </summary>
+    public async Task<ApikerRunResult?> RunApikerRequestAsync(
+        string requestId,
+        string? body = null,
+        IReadOnlyDictionary<string, string>? query = null,
+        IReadOnlyDictionary<string, string>? variables = null,
+        string? environment = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsJsonAsync("api/apiker/run",
+                new { requestId, body, query, variables, env = environment }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerRunResult>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("RunApikerRequest", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error running Apiker request {Request}", requestId);
         }
 
         return null;

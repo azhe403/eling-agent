@@ -13,9 +13,10 @@ public sealed record ApikerRequestDto
     public IReadOnlyList<ApikerStepDto> Steps { get; init; } = [];
 }
 
-/// <summary>The first step's method and path, enough for the desktop list.</summary>
+/// <summary>The first step's method, path and body, enough for the desktop list and panel.</summary>
 public sealed record ApikerStepDto
 {
     public string Method { get; init; } = "";
     public string PathOrUrl { get; init; } = "";
+    public string? Body { get; init; }
 }

@@ -42,7 +42,7 @@
             <!-- Module settings: every section stays mounted so switching tabs keeps unsaved edits. -->
             <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
                     CornerRadius="10" Padding="16">
-                <Grid RowDefinitions="Auto,Auto,*">
+                <Grid RowDefinitions="Auto,Auto,Auto,*">
                     <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,8">
                         <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
                                    TextWrapping="Wrap"/>
@@ -82,9 +82,10 @@
                                          PlaceholderText="Folder (optional), e.g. a/b" FontSize="11" Padding="6,3"/>
                             </StackPanel>
                         </Border>
-                        <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
-                            <ItemsControl ItemsSource="{Binding RequestRows}">
-                                <ItemsControl.ItemTemplate>
+                        <ListBox ItemsSource="{Binding RequestRows}"
+                                 SelectedItem="{Binding SelectedRequest, Mode=TwoWay}"
+                                 MaxHeight="160" Background="Transparent" BorderThickness="0">
+                            <ListBox.ItemTemplate>
                                     <DataTemplate DataType="models:ApikerRequestRow">
                                         <Grid ColumnDefinitions="66,*,Auto" Margin="0,1">
                                             <Border Background="{Binding MethodBackground}" CornerRadius="3"
@@ -113,12 +114,73 @@
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </StackPanel>
 
-                    <Grid Grid.Row="2" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
+                    <!-- Request panel: the selected request's method, path, query, body, send and response. -->
+                    <Border Grid.Row="2" IsVisible="{Binding HasSelectedRequest}" Background="#141414"
+                            BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,8">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{Binding SelectedRequestTitle}" FontSize="12" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <Grid ColumnDefinitions="96,*,Auto,Auto">
+                                <ComboBox ItemsSource="{Binding Methods}"
+                                          SelectedItem="{Binding RequestMethodDraft, Mode=TwoWay}"
+                                          FontSize="11" HorizontalAlignment="Stretch"/>
+                                <TextBox Grid.Column="1" Text="{Binding RequestPathDraft, Mode=TwoWay}"
+                                         FontSize="11" Padding="6,3" Margin="4,0"
+                                         FontFamily="Cascadia Code,Consolas,Menlo">
+                                    <TextBox.KeyBindings>
+                                        <KeyBinding Gesture="Enter" Command="{Binding SaveRequestPathCommand}"/>
+                                        <KeyBinding Gesture="Escape" Command="{Binding CancelRequestPathCommand}"/>
+                                    </TextBox.KeyBindings>
+                                </TextBox>
+                                <Button Grid.Column="2" Content="Save" FontSize="11" Padding="8,2" Margin="0,0,4,0"
+                                        IsVisible="{Binding RequestPathDirty}" Command="{Binding SaveRequestPathCommand}"/>
+                                <Button Grid.Column="3" Content="Cancel" FontSize="11" Padding="8,2"
+                                        IsVisible="{Binding RequestPathDirty}" Command="{Binding CancelRequestPathCommand}"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="Base URL:" FontSize="10" Foreground="#6b7280"/>
+                                <TextBlock Text="{Binding ActiveBaseUrl}" FontSize="10" Foreground="#9ca3af"
+                                           FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <TextBlock Text="Query parameters" FontSize="10" Foreground="#6b7280"/>
+                            <ItemsControl ItemsSource="{Binding QueryRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="models:ApikerQueryRow">
+                                        <Grid ColumnDefinitions="Auto,140,*" Margin="0,1">
+                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                      VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="10"
+                                                       FontFamily="Cascadia Code,Consolas,Menlo"
+                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
+                                            <TextBox Grid.Column="2" Text="{Binding Value, Mode=TwoWay}"
+                                                     FontSize="10" Padding="5,2"
+                                                     FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="Body" FontSize="10" Foreground="#6b7280"/>
+                            <TextBox Text="{Binding RequestBodyDraft, Mode=TwoWay}" AcceptsReturn="True"
+                                     MinHeight="80" MaxHeight="160" FontSize="10" Padding="6,3"
+                                     FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                            <Button Content="Send" Command="{Binding SendRequestCommand}"
+                                    HorizontalAlignment="Left" FontSize="11" Padding="10,3"/>
+                            <TextBlock Text="Response" FontSize="10" Foreground="#6b7280"
+                                       IsVisible="{Binding HasResponse}"/>
+                            <TextBox Text="{Binding ResponseText}" IsReadOnly="True"
+                                     IsVisible="{Binding HasResponse}" AcceptsReturn="True"
+                                     MinHeight="100" MaxHeight="200" FontSize="10" Padding="6,3"
+                                     FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="3" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
                         <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,12,0">
                             <Button Content="General" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding SetSectionCommand}" CommandParameter="general"/>
