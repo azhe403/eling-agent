@@ -346,8 +346,10 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
       setError(null)
       await refresh()
       // The rerun is a new record; follow it so the policy dropdown shows the
-      // configuration it inherited instead of the old, stopped row.
+      // configuration it inherited instead of the old, stopped row, and follow
+      // its log from the newest line again.
       if (rerunId) {
+        setAutoScroll(true)
         setSelectedId(rerunId)
         setTail(null)
       }

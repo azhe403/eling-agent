@@ -953,6 +953,12 @@ describe("ShellJobsCard", () => {
     render(<ShellJobsCard />)
     await selectJob()
 
+    const autoScroll = () => screen.getByRole("switch", { name: "Auto scroll" })
+    await act(async () => {
+      autoScroll().click()
+    })
+    expect(autoScroll().getAttribute("aria-checked")).toBe("false")
+
     await act(async () => {
       screen.getByRole("button", { name: "Restart" }).click()
     })
@@ -961,11 +967,14 @@ describe("ShellJobsCard", () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    // The new record is the selection, and the dropdown reads its policy.
+    // The new record is the selection, the dropdown reads its policy, its log
+    // is the one streaming, and following starts again from the newest line.
     expect(screen.getAllByText("npm run dev (rerun)").length).toBeGreaterThan(0)
     const policy = screen.getByRole("combobox", { name: "Restart policy" })
     expect(policy).toHaveProperty("disabled", false)
     expect(policy.textContent).toContain("Always")
+    expect(FakeEventSource.open.map((source) => source.url)).toContain("/api/shell/jobs/rerun-a/stream?tail=200")
+    expect(autoScroll().getAttribute("aria-checked")).toBe("true")
   })
 
   it("gives the selected command its own line above the control row", async () => {
