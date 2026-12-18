@@ -53,12 +53,24 @@ public sealed class ShellTool
         [Description("Foreground only. Per-stream output cap in bytes, clamped to [1024, 1048576]. Omit to use the default from the user's configuration.")] int? maxOutputBytes = null,
         [Description("Environment variables for the command, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back. In background mode they are kept for a restart.")] IReadOnlyDictionary<string, string>? environment = null,
         [Description("Background only. Optional short label for the job, shown in the Shell Jobs list. At most 64 characters, no control characters.")] string? tag = null,
+        [Description("Background only. Optional port to wait for before returning, e.g. 4427. The call blocks until the port accepts a connection (and healthPath answers 2xx, when given) or readyTimeoutMs runs out; on timeout the job keeps running and readiness.ready is false.")] int? readyPort = null,
+        [Description("Background only. How long to wait for readyPort, in milliseconds. Default 90000, clamped 1000-600000. Ignored without readyPort.")] int? readyTimeoutMs = null,
+        [Description("Background only. Optional HTTP path checked on readyPort, e.g. '/health'. The port only counts as ready when it answers 2xx.")] string? healthPath = null,
         CancellationToken cancellationToken = default,
         McpServer? server = null,
         RequestContext<CallToolRequestParams>? context = null)
     {
         var result = background
-            ? await _shellBackground.StartAsync(command, description, workingDirectory, environment, tag)
+            ? await _shellBackground.StartAsync(
+                command,
+                description,
+                workingDirectory,
+                environment,
+                tag,
+                readyPort,
+                readyTimeoutMs,
+                healthPath,
+                cancellationToken)
             : await _shellForeground.ExecuteAsync(
                 command,
                 description,

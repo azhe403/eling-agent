@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Eling.Backend.Mcp.Tools;
 using Eling.Backend.Shell;
@@ -58,6 +60,66 @@ public sealed class ShellJobToolTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("jobId").GetString()));
         Assert.True(result.GetProperty("pid").GetInt32() > 0);
         Assert.Equal("Running", result.GetProperty("status").GetString());
+        // Without readyPort the answer keeps exactly its old shape.
+        Assert.False(result.TryGetProperty("readiness", out _));
+    }
+
+    private static int FreePort()
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        return port;
+    }
+
+    [Fact]
+    public async Task Start_WithReadyPort_ReturnsOnceThePortAccepts()
+    {
+        Enable();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var result = Parse(await _tools.StartAsync(
+            LongRunningCommand, "A job.", ".", readyPort: port, readyTimeoutMs: 5000));
+
+        var readiness = result.GetProperty("readiness");
+        Assert.True(readiness.GetProperty("ready").GetBoolean());
+        Assert.Equal(port, readiness.GetProperty("port").GetInt32());
+        Assert.True(readiness.GetProperty("waitedMs").GetInt64() >= 0);
+    }
+
+    [Fact]
+    public async Task Start_WithReadyPortTimeout_KeepsTheJobRunning()
+    {
+        Enable();
+        var port = FreePort();
+
+        var result = Parse(await _tools.StartAsync(
+            LongRunningCommand, "A job.", ".", readyPort: port, readyTimeoutMs: 1000));
+
+        var readiness = result.GetProperty("readiness");
+        Assert.False(readiness.GetProperty("ready").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(readiness.GetProperty("error").GetString()));
+        var record = _jobStore.Get(result.GetProperty("jobId").GetString()!);
+        Assert.Equal(ShellJobStatus.Running, record?.Status);
+    }
+
+    [Fact]
+    public async Task Start_WithHealthPathThatNeverAnswers2xx_IsNotReady()
+    {
+        Enable();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var result = Parse(await _tools.StartAsync(
+            LongRunningCommand, "A job.", ".", readyPort: port, readyTimeoutMs: 1000, healthPath: "/health"));
+
+        Assert.False(result.GetProperty("readiness").GetProperty("ready").GetBoolean());
+        var record = _jobStore.Get(result.GetProperty("jobId").GetString()!);
+        Assert.Equal(ShellJobStatus.Running, record?.Status);
     }
 
     [Fact]

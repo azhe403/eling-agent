@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Eling.Backend.Dtos;
 using Eling.Backend.Shell;
 using Eling.Core.Shell;
 using Microsoft.Extensions.Logging;
@@ -52,8 +54,17 @@ public sealed class ShellJobTools
         [Description("One sentence on what the job is for.")] string description,
         [Description("Directory to run in, relative to the launched workspace or absolute. Defaults to '.'.")] string workingDirectory = ".",
         [Description("Environment variables for the job, merged over the inherited environment. Names must match [A-Za-z_][A-Za-z0-9_]*; values are never echoed back. Kept for a restart.")] IReadOnlyDictionary<string, string>? environment = null,
-        [Description("Optional short label for the job, shown in the Shell Jobs list. At most 64 characters, no control characters.")] string? tag = null)
+        [Description("Optional short label for the job, shown in the Shell Jobs list. At most 64 characters, no control characters.")] string? tag = null,
+        [Description("Optional port to wait for before returning, e.g. 4427. After the job starts the call blocks until the port accepts a connection (and healthPath answers 2xx, when given) or readyTimeoutMs runs out. On timeout the job keeps running and readiness.ready is false.")] int? readyPort = null,
+        [Description("How long to wait for readyPort, in milliseconds. Default 90000, clamped 1000-600000. Ignored without readyPort.")] int? readyTimeoutMs = null,
+        [Description("Optional HTTP path checked on readyPort, e.g. '/health'. The port only counts as ready when it answers 2xx.")] string? healthPath = null,
+        CancellationToken cancellationToken = default)
     {
+        if (readyPort is int invalidPort && (invalidPort < 1 || invalidPort > 65535))
+        {
+            return Task.FromResult(ShellGuard.ErrorEnvelope("readyPort must be 1-65535.", "invalid_argument"));
+        }
+
         var validation = _shellGuard.Validate(command, workingDirectory);
         if (!validation.Ok)
         {
@@ -83,7 +94,44 @@ public sealed class ShellJobTools
             "shell_job_start {Description}: {Command} in {Directory} (job {JobId}, pid {Pid})",
             description, command, validation.Directory, record.Id, record.Pid);
 
-        return Task.FromResult(WithOk(record));
+        return readyPort is { } port
+            ? WaitForReadyAsync(record, port, readyTimeoutMs, healthPath, cancellationToken)
+            : Task.FromResult(WithOk(record));
+    }
+
+    /// <summary>
+    /// Blocks the tool call until the started job's port answers, reusing
+    /// <see cref="PortWaitTool"/> so the probe, the health path and the timeout
+    /// have one implementation. A timeout is a result, never a reason to stop
+    /// the job: it keeps running and the answer says ready=false.
+    /// </summary>
+    private async Task<string> WaitForReadyAsync(
+        ShellJobRecord record,
+        int port,
+        int? readyTimeoutMs,
+        string? healthPath,
+        CancellationToken cancellationToken)
+    {
+        var timeoutMs = Math.Clamp(readyTimeoutMs ?? 90_000, 1_000, 600_000);
+        var wait = await new PortWaitTool().WaitAsync([port], "all", timeoutMs, healthPath, cancellationToken);
+
+        if (!wait.Satisfied)
+        {
+            _shellLogger?.LogWarning(
+                "Shell job {JobId} did not open port {Port} within {TimeoutMs} ms; it keeps running",
+                record.Id, port, timeoutMs);
+        }
+
+        var entry = wait.Ports.FirstOrDefault();
+        var readiness = new
+        {
+            ready = wait.Satisfied,
+            waitedMs = wait.ElapsedMs,
+            port,
+            healthPath,
+            error = wait.Satisfied ? null : entry?.LastError
+        };
+        return WithOk(record, readiness);
     }
 
     [McpServerTool(Name = "shell_job_list"), Description("List all shell jobs, newest first, with status, pid, started time and exit code when known.")]
@@ -272,8 +320,9 @@ public sealed class ShellJobTools
     /// record: callers get a jobId, a readable status and the log path, never
     /// internal file names.
     /// </summary>
-    private static string WithOk(ShellJobRecord record)
-        => JsonSerializer.Serialize(new
+    private static string WithOk(ShellJobRecord record, object? readiness = null)
+    {
+        var json = JsonSerializer.Serialize(new
         {
             ok = true,
             jobId = record.Id,
@@ -286,4 +335,20 @@ public sealed class ShellJobTools
             stopReason = record.StopReason,
             tag = record.Tag
         }, JsonOptions);
+
+        // Only a ready-wait adds the field: a start without readyPort keeps
+        // exactly the answer it had before.
+        if (readiness is null)
+        {
+            return json;
+        }
+
+        if (JsonNode.Parse(json) is JsonObject node)
+        {
+            node["readiness"] = JsonSerializer.SerializeToNode(readiness, JsonOptions);
+            return node.ToJsonString(JsonOptions);
+        }
+
+        return json;
+    }
 }
