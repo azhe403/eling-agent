@@ -27,6 +27,8 @@ import {
   fetchEsSearch,
 } from "@/app/dashboard/databases/es-client"
 import { esTabKey } from "@/app/dashboard/databases/es-browser"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 /** The panel identity: one connection, one index. */
 export interface ElasticsearchIndexPanelProps {
@@ -451,33 +453,38 @@ export const ElasticsearchIndexPanel = (_props: ElasticsearchIndexPanelProps) =>
                 </div>
 
                 {dateFields.length > 0 ? (
-                  <select
-                    aria-label="Time range"
-                    className="rounded border bg-transparent px-2 py-1 text-xs"
+                  <Select
                     value={preset}
-                    onChange={(e) => setPreset(e.target.value as RangePreset)}
+                    onValueChange={(next) => {
+                      if (next !== null) setPreset(next as RangePreset)
+                    }}
                   >
-                    {RANGE_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger className="h-7 text-xs" aria-label="Time range">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {RANGE_PRESETS.map((p) => (
+                        <SelectItem key={p.value} value={p.value}>
+                          {p.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : null}
 
                 {dateFields.length > 1 ? (
-                  <select
-                    aria-label="Date field"
-                    className="rounded border bg-transparent px-2 py-1 text-xs"
-                    value={dateField}
-                    onChange={(e) => setDateField(e.target.value)}
-                  >
-                    {dateFields.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={dateField} onValueChange={(next) => { if (next !== null) setDateField(next) }}>
+                    <SelectTrigger className="h-7 text-xs" aria-label="Date field">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {dateFields.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : null}
 
                 <button
@@ -534,32 +541,42 @@ export const ElasticsearchIndexPanel = (_props: ElasticsearchIndexPanelProps) =>
                   </div>
                   {rows.map((row, i) => (
                     <div key={i} className="flex flex-wrap items-center gap-1 text-xs">
-                      <select
-                        aria-label={`Field ${i + 1}`}
-                        className="min-w-0 flex-1 rounded border bg-transparent px-1 py-1"
+                      <Select
                         value={row.field}
-                        onChange={(e) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, field: e.target.value } : r)))}
+                        onValueChange={(next) => {
+                          if (next === null) return
+                          setRows((rs) => rs.map((r, j) => (j === i ? { ...r, field: next } : r)))
+                        }}
                       >
-                        {propertyNames.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label={`Operator ${i + 1}`}
-                        className="rounded border bg-transparent px-1 py-1"
+                        <SelectTrigger className="h-7 min-w-0 flex-1 text-xs" aria-label={`Field ${i + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {propertyNames.map((name) => (
+                            <SelectItem key={name} value={name}>
+                              {name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Select
                         value={row.op}
-                        onChange={(e) =>
-                          setRows((rs) => rs.map((r, j) => (j === i ? { ...r, op: e.target.value as FilterOp } : r)))
-                        }
+                        onValueChange={(next) => {
+                          if (next === null) return
+                          setRows((rs) => rs.map((r, j) => (j === i ? { ...r, op: next as FilterOp } : r)))
+                        }}
                       >
-                        {FILTER_OPS.map((op) => (
-                          <option key={op.value} value={op.value}>
-                            {op.label}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger className="h-7 text-xs" aria-label={`Operator ${i + 1}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {FILTER_OPS.map((op) => (
+                            <SelectItem key={op.value} value={op.value}>
+                              {op.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       {row.op !== "exists" ? (
                         <input
                           aria-label={`Value ${i + 1}`}
@@ -679,16 +696,16 @@ export const ElasticsearchIndexPanel = (_props: ElasticsearchIndexPanelProps) =>
                     const chosen = columns.includes(name)
                     return (
                       <label key={name} className="flex items-center gap-1 text-xs">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={chosen}
-                          onChange={() =>
+                          onCheckedChange={() =>
                             setSelectedFields(
                               chosen
                                 ? columns.filter((c) => c !== name)
                                 : [...columns, name],
                             )
                           }
+                          aria-label={name}
                         />
                         {name}
                       </label>
@@ -759,16 +776,16 @@ export const ElasticsearchIndexPanel = (_props: ElasticsearchIndexPanelProps) =>
                         const chosen = columns.includes(name)
                         return (
                           <label key={name} className="flex items-center gap-1 text-xs hover:bg-muted/50 px-1 py-0.5 rounded">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={chosen}
-                              onChange={() =>
+                              onCheckedChange={() =>
                                 setSelectedFields(
                                   chosen
                                     ? columns.filter((c) => c !== name)
                                     : [...columns, name],
                                 )
                               }
+                              aria-label={name}
                             />
                             <span className="truncate font-mono">{name}</span>
                           </label>
