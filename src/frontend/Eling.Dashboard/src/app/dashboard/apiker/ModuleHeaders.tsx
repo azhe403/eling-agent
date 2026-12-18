@@ -44,6 +44,29 @@ type EntryEdit = {
   mode: MatchMode
 }
 
+/** The header row's condition button: a funnel with a count, or "always" when it has none. */
+function ConditionButton({ row, onOpen }: { row: EditableHeader; onOpen: () => void }) {
+  const summary = conditionLabel({ onlyInEnvironments: row.onlyIn, exceptInEnvironments: row.exceptIn })
+  const count = (row.onlyIn?.length ?? 0) + (row.exceptIn?.length ?? 0)
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={`cursor-pointer gap-1 px-1.5 font-mono text-xs ${
+        count > 0 ? "text-foreground" : "text-muted-foreground"}`}
+      title={summary === null ? "Environment condition: always" : `Environment condition: ${summary}`}
+      aria-label={`Condition for header ${row.name || "unnamed"}: ${summary ?? "always"}`}
+      onClick={onOpen}
+    >
+      <Filter className="size-3" aria-hidden="true" />
+      {count > 0
+        ? <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{count}</span>
+        : "always"}
+    </Button>
+  )
+}
+
 /** Remounted after each save, so the rows start from the stored headers. */
 export function ModuleHeaders({ module, inherited, environmentName, environmentNames, onChanged, onDirtyChange }: Props) {
   const [rows, setRows] = useState<EditableHeader[]>(() =>
@@ -249,15 +272,9 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                     <Ellipsis className="size-4" aria-hidden="true" />
                   </Button>
                 </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className={`cursor-pointer gap-1 px-1.5 font-mono text-xs ${
-                      row.onlyIn || row.exceptIn ? "text-foreground" : "text-muted-foreground"}`}
-                    title="Environment condition"
-                    aria-label={`Condition for header ${row.name || "unnamed"}`}
-                    onClick={() => {
+                  <ConditionButton
+                    row={row}
+                    onOpen={() => {
                       setConditionNote(null)
                       setCondition({
                         key: row.key,
@@ -265,10 +282,7 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                         drafts: { only: { name: "", mode: "exact" }, except: { name: "", mode: "exact" } },
                       })
                     }}
-                  >
-                    <Filter className="size-3" aria-hidden="true" />
-                    {conditionLabel({ onlyInEnvironments: row.onlyIn, exceptInEnvironments: row.exceptIn }) ?? "always"}
-                  </Button>
+                  />
                 <Button
                   type="button"
                   variant="ghost"

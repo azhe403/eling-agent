@@ -60,7 +60,7 @@ describe("ModuleHeaders", () => {
   it("lists conditions vertically and edits one inline", () => {
     renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "contains" }] }])
 
-    fireEvent.click(screen.getByLabelText("Condition for header X-Test"))
+    fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
 
     expect(screen.getByRole("list", { name: "Only in conditions" }).className).toContain("flex-col")
 
@@ -77,9 +77,31 @@ describe("ModuleHeaders", () => {
   it("removes a condition chip", () => {
     renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "contains" }] }])
 
-    fireEvent.click(screen.getByLabelText("Condition for header X-Test"))
+    fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
     fireEvent.click(screen.getByLabelText("Remove internal"))
 
     expect(screen.queryByRole("button", { name: "Edit condition internal" })).toBeNull()
+  })
+
+  it("shows always when a header has no condition", () => {
+    renderHeaders([{ name: "X-Test", value: "one" }])
+
+    const button = screen.getByRole("button", { name: "Condition for header X-Test: always" })
+    expect(button.textContent).toContain("always")
+    expect(button.getAttribute("title")).toBe("Environment condition: always")
+  })
+
+  it("shows a funnel count with the full summary in the tooltip", () => {
+    renderHeaders([{
+      name: "X-Test",
+      value: "one",
+      onlyInEnvironments: [{ name: "internal", mode: "contains" }, { name: "dev" }],
+      exceptInEnvironments: [{ name: "production" }],
+    }])
+
+    const button = screen.getByRole("button", { name: /Condition for header X-Test: only: internal/ })
+    expect(button.textContent).toContain("3")
+    expect(button.getAttribute("title"))
+      .toBe("Environment condition: only: internal (contains), dev · except: production")
   })
 })
