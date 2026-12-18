@@ -80,6 +80,9 @@ public class ApikerViewModelTests
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
 
+        /// <summary>When set, /run answers with this object instead of the text pong.</summary>
+        public object? RunResponse { get; set; }
+
         public List<PresetState> Presets { get; } =
         [
             new("preset-1", "r1", "Big page",
@@ -229,7 +232,7 @@ public class ApikerViewModelTests
 
             if (request.Method == HttpMethod.Post && path.EndsWith("/run", StringComparison.Ordinal))
             {
-                return Json(Envelope(JsonSerializer.Serialize(new
+                return Json(Envelope(JsonSerializer.Serialize(RunResponse ?? new
                 {
                     ok = true,
                     statusCode = 200,
@@ -947,6 +950,123 @@ public class ApikerViewModelTests
         Assert.True(vm.HasResponse);
         Assert.Contains("HTTP 200 OK", vm.ResponseText, StringComparison.Ordinal);
         Assert.Contains("pong", vm.ResponseText, StringComparison.Ordinal);
+        Assert.False(vm.IsBinaryResponse);
+        Assert.False(vm.HasBinaryResponse);
+        Assert.Null(vm.ResponseBytes);
+        Assert.Equal("", vm.DownloadFileName);
+    }
+
+    // A real 1x1 transparent PNG: the smallest valid image the preview can be handed.
+    private const string TinyPngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    /// <summary>One binary /run answer, shaped exactly like the backend's ApikerRunResult JSON.</summary>
+    private static object BinaryRun(
+        string contentType, string bodyBase64, string? contentDisposition = null, bool truncated = false)
+        => new
+        {
+            ok = true,
+            statusCode = 200,
+            reasonPhrase = "OK",
+            headers = contentDisposition is null
+                ? new Dictionary<string, string> { ["content-type"] = contentType }
+                : new Dictionary<string, string>
+                {
+                    ["content-type"] = contentType,
+                    ["content-disposition"] = contentDisposition,
+                },
+            body = (string?)null,
+            isBinary = true,
+            bodyTruncated = truncated,
+            durationMs = 5,
+            timedOut = false,
+            error = (string?)null,
+            code = (string?)null,
+            bodyBase64,
+        };
+
+    [Fact]
+    public async Task Send_BinaryImage_DecodesTheBytes_ForThePreview()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        var image = Convert.FromBase64String(TinyPngBase64);
+        handler.RunResponse = BinaryRun("image/png", TinyPngBase64);
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        // The decoded bytes are a real PNG, not an arbitrary blob.
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, image[..4]);
+        Assert.True(vm.HasResponse);
+        Assert.True(vm.IsBinaryResponse);
+        Assert.True(vm.HasBinaryResponse);
+        Assert.True(vm.IsImageResponse);
+        Assert.False(vm.IsPdfResponse);
+        Assert.Equal(image, vm.ResponseBytes);
+        Assert.Equal(image, vm.ResponseImageBytes);
+        Assert.Equal("image/png", vm.ResponseContentType);
+        Assert.Equal($"{image.Length} B", vm.ResponseSizeText);
+        Assert.Equal("response-200.png", vm.DownloadFileName);
+        // The status and headers stay readable in the text view beside the viewer.
+        Assert.Contains("HTTP 200 OK", vm.ResponseText, StringComparison.Ordinal);
+        Assert.Contains("content-type: image/png", vm.ResponseText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Send_BinaryPdf_ShowsTheMetadata_AndTheServerFileName()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        var pdf = "%PDF-1.4\n%%EOF\n"u8.ToArray();
+        handler.RunResponse = BinaryRun(
+            "application/pdf", Convert.ToBase64String(pdf), "attachment; filename=\"report.pdf\"");
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        Assert.True(vm.HasBinaryResponse);
+        Assert.True(vm.IsPdfResponse);
+        Assert.False(vm.IsImageResponse);
+        Assert.Null(vm.ResponseImageBytes);
+        Assert.Equal(pdf, vm.ResponseBytes);
+        Assert.Equal("application/pdf", vm.ResponseContentType);
+        Assert.Equal("report.pdf", vm.DownloadFileName);
+    }
+
+    [Fact]
+    public async Task SaveResponse_WritesTheExactBytes()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        var bytes = new byte[] { 0, 1, 2, 127, 128, 254, 255 };
+        handler.RunResponse = BinaryRun("application/octet-stream", Convert.ToBase64String(bytes));
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+        var path = Path.Combine(Path.GetTempPath(), $"eling-response-{Guid.NewGuid():N}.bin");
+
+        try
+        {
+            var saved = await vm.SaveResponseToFileAsync(path);
+
+            Assert.True(saved);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Send_TruncatedBinary_MarksTheDownloadAsPartial()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        handler.RunResponse = BinaryRun(
+            "application/octet-stream", Convert.ToBase64String(new byte[] { 1, 2, 3 }), truncated: true);
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        Assert.True(vm.ResponseBodyTruncated);
+        Assert.Equal("response-200.bin", vm.DownloadFileName);
     }
 
     [Fact]

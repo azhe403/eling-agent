@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
              xmlns:models="using:Eling.Desktop.Models"
+             xmlns:conv="using:Eling.Desktop.Converters"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
@@ -177,6 +178,25 @@
                                      MinHeight="100" MaxHeight="200" FontSize="10" Padding="6,3"
                                      FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                            <!-- Binary response: an image preview, the metadata of anything
+                                 else, and a save of the exact bytes. -->
+                            <StackPanel Spacing="4" IsVisible="{Binding HasBinaryResponse}">
+                                <Image Source="{Binding ResponseImageBytes, Converter={x:Static conv:BytesToBitmapConverter.Instance}}"
+                                       IsVisible="{Binding IsImageResponse}" MaxHeight="240"
+                                       Stretch="Uniform" HorizontalAlignment="Left"/>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="Content type:" FontSize="10" Foreground="#6b7280"/>
+                                    <TextBlock Text="{Binding ResponseContentType}" FontSize="10"
+                                               Foreground="#9ca3af" FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                    <TextBlock Text="· Size:" FontSize="10" Foreground="#6b7280"/>
+                                    <TextBlock Text="{Binding ResponseSizeText}" FontSize="10" Foreground="#9ca3af"/>
+                                </StackPanel>
+                                <TextBlock Text="Truncated: only the first part of the body was kept, so the download is partial."
+                                           IsVisible="{Binding ResponseBodyTruncated}"
+                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
+                                <Button Content="Download" FontSize="11" Padding="10,3"
+                                        HorizontalAlignment="Left" Click="DownloadResponse_Click"/>
+                            </StackPanel>
                             <TextBlock Text="Presets" FontSize="10" Foreground="#6b7280"/>
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBox Text="{Binding NewPresetName, Mode=TwoWay}"

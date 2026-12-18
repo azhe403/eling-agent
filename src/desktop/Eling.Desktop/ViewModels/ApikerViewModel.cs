@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Eling.Core.Apiker;
@@ -50,6 +51,13 @@ public class ApikerViewModel : ViewModelBase
     private string _requestBodyDraft = "";
     private string _responseText = "";
     private bool _hasResponse;
+    private bool _isBinaryResponse;
+    private bool _isImageResponse;
+    private bool _isPdfResponse;
+    private bool _responseBodyTruncated;
+    private string _responseContentType = "";
+    private string _downloadFileName = "";
+    private byte[]? _responseBytes;
     private static readonly TimeSpan PresetAutosaveDelay = TimeSpan.FromMilliseconds(600);
     private ApikerPresetRow? _selectedPreset;
     private string _newPresetName = "";
@@ -364,6 +372,75 @@ public class ApikerViewModel : ViewModelBase
     {
         get => _hasResponse;
         private set => this.RaiseAndSetIfChanged(ref _hasResponse, value);
+    }
+
+    /// <summary>True when the run returned a binary body rather than text.</summary>
+    public bool IsBinaryResponse
+    {
+        get => _isBinaryResponse;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isBinaryResponse, value);
+            this.RaisePropertyChanged(nameof(HasBinaryResponse));
+        }
+    }
+
+    /// <summary>True when the binary body is there to preview or save.</summary>
+    public bool HasBinaryResponse => IsBinaryResponse && ResponseBytes is { Length: > 0 };
+
+    /// <summary>The image bytes the preview decodes; null for a non-image body.</summary>
+    public byte[]? ResponseImageBytes => IsImageResponse ? ResponseBytes : null;
+
+    /// <summary>The binary body's exact bytes, decoded from the base64 the run returned.</summary>
+    public byte[]? ResponseBytes
+    {
+        get => _responseBytes;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _responseBytes, value);
+            this.RaisePropertyChanged(nameof(HasBinaryResponse));
+            this.RaisePropertyChanged(nameof(ResponseImageBytes));
+            this.RaisePropertyChanged(nameof(ResponseSizeText));
+        }
+    }
+
+    /// <summary>The response's Content-Type as sent, parameters kept; empty when absent.</summary>
+    public string ResponseContentType
+    {
+        get => _responseContentType;
+        private set => this.RaiseAndSetIfChanged(ref _responseContentType, value);
+    }
+
+    public bool IsImageResponse
+    {
+        get => _isImageResponse;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isImageResponse, value);
+            this.RaisePropertyChanged(nameof(ResponseImageBytes));
+        }
+    }
+
+    public bool IsPdfResponse
+    {
+        get => _isPdfResponse;
+        private set => this.RaiseAndSetIfChanged(ref _isPdfResponse, value);
+    }
+
+    public bool ResponseBodyTruncated
+    {
+        get => _responseBodyTruncated;
+        private set => this.RaiseAndSetIfChanged(ref _responseBodyTruncated, value);
+    }
+
+    /// <summary>The body size a person can read: 12 B, 1.5 KB, 2.3 MB.</summary>
+    public string ResponseSizeText => ResponseBytes is { } bytes ? FormatBytes(bytes.Length) : "";
+
+    /// <summary>The name a download gets: the server's, else one made from the type and status.</summary>
+    public string DownloadFileName
+    {
+        get => _downloadFileName;
+        private set => this.RaiseAndSetIfChanged(ref _downloadFileName, value);
     }
 
     /// <summary>The selected request's saved presets; two requests never share them.</summary>
@@ -897,8 +974,7 @@ public class ApikerViewModel : ViewModelBase
             RequestBodyDraft = step?.Body ?? "";
             ClearQueryRows();
             foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl)) AddQueryRow(row);
-            ResponseText = "";
-            HasResponse = false;
+            ClearResponse();
         }
         finally
         {
@@ -961,8 +1037,7 @@ public class ApikerViewModel : ViewModelBase
                 return;
             }
 
-            ResponseText = FormatResponse(result);
-            HasResponse = true;
+            SetResponse(result);
             SetStatus(
                 result.Error is null ? $"Sent: HTTP {result.StatusCode} {result.ReasonPhrase}." : result.Error,
                 result.Error is not null || !result.Ok);
@@ -971,6 +1046,34 @@ public class ApikerViewModel : ViewModelBase
         {
             Busy = false;
         }
+    }
+
+    /// <summary>
+    /// Writes the binary body's exact bytes to the file the user chose. The view
+    /// opens the save dialog; the page only writes what it already holds.
+    /// </summary>
+    public async Task<bool> SaveResponseToFileAsync(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        if (ResponseBytes is not { Length: > 0 } bytes)
+        {
+            SetStatus("There is no binary response body to save.", true);
+            return false;
+        }
+
+        try
+        {
+            await File.WriteAllBytesAsync(filePath, bytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _logger.LogError(ex, "Could not save the binary Apiker response to {Path}", filePath);
+            SetStatus($"Could not save the response: {ex.Message}", true);
+            return false;
+        }
+
+        SetStatus($"Saved {Path.GetFileName(filePath)}.", false);
+        return true;
     }
 
     /// <summary>The run result as text: the status line, the headers, then the body.</summary>
@@ -986,7 +1089,9 @@ public class ApikerViewModel : ViewModelBase
         lines.Add("");
         if (result.IsBinary)
         {
-            lines.Add("Binary response - the binary viewer comes in a later stage.");
+            lines.Add(result.BodyBase64 is null
+                ? "Binary body, not shown."
+                : "Binary body - preview and download below.");
         }
         else
         {
@@ -995,6 +1100,127 @@ public class ApikerViewModel : ViewModelBase
 
         if (result.BodyTruncated) lines.Add("(the body was truncated at the response cap)");
         return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Stores one run's outcome: the text view plus the binary viewer's state.</summary>
+    private void SetResponse(ApikerRunResult result)
+    {
+        ResponseText = FormatResponse(result);
+        HasResponse = true;
+        ResponseBodyTruncated = result.BodyTruncated;
+        IsBinaryResponse = result.IsBinary;
+        if (!result.IsBinary)
+        {
+            ClearBinaryResponse();
+            return;
+        }
+
+        var contentType = HeaderValue(result.Headers, "content-type") ?? "";
+        ResponseContentType = contentType;
+        IsImageResponse = contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+        IsPdfResponse = string.Equals(
+            contentType.Split(';')[0].Trim(), "application/pdf", StringComparison.OrdinalIgnoreCase);
+        DownloadFileName = DownloadFileNameFor(
+            HeaderValue(result.Headers, "content-disposition"), contentType, result.StatusCode);
+        ResponseBytes = DecodeBase64(result.BodyBase64);
+    }
+
+    /// <summary>Empties the response panel; a reload or Cancel of the request drafts uses it.</summary>
+    private void ClearResponse()
+    {
+        ResponseText = "";
+        HasResponse = false;
+        IsBinaryResponse = false;
+        ClearBinaryResponse();
+    }
+
+    private void ClearBinaryResponse()
+    {
+        ResponseBytes = null;
+        ResponseContentType = "";
+        IsImageResponse = false;
+        IsPdfResponse = false;
+        ResponseBodyTruncated = false;
+        DownloadFileName = "";
+    }
+
+    /// <summary>The exact bytes the base64 spells; null when absent or not valid base64.</summary>
+    private byte[]? DecodeBase64(string? bodyBase64)
+    {
+        if (string.IsNullOrEmpty(bodyBase64)) return null;
+        try
+        {
+            return Convert.FromBase64String(bodyBase64);
+        }
+        catch (FormatException ex)
+        {
+            _logger.LogWarning(ex, "Could not decode the binary Apiker response body");
+            return null;
+        }
+    }
+
+    /// <summary>One header's value, case-insensitive; null when absent or blank.</summary>
+    private static string? HeaderValue(IReadOnlyDictionary<string, string> headers, string name)
+    {
+        foreach (var pair in headers)
+        {
+            if (!string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+            var trimmed = pair.Value.Trim();
+            return trimmed.Length == 0 ? null : trimmed;
+        }
+
+        return null;
+    }
+
+    /// <summary>A byte count a person can read: 12 B, 1.5 KB, 256 KB, 2.3 MB.</summary>
+    private static string FormatBytes(long count)
+    {
+        if (count < 1024) return $"{count} B";
+        string[] units = ["KB", "MB", "GB", "TB"];
+        double value = count / 1024d;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return value >= 100 ? $"{Math.Round(value)} {units[unit]}" : $"{value:0.#} {units[unit]}";
+    }
+
+    private static readonly Dictionary<string, string> DownloadExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["application/gzip"] = "gz",
+        ["application/json"] = "json",
+        ["application/pdf"] = "pdf",
+        ["application/x-gzip"] = "gz",
+        ["application/x-tar"] = "tar",
+        ["application/xml"] = "xml",
+        ["application/zip"] = "zip",
+        ["text/css"] = "css",
+        ["text/csv"] = "csv",
+        ["text/html"] = "html",
+        ["text/plain"] = "txt",
+    };
+
+    /// <summary>The name a download gets: the server's, else one made from the type and status.</summary>
+    private static string DownloadFileNameFor(string? contentDisposition, string? contentType, int statusCode)
+    {
+        var disposition = contentDisposition ?? "";
+        var star = Regex.Match(disposition, @"filename\*\s*=\s*(?:UTF-8'')?([^;]+)", RegexOptions.IgnoreCase);
+        var plain = Regex.Match(disposition, @"filename\s*=\s*""?([^"";]+)""?", RegexOptions.IgnoreCase);
+        var named = (star.Success ? star.Groups[1].Value : plain.Success ? plain.Groups[1].Value : "").Trim();
+        if (named.Length > 0) return Uri.UnescapeDataString(named);
+
+        var type = (contentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
+        if (!DownloadExtensions.TryGetValue(type, out var extension))
+        {
+            extension = type.StartsWith("image/", StringComparison.Ordinal)
+                ? type["image/".Length..].Split('+')[0]
+                : "bin";
+        }
+
+        return $"response-{statusCode}.{extension}";
     }
 
     // ---- Presets -----------------------------------------------------------------

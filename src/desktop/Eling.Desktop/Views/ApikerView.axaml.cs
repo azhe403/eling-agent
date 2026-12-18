@@ -14,6 +14,29 @@ public partial class ApikerView : UserControl
     }
 
     /// <summary>
+    /// Saves the binary response body: the dialog picks the file, the page
+    /// writes the exact bytes it already holds.
+    /// </summary>
+    private async void DownloadResponse_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ApikerViewModel viewModel) return;
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) return;
+
+        var extension = System.IO.Path.GetExtension(viewModel.DownloadFileName);
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save the response body",
+            SuggestedFileName = viewModel.DownloadFileName,
+            DefaultExtension = extension.Length > 1 ? extension[1..] : null,
+        });
+        var path = file?.TryGetLocalPath();
+        if (path is null) return;
+
+        await viewModel.SaveResponseToFileAsync(path);
+    }
+
+    /// <summary>
     /// The file picker lives in the view; the page saves the chosen file in
     /// place of the source's document (same source, position and name).
     /// </summary>
