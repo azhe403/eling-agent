@@ -177,6 +177,66 @@
                                      MinHeight="100" MaxHeight="200" FontSize="10" Padding="6,3"
                                      FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                            <TextBlock Text="Presets" FontSize="10" Foreground="#6b7280"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Text="{Binding NewPresetName, Mode=TwoWay}"
+                                         PlaceholderText="New preset name" FontSize="10" Padding="5,2"/>
+                                <Button Grid.Column="1" Content="Save preset" FontSize="10" Padding="8,2"
+                                        Margin="4,0,0,0" Command="{Binding SavePresetCommand}"/>
+                            </Grid>
+                            <ListBox ItemsSource="{Binding PresetRows}"
+                                     SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                                     MaxHeight="90" Background="Transparent" BorderThickness="0">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="models:ApikerPresetRow">
+                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,1">
+                                            <TextBlock Text="{Binding Name}" FontSize="10" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <Button Grid.Column="1" Content="Rename" FontSize="9" Padding="6,1"
+                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenRenamePresetCommand}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Grid.Column="2" Content="Duplicate" FontSize="9" Padding="6,1" Margin="2,0"
+                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDuplicatePresetCommand}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Grid.Column="3" Content="Delete" FontSize="9" Padding="6,1"
+                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDeletePresetCommand}"
+                                                    CommandParameter="{Binding}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <!-- Rename or duplicate dialog -->
+                            <Border IsVisible="{Binding ShowPresetNameDialog}" Background="#1c1c1c"
+                                    BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="6" Padding="8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="{Binding PresetNameDialogTitle}" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBox Text="{Binding PresetNameDraft, Mode=TwoWay}" FontSize="10" Padding="5,2"/>
+                                    <TextBlock Text="{Binding PresetNameDialogFailure}"
+                                               IsVisible="{Binding HasPresetNameDialogFailure}"
+                                               FontSize="10" Foreground="#ef4444" TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                                        <Button Content="Cancel" FontSize="10" Padding="8,2"
+                                                Command="{Binding CancelPresetNameCommand}"/>
+                                        <Button Content="Save" FontSize="10" Padding="8,2"
+                                                IsEnabled="{Binding !PresetNameDialogBusy}"
+                                                Command="{Binding ConfirmPresetNameCommand}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <!-- Delete confirmation -->
+                            <Border IsVisible="{Binding ShowDeletePresetDialog}" Background="#1c1c1c"
+                                    BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="6" Padding="8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="{Binding DeletePresetText}" FontSize="11" TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                                        <Button Content="Keep" FontSize="10" Padding="8,2"
+                                                Command="{Binding CancelDeletePresetCommand}"/>
+                                        <Button Content="Delete" FontSize="10" Padding="8,2"
+                                                Background="#dc2626" Foreground="White"
+                                                Command="{Binding ConfirmDeletePresetCommand}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 

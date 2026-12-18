@@ -2507,4 +2507,122 @@ public sealed class ElingApiClient
 
         return null;
     }
+
+    /// <summary>The presets saved for one request, oldest first.</summary>
+    public async Task<IReadOnlyList<ApikerPresetDto>?> GetApikerPresetsAsync(
+        string requestId, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/presets?requestId={Uri.EscapeDataString(requestId)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.GetAsync(path, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<List<ApikerPresetDto>>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("GetApikerPresets", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading the presets of Apiker request {Request}", requestId);
+        }
+
+        return null;
+    }
+
+    /// <summary>Saves the current inputs under a new preset name.</summary>
+    public async Task<ApikerPresetDto?> CreateApikerPresetAsync(
+        string requestId, string name, string inputs, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsJsonAsync("api/apiker/presets",
+                new { requestId, name, inputs }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerPresetDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("CreateApikerPreset", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving a preset for Apiker request {Request}", requestId);
+        }
+
+        return null;
+    }
+
+    /// <summary>Renames a preset, replaces its inputs, or both; a null leaves that part alone.</summary>
+    public async Task<ApikerPresetDto?> UpdateApikerPresetAsync(
+        string id, string? name = null, string? inputs = null, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/presets/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PutAsJsonAsync(path, new { name, inputs }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerPresetDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("UpdateApikerPreset", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating Apiker preset {Preset}", id);
+        }
+
+        return null;
+    }
+
+    public async Task<bool> DeleteApikerPresetAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/presets/{Uri.EscapeDataString(id)}";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.DeleteAsync(path, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return true;
+            }
+
+            await WarnOnFailureAsync("DeleteApikerPreset", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting Apiker preset {Preset}", id);
+        }
+
+        return false;
+    }
+
+    /// <summary>Copies every saved input under a new name; a blank name gets the server's copy name.</summary>
+    public async Task<ApikerPresetDto?> DuplicateApikerPresetAsync(
+        string id, string? name, CancellationToken cancellationToken = default)
+    {
+        var path = $"api/apiker/presets/{Uri.EscapeDataString(id)}/duplicate";
+        try
+        {
+            using var client = GetClient();
+            var response = await client.PostAsJsonAsync(path, new { name }, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return await ReadEnvelopeAsync<ApikerPresetDto>(response, cancellationToken);
+            }
+
+            await WarnOnFailureAsync("DuplicateApikerPreset", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error duplicating Apiker preset {Preset}", id);
+        }
+
+        return null;
+    }
 }

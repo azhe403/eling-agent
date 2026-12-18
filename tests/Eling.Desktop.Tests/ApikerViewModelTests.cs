@@ -38,6 +38,12 @@ public class ApikerViewModelTests
         bool IsDefault,
         bool BlocksMutations = false);
 
+    private sealed record PresetState(
+        string Id,
+        string RequestId,
+        string Name,
+        string Inputs);
+
     private sealed class SourceState(
         string id,
         string kind,
@@ -73,6 +79,12 @@ public class ApikerViewModelTests
 
         public List<string> Requests { get; } = [];
         public List<string> Bodies { get; } = [];
+
+        public List<PresetState> Presets { get; } =
+        [
+            new("preset-1", "r1", "Big page",
+                "{\"body\":\"from preset\",\"query\":{\"page\":\"5\"}}")
+        ];
 
         public List<RequestState> StoredRequests { get; } =
         [
@@ -233,6 +245,68 @@ public class ApikerViewModelTests
                 })));
             }
 
+            if (request.Method == HttpMethod.Get && path.EndsWith("/presets", StringComparison.Ordinal))
+            {
+                var requestId = request.RequestUri!.Query.TrimStart('?').Split('&')
+                    .Select(part => part.Split('=', 2))
+                    .Where(pair => pair[0] == "requestId")
+                    .Select(pair => Uri.UnescapeDataString(pair[1]))
+                    .FirstOrDefault();
+                return Json(Envelope(JsonSerializer.Serialize(
+                    Presets.Where(preset => preset.RequestId == requestId).Select(PresetJson))));
+            }
+
+            if (request.Method == HttpMethod.Post && path.EndsWith("/presets", StringComparison.Ordinal))
+            {
+                using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                var created = new PresetState(
+                    "preset-new",
+                    root.GetProperty("requestId").GetString()!,
+                    root.GetProperty("name").GetString()!,
+                    root.GetProperty("inputs").GetString()!);
+                Presets.Add(created);
+                return Json(Envelope(JsonSerializer.Serialize(PresetJson(created))));
+            }
+
+            if (request.Method == HttpMethod.Post && path.Contains("/presets/", StringComparison.Ordinal)
+                && path.EndsWith("/duplicate", StringComparison.Ordinal))
+            {
+                var source = Presets.Single(preset => preset.Id == path.Split('/')[^2]);
+                using var document = JsonDocument.Parse(body!);
+                var name = document.RootElement.GetProperty("name").GetString();
+                var copy = source with
+                {
+                    Id = "preset-copy",
+                    Name = string.IsNullOrWhiteSpace(name) ? $"{source.Name} (copy)" : name!,
+                };
+                Presets.Add(copy);
+                return Json(Envelope(JsonSerializer.Serialize(PresetJson(copy))));
+            }
+
+            if (request.Method == HttpMethod.Put && path.Contains("/presets/", StringComparison.Ordinal))
+            {
+                var index = Presets.FindIndex(preset => preset.Id == path.Split('/')[^1]);
+                var stored = Presets[index];
+                using var document = JsonDocument.Parse(body!);
+                var root = document.RootElement;
+                var name = root.TryGetProperty("name", out var named) && named.ValueKind == JsonValueKind.String
+                    ? named.GetString()
+                    : null;
+                var inputs = root.TryGetProperty("inputs", out var saved) && saved.ValueKind == JsonValueKind.String
+                    ? saved.GetString()
+                    : null;
+                var updated = stored with { Name = name ?? stored.Name, Inputs = inputs ?? stored.Inputs };
+                Presets[index] = updated;
+                return Json(Envelope(JsonSerializer.Serialize(PresetJson(updated))));
+            }
+
+            if (request.Method == HttpMethod.Delete && path.Contains("/presets/", StringComparison.Ordinal))
+            {
+                Presets.RemoveAll(preset => preset.Id == path.Split('/')[^1]);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
             if (request.Method == HttpMethod.Put && path.Contains("/modules/", StringComparison.Ordinal))
             {
                 using var document = JsonDocument.Parse(body!);
@@ -318,6 +392,16 @@ public class ApikerViewModelTests
             consecutiveFailures = 0,
             sortOrder = 0,
             nameOverride = source.NameOverride
+        };
+
+        private static object PresetJson(PresetState preset) => new
+        {
+            id = preset.Id,
+            requestId = preset.RequestId,
+            name = preset.Name,
+            inputs = preset.Inputs,
+            createdAt = "2026-12-16T05:00:00Z",
+            updatedAt = "2026-12-16T05:00:00Z"
         };
 
         private object ModuleJson() => new
@@ -874,6 +958,123 @@ public class ApikerViewModelTests
         Assert.Equal("", rows[0].Value);
         Assert.Equal("2", rows[1].Value);
         Assert.All(rows, row => Assert.True(row.IsEnabled));
+    }
+
+    [Fact]
+    public async Task SelectingARequest_LoadsItsPresets()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+
+        Assert.Contains("GET /api/apiker/presets", handler.Requests);
+        Assert.Equal("Big page", Assert.Single(vm.PresetRows).Name);
+    }
+
+    [Fact]
+    public async Task SelectingAPreset_FillsThePanelInputs()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+
+        vm.SelectedPreset = vm.PresetRows[0];
+
+        Assert.True(vm.HasSelectedPreset);
+        Assert.Equal("from preset", vm.RequestBodyDraft);
+        var row = Assert.Single(vm.QueryRows);
+        Assert.Equal("page", row.Name);
+        Assert.Equal("5", row.Value);
+    }
+
+    [Fact]
+    public async Task EditingInputs_AutosavesTheSelectedPresetOnceAfterTheDebounce()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+        vm.SelectedPreset = vm.PresetRows[0];
+        handler.Bodies.Clear();
+
+        // Two quick edits: the first save is cancelled, the last one lands.
+        vm.QueryRows[0].Value = "6";
+        vm.QueryRows[0].Value = "7";
+        await vm.PendingPresetAutosave!;
+
+        var body = Assert.Single(handler.Bodies);
+        using var document = JsonDocument.Parse(body);
+        using var inputs = JsonDocument.Parse(document.RootElement.GetProperty("inputs").GetString()!);
+        Assert.Equal("7", inputs.RootElement.GetProperty("query").GetProperty("page").GetString());
+        Assert.Contains("PUT /api/apiker/presets/preset-1", handler.Requests);
+    }
+
+    [Fact]
+    public async Task SavePreset_CreatesItFromThePanelInputs_AndSelectsIt()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+        vm.NewPresetName = "Mine";
+        vm.RequestBodyDraft = "{\"a\":1}";
+
+        await vm.SavePresetCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body =>
+            body.Contains("\"name\":\"Mine\"", StringComparison.Ordinal)
+            && body.Contains("requestId", StringComparison.Ordinal));
+        Assert.Contains(vm.PresetRows, row => row.Name == "Mine");
+        Assert.Equal("Mine", vm.SelectedPreset?.Name);
+    }
+
+    [Fact]
+    public async Task RenamePreset_SavesTheNewName_AndReloads()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+
+        await vm.OpenRenamePresetCommand.Execute(vm.PresetRows[0]).FirstAsync().ToTask();
+        Assert.True(vm.ShowPresetNameDialog);
+        Assert.Equal("Big page", vm.PresetNameDraft);
+        vm.PresetNameDraft = "Renamed";
+        await vm.ConfirmPresetNameCommand.Execute().FirstAsync().ToTask();
+
+        Assert.False(vm.ShowPresetNameDialog);
+        Assert.Contains(handler.Bodies, body => body.Contains("\"name\":\"Renamed\"", StringComparison.Ordinal));
+        Assert.Contains(vm.PresetRows, row => row.Name == "Renamed");
+    }
+
+    [Fact]
+    public async Task DuplicatePreset_PostsTheDraftName()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+
+        await vm.OpenDuplicatePresetCommand.Execute(vm.PresetRows[0]).FirstAsync().ToTask();
+        Assert.Equal("Big page (copy)", vm.PresetNameDraft);
+        await vm.ConfirmPresetNameCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Contains(handler.Bodies, body => body.Contains("\"name\":\"Big page (copy)\"", StringComparison.Ordinal));
+        Assert.Contains(vm.PresetRows, row => row.Id == "preset-copy");
+    }
+
+    [Fact]
+    public async Task DeletePreset_AsksFirst_ThenRemovesIt()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+
+        await vm.OpenDeletePresetCommand.Execute(vm.PresetRows[0]).FirstAsync().ToTask();
+        Assert.True(vm.ShowDeletePresetDialog);
+        Assert.Contains("Big page", vm.DeletePresetText);
+
+        await vm.ConfirmDeletePresetCommand.Execute().FirstAsync().ToTask();
+
+        Assert.False(vm.ShowDeletePresetDialog);
+        Assert.Empty(vm.PresetRows);
     }
 
     private static ApikerRequestRow Row(string name, string method, string source = "manual",

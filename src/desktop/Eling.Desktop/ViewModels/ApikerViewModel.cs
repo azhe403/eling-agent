@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Eling.Core.Apiker;
 using Eling.Desktop.Models;
@@ -48,6 +50,20 @@ public class ApikerViewModel : ViewModelBase
     private string _requestBodyDraft = "";
     private string _responseText = "";
     private bool _hasResponse;
+    private static readonly TimeSpan PresetAutosaveDelay = TimeSpan.FromMilliseconds(600);
+    private ApikerPresetRow? _selectedPreset;
+    private string _newPresetName = "";
+    private bool _suppressPresetAutosave;
+    private CancellationTokenSource? _presetAutosave;
+    private bool _showPresetNameDialog;
+    private string _presetNameDialogTitle = "";
+    private string _presetNameDraft = "";
+    private bool _presetNameDialogBusy;
+    private string? _presetNameDialogFailure;
+    private ApikerPresetRow? _presetDialogTarget;
+    private bool _presetDialogDuplicates;
+    private bool _showDeletePresetDialog;
+    private ApikerPresetRow? _presetToDelete;
 
     public ApikerViewModel(
         ElingApiClient apiClient,
@@ -82,6 +98,14 @@ public class ApikerViewModel : ViewModelBase
         SaveRequestPathCommand = ReactiveCommand.CreateFromTask(SaveRequestPathAsync);
         CancelRequestPathCommand = ReactiveCommand.Create(ResetRequestDrafts);
         SendRequestCommand = ReactiveCommand.CreateFromTask(SendRequestAsync);
+        SavePresetCommand = ReactiveCommand.CreateFromTask(SavePresetAsync);
+        OpenRenamePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(preset => OpenPresetNameDialog(preset, duplicates: false));
+        OpenDuplicatePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(preset => OpenPresetNameDialog(preset, duplicates: true));
+        OpenDeletePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(OpenDeletePresetDialog);
+        ConfirmPresetNameCommand = ReactiveCommand.CreateFromTask(ConfirmPresetNameAsync);
+        CancelPresetNameCommand = ReactiveCommand.Create(() => { ShowPresetNameDialog = false; });
+        ConfirmDeletePresetCommand = ReactiveCommand.CreateFromTask(ConfirmDeletePresetAsync);
+        CancelDeletePresetCommand = ReactiveCommand.Create(() => { ShowDeletePresetDialog = false; });
     }
 
     public ObservableCollection<ApikerTreeRow> ModuleRows { get; } = [];
@@ -125,6 +149,14 @@ public class ApikerViewModel : ViewModelBase
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveRequestPathCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelRequestPathCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SendRequestCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SavePresetCommand { get; }
+    public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenRenamePresetCommand { get; }
+    public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenDuplicatePresetCommand { get; }
+    public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenDeletePresetCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ConfirmPresetNameCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelPresetNameCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ConfirmDeletePresetCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelDeletePresetCommand { get; }
 
     /// <summary>The module detail read in flight, so callers can await it.</summary>
     public Task? PendingDetailLoad { get; private set; }
@@ -264,7 +296,10 @@ public class ApikerViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(HasSelectedRequest));
             this.RaisePropertyChanged(nameof(SelectedRequestTitle));
             this.RaisePropertyChanged(nameof(ActiveBaseUrl));
+            SelectedPreset = null;
+            PresetRows.Clear();
             ResetRequestDrafts();
+            if (value is not null) PendingPresetLoad = LoadPresetsAsync(value.Id);
         }
     }
 
@@ -301,7 +336,12 @@ public class ApikerViewModel : ViewModelBase
     public string RequestBodyDraft
     {
         get => _requestBodyDraft;
-        set => this.RaiseAndSetIfChanged(ref _requestBodyDraft, value);
+        set
+        {
+            if (_requestBodyDraft == value) return;
+            this.RaiseAndSetIfChanged(ref _requestBodyDraft, value);
+            SchedulePresetAutosave();
+        }
     }
 
     /// <summary>True while the method or path draft differs from the stored step.</summary>
@@ -325,6 +365,81 @@ public class ApikerViewModel : ViewModelBase
         get => _hasResponse;
         private set => this.RaiseAndSetIfChanged(ref _hasResponse, value);
     }
+
+    /// <summary>The selected request's saved presets; two requests never share them.</summary>
+    public ObservableCollection<ApikerPresetRow> PresetRows { get; } = [];
+
+    /// <summary>The preset whose inputs the panel is editing; null means the request's own.</summary>
+    public ApikerPresetRow? SelectedPreset
+    {
+        get => _selectedPreset;
+        set
+        {
+            if (ReferenceEquals(_selectedPreset, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedPreset, value);
+            this.RaisePropertyChanged(nameof(HasSelectedPreset));
+            if (value is not null) ApplyPresetInputs(value.Preset);
+        }
+    }
+
+    public bool HasSelectedPreset => SelectedPreset is not null;
+
+    /// <summary>The name typed for a new preset of the selected request.</summary>
+    public string NewPresetName
+    {
+        get => _newPresetName;
+        set => this.RaiseAndSetIfChanged(ref _newPresetName, value);
+    }
+
+    public bool ShowPresetNameDialog
+    {
+        get => _showPresetNameDialog;
+        private set => this.RaiseAndSetIfChanged(ref _showPresetNameDialog, value);
+    }
+
+    public string PresetNameDialogTitle
+    {
+        get => _presetNameDialogTitle;
+        private set => this.RaiseAndSetIfChanged(ref _presetNameDialogTitle, value);
+    }
+
+    public string PresetNameDraft
+    {
+        get => _presetNameDraft;
+        set => this.RaiseAndSetIfChanged(ref _presetNameDraft, value);
+    }
+
+    public bool PresetNameDialogBusy
+    {
+        get => _presetNameDialogBusy;
+        private set => this.RaiseAndSetIfChanged(ref _presetNameDialogBusy, value);
+    }
+
+    public string? PresetNameDialogFailure
+    {
+        get => _presetNameDialogFailure;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _presetNameDialogFailure, value);
+            this.RaisePropertyChanged(nameof(HasPresetNameDialogFailure));
+        }
+    }
+
+    public bool HasPresetNameDialogFailure => !string.IsNullOrEmpty(PresetNameDialogFailure);
+
+    public bool ShowDeletePresetDialog
+    {
+        get => _showDeletePresetDialog;
+        private set => this.RaiseAndSetIfChanged(ref _showDeletePresetDialog, value);
+    }
+
+    public string DeletePresetText => _presetToDelete is null ? "" : $"Delete the preset {_presetToDelete.Name}?";
+
+    /// <summary>The preset list read in flight, so callers can await it.</summary>
+    public Task? PendingPresetLoad { get; private set; }
+
+    /// <summary>The debounced autosave in flight, so tests can await the last edit.</summary>
+    public Task? PendingPresetAutosave { get; private set; }
 
     /// <summary>True while the draft differs from the schedule the server last returned.</summary>
     public bool ScheduleDirty =>
@@ -773,14 +888,22 @@ public class ApikerViewModel : ViewModelBase
     /// <summary>The panel's drafts return to the stored step; Cancel and a reload use it.</summary>
     private void ResetRequestDrafts()
     {
-        var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
-        RequestMethodDraft = step?.Method.ToUpperInvariant() ?? "GET";
-        RequestPathDraft = step?.PathOrUrl ?? "";
-        RequestBodyDraft = step?.Body ?? "";
-        QueryRows.Clear();
-        foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl)) QueryRows.Add(row);
-        ResponseText = "";
-        HasResponse = false;
+        _suppressPresetAutosave = true;
+        try
+        {
+            var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
+            RequestMethodDraft = step?.Method.ToUpperInvariant() ?? "GET";
+            RequestPathDraft = step?.PathOrUrl ?? "";
+            RequestBodyDraft = step?.Body ?? "";
+            ClearQueryRows();
+            foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl)) AddQueryRow(row);
+            ResponseText = "";
+            HasResponse = false;
+        }
+        finally
+        {
+            _suppressPresetAutosave = false;
+        }
     }
 
     private async Task SaveRequestPathAsync()
@@ -872,6 +995,194 @@ public class ApikerViewModel : ViewModelBase
 
         if (result.BodyTruncated) lines.Add("(the body was truncated at the response cap)");
         return string.Join(Environment.NewLine, lines);
+    }
+
+    // ---- Presets -----------------------------------------------------------------
+
+    private void AddQueryRow(ApikerQueryRow row)
+    {
+        row.PropertyChanged += OnQueryRowChanged;
+        QueryRows.Add(row);
+    }
+
+    private void ClearQueryRows()
+    {
+        foreach (var row in QueryRows) row.PropertyChanged -= OnQueryRowChanged;
+        QueryRows.Clear();
+    }
+
+    private void OnQueryRowChanged(object? sender, PropertyChangedEventArgs args) => SchedulePresetAutosave();
+
+    /// <summary>Reads one request's presets; a slower answer for another request is dropped.</summary>
+    private async Task LoadPresetsAsync(string requestId)
+    {
+        var presets = await _apiClient.GetApikerPresetsAsync(requestId);
+        if (!string.Equals(SelectedRequest?.Id, requestId, StringComparison.Ordinal)) return;
+        var selectedId = _selectedPreset?.Id;
+        PresetRows.Clear();
+        foreach (var preset in presets ?? []) PresetRows.Add(new ApikerPresetRow(preset));
+        if (selectedId is not null)
+        {
+            SelectedPreset = PresetRows.FirstOrDefault(row => row.Id == selectedId);
+        }
+    }
+
+    /// <summary>Fills the panel drafts from a preset's saved inputs, without autosaving the fill itself.</summary>
+    private void ApplyPresetInputs(ApikerPresetDto preset)
+    {
+        _suppressPresetAutosave = true;
+        try
+        {
+            var inputs = ApikerPanelInputs.Parse(preset.Inputs);
+            RequestBodyDraft = inputs.Body ?? "";
+            var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
+            ClearQueryRows();
+            var names = new List<string>();
+            foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl))
+            {
+                names.Add(row.Name);
+                if (inputs.Query.TryGetValue(row.Name, out var value)) row.Value = value;
+                row.IsEnabled = !inputs.Off.Contains(row.Name);
+                AddQueryRow(row);
+            }
+
+            // A preset may name parameters the stored path no longer has.
+            foreach (var pair in inputs.Query.Where(pair => !names.Contains(pair.Key)))
+            {
+                AddQueryRow(new ApikerQueryRow(pair.Key, pair.Value) { IsEnabled = !inputs.Off.Contains(pair.Key) });
+            }
+        }
+        finally
+        {
+            _suppressPresetAutosave = false;
+        }
+    }
+
+    private string CurrentPresetInputs() => ApikerPanelInputs.ToJson(RequestBodyDraft, QueryRows);
+
+    /// <summary>Restarts the debounce: only the last edit of a burst reaches the server.</summary>
+    private void SchedulePresetAutosave()
+    {
+        if (_suppressPresetAutosave || SelectedPreset is not { } preset) return;
+        _presetAutosave?.Cancel();
+        _presetAutosave?.Dispose();
+        _presetAutosave = new CancellationTokenSource();
+        PendingPresetAutosave = AutosavePresetAsync(preset, _presetAutosave.Token);
+    }
+
+    private async Task AutosavePresetAsync(ApikerPresetRow preset, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(PresetAutosaveDelay, token);
+        }
+        catch (TaskCanceledException)
+        {
+            // A newer edit replaced this one; it saves instead.
+            return;
+        }
+
+        if (token.IsCancellationRequested) return;
+        var updated = await _apiClient.UpdateApikerPresetAsync(preset.Id, inputs: CurrentPresetInputs());
+        if (updated is null)
+        {
+            SetStatus("Failed to save the preset.", true);
+            return;
+        }
+
+        preset.Apply(updated);
+        SetStatus("Preset saved.", false);
+    }
+
+    private async Task SavePresetAsync()
+    {
+        if (SelectedRequest is not { } request) return;
+        var name = NewPresetName.Trim();
+        if (name.Length == 0)
+        {
+            SetStatus("Name the preset first.", true);
+            return;
+        }
+
+        var saved = await _apiClient.CreateApikerPresetAsync(request.Id, name, CurrentPresetInputs());
+        if (saved is null)
+        {
+            SetStatus("Failed to save the preset.", true);
+            return;
+        }
+
+        NewPresetName = "";
+        await LoadPresetsAsync(request.Id);
+        SelectedPreset = PresetRows.FirstOrDefault(row => row.Id == saved.Id);
+        SetStatus($"Saved the preset {saved.Name}.", false);
+    }
+
+    /// <summary>Opens the one name dialog; it renames or duplicates depending on the target.</summary>
+    private void OpenPresetNameDialog(ApikerPresetRow? preset, bool duplicates)
+    {
+        if (preset is null) return;
+        _presetDialogTarget = preset;
+        _presetDialogDuplicates = duplicates;
+        PresetNameDialogTitle = duplicates ? $"Duplicate {preset.Name}" : $"Rename {preset.Name}";
+        PresetNameDraft = duplicates ? $"{preset.Name} (copy)" : preset.Name;
+        PresetNameDialogFailure = null;
+        ShowPresetNameDialog = true;
+    }
+
+    private async Task ConfirmPresetNameAsync()
+    {
+        if (_presetDialogTarget is not { } preset) return;
+        var name = PresetNameDraft.Trim();
+        if (name.Length == 0)
+        {
+            PresetNameDialogFailure = "A preset needs a name.";
+            return;
+        }
+
+        PresetNameDialogBusy = true;
+        try
+        {
+            var updated = _presetDialogDuplicates
+                ? await _apiClient.DuplicateApikerPresetAsync(preset.Id, name)
+                : await _apiClient.UpdateApikerPresetAsync(preset.Id, name: name);
+            if (updated is null)
+            {
+                PresetNameDialogFailure = "Failed to save the preset.";
+                return;
+            }
+
+            ShowPresetNameDialog = false;
+            if (SelectedRequest is { } request) await LoadPresetsAsync(request.Id);
+            SetStatus(_presetDialogDuplicates ? $"Duplicated the preset as {updated.Name}." : "Preset renamed.", false);
+        }
+        finally
+        {
+            PresetNameDialogBusy = false;
+        }
+    }
+
+    private void OpenDeletePresetDialog(ApikerPresetRow? preset)
+    {
+        if (preset is null) return;
+        _presetToDelete = preset;
+        this.RaisePropertyChanged(nameof(DeletePresetText));
+        ShowDeletePresetDialog = true;
+    }
+
+    private async Task ConfirmDeletePresetAsync()
+    {
+        if (_presetToDelete is not { } preset) return;
+        if (!await _apiClient.DeleteApikerPresetAsync(preset.Id))
+        {
+            SetStatus("Failed to delete the preset.", true);
+            return;
+        }
+
+        ShowDeletePresetDialog = false;
+        _presetToDelete = null;
+        if (SelectedPreset?.Id == preset.Id) SelectedPreset = null;
+        if (SelectedRequest is { } request) await LoadPresetsAsync(request.Id);
+        SetStatus("Preset deleted.", false);
     }
 
     private void OpenNewEndpoint()
