@@ -1,6 +1,7 @@
 "use client"
 
 import { Fragment, useCallback, useEffect, useState } from "react"
+import Link from "next/link"
 import { Clock, ShieldCheck, Trash2 } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -11,6 +12,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/componen
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { relativeTime } from "@/lib/date-utils"
 
@@ -25,6 +27,7 @@ import {
   type ApprovalSnapshot,
   type AutoAllow,
 } from "./approvals-client"
+import { EnableWriteDialog, type WritePermissions } from "./EnableWriteDialog"
 
 /**
  * The shared tool-approval queue: agent tool calls waiting for a person,
@@ -38,6 +41,10 @@ import {
  */
 
 const DEFAULT_GRANT_MINUTES = 15
+
+// Not a legal connection id: it stands for "nothing chosen yet", so the
+// trigger can show the placeholder instead of an empty option.
+const NO_CONNECTION = "\u0000none"
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -76,20 +83,20 @@ export function ApprovalsView() {
 
   useDbApprovalStream(() => void reload())
 
-  useEffect(() => {
-    let live = true
-    approvalsApi
-      .connections()
-      .then((rows) => {
-        if (live) setConnections(rows)
-      })
-      .catch((e: unknown) => {
-        if (live) setActionError(`The connection list failed to load (${message(e)}).`)
-      })
-    return () => {
-      live = false
+  // Reads the connection list; the write-access dialog calls it again after
+  // saving so the callout and the grant controls follow the new permissions.
+  const loadConnections = useCallback(async () => {
+    try {
+      setConnections(await approvalsApi.connections())
+    } catch (e) {
+      setActionError(`The connection list failed to load (${message(e)}).`)
     }
   }, [])
+
+  useEffect(() => {
+    const first = setTimeout(() => void loadConnections(), 0)
+    return () => clearTimeout(first)
+  }, [loadConnections])
 
   /** Run one mutation, then reload the queue so the page reflects the server. */
   const run = useCallback(
@@ -176,6 +183,7 @@ export function ApprovalsView() {
           busy={busy !== null}
           onGrant={grant}
           onRevoke={revoke}
+          onConnectionsChanged={loadConnections}
         />
 
         {snapshot && (
@@ -309,16 +317,22 @@ function GrantPanel({
   busy,
   onGrant,
   onRevoke,
+  onConnectionsChanged,
 }: {
   connections: ApprovalConnection[]
   grants: ApprovalGrant[]
   busy: boolean
   onGrant: (connectionId: string, autoAllow: AutoAllow) => void
   onRevoke: (connectionId: string) => void
+  /** Re-reads the connection list after write access was enabled here. */
+  onConnectionsChanged: () => Promise<void>
 }) {
   const [connectionId, setConnectionId] = useState("")
   const [operations, setOperations] = useState<string[]>([])
   const [minutes, setMinutes] = useState(String(DEFAULT_GRANT_MINUTES))
+  const [writeDialogOpen, setWriteDialogOpen] = useState(false)
+  const [writeBusy, setWriteBusy] = useState(false)
+  const [writeFailure, setWriteFailure] = useState<string | null>(null)
 
   const connection = connections.find((row) => row.id === connectionId) ?? null
   const offered = connection ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection)] : []
@@ -341,6 +355,23 @@ function GrantPanel({
     )
   }
 
+  // Writes the permission set through the Databases endpoint, then re-reads the
+  // connections: the callout goes away and the grant controls light up.
+  const enableWrite = async (permissions: WritePermissions) => {
+    if (!connection) return
+    setWriteBusy(true)
+    setWriteFailure(null)
+    try {
+      await approvalsApi.setConnectionPermissions(connection.id, permissions)
+      setWriteDialogOpen(false)
+      await onConnectionsChanged()
+    } catch (e) {
+      setWriteFailure(e instanceof Error ? e.message : "Failed to save the permissions")
+    } finally {
+      setWriteBusy(false)
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -350,19 +381,23 @@ function GrantPanel({
         <div className="flex flex-wrap items-end gap-3">
           <div className="grid gap-1">
             <Label htmlFor="grant-connection">Connection</Label>
-            <select
-              id="grant-connection"
-              value={connectionId}
-              onChange={(e) => choose(e.target.value)}
-              className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
+            <Select
+              value={connectionId || NO_CONNECTION}
+              onValueChange={(next) => choose(!next || next === NO_CONNECTION ? "" : next)}
             >
-              <option value="">Choose a connection…</option>
-              {connections.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name} · {row.environment}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="grant-connection" className="h-9 w-56 cursor-pointer" aria-label="Connection">
+                <SelectValue>
+                  {() => connection ? `${connection.name} · ${connection.environment}` : "Choose a connection…"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false}>
+                {connections.map((row) => (
+                  <SelectItem key={row.id} value={row.id} className="cursor-pointer">
+                    {row.name} · {row.environment}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1">
             <Label htmlFor="grant-minutes">Minutes</Label>
@@ -372,6 +407,7 @@ function GrantPanel({
               min={1}
               value={minutes}
               onChange={(e) => setMinutes(e.target.value)}
+              disabled={offered.length === 0}
               className="w-24"
             />
           </div>
@@ -385,13 +421,42 @@ function GrantPanel({
 
         {connection &&
           (offered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {connection.environment === "Production"
-                ? "Production connections cannot be auto-allowed."
-                : connection.readOnly
-                  ? "This connection is read-only; nothing can be auto-allowed."
-                  : "This connection has no mutation permission enabled."}
-            </p>
+            <div
+              role="status"
+              className="flex flex-col gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-400"
+            >
+              {connection.environment === "Production" ? (
+                <span>Production connections cannot be auto-allowed.</span>
+              ) : (
+                <>
+                  <span className="font-medium">This connection is read-only for agents.</span>
+                  <span>
+                    Enable write access in{" "}
+                    <Link href="/dashboard/databases" className="underline underline-offset-2">
+                      Databases
+                    </Link>{" "}
+                    &gt; {connection.name} to allow mutations; this grant only skips the per-call approval.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1 w-fit cursor-pointer"
+                    onClick={() => { setWriteFailure(null); setWriteDialogOpen(true) }}
+                  >
+                    Enable write access
+                  </Button>
+                  {writeDialogOpen && (
+                    <EnableWriteDialog
+                      connection={connection}
+                      busy={writeBusy}
+                      failure={writeFailure}
+                      onCancel={() => setWriteDialogOpen(false)}
+                      onConfirm={(permissions) => void enableWrite(permissions)}
+                    />
+                  )}
+                </>
+              )}
+            </div>
           ) : (
             <div className="flex flex-wrap gap-4">
               {offered.map((operation) => (

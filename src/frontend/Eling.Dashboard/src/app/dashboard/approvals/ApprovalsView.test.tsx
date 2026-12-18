@@ -82,9 +82,37 @@ const connections = [
     allowRedisExpire: true,
     allowRedisDelete: true,
   },
+  {
+    id: "conn-ro",
+    name: "Redis NoWrite",
+    provider: "Redis",
+    environment: "Development",
+    allowRedisSet: false,
+    allowRedisExpire: false,
+    allowRedisDelete: false,
+  },
+  {
+    id: "conn-sql",
+    name: "Pg NoWrite",
+    provider: "PostgreSql",
+    environment: "Development",
+    allowAgentInsert: false,
+    allowAgentUpdate: false,
+    allowAgentDelete: false,
+    allowAgentDdl: false,
+  },
 ]
 
 type Call = { url: string; method: string }
+
+/** Opens the Connection Select and picks the option by its visible label. */
+async function chooseConnection(name: RegExp) {
+  fireEvent.click(screen.getByRole("combobox", { name: "Connection" }))
+  const option = await screen.findByRole("option", { name })
+  fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" })
+  fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
+  fireEvent.click(option)
+}
 let calls: Call[] = []
 
 beforeEach(() => {
@@ -99,6 +127,11 @@ beforeEach(() => {
         new Response(envelope(data), { status: 200, headers: { "Content-Type": "application/json" } })
       if (url === "/api/db-approvals") return ok(snapshot)
       if (url === "/api/databases") return ok(connections)
+      if (url === "/api/databases/conn-sql" && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, boolean>
+        connections[3] = { ...connections[3], ...body }
+        return ok(connections[3])
+      }
       if (url === "/api/db-approvals/req-set/approve") return ok({ ...setRequest, status: "approved" })
       if (url === "/api/db-approvals/req-del/deny") return ok({ ...deleteRequest, status: "denied" })
       if (url.startsWith("/api/db-approvals/grants/"))
@@ -122,7 +155,7 @@ describe("ApprovalsView", () => {
   /** Render and wait until both the queue and the connection list have answered. */
   const renderLoaded = async () => {
     render(<ApprovalsView />)
-    await screen.findByRole("option", { name: /Redis Dev/ })
+    await screen.findByRole("listitem", { name: "redis.set on Redis Dev" })
   }
 
   it("renders a pending Redis request with operation, key, connection, environment and reason", async () => {
@@ -164,7 +197,7 @@ describe("ApprovalsView", () => {
 
   it("offers the three Redis operations for a Redis connection", async () => {
     await renderLoaded()
-    fireEvent.change(screen.getByRole("combobox", { name: "Connection" }), { target: { value: "conn-dev" } })
+    await chooseConnection(/Redis Dev/)
     expect(screen.getByRole("checkbox", { name: "redis.set" })).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "redis.expire" })).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "redis.delete" })).toBeTruthy()
@@ -172,9 +205,42 @@ describe("ApprovalsView", () => {
 
   it("offers no auto-allow for a Production connection", async () => {
     await renderLoaded()
-    fireEvent.change(screen.getByRole("combobox", { name: "Connection" }), { target: { value: "conn-prod" } })
+    await chooseConnection(/Redis Prod/)
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.getByText("Production connections cannot be auto-allowed.")).toBeTruthy()
+  })
+
+  it("explains a connection without mutation permission instead of offering a grant", async () => {
+    await renderLoaded()
+
+    await chooseConnection(/Redis NoWrite/)
+
+    // Mutation permission (can the agent write at all) is a different thing
+    // from a grant (skip the per-call approval), and the callout says so.
+    expect(screen.getByText("This connection is read-only for agents.")).toBeTruthy()
+    expect(screen.getByText(/Enable write access in/)).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Databases" }).getAttribute("href")).toBe("/dashboard/databases")
+    expect((screen.getByLabelText("Minutes") as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByRole("button", { name: "Allow" }).hasAttribute("disabled")).toBe(true)
+  })
+
+  it("enables write access from the read-only callout and refreshes the grant controls", async () => {
+    await renderLoaded()
+    await chooseConnection(/Pg NoWrite/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    const insert = screen.getByRole("checkbox", { name: "Insert" })
+    expect(insert.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(insert)
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({ url: "/api/databases/conn-sql", method: "PUT" }),
+    )
+    // The refreshed connection now offers a SQL operation, so the callout is
+    // gone and the grant controls are usable.
+    await waitFor(() => expect(screen.queryByText("This connection is read-only for agents.")).toBeNull())
+    expect(screen.getByRole("checkbox", { name: "db.insert" })).toBeTruthy()
   })
 
   it("falls back to the raw payload text when it is not a JSON object", async () => {
