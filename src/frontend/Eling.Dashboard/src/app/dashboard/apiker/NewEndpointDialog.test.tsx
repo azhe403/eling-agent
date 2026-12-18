@@ -18,16 +18,18 @@ const renderDialog = (urlSourceActive: boolean, onCreate = vi.fn().mockResolvedV
 }
 
 describe("NewEndpointDialog", () => {
-  it("warns that a manual endpoint can go out of sync with a URL source", () => {
+  it("warns that a manual endpoint is detached from a URL source", () => {
     renderDialog(true)
 
     expect(screen.getByText(/linked to an OpenAPI URL source/)).toBeTruthy()
+    expect(screen.getByText(/detached/)).toBeTruthy()
   })
 
   it("shows no warning without a URL source", () => {
     renderDialog(false)
 
     expect(screen.queryByText(/linked to an OpenAPI URL source/)).toBeNull()
+    expect(screen.queryByText(/detached/)).toBeNull()
   })
 
   it("creates the endpoint with the chosen method, path and name", () => {

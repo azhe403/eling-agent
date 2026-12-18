@@ -78,9 +78,9 @@ describe("RequestTree rename", () => {
 })
 
 describe("RequestTree manual endpoints", () => {
-  it("marks a manual request as possibly out of sync only with a URL source", () => {
+  it("marks a manual request as detached only with a URL source", () => {
     renderTree({ urlSourceActive: true })
-    expect(screen.getByText("out of sync?")).toBeTruthy()
+    expect(screen.getByText("detached")).toBeTruthy()
 
     renderTree({ urlSourceActive: false })
     expect(screen.getAllByText("manual")).toHaveLength(1)

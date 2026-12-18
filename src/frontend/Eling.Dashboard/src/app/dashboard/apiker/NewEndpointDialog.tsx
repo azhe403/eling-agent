@@ -95,8 +95,8 @@ export function NewEndpointDialog({ moduleName, folder, urlSourceActive, failure
             >
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {moduleName} is linked to an OpenAPI URL source. This manual endpoint is not part of
-                that document, so a reimport can leave it out of sync or remove it. It is still saved.
+                {moduleName} is linked to an OpenAPI URL source. This endpoint is detached: added by
+                hand, not tracked by the source. A reimport will not update it. It is still saved.
               </span>
             </p>
           )}

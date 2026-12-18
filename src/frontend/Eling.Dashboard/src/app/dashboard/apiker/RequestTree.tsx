@@ -66,7 +66,7 @@ type Props = {
   onDuplicatePreset: (preset: ApikerPreset) => void
   /** Adds a hand-written endpoint inside a folder (the folder's path). */
   onCreateEndpoint: (folder: string) => void
-  /** True when the module resolves from a URL source: a manual request can go out of sync. */
+  /** True when the module resolves from a URL source: a manual request reads as detached. */
   urlSourceActive: boolean
 }
 
@@ -160,9 +160,9 @@ export function RequestTree({ moduleId, requests, indent, openFolders, onToggle,
                     urlSourceActive ? (
                       <span
                         className="shrink-0 rounded border border-amber-500/50 bg-amber-500/10 px-1 text-[10px] leading-4 text-amber-700 dark:text-amber-400"
-                        title="The module is linked to an OpenAPI URL source: a reimport can leave this manual request out of sync"
+                        title="Added by hand - not tracked by the OpenAPI source. A reimport will not update it."
                       >
-                        out of sync?
+                        detached
                       </span>
                     ) : (
                       <span
