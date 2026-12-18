@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { LogEditor } from "./LogEditor"
@@ -93,32 +93,59 @@ describe("LogEditor", () => {
     await waitFor(() => expect(fake.revealLine).toHaveBeenCalledWith(1))
   })
 
-  it("a wrap change neither turns auto scroll off nor leaves the newest line", async () => {
+  it("a wrap change in either direction never touches auto scroll", async () => {
     const onScroll = vi.fn()
-    const { rerender } = render(<LogEditor lines={["one"]} onScroll={onScroll} autoScroll />)
+    const { rerender } = render(<LogEditor lines={["one"]} onScroll={onScroll} autoScroll wordWrap="on" />)
     await screen.findByRole("textbox", { name: "Shell job log" })
-
-    // Seed the last scroll sample, then reflow: taller content, same top.
     fake.scrollTop = 0
-    fake.scrollHeight = 100
+    fake.scrollHeight = 200
     fake.scrollHandler?.()
     onScroll.mockClear()
     fake.revealLine.mockClear()
 
-    fake.scrollHeight = 400
-    rerender(<LogEditor lines={["one"]} wordWrap="off" onScroll={onScroll} autoScroll />)
-    await waitFor(() => expect(fake.updateOptions).toHaveBeenCalledWith({ wordWrap: "off" }))
-
-    // The event the reflow fired is ignored...
+    // on -> off: the content shrinks and Monaco clamps the top.
+    rerender(<LogEditor lines={["one"]} onScroll={onScroll} autoScroll wordWrap="off" />)
+    expect(fake.updateOptions).toHaveBeenCalledWith({ wordWrap: "off" })
+    fake.scrollTop = 120
+    fake.scrollHeight = 150
     fake.scrollHandler?.()
     expect(onScroll).not.toHaveBeenCalled()
-    // ...and following stayed on, so the view goes back to the newest line.
     expect(fake.revealLine).toHaveBeenCalledWith(1)
 
-    // A real reader scroll still decides.
-    fake.scrollTop = 250
+    // off -> on: the content grows, the top stays.
+    fake.revealLine.mockClear()
+    rerender(<LogEditor lines={["one"]} onScroll={onScroll} autoScroll wordWrap="on" />)
+    expect(fake.updateOptions).toHaveBeenCalledWith({ wordWrap: "on" })
+    fake.scrollHeight = 500
+    fake.scrollHandler?.()
+    expect(onScroll).not.toHaveBeenCalled()
+    expect(fake.revealLine).toHaveBeenCalledWith(1)
+
+    // Once the layout settles, a real reader scroll still decides.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    fake.scrollTop = 300
     fake.scrollHandler?.()
     expect(onScroll).toHaveBeenCalledWith(false)
+  })
+
+  it("a wrap change with auto scroll off leaves it off", async () => {
+    const onScroll = vi.fn()
+    const { rerender } = render(<LogEditor lines={["one"]} onScroll={onScroll} wordWrap="on" />)
+    await screen.findByRole("textbox", { name: "Shell job log" })
+    fake.revealLine.mockClear()
+    onScroll.mockClear()
+
+    rerender(<LogEditor lines={["one"]} onScroll={onScroll} wordWrap="off" />)
+    expect(fake.updateOptions).toHaveBeenCalledWith({ wordWrap: "off" })
+    fake.scrollTop = 0
+    fake.scrollHeight = 400
+    fake.scrollHandler?.()
+
+    // No event changes the choice, and nothing jumps to the newest line.
+    expect(onScroll).not.toHaveBeenCalled()
+    expect(fake.revealLine).not.toHaveBeenCalled()
   })
 
   it("replaces the model on a new tail and restores the previous viewport", async () => {

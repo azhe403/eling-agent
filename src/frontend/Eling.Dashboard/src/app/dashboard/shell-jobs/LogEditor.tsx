@@ -38,6 +38,7 @@ export function LogEditor({
   const onScrollRef = useRef(onScroll)
   const autoScrollRef = useRef(autoScroll)
   const lastScrollRef = useRef<{ top: number; height: number } | null>(null)
+  const layoutScrollRef = useRef(false)
   const [ready, setReady] = useState(false)
 
   const parsed = useMemo(() => lines.map(parseAnsiLine), [lines])
@@ -105,13 +106,15 @@ export function LogEditor({
       decorationsRef.current = editor.createDecorationsCollection()
       valueRef.current = textRef.current
       editor.onDidScrollChange(() => {
+        // A reflow (wrap change, model swap) is not a reader scroll: it must
+        // never move the auto scroll choice.
+        if (layoutScrollRef.current) return
         const top = editor.getScrollTop()
         const height = editor.getScrollHeight()
         const last = lastScrollRef.current
         lastScrollRef.current = { top, height }
-        // A wrap change reflows the content: the height moves while the top
-        // stays. That is a layout change, not a reader scroll, so it must not
-        // switch auto scroll off behind the reader's back.
+        // Second guard for a reflow event that arrives after the suppression
+        // window: the height moved while the top stayed.
         if (last && height !== last.height && top === last.top) return
         const view = editor.getLayoutInfo().height
         onScrollRef.current(top + view >= height - 24)
@@ -162,13 +165,26 @@ export function LogEditor({
   useEffect(() => {
     const editor = editorRef.current
     if (!editor) return
+
+    // Wrapping reflows the content: scrollHeight moves and Monaco may clamp
+    // scrollTop, so the bottom check would read false and switch auto scroll
+    // off although the reader never scrolled. Suppress the events of this
+    // layout change and, only when already following, go back to the newest
+    // line - an off auto scroll must stay off.
+    layoutScrollRef.current = true
     editor.updateOptions({ wordWrap })
-    // Wrapping moved the newest line, not the reader: keep following it when
-    // auto scroll is on.
     if (autoScrollRef.current) {
       const model = editor.getModel()
       if (model) editor.revealLine(model.getLineCount())
     }
+
+    const timer = window.setTimeout(() => {
+      layoutScrollRef.current = false
+      // The reflow has settled: compare later events against this layout, not
+      // the one from before the toggle.
+      lastScrollRef.current = { top: editor.getScrollTop(), height: editor.getScrollHeight() }
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [ready, wordWrap])
 
   useEffect(() => {
