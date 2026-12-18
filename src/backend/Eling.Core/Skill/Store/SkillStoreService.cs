@@ -78,7 +78,7 @@ public sealed class SkillStoreService : ISkillStoreService
         timeout.CancelAfter(_skillGitTimeout);
         try
         {
-            var result = await Cli.Wrap("git")
+            var result = await IsolatedGit()
                 .WithArguments(new[] { "-C", cache, "rev-parse", "HEAD" })
                 .WithValidation(CommandResultValidation.None)
                 .ExecuteBufferedAsync(timeout.Token);
@@ -153,6 +153,28 @@ public sealed class SkillStoreService : ISkillStoreService
         await RunGitAsync(clone, ct);
     }
 
+    /// <summary>
+    /// The child git must answer for the cache repository it is pointed at
+    /// with <c>-C</c>, never for a repository selected by the caller's
+    /// environment: a git hook exports GIT_DIR, and a partial commit exports
+    /// GIT_INDEX_FILE, so <c>reset --hard</c> would otherwise write the cache
+    /// repo's tree into the outer repository's index. Every inherited GIT_*
+    /// variable is cleared for the child process.
+    /// </summary>
+    private static Command IsolatedGit()
+        => Cli.Wrap("git").WithEnvironmentVariables(env =>
+        {
+            foreach (var name in InheritedGitVariableNames())
+            {
+                env.Set(name, null);
+            }
+        });
+
+    private static IEnumerable<string> InheritedGitVariableNames()
+        => Environment.GetEnvironmentVariables().Keys
+            .OfType<string>()
+            .Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase));
+
     private async Task RunGitAsync(IReadOnlyList<string> arguments, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -161,7 +183,7 @@ public sealed class SkillStoreService : ISkillStoreService
         BufferedCommandResult result;
         try
         {
-            result = await Cli.Wrap("git")
+            result = await IsolatedGit()
                 .WithArguments(arguments)
                 .WithValidation(CommandResultValidation.None)
                 .ExecuteBufferedAsync(timeout.Token);

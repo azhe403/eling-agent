@@ -39,7 +39,15 @@ public sealed class SkillStoreSyncTests : IDisposable
 
     private static void RunGit(string workdir, params string[] arguments)
     {
+        // Pin every repository-selecting variable: the test must set up its
+        // own repo even when an enclosing hook exported GIT_DIR or GIT_INDEX_FILE
+        // (a partial commit exports its temporary index to the pre-commit hook,
+        // and this suite runs inside that hook).
         BufferedCommandResult result = Cli.Wrap("git")
+            .WithEnvironmentVariables(b => b
+                .Set("GIT_DIR", ".git")
+                .Set("GIT_WORK_TREE", ".")
+                .Set("GIT_INDEX_FILE", null))
             .WithArguments(arguments)
             .WithWorkingDirectory(workdir)
             .WithValidation(CommandResultValidation.None)
@@ -175,6 +183,33 @@ public sealed class SkillStoreSyncTests : IDisposable
         await service.SyncAsync();
 
         Assert.True(File.Exists(Path.Combine(config.ResolveCachePath("official"), "skills", "later", "SKILL.md")));
+    }
+
+    [Fact]
+    public async Task Sync_does_not_write_to_an_inherited_index_file()
+    {
+        // A partial commit exports its temporary index as GIT_INDEX_FILE to
+        // the pre-commit hook. The store's git commands must answer for their
+        // own cache repository, never write into that outer index.
+        var repo = CreateRepoWithSkill("demo");
+        var config = NewConfig();
+        await config.AddAsync(new SkillStoreRepository("official", repo));
+        var service = new SkillStoreService(config);
+        await service.SyncAsync();
+
+        var inheritedIndex = Path.Combine(_root, "inherited.index");
+        var previous = Environment.GetEnvironmentVariable("GIT_INDEX_FILE");
+        try
+        {
+            Environment.SetEnvironmentVariable("GIT_INDEX_FILE", inheritedIndex);
+            await service.SyncAsync(); // fetch + reset --hard on the existing clone
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_INDEX_FILE", previous);
+        }
+
+        Assert.False(File.Exists(inheritedIndex));
     }
 
     /// <summary>
