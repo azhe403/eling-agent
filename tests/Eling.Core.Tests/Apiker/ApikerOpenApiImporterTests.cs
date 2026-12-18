@@ -32,11 +32,31 @@ public class ApikerOpenApiImporterTests
     }
 
     [Fact]
-    public void Name_FromOperationId_FallsBackToMethodAndPath()
+    public void Name_WithoutOperationId_IsTheSummaryElseThePath()
     {
         var result = ApikerOpenApiImporter.Import(Spec);
 
-        Assert.Contains(result.Requests, r => r.Name == "GET /users/{id}");
+        // /users/{id} has no operationId; its summary names it.
+        Assert.Contains(result.Requests, r => r.Name == "Get one" && r.Step.Method == "GET");
+    }
+
+    [Fact]
+    public void Name_WithoutOperationIdOrSummary_IsThePath_AndNeverTheMethod()
+    {
+        const string spec = """
+        { "openapi":"3.0.0", "paths": {
+          "/users": { "get": {}, "post": {} },
+          "/health": { "get": {} }
+        } }
+        """;
+
+        var result = ApikerOpenApiImporter.Import(spec);
+
+        // The method is a separate badge, so it is not part of the name; a
+        // same-path sibling is set apart by the suffix and the badge.
+        Assert.Equal(["/users", "/users-2", "/health"], result.Requests.Select(r => r.Name));
+        Assert.Equal(["GET", "POST", "GET"], result.Requests.Select(r => r.Step.Method));
+        Assert.All(result.Requests, r => Assert.DoesNotContain(" ", r.Name));
     }
 
     [Fact]
@@ -44,7 +64,7 @@ public class ApikerOpenApiImporterTests
     {
         var result = ApikerOpenApiImporter.Import(Spec);
 
-        Assert.Equal("/users/{id}", Assert.Single(result.Requests, r => r.Name == "GET /users/{id}").Step.PathOrUrl);
+        Assert.Equal("/users/{id}", Assert.Single(result.Requests, r => r.Name == "Get one").Step.PathOrUrl);
     }
 
     [Fact]

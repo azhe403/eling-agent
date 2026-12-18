@@ -55,9 +55,23 @@ public static class ApikerOpenApiImporter
                     {
                         if (pathItem[method] is not JsonObject operation) continue;
                         var operationId = operation["operationId"]?.GetValue<string>();
+                        string name;
                         if (string.IsNullOrWhiteSpace(operationId))
+                        {
+                            // The method is a separate badge in the dashboard, so the
+                            // name carries only what the operation does: its summary
+                            // when the document wrote one, otherwise its path. The
+                            // operation id keeps the old "METHOD /path" form so a
+                            // request imported before this rule still matches on
+                            // reimport and is renamed in place.
                             operationId = $"{method.ToUpperInvariant()} {pathEntry.Key}";
-                        var name = Unique(names, operationId);
+                            var summary = operation["summary"]?.GetValue<string>();
+                            name = Unique(names, string.IsNullOrWhiteSpace(summary) ? pathEntry.Key : summary.Trim());
+                        }
+                        else
+                        {
+                            name = Unique(names, operationId);
+                        }
 
                         var step = new ApikerHttpStep(
                             "http",
