@@ -1,6 +1,7 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { DatabaseCombobox } from "@/app/dashboard/databases/DatabaseCombobox"
 import { ConnMode, Provider } from "@/app/dashboard/databases/types"
 
@@ -117,26 +118,26 @@ export const ConnectionFormFields = ({
       <p className="text-xs font-medium text-muted-foreground">Redis operations</p>
       <div className="flex flex-wrap gap-x-6 gap-y-1">
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allowRedisSet ?? false}
-            onChange={(e) => onAllowRedisSetChange?.(e.target.checked)}
+            onCheckedChange={(checked) => onAllowRedisSetChange?.(checked === true)}
+            aria-label="Allow set"
           />
           Allow set
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allowRedisExpire ?? false}
-            onChange={(e) => onAllowRedisExpireChange?.(e.target.checked)}
+            onCheckedChange={(checked) => onAllowRedisExpireChange?.(checked === true)}
+            aria-label="Allow expire"
           />
           Allow expire
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={allowRedisDelete ?? false}
-            onChange={(e) => onAllowRedisDeleteChange?.(e.target.checked)}
+            onCheckedChange={(checked) => onAllowRedisDeleteChange?.(checked === true)}
+            aria-label="Allow delete"
           />
           Allow delete
         </label>

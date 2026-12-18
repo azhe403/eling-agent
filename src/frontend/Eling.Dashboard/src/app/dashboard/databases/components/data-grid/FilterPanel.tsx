@@ -4,6 +4,7 @@ import { useMemo, useState } from "react"
 import { X, Plus, ArrowUp, ArrowDown, Loader2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
@@ -149,11 +150,10 @@ export const FilterPanel = ({ columns, columnTypes, initial, committedSort, onAp
           className="flex w-full shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground sm:w-44"
           htmlFor="manual-condition"
         >
-          <input
-            type="checkbox"
-            className="size-4 shrink-0 cursor-pointer accent-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+          <Checkbox
+            className="cursor-pointer"
             checked={manualEnabled}
-            onChange={(e) => toggleManualEnabled(e.target.checked)}
+            onCheckedChange={(checked) => toggleManualEnabled(checked === true)}
             disabled={applyPending}
             aria-label="Manual condition enabled"
           />
@@ -188,11 +188,10 @@ export const FilterPanel = ({ columns, columnTypes, initial, committedSort, onAp
             const needsValue = f.op !== "isNull" && f.op !== "isNotNull"
             return (
               <div key={i} className={`flex flex-wrap items-center gap-1.5 rounded-md border border-border/30 bg-muted/20 p-1.5 ${f.enabled ? "" : "opacity-50"}`}>
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 cursor-pointer accent-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+                <Checkbox
+                  className="cursor-pointer"
                   checked={f.enabled}
-                  onChange={(e) => toggleRow(i, e.target.checked)}
+                  onCheckedChange={(checked) => toggleRow(i, checked === true)}
                   disabled={applyPending}
                   aria-label="Enabled"
                 />

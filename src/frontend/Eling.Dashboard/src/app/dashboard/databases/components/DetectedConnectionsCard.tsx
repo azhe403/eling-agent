@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Detected } from "@/app/dashboard/databases/types"
 
@@ -36,11 +37,11 @@ export const DetectedConnectionsCard = ({
       <CardContent className="space-y-2">
         {detected.map((d) => (
           <label key={d.settingsKey} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selectedKeys.includes(d.settingsKey)}
-              onChange={(e) => onToggleKey(d.settingsKey, e.target.checked)}
+              onCheckedChange={(checked) => onToggleKey(d.settingsKey, checked === true)}
               disabled={d.provider === null}
+              aria-label={d.settingsKey}
             />
             <span className="font-medium">{d.settingsKey}</span>
             {d.sourceFile ? <span className="text-xs text-muted-foreground">{d.sourceFile}</span> : null}

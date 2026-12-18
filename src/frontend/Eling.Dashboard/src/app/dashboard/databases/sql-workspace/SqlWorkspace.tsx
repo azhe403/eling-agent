@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { apiFetch } from "@/lib/api"
@@ -714,11 +715,11 @@ export function SqlWorkspace({ conns, connSchemas, dbSchemas, ensureSchema, ensu
             <AlertDialogDescription>This cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <label className="flex cursor-pointer items-center gap-2 text-xs">
-            <input
-              type="checkbox"
+            <Checkbox
               className="cursor-pointer"
               checked={dontAsk}
-              onChange={(e) => setDontAsk(e.target.checked)}
+              onCheckedChange={(checked) => setDontAsk(checked === true)}
+              aria-label="Don't ask for 10 minutes"
             />
             Don&apos;t ask for 10 minutes
           </label>

@@ -92,7 +92,7 @@ describe("FilterPanel keyboard", () => {
         onClose={() => {}}
       />,
     )
-    expect((screen.getByRole("checkbox", { name: "Manual condition enabled" }) as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByRole("checkbox", { name: "Manual condition enabled" }).getAttribute("aria-checked")).toBe("false")
   })
 
   it("New condition rows default to Contains for text columns", () => {
