@@ -37,7 +37,7 @@ public sealed class CommitLeaseBroadcasterTests
                 LeaseAgeSeconds = 0,
                 TtlSeconds = 300,
                 Paths = null,
-                Intent = "intent-" + tag,
+                Description = "description-" + tag,
                 Checkout = "C:/checkout",
             },
         ],

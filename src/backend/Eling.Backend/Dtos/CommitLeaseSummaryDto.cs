@@ -29,8 +29,8 @@ public sealed record CommitLeaseSummaryDto
     [JsonPropertyName("paths")]
     public required string[]? Paths { get; init; }
 
-    [JsonPropertyName("intent")]
-    public required string? Intent { get; init; }
+    [JsonPropertyName("description")]
+    public required string? Description { get; init; }
 
     [JsonPropertyName("checkout")]
     public required string Checkout { get; init; }

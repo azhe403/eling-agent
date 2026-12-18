@@ -96,7 +96,7 @@ public sealed class CommitListActiveToolTests : IDisposable
         Assert.Equal("ses_test_2_000000000000000000000", lease.GetProperty("holder_caller_id").GetString());
         Assert.Equal(_clock.GetUtcNow() - TimeSpan.FromSeconds(30), lease.GetProperty("since").GetDateTimeOffset());
         Assert.Equal(30, lease.GetProperty("lease_age_seconds").GetInt64());
-        Assert.Equal("land the feature", lease.GetProperty("intent").GetString());
+        Assert.Equal("land the feature", lease.GetProperty("description").GetString());
         Assert.Equal(new[] { "src/a.cs", "src/b.cs" }, lease.GetProperty("paths").EnumerateArray().Select(e => e.GetString()));
     }
 

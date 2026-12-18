@@ -159,7 +159,7 @@ public sealed class CommitLeaseEndpointTests : IAsyncLifetime, IDisposable
         Assert.True(row.GetProperty("lease_age_seconds").GetDouble() >= 0);
         Assert.Equal(300, row.GetProperty("ttl_seconds").GetInt32());
         Assert.Equal("src/a.cs", Assert.Single(row.GetProperty("paths").EnumerateArray()).GetString());
-        Assert.Equal("test lease", row.GetProperty("intent").GetString());
+        Assert.Equal("test lease", row.GetProperty("description").GetString());
 
         Assert.Empty(root.GetProperty("recently_released").EnumerateArray());
     }
@@ -427,7 +427,7 @@ public sealed class CommitLeaseEndpointTests : IAsyncLifetime, IDisposable
         Assert.Equal(_checkout, payload.RootElement.GetProperty("checkout").GetString());
         Assert.Equal("main", payload.RootElement.GetProperty("branch").GetString());
         Assert.Equal("src/a.cs", Assert.Single(payload.RootElement.GetProperty("paths").EnumerateArray()).GetString());
-        Assert.Equal("test lease", payload.RootElement.GetProperty("intent").GetString());
+        Assert.Equal("test lease", payload.RootElement.GetProperty("description").GetString());
         Assert.Equal("forced", payload.RootElement.GetProperty("release_reason").GetString());
     }
 

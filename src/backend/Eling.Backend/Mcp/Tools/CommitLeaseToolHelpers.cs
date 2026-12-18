@@ -25,8 +25,8 @@ internal static class CommitLeaseToolHelpers
     public static long AgeSeconds(DateTimeOffset now, DateTimeOffset since)
         => (long)Math.Max(0, (now - since).TotalSeconds);
 
-    public static string? NormalizeIntent(string? intent)
-        => string.IsNullOrWhiteSpace(intent) ? null : intent.Trim();
+    public static string? NormalizeDescription(string? description)
+        => string.IsNullOrWhiteSpace(description) ? null : description.Trim();
 
     /// <summary>Minimum allowed length for the lease tools' caller-supplied <c>caller_id</c>, after trimming. Ids are caller-supplied and format-agnostic; this floor only rejects trivially short ids like <c>"1"</c> that would collide too easily in a shared store.</summary>
     public const int MinCallerIdLength = 24;

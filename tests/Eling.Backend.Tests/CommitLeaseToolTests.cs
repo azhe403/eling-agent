@@ -84,7 +84,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         var cwd = Checkout("a");
         var tool = NewTool(store, cwd);
 
-        var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "land the feature", paths: ["src/a.cs"]);
+        var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "land the feature", paths: ["src/a.cs"]);
 
         using var doc = JsonDocument.Parse(result);
         var leaseId = doc.RootElement.GetProperty("lease_id").GetString();
@@ -102,18 +102,18 @@ public sealed class CommitLeaseToolTests : IDisposable
         using var store = NewStore();
         var cwd = Checkout("a");
         var first = NewTool(store, cwd);
-        var firstResult = await first.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "first in line");
+        var firstResult = await first.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "first in line");
         using var firstDoc = JsonDocument.Parse(firstResult);
         var firstLeaseId = firstDoc.RootElement.GetProperty("lease_id").GetString();
         _clock.Advance(TimeSpan.FromSeconds(30));
 
         var second = NewTool(store, cwd);
-        var result = await second.LeaseAsync("ses_test_2_000000000000000000000", "main", intent: "me too");
+        var result = await second.LeaseAsync("ses_test_2_000000000000000000000", "main", description: "me too");
 
         using var doc = JsonDocument.Parse(result);
         Assert.Equal("ses_test_1_000000000000000000000", doc.RootElement.GetProperty("holder_caller_id").GetString());
         Assert.Equal(30, doc.RootElement.GetProperty("lease_age_seconds").GetInt64());
-        Assert.Equal("first in line", doc.RootElement.GetProperty("intent").GetString());
+        Assert.Equal("first in line", doc.RootElement.GetProperty("description").GetString());
         var stored = Assert.Single(await store.ListAllAsync());
         Assert.Equal(firstLeaseId, stored.LeaseId);
         Assert.Equal("ses_test_1_000000000000000000000", stored.CallerId);
@@ -159,8 +159,8 @@ public sealed class CommitLeaseToolTests : IDisposable
 
         var mainTool = NewTool(store, main);
         var worktreeTool = NewTool(store, worktree);
-        var mainResult = await mainTool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "main in flight");
-        var worktreeResult = await worktreeTool.LeaseAsync("ses_test_2_000000000000000000000", "wt-branch", intent: "worktree in flight");
+        var mainResult = await mainTool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "main in flight");
+        var worktreeResult = await worktreeTool.LeaseAsync("ses_test_2_000000000000000000000", "wt-branch", description: "worktree in flight");
 
         using var mainDoc = JsonDocument.Parse(mainResult);
         using var worktreeDoc = JsonDocument.Parse(worktreeResult);
@@ -178,12 +178,12 @@ public sealed class CommitLeaseToolTests : IDisposable
     }
 
     [Fact]
-    public async Task PathsAndIntent_RoundTripIntoStoredRecord()
+    public async Task PathsAndDescription_RoundTripIntoStoredRecord()
     {
         using var store = NewStore();
         var tool = NewTool(store, Checkout("a"));
 
-        await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "land the feature", paths: ["src/a.cs", "src/b.cs"]);
+        await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "land the feature", paths: ["src/a.cs", "src/b.cs"]);
 
         var stored = Assert.Single(await store.ListAllAsync());
         Assert.Equal(new[] { "src/a.cs", "src/b.cs" }, stored.Paths);
@@ -195,7 +195,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = Checkout("a"); // no git init: branch is undiscoverable, so a foreign lease on any branch blocks
-        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", intent: "holds the slot");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", description: "holds the slot");
         var tool = NewTool(store, cwd);
 
         var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "   ");
@@ -206,14 +206,14 @@ public sealed class CommitLeaseToolTests : IDisposable
     }
 
     [Fact]
-    public async Task OwnLease_Reentry_WithSameIntent_IsIdempotent()
+    public async Task OwnLease_Reentry_WithSameDescription_IsIdempotent()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
         var tool = NewTool(store, cwd);
 
-        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "land the fix");
-        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "land the fix");
+        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "land the fix");
+        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "land the fix");
 
         using var firstDoc = JsonDocument.Parse(first);
         using var secondDoc = JsonDocument.Parse(second);
@@ -224,35 +224,50 @@ public sealed class CommitLeaseToolTests : IDisposable
     }
 
     [Fact]
-    public async Task OwnLease_Reentry_WithDifferentIntent_ReturnsIntentMismatch()
+    public async Task OwnLease_Reentry_WithDifferentDescription_IsIdempotent_AndKeepsTheStoredDescription()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
         var tool = NewTool(store, cwd);
 
-        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "first task");
-        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "second task");
+        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "first task");
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "second task");
 
         using var firstDoc = JsonDocument.Parse(first);
         using var secondDoc = JsonDocument.Parse(second);
         Assert.True(firstDoc.RootElement.GetProperty("acquired").GetBoolean());
-        Assert.False(secondDoc.RootElement.GetProperty("acquired").GetBoolean());
-        Assert.Contains("intent_mismatch", secondDoc.RootElement.GetProperty("error").GetString());
+        // A different description is never an error on your own live lease.
+        Assert.True(secondDoc.RootElement.GetProperty("acquired").GetBoolean());
         Assert.Equal(firstDoc.RootElement.GetProperty("lease_id").GetString(), secondDoc.RootElement.GetProperty("lease_id").GetString());
-        Assert.Equal("first task", secondDoc.RootElement.GetProperty("held_intent").GetString());
-        Assert.Equal("second task", secondDoc.RootElement.GetProperty("requested_intent").GetString());
-        // lease unchanged: still only one lease in the store
-        Assert.Single(await store.ListAllAsync());
+        // The re-claim refreshes the slot but leaves the stored description.
+        var stored = Assert.Single(await store.ListAllAsync());
+        Assert.Equal("first task", stored.Intent);
+        Assert.Equal(_clock.GetUtcNow(), stored.LastHeartbeat);
     }
 
     [Fact]
-    public async Task OwnLease_Reentry_WithAbsentIntent_StillIdempotent()
+    public async Task LegacyIntentArgument_IsAcceptedAsDescriptionAlias()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
         var tool = NewTool(store, cwd);
 
-        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "first task");
+        // Older callers still send `intent`; it normalizes to description.
+        await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "old caller text");
+
+        var stored = Assert.Single(await store.ListAllAsync());
+        Assert.Equal("old caller text", stored.Intent);
+    }
+
+    [Fact]
+    public async Task OwnLease_Reentry_WithAbsentDescription_StillIdempotent()
+    {
+        using var store = NewStore();
+        var cwd = Checkout("a");
+        var tool = NewTool(store, cwd);
+
+        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "first task");
         var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main");
 
         using var firstDoc = JsonDocument.Parse(first);
@@ -263,7 +278,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     }
 
     [Fact]
-    public async Task OwnLease_Reentry_NullPreviousIntent_SameIntentRequest_Acquires()
+    public async Task OwnLease_Reentry_NullPreviousDescription_SameDescriptionRequest_Acquires()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
@@ -271,23 +286,23 @@ public sealed class CommitLeaseToolTests : IDisposable
 
         // lease created without intent; second call with intent is treated as same-slot re-entry (held intent absent, no contradiction)
         await tool.LeaseAsync("ses_test_1_000000000000000000000", "main");
-        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "landing the fix");
+        var second = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "landing the fix");
 
         using var doc = JsonDocument.Parse(second);
         Assert.True(doc.RootElement.GetProperty("acquired").GetBoolean());
     }
 
     [Fact]
-    public async Task OwnLease_Reentry_WithDifferentIntent_AfterRelease_AcquiresFresh()
+    public async Task OwnLease_Reentry_WithDifferentDescription_AfterRelease_AcquiresFresh()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
         var tool = NewTool(store, cwd);
 
-        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "first task");
+        var first = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "first task");
         var leaseToken = JsonDocument.Parse(first).RootElement.GetProperty("lease_token").GetString();
         await store.ReleaseAsync("ses_test_1_000000000000000000000", CommitLeaseKind.Commit, leaseToken);
-        var third = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", intent: "second task");
+        var third = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", description: "second task");
 
         using var doc = JsonDocument.Parse(third);
         Assert.True(doc.RootElement.GetProperty("acquired").GetBoolean());
@@ -335,7 +350,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = await InitGitRepo("a");
-        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", intent: "land the feature");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", description: "land the feature");
         _clock.Advance(TimeSpan.FromSeconds(45));
         var tool = NewTool(store, cwd);
 
@@ -346,7 +361,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         Assert.Equal("red", doc.RootElement.GetProperty("verdict").GetString());
         Assert.Equal("ses_test_2_000000000000000000000", doc.RootElement.GetProperty("holder_caller_id").GetString());
         Assert.Equal(45, doc.RootElement.GetProperty("lease_age_seconds").GetInt64());
-        Assert.Equal("land the feature", doc.RootElement.GetProperty("intent").GetString());
+        Assert.Equal("land the feature", doc.RootElement.GetProperty("description").GetString());
         Assert.False(doc.RootElement.GetProperty("staged_without_lease").GetBoolean());
         var stored = Assert.Single(await store.ListAllAsync());
         Assert.Equal("ses_test_2_000000000000000000000", stored.CallerId);
@@ -357,7 +372,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = await InitGitRepo("a", branch: "main");
-        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "develop", intent: "other branch work");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "develop", description: "other branch work");
         var tool = NewTool(store, cwd);
 
         var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", paths: ["src/a.cs"]);
@@ -372,7 +387,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = Checkout("a"); // no git init: branch is undiscoverable, so the fail-safe scope is any branch of this checkout
-        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", intent: "holds the slot");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", description: "holds the slot");
         var tool = NewTool(store, cwd);
 
         var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", branch: null, paths: ["src/a.cs"]);
@@ -423,7 +438,7 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = await InitGitRepo("a");
-        await SeedFileLeaseAsync(store, cwd, "ses_test_3_000000000000000000000", "main", ["src/a.cs"], intent: "editing it");
+        await SeedFileLeaseAsync(store, cwd, "ses_test_3_000000000000000000000", "main", ["src/a.cs"], description: "editing it");
         var stored = Assert.Single(await store.ListAllAsync(), l => l.Kind == CommitLeaseKind.File);
         var tool = NewTool(store, cwd);
 
@@ -508,8 +523,8 @@ public sealed class CommitLeaseToolTests : IDisposable
     {
         using var store = NewStore();
         var cwd = await InitGitRepo("a");
-        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", intent: "commit slot");
-        await SeedFileLeaseAsync(store, cwd, "ses_test_3_000000000000000000000", "main", ["src/a.cs"], intent: "editing");
+        await SeedCommitLeaseAsync(store, cwd, "ses_test_2_000000000000000000000", "main", description: "commit slot");
+        await SeedFileLeaseAsync(store, cwd, "ses_test_3_000000000000000000000", "main", ["src/a.cs"], description: "editing");
         var tool = NewTool(store, cwd);
 
         var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", paths: ["src/a.cs"]);
@@ -529,7 +544,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         var repo1 = await InitGitRepo("wt-1");
         var repo2 = await InitGitRepo("wt-2");
         var leaseTool = new CommitLeaseTool(store, _clock, repo1);
-        await leaseTool.LeaseAsync("ses_test_2_000000000000000000000", "main", intent: "worktree 1 in flight");
+        await leaseTool.LeaseAsync("ses_test_2_000000000000000000000", "main", description: "worktree 1 in flight");
         var tool = NewTool(store, repo2);
 
         var result = await tool.LeaseAsync("ses_test_1_000000000000000000000", "main", paths: ["src/a.cs"]);
@@ -819,7 +834,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         string checkout,
         string callerId,
         string branch,
-        string? intent = null,
+        string? description = null,
         int ttlSeconds = 300)
         => store.TryLeaseAsync(new CommitLeaseRecord
         {
@@ -832,7 +847,7 @@ public sealed class CommitLeaseToolTests : IDisposable
             LastHeartbeat = _clock.GetUtcNow(),
             TtlSeconds = ttlSeconds,
             Paths = null,
-            Intent = intent,
+            Intent = description,
         });
 
     private Task SeedFileLeaseAsync(
@@ -841,7 +856,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         string callerId,
         string branch,
         string[] paths,
-        string? intent = null)
+        string? description = null)
         => store.TryLeaseAsync(new CommitLeaseRecord
         {
             LeaseId = Ulid.NewUlid().ToString(),
@@ -853,7 +868,7 @@ public sealed class CommitLeaseToolTests : IDisposable
             LastHeartbeat = _clock.GetUtcNow(),
             TtlSeconds = 300,
             Paths = paths,
-            Intent = intent,
+            Intent = description,
         });
 
     /// <summary>Crosses the held lease's TTL boundary right before the heartbeat write, so the store sweeps it and the refresh fails.</summary>

@@ -127,7 +127,25 @@ public sealed class CommitWaitToolTests : IDisposable
         Assert.InRange(waited, 0.25, 5.0);
         var holder = doc.RootElement.GetProperty("holder");
         Assert.Equal("ses_test_2_000000000000000000000", holder.GetProperty("holder_caller_id").GetString());
-        Assert.Equal("land the feature", holder.GetProperty("intent").GetString());
+        Assert.Equal("land the feature", holder.GetProperty("description").GetString());
+        // Red carries the stop hint, so an agent has a next step that is not "wait again".
+        Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("hint").GetString()));
+    }
+
+    [Fact]
+    public async Task StoreError_ReturnsErrorWithoutHanging()
+    {
+        var cwd = Checkout("a");
+        var tool = new CommitWaitTool(new ThrowingLeaseStore(), _clock, cwd);
+
+        var stopwatch = Stopwatch.StartNew();
+        var result = await tool.WaitAsync("ses_test_1_000000000000000000000", initial_interval_seconds: 0.05, branch: "main");
+        stopwatch.Stop();
+
+        using var doc = JsonDocument.Parse(result);
+        Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("error").GetString()));
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5),
+            $"a store error must end the wait, not hang it; it took {stopwatch.Elapsed}.");
     }
 
     [Fact]
@@ -146,7 +164,7 @@ public sealed class CommitWaitToolTests : IDisposable
         Assert.Equal("red", doc.RootElement.GetProperty("verdict").GetString());
         var waited = doc.RootElement.GetProperty("waited_seconds").GetDouble();
         Assert.InRange(waited, 1.5, 10.0);
-        Assert.Equal("about to expire", doc.RootElement.GetProperty("holder").GetProperty("intent").GetString());
+        Assert.Equal("about to expire", doc.RootElement.GetProperty("holder").GetProperty("description").GetString());
     }
 
     [Fact]
@@ -290,6 +308,37 @@ public sealed class CommitWaitToolTests : IDisposable
 
         public Task<IReadOnlyList<CommitLeaseRecord>> ListAllAsync(CancellationToken ct = default)
             => inner.ListAllAsync(ct);
+    }
+
+    /// <summary>Every read fails: the wait must answer with an error, not loop forever.</summary>
+    private sealed class ThrowingLeaseStore : ICommitLeaseStore
+    {
+        public Task<IReadOnlyList<CommitLeaseRecord>> ListActiveAsync(string checkout, string? branch, CancellationToken ct = default)
+            => throw new InvalidOperationException("store is broken");
+
+        public Task<IReadOnlyList<CommitLeaseRecord>> ListActiveAcrossCheckoutsAsync(string? branch, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<CommitLeaseRecord?> TryLeaseAsync(CommitLeaseRecord candidate, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> ReleaseAsync(string callerId, CommitLeaseKind? kind, string? leaseToken = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> ForceReleaseAsync(string leaseId, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> HeartbeatAsync(string leaseId, string callerId, string? leaseToken = null, int? ttlSeconds = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CommitLeaseRecord>> ListRecentlyReleasedAsync(string checkout, int limit = 20, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CommitLeaseRecord>> ListRecentlyReleasedAcrossCheckoutsAsync(int limit, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CommitLeaseRecord>> ListAllAsync(CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
     private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider

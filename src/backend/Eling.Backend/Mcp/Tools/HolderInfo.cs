@@ -15,6 +15,6 @@ internal sealed record HolderInfo
     [System.Text.Json.Serialization.JsonPropertyName("lease_age_seconds")]
     public required long LeaseAgeSeconds { get; init; }
 
-    [System.Text.Json.Serialization.JsonPropertyName("intent")]
-    public required string? Intent { get; init; }
+    [System.Text.Json.Serialization.JsonPropertyName("description")]
+    public required string? Description { get; init; }
 }

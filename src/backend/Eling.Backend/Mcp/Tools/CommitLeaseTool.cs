@@ -14,7 +14,7 @@ namespace Eling.Backend.Mcp.Tools;
 /// sweep this session's uncommitted work into a commit. The preflight conflict
 /// check is folded into the claim itself, so one call answers both "is it safe"
 /// and "may I stage". First-write-wins; a second lessee soft-fails and receives
-/// the holder's session, lease age and intent instead of an error.
+/// the holder's session, lease age and description instead of an error.
 /// </summary>
 /// <remarks>
 /// Checkout is the working-copy root resolved via
@@ -43,11 +43,12 @@ namespace Eling.Backend.Mcp.Tools;
 /// <c>commit_wait</c>, then call this tool again).
 /// </para>
 /// <para>
-/// Re-claiming your own live lease with the same (or no) intent is idempotent: it succeeds with the same
-/// lease_id rather than reporting a conflict, so a retried commit attempt is not
-/// blocked by its own slot, and its TTL is recalculated from the current claim
-/// arguments (the agent signalling it needs more time). A different intent against your own live lease returns
-/// an intent_mismatch error instead of silently handing back the old lease. <c>staged_without_lease</c> is a warning, not a hard
+/// Re-claiming your own live lease is always idempotent: it succeeds with the same
+/// lease_id rather than reporting a conflict, whatever description is sent, so a
+/// retried commit attempt is never blocked by its own slot. The heartbeat and the
+/// TTL are refreshed from the current claim arguments (the agent signalling it
+/// needs more time); the stored description stays as it was first claimed.
+/// <c>staged_without_lease</c> is a warning, not a hard
 /// error: it is true when files are staged while the caller holds no live commit
 /// lease of its own.
 /// </para>
@@ -95,13 +96,14 @@ public sealed class CommitLeaseTool
     // Parameter names below use snake_case deliberately: the MCP host passes
     // C# parameter names through to the wire schema unchanged, and the
     // commit_* tool surface is snake_case end to end.
-    [McpServerTool(Name = "commit_lease"), Description("Take the commit lease on this checkout and branch before staging or committing. The conflict check is folded in: verdict 'green' and acquired: true - stage. verdict 'red' and acquired: false - do not stage; a foreign live commit lease holds the slot. verdict 'red' on an acquired lease means foreign file leases collide with your paths - stage nothing until they clear. Returns { acquired, lease_id?, since?, verdict, staged_without_lease, conflicting_file_leases? }; when acquired: false, holder info is in { holder_caller_id, since, lease_age_seconds, intent }. Re-claiming your own live lease with the same (or no) intent is idempotent (succeeds with the same lease_id, refreshes the heartbeat and recalculates the lease's TTL from the current claim arguments - pass ttl_seconds for a longer retry window). A different intent against your own live lease returns an intent_mismatch error (lease unchanged). branch is optional and is discovered via git when omitted. The claim issues a lease_token that this session must present to commit_release to end the claim; if this session did not supply one, callers holding a lease will receive a missing_lease_token error from commit_release. Call commit_release once the commit lands - and just the same when the attempt fails. ttl_seconds sets the lease lifetime; when omitted, the default is computed from this checkout's recently-released commit leases (p75 held x2, clamped to 300-1800; explicit ttl_seconds is clamped to 60-3600).")]
+    [McpServerTool(Name = "commit_lease"), Description("Take the commit lease on this checkout and branch before staging or committing. The conflict check is folded in: verdict 'green' and acquired: true - stage. verdict 'red' and acquired: false - do not stage; a foreign live commit lease holds the slot. verdict 'red' on an acquired lease means foreign file leases collide with your paths - stage nothing until they clear. Returns { acquired, lease_id?, since?, verdict, staged_without_lease, conflicting_file_leases? }; when acquired: false, holder info is in { holder_caller_id, since, lease_age_seconds, description }. Re-claiming your own live lease is always idempotent (succeeds with the same lease_id regardless of the description sent, refreshes the heartbeat and recalculates the lease's TTL from the current claim arguments - pass ttl_seconds for a longer retry window); the stored description is not changed by a re-claim. branch is optional and is discovered via git when omitted. The claim issues a lease_token that this session must present to commit_release to end the claim; if this session did not supply one, callers holding a lease will receive a missing_lease_token error from commit_release. Call commit_release once the commit lands - and just the same when the attempt fails. ttl_seconds sets the lease lifetime; when omitted, the default is computed from this checkout's recently-released commit leases (p75 held x2, clamped to 300-1800; explicit ttl_seconds is clamped to 60-3600).")]
     public async Task<string> LeaseAsync(
         [Description("The caller's stable identifier. Any non-blank string of at least 24 characters you choose - a slug, a UUID, or your host's session id; pass the same value on every call. If your identifier carries a date, put the date FIRST (e.g. 2026-11-15-...), never last, so plain lexical sorting matches chronological order. The format is not validated.")] string caller_id,
         [Description("Current branch of the checkout. Optional; discovered via git when omitted. Pass it to skip discovery (e.g. when git is unavailable).")] string? branch = null,
-        [Description("One-line summary of the planned commit. Optional.")] string? intent = null,
+        [Description("One-line description of the planned commit. Optional, informational only.")] string? description = null,
         [Description("Paths the commit is expected to touch. Optional.")] string[]? paths = null,
         [Description("Lease lifetime in seconds. Optional; clamped to 60-3600; default 300. Use a longer window for a slow pre-commit (e.g. 900-1800).")] int? ttl_seconds = null,
+        [Description("Deprecated alias for description, kept so older callers keep working; ignored when description is given.")] string? intent = null,
         CancellationToken cancellationToken = default)
     {
         if (!CommitLeaseToolHelpers.IsCallerIdPlausible(caller_id))
@@ -162,7 +164,7 @@ public sealed class CommitLeaseTool
                         Since = l.Since,
                         LeaseAgeSeconds = CommitLeaseToolHelpers.AgeSeconds(now, l.Since),
                         Paths = l.Paths,
-                        Intent = CommitLeaseToolHelpers.NormalizeIntent(l.Intent),
+                        Description = CommitLeaseToolHelpers.NormalizeDescription(l.Intent),
                     })
                     .ToArray();
 
@@ -191,47 +193,24 @@ public sealed class CommitLeaseTool
                 LastHeartbeat = now,
                 TtlSeconds = ttl,
                 Paths = NormalizePaths(paths),
-                Intent = CommitLeaseToolHelpers.NormalizeIntent(intent),
+                Intent = CommitLeaseToolHelpers.NormalizeDescription(description ?? intent),
                 LeaseToken = leaseToken,
             };
 
-            var requestIntent = CommitLeaseToolHelpers.NormalizeIntent(intent);
-
             // Idempotent re-entry, decided before the store gate: a live commit
             // lease of our own anywhere in the scope is the slot; return it
-            // rather than double-claim - but only when the caller asked for no
-            // intent or the same intent as the held lease. A different intent
-            // means the caller lost track of its own live lease; return the
-            // mismatch explicitly (with the held lease's info) instead of
-            // silently handing it back under an unrelated intent claim. The
+            // rather than double-claim. A re-claim never fails on a description
+            // difference: the stored description is left as it was claimed
+            // (the simplest rule) while the slot is refreshed below. The
             // store's conflict check cannot see this scope (it is branch-scoped).
             if (ownCommitLease is not null)
             {
-                var heldIntent = CommitLeaseToolHelpers.NormalizeIntent(ownCommitLease.Intent);
-                if (requestIntent is not null && heldIntent is not null
-                    && !string.Equals(requestIntent, heldIntent, StringComparison.Ordinal))
-                {
-                    return CommitLeaseToolHelpers.Serialize(new CommitLeaseIntentMismatch
-                    {
-                        Acquired = false,
-                        Error = $"intent_mismatch: lease {ownCommitLease.LeaseId} is held by this session with intent '{heldIntent}'; release it or repeat the call with the same intent.",
-                        LeaseId = ownCommitLease.LeaseId,
-                        Since = ownCommitLease.Since,
-                        HeldIntent = heldIntent,
-                        RequestedIntent = requestIntent,
-                        StagedWithoutLease = stagedWithoutLease,
-                    });
-                }
-
                 // Refreshing the slot is the whole point of a re-claim during
                 // a long commit: without this the slot drifts toward its TTL
                 // boundary with no way back except a fresh claim after it
                 // expires. The freshly computed ttl is applied too - a second
                 // valid claim is the agent signalling it needs more time, so
-                // the lease's TTL is recalculated in the same write. The
-                // intent-mismatch return above keeps the lease literally
-                // unchanged, heartbeat included, so the refresh stays off
-                // that path.
+                // the lease's TTL is recalculated in the same write.
                 var refreshed = await _leaseStore.HeartbeatAsync(ownCommitLease.LeaseId, caller, ownCommitLease.LeaseToken, ttl, cancellationToken);
                 if (refreshed)
                 {
@@ -268,7 +247,7 @@ public sealed class CommitLeaseTool
                     HolderCallerId = holder.CallerId,
                     Since = holder.Since,
                     LeaseAgeSeconds = CommitLeaseToolHelpers.AgeSeconds(now, holder.Since),
-                    Intent = CommitLeaseToolHelpers.NormalizeIntent(holder.Intent),
+                    Description = CommitLeaseToolHelpers.NormalizeDescription(holder.Intent),
                     StagedWithoutLease = stagedWithoutLease,
                     ConflictingFileLeases = conflictItems,
                 });
@@ -299,7 +278,7 @@ public sealed class CommitLeaseTool
                 HolderCallerId = existingLease.CallerId,
                 Since = existingLease.Since,
                 LeaseAgeSeconds = ageSeconds,
-                Intent = CommitLeaseToolHelpers.NormalizeIntent(existingLease.Intent),
+                Description = CommitLeaseToolHelpers.NormalizeDescription(existingLease.Intent),
                 StagedWithoutLease = stagedWithoutLease,
                 ConflictingFileLeases = conflictItems,
             });
@@ -454,30 +433,6 @@ public sealed class CommitLeaseTool
         public required ConflictingFileLease[]? ConflictingFileLeases { get; init; }
     }
 
-    private sealed record CommitLeaseIntentMismatch
-    {
-        [JsonPropertyName("acquired")]
-        public required bool Acquired { get; init; }
-
-        [JsonPropertyName("error")]
-        public required string Error { get; init; }
-
-        [JsonPropertyName("lease_id")]
-        public required string LeaseId { get; init; }
-
-        [JsonPropertyName("since")]
-        public required DateTimeOffset Since { get; init; }
-
-        [JsonPropertyName("held_intent")]
-        public required string? HeldIntent { get; init; }
-
-        [JsonPropertyName("requested_intent")]
-        public required string? RequestedIntent { get; init; }
-
-        [JsonPropertyName("staged_without_lease")]
-        public required bool StagedWithoutLease { get; init; }
-    }
-
     private sealed record CommitLeaseHeld
     {
         [JsonPropertyName("acquired")]
@@ -495,8 +450,8 @@ public sealed class CommitLeaseTool
         [JsonPropertyName("lease_age_seconds")]
         public required long LeaseAgeSeconds { get; init; }
 
-        [JsonPropertyName("intent")]
-        public required string? Intent { get; init; }
+        [JsonPropertyName("description")]
+        public required string? Description { get; init; }
 
         [JsonPropertyName("staged_without_lease")]
         public required bool StagedWithoutLease { get; init; }
@@ -522,8 +477,8 @@ public sealed class CommitLeaseTool
         [JsonPropertyName("paths")]
         public required string[]? Paths { get; init; }
 
-        [JsonPropertyName("intent")]
-        public required string? Intent { get; init; }
+        [JsonPropertyName("description")]
+        public required string? Description { get; init; }
     }
 
     private sealed record CommitLeaseError

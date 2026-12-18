@@ -146,7 +146,7 @@ public sealed class CommitLeaseController(
                 Checkout = checkout,
                 Branch = lease.Branch,
                 Paths = lease.Paths,
-                Intent = lease.Intent,
+                Description = lease.Intent,
                 ReleaseReason = "forced",
             });
 
@@ -191,8 +191,8 @@ public sealed class CommitLeaseController(
         [JsonPropertyName("paths")]
         public required string[]? Paths { get; init; }
 
-        [JsonPropertyName("intent")]
-        public required string? Intent { get; init; }
+        [JsonPropertyName("description")]
+        public required string? Description { get; init; }
 
         [JsonPropertyName("release_reason")]
         public required string ReleaseReason { get; init; }

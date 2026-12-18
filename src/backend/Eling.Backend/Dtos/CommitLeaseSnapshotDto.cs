@@ -53,7 +53,7 @@ public sealed record CommitLeaseSnapshotDto
                 LeaseAgeSeconds = (now - l.Since).TotalSeconds,
                 TtlSeconds = l.TtlSeconds,
                 Paths = l.Paths,
-                Intent = l.Intent,
+                Description = l.Intent,
                 Checkout = l.Checkout,
             })
             .ToList();
@@ -69,7 +69,7 @@ public sealed record CommitLeaseSnapshotDto
                 Since = l.Since,
                 ReleasedAt = l.ReleasedAt,
                 ReleaseReason = l.ReleaseReason,
-                Intent = l.Intent,
+                Description = l.Intent,
                 TtlSeconds = l.TtlSeconds,
                 Paths = l.Paths,
                 Checkout = l.Checkout,

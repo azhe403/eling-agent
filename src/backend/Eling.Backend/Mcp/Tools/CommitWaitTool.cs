@@ -90,7 +90,7 @@ public sealed class CommitWaitTool
     // Parameter names below use snake_case deliberately: the MCP host passes
     // C# parameter names through to the wire schema unchanged, and the
     // commit_* tool surface is snake_case end to end.
-    [McpServerTool(Name = "commit_wait"), Description("Wait server-side until no other session holds a live commit lease on this checkout and branch, then return green. Returns { verdict: 'green' | 'red', waited_seconds, holder?: {...} }. Green ends the wait without taking the lease - call commit_lease next. Red means the timeout elapsed while another session still holds the slot: stop and report the holder. branch is optional and is discovered via git when omitted.")]
+    [McpServerTool(Name = "commit_wait"), Description("Wait server-side until no other session holds a live commit lease on this checkout and branch, then return green. Returns { verdict: 'green' | 'red', waited_seconds, holder?: {...}, hint? }. Green ends the wait without taking the lease - call commit_lease next. Red means the timeout elapsed while another session still holds the slot: attempt the lease again, and after 3 red waits in a row park the commit, report, and continue other work instead of waiting again. branch is optional and is discovered via git when omitted.")]
     public async Task<string> WaitAsync(
         [Description("The caller's stable identifier. Any non-blank string of at least 24 characters you choose - a slug, a UUID, or your host's session id; pass the same value on every call. If your identifier carries a date, put the date FIRST (e.g. 2026-11-15-...), never last, so plain lexical sorting matches chronological order. The format is not validated.")] string caller_id,
         [Description("Give up after this many seconds and return red. Optional; when omitted the limit is the active lease's remaining TTL plus one poll interval, so the wait lasts as long as the slot can plausibly stay held.")] double? total_timeout_seconds = null,
@@ -187,6 +187,7 @@ public sealed class CommitWaitTool
                         Verdict = "red",
                         WaitedSeconds = WaitedSeconds(elapsed),
                         Holder = HolderInfoOf(foreignCommitLeases[0], _timeProvider.GetUtcNow()),
+                        Hint = "Re-try the lease first; if this is the third red wait in a row, park the commit, report, and continue other work.",
                     });
                 }
 
@@ -227,7 +228,7 @@ public sealed class CommitWaitTool
             HolderCallerId = holder.CallerId,
             Since = holder.Since,
             LeaseAgeSeconds = CommitLeaseToolHelpers.AgeSeconds(now, holder.Since),
-            Intent = CommitLeaseToolHelpers.NormalizeIntent(holder.Intent),
+            Description = CommitLeaseToolHelpers.NormalizeDescription(holder.Intent),
         };
 
     /// <summary>
@@ -242,12 +243,12 @@ public sealed class CommitWaitTool
         try
         {
             var now = _timeProvider.GetUtcNow();
-            var intent = string.IsNullOrWhiteSpace(holder.Intent) ? "no intent" : holder.Intent.Trim();
+            var description = string.IsNullOrWhiteSpace(holder.Intent) ? "no description" : holder.Intent.Trim();
             await _notifications.PublishAsync(new NotificationDraft(
                 "commit_lease_wait",
                 NotificationLevel.Info,
                 "Commit lease busy",
-                $"Waited {Math.Max(0, (long)elapsed.TotalSeconds)}s for {holder.CallerId} - {intent}",
+                $"Waited {Math.Max(0, (long)elapsed.TotalSeconds)}s for {holder.CallerId} - {description}",
                 "commit-lease",
                 Link: "/dashboard/commit-lease",
                 TargetId: holder.LeaseId,
@@ -271,6 +272,10 @@ public sealed class CommitWaitTool
 
         [JsonPropertyName("holder")]
         public required HolderInfo? Holder { get; init; }
+
+        /// <summary>Present on red: what to do instead of waiting again.</summary>
+        [JsonPropertyName("hint")]
+        public string? Hint { get; init; }
     }
 
     private sealed record CommitWaitError(

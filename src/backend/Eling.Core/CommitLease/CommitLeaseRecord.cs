@@ -28,6 +28,12 @@ public sealed record CommitLeaseRecord
 
     public required string[]? Paths { get; init; }
 
+    /// <summary>
+    /// The lease's one-line description. The property keeps its historical name
+    /// (and JSON key <c>intent</c>) because the store file is shared by every
+    /// eling process on the machine; the agent-facing surface calls it
+    /// <c>description</c>.
+    /// </summary>
     public required string? Intent { get; init; }
 
     /// <summary>

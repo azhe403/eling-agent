@@ -351,10 +351,10 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     {
         try
         {
-            var intent = string.IsNullOrWhiteSpace(lease.Intent) ? "no intent" : lease.Intent.Trim();
+            var description = string.IsNullOrWhiteSpace(lease.Intent) ? "no description" : lease.Intent.Trim();
             var message = eventName == NotificationEventAcquired
-                ? $"{lease.CallerId} - {intent}"
-                : $"{lease.CallerId} - held {FormatHeld(held)} - {intent}" + (detail is null ? "" : $" - {detail}");
+                ? $"{lease.CallerId} - {description}"
+                : $"{lease.CallerId} - held {FormatHeld(held)} - {description}" + (detail is null ? "" : $" - {detail}");
 
             await _notifications!.PublishAsync(new NotificationDraft(
                 "commit_lease_" + eventName,
