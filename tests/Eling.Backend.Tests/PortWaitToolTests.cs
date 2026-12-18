@@ -265,12 +265,21 @@ public sealed class PortWaitToolTests
     [Fact]
     public async Task HealthPath_500_NotReady_LastErrorNamesStatus()
     {
-        using var responder = StartHttpResponder(500);
+        // Two responders and mode "any": the healthy one satisfies the wait on
+        // the first round, so the 500 port's last error comes from that round
+        // with its full probe budget. A single port kept probing until the
+        // deadline, and the final probe's near-zero budget could time out and
+        // overwrite the 500 with a timeout under load.
+        using var unhealthy = StartHttpResponder(500);
+        using var healthy = StartHttpResponder(200);
 
-        var result = await new PortWaitTool().WaitAsync([PortOf(responder)], "all", 1000, "/health");
+        var result = await new PortWaitTool().WaitAsync(
+            [PortOf(unhealthy), PortOf(healthy)], "any", 5000, "/health");
 
-        Assert.False(result.Satisfied);
-        Assert.Contains("500", result.Ports.Single().LastError);
+        Assert.True(result.Satisfied);
+        var entry = result.Ports.Single(p => p.Port == PortOf(unhealthy));
+        Assert.False(entry.Ready);
+        Assert.Contains("500", entry.LastError);
     }
 
     [Fact]
