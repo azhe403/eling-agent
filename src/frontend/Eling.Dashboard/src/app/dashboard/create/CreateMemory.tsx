@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useAutoHeight } from "@/hooks/use-auto-height"
 import { apiFetch } from "@/lib/api"
@@ -147,38 +148,40 @@ export function CreateMemory() {
               <label htmlFor="scope" className="text-sm font-medium">
                 Scope
               </label>
-              <select
-                id="scope"
-                value={scopeValue(scope)}
-                onChange={(e) => setScope(parseScopeValue(e.target.value))}
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {runtimes.map((r) => (
-                  <option key={r.projectRoot} value={r.projectRoot}>
-                    {scopeLabel({ kind: "scoped", projectRoot: r.projectRoot })}
-                  </option>
-                ))}
-                {runtimes.length === 0 && <option value="project">{scopeLabel(SCOPE_PROJECT)}</option>}
-                <option value="global">{scopeLabel(SCOPE_GLOBAL)}</option>
-              </select>
+              <Select value={scopeValue(scope)} onValueChange={(next) => setScope(parseScopeValue(next ?? "project"))}>
+                <SelectTrigger id="scope" className="h-9 w-full cursor-pointer" aria-label="Scope">
+                  <SelectValue>{() => scopeLabel(scope)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {runtimes.map((r) => (
+                    <SelectItem key={r.projectRoot} value={r.projectRoot} className="cursor-pointer">
+                      {scopeLabel({ kind: "scoped", projectRoot: r.projectRoot })}
+                    </SelectItem>
+                  ))}
+                  {runtimes.length === 0 && (
+                    <SelectItem value="project" className="cursor-pointer">{scopeLabel(SCOPE_PROJECT)}</SelectItem>
+                  )}
+                  <SelectItem value="global" className="cursor-pointer">{scopeLabel(SCOPE_GLOBAL)}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-2">
               <label htmlFor="type" className="text-sm font-medium">
                 Type
               </label>
-              <select
-                id="type"
-                value={type}
-                onChange={(e) => setType(e.target.value as MemoryType)}
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+              <Select value={type} onValueChange={(next) => setType((next ?? TYPES[0]) as MemoryType)}>
+                <SelectTrigger id="type" className="h-9 w-full cursor-pointer" aria-label="Type">
+                  <SelectValue>{() => type}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {TYPES.map((t) => (
+                    <SelectItem key={t} value={t} className="cursor-pointer">
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-2">
