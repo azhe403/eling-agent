@@ -6,7 +6,6 @@ import { Ellipsis, Filter, Plus, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -37,6 +36,13 @@ type ConditionEdit = {
     except: { name: string; mode: MatchMode }
   }
 }
+/** One existing condition chip being edited inline: its list, position and draft. */
+type EntryEdit = {
+  kind: "only" | "except"
+  index: number
+  name: string
+  mode: MatchMode
+}
 
 /** Remounted after each save, so the rows start from the stored headers. */
 export function ModuleHeaders({ module, inherited, environmentName, environmentNames, onChanged, onDirtyChange }: Props) {
@@ -48,6 +54,8 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
   const [condition, setCondition] = useState<ConditionEdit | null>(null)
   // A short line under the condition lists, e.g. a refused duplicate.
   const [conditionNote, setConditionNote] = useState<string | null>(null)
+  // The existing chip being renamed or re-moded inline, if any.
+  const [entryEdit, setEntryEdit] = useState<EntryEdit | null>(null)
   // What the backend says a request of this module sends or skips right now.
   const [resolution, setResolution] = useState<ApikerHeaderResolution | null>(null)
 
@@ -96,6 +104,25 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
         [kind]: current.entries[kind].map((entry, at) => (at === index ? { ...entry, ...patch } : entry)),
       },
     }))
+
+  // Saves the inline chip edit: a blank name or a duplicate stays in the editor
+  // with a note instead of being written back.
+  const saveEntryEdit = () => {
+    if (!entryEdit || !condition) return
+    const name = entryEdit.name.trim()
+    if (!name) {
+      setConditionNote("An environment name is required.")
+      return
+    }
+    if (condition.entries[entryEdit.kind].some((entry, at) =>
+      at !== entryEdit.index && entry.name.toLowerCase() === name.toLowerCase() && entry.mode === entryEdit.mode)) {
+      setConditionNote(`${name} (${modeLabel(entryEdit.mode)}) is already in the list.`)
+      return
+    }
+    patchEntry(entryEdit.kind, entryEdit.index, { name, mode: entryEdit.mode })
+    setEntryEdit(null)
+    setConditionNote(null)
+  }
 
   const applyEdit = () => {
     if (edit === null) return
@@ -325,7 +352,7 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
       )}
 
       {condition !== null && (
-        <Dialog open onOpenChange={(open) => { if (!open) setCondition(null) }}>
+        <Dialog open onOpenChange={(open) => { if (!open) { setCondition(null); setEntryEdit(null) } }}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Header condition</DialogTitle>
@@ -341,46 +368,99 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                     {kind === "only" ? "Only in" : "Except in"}
                   </Label>
                   {condition.entries[kind].length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {condition.entries[kind].map((entry, index) => (
-                        <span key={`${entry.name}:${entry.mode}:${index}`} className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
-                          <span className="font-mono">{entry.name}</span>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={<button type="button" className="cursor-pointer text-muted-foreground underline decoration-dotted hover:text-foreground" />}
-                              aria-label={`Match mode for ${entry.name}`}
-                              title="Change how this name matches"
-                            >
-                              ({modeLabel(entry.mode)})
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start">
-                              {MATCH_MODES.map((option) => (
-                                <DropdownMenuItem
-                                  key={option.value}
-                                  className="cursor-pointer"
-                                  onClick={() => patchEntry(kind, index, { mode: option.value })}
-                                >
-                                  {option.label}
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                          <button
-                            type="button"
-                            className="cursor-pointer text-muted-foreground hover:text-destructive"
-                            aria-label={`Remove ${entry.name}`}
-                            onClick={() => setCondition((current) => current && ({
-                              ...current,
-                              entries: {
-                                ...current.entries,
-                                [kind]: current.entries[kind].filter((_, at) => at !== index),
-                              },
-                            }))}
+                    <div
+                      role="list"
+                      aria-label={`${kind === "only" ? "Only in" : "Except in"} conditions`}
+                      className="flex flex-col gap-1"
+                    >
+                      {condition.entries[kind].map((entry, index) => {
+                        const editing = entryEdit?.kind === kind && entryEdit.index === index ? entryEdit : null
+                        return editing !== null ? (
+                          <div
+                            key={`edit:${index}`}
+                            role="listitem"
+                            className="flex flex-wrap items-center gap-1.5 rounded-md border px-1.5 py-1"
                           >
-                            <X className="size-3" aria-hidden="true" />
-                          </button>
-                        </span>
-                      ))}
+                            <Input
+                              autoFocus
+                              value={editing.name}
+                              aria-label="Condition name"
+                              className="h-7 min-w-0 flex-1 basis-32"
+                              onChange={(e) => setEntryEdit({ ...editing, name: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") { e.preventDefault(); saveEntryEdit() }
+                                if (e.key === "Escape") { e.preventDefault(); setEntryEdit(null) }
+                              }}
+                            />
+                            <Select
+                              value={editing.mode}
+                              onValueChange={(mode) => setEntryEdit({ ...editing, mode: mode as MatchMode })}
+                            >
+                              <SelectTrigger className="h-7 w-32 cursor-pointer" aria-label="Match mode">
+                                <SelectValue>
+                                  {() => MATCH_MODES.find((option) => option.value === editing.mode)?.label ?? "Exact match"}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {MATCH_MODES.map((option) => (
+                                  <SelectItem key={option.value} value={option.value} className="cursor-pointer">
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <Button type="button" size="sm" className="cursor-pointer" onClick={saveEntryEdit}>
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="cursor-pointer"
+                              onClick={() => setEntryEdit(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <span
+                            key={`${entry.name}:${entry.mode}:${index}`}
+                            role="listitem"
+                            className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
+                          >
+                            <button
+                              type="button"
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left hover:text-foreground"
+                              title="Edit this condition"
+                              aria-label={`Edit condition ${entry.name}`}
+                              onClick={() => {
+                                setConditionNote(null)
+                                setEntryEdit({ kind, index, name: entry.name, mode: entry.mode })
+                              }}
+                            >
+                              <span className="truncate font-mono">{entry.name}</span>
+                              <span className="text-muted-foreground">({modeLabel(entry.mode)})</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="cursor-pointer text-muted-foreground hover:text-destructive"
+                              aria-label={`Remove ${entry.name}`}
+                              onClick={() => {
+                                setCondition((current) => current && ({
+                                  ...current,
+                                  entries: {
+                                    ...current.entries,
+                                    [kind]: current.entries[kind].filter((_, at) => at !== index),
+                                  },
+                                }))
+                                setEntryEdit(null)
+                              }}
+                            >
+                              <X className="size-3" aria-hidden="true" />
+                            </button>
+                          </span>
+                        )
+                      })}
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5">
@@ -439,7 +519,7 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
               </p>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" className="cursor-pointer" onClick={() => setCondition(null)}>
+              <Button type="button" variant="outline" className="cursor-pointer" onClick={() => { setCondition(null); setEntryEdit(null) }}>
                 Cancel
               </Button>
               <Button
@@ -448,6 +528,7 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
                 onClick={() => {
                   change(condition.key, { onlyIn: condition.entries.only, exceptIn: condition.entries.except })
                   setCondition(null)
+                  setEntryEdit(null)
                 }}
               >
                 Apply

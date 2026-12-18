@@ -42,4 +42,44 @@ describe("ModuleHeaders", () => {
     expect((screen.getByLabelText("Header value") as HTMLInputElement).value).toBe("one")
     expect(mocks.updateModule).not.toHaveBeenCalled()
   })
+
+  const renderHeaders = (headers: ApikerModule["headers"]) => {
+    mocks.headerResolution.mockResolvedValue({ environment: null, applied: [], skipped: [] })
+    render(
+      <ModuleHeaders
+        module={{ ...apikerModule, headers }}
+        inherited={[]}
+        environmentName={null}
+        environmentNames={["internal", "external"]}
+        onChanged={async () => {}}
+        onDirtyChange={() => {}}
+      />,
+    )
+  }
+
+  it("lists conditions vertically and edits one inline", () => {
+    renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "contains" }] }])
+
+    fireEvent.click(screen.getByLabelText("Condition for header X-Test"))
+
+    expect(screen.getByRole("list", { name: "Only in conditions" }).className).toContain("flex-col")
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit condition internal" }))
+    const name = screen.getByLabelText("Condition name") as HTMLInputElement
+    expect(name.value).toBe("internal")
+    fireEvent.change(name, { target: { value: "outernal" } })
+    fireEvent.keyDown(name, { key: "Enter" })
+
+    expect(screen.queryByLabelText("Condition name")).toBeNull()
+    expect(screen.getByRole("button", { name: "Edit condition outernal" })).toBeTruthy()
+  })
+
+  it("removes a condition chip", () => {
+    renderHeaders([{ name: "X-Test", value: "one", onlyInEnvironments: [{ name: "internal", mode: "contains" }] }])
+
+    fireEvent.click(screen.getByLabelText("Condition for header X-Test"))
+    fireEvent.click(screen.getByLabelText("Remove internal"))
+
+    expect(screen.queryByRole("button", { name: "Edit condition internal" })).toBeNull()
+  })
 })
