@@ -135,13 +135,41 @@ describe("ModuleSource", () => {
 
   it("reimports a file source in place from its row", async () => {
     const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
-    mocks.reimportSourceFile.mockResolvedValue(fileSource)
+    mocks.reimportSourceFile.mockResolvedValue({ spec: fileSource, error: null, removed: 0 })
     renderPanel([fileSource])
     const file = new File(["{}"], "new.json", { type: "application/json" })
 
     fireEvent.change(screen.getByLabelText("Reimport Files | v1"), { target: { files: [file] } })
 
-    await waitFor(() => expect(mocks.reimportSourceFile).toHaveBeenCalledWith("s1", file))
+    await waitFor(() => expect(mocks.reimportSourceFile).toHaveBeenCalledWith("s1", file, false))
+  })
+
+  it("asks before removal can be enabled, and Cancel keeps it off", async () => {
+    const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
+    mocks.reimportSourceFile.mockResolvedValue({ spec: fileSource, error: null, removed: 0 })
+    renderPanel([fileSource])
+
+    fireEvent.click(screen.getByRole("switch", { name: "Remove requests no longer in the spec" }))
+    expect(screen.getByText("Remove requests no longer in the spec?")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    const file = new File(["{}"], "new.json", { type: "application/json" })
+    fireEvent.change(screen.getByLabelText("Reimport Files | v1"), { target: { files: [file] } })
+    await waitFor(() => expect(mocks.reimportSourceFile).toHaveBeenCalledWith("s1", file, false))
+  })
+
+  it("reimports with removal after confirming, and reports how many were removed", async () => {
+    const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
+    mocks.reimportSourceFile.mockResolvedValue({ spec: fileSource, error: null, removed: 2 })
+    renderPanel([fileSource])
+
+    fireEvent.click(screen.getByRole("switch", { name: "Remove requests no longer in the spec" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enable removal" }))
+    const file = new File(["{}"], "new.json", { type: "application/json" })
+    fireEvent.change(screen.getByLabelText("Reimport Files | v1"), { target: { files: [file] } })
+
+    await waitFor(() => expect(mocks.reimportSourceFile).toHaveBeenCalledWith("s1", file, true))
+    expect(await screen.findByText("2 requests no longer in the spec were removed.")).toBeTruthy()
   })
 
   it("offers a picker instead of a by-hand message when a source has neither URL nor file", () => {

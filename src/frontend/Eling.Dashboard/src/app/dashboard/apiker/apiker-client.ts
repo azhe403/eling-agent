@@ -51,6 +51,13 @@ export type ApikerRequest = {
   folder: string | null
 }
 
+/** Outcome of a reimport: the updated source, and how many requests removal dropped. */
+export type ApikerReimportOutcome = {
+  spec: ApikerSpecSource | null
+  error: string | null
+  removed: number
+}
+
 export type ApikerEnvironment = {
   id: string
   moduleId: string
@@ -228,13 +235,15 @@ export const apikerApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ environments }),
     }),
-  reimport: (specId: string) =>
-    apiFetch<ApikerSpecSource>(
-      `/api/apiker/spec-sources/${encodeURIComponent(specId)}/refresh`, { method: "POST" }),
+  reimport: (specId: string, removeMissing = false) =>
+    apiFetch<ApikerReimportOutcome>(
+      `/api/apiker/spec-sources/${encodeURIComponent(specId)}/refresh${removeMissing ? "?removeMissing=true" : ""}`,
+      { method: "POST" }),
   /** Tries the module's sources top-down and returns the outcome plus every source. */
-  resolveSources: (moduleId: string) =>
-    apiFetch<{ used: string | null; error: string | null; sources: ApikerSpecSource[] }>(
-      `/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/resolve`, { method: "POST" }),
+  resolveSources: (moduleId: string, removeMissing = false) =>
+    apiFetch<{ used: string | null; error: string | null; removed: number; sources: ApikerSpecSource[] }>(
+      `/api/apiker/modules/${encodeURIComponent(moduleId)}/spec-sources/resolve${removeMissing ? "?removeMissing=true" : ""}`,
+      { method: "POST" }),
   /** Which headers a chosen environment applies and skips, decided by the backend. */
   headerResolution: (moduleId: string, env: string | null) =>
     apiFetch<ApikerHeaderResolution>(
@@ -255,10 +264,11 @@ export const apikerApi = {
   deleteSource: (specId: string) =>
     apiFetch<{ deleted: string }>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}`, { method: "DELETE" }),
   /** Replaces one source's document from an uploaded file; its id, order and name stay. */
-  reimportSourceFile: (specId: string, file: File) => {
+  reimportSourceFile: (specId: string, file: File, removeMissing = false) => {
     const form = new FormData()
     form.set("file", file)
-    return apiFetch<ApikerSpecSource>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/file`, {
+    if (removeMissing) form.set("removeMissing", "true")
+    return apiFetch<ApikerReimportOutcome>(`/api/apiker/spec-sources/${encodeURIComponent(specId)}/file`, {
       method: "PUT",
       body: form,
     })

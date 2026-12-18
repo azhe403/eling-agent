@@ -2,9 +2,20 @@
 
 import { useEffect, useState } from "react"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 
 import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 import { DeleteSourceDialog } from "./DeleteSourceDialog"
@@ -36,6 +47,12 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const [file, setFile] = useState<File | null>(null)
   const [fileKey, setFileKey] = useState(0)
   const [deleting, setDeleting] = useState<ApikerSpecSource | null>(null)
+  // Removal is off by default: it deletes requests and cannot be undone. It
+  // applies to the reimports this panel starts, and goes back to off after one.
+  const [removeMissing, setRemoveMissing] = useState(false)
+  const [confirmingRemoveMissing, setConfirmingRemoveMissing] = useState(false)
+  // What the last reimport did with removal, so a silent deletion count is visible.
+  const [notice, setNotice] = useState<string | null>(null)
   // The shared schedule is edited as one draft for the whole module.
   const [scheduleDraft, setScheduleDraft] = useState<{ enabled: boolean; interval: string } | null>(null)
   // The URL and custom name being corrected inline, each tied to its source.
@@ -86,8 +103,18 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
     if (done) clearImport()
   }
 
+  const removedNotice = (count: number) =>
+    count > 0
+      ? `${count} request${count === 1 ? "" : "s"} no longer in the spec ${count === 1 ? "was" : "were"} removed.`
+      : null
+
   const resolve = async () => {
-    await perform("resolve", () => apikerApi.resolveSources(moduleId))
+    setNotice(null)
+    const done = await perform("resolve", async () => {
+      const result = await apikerApi.resolveSources(moduleId, removeMissing)
+      setNotice(removedNotice(result.removed))
+    })
+    if (done) setRemoveMissing(false)
   }
 
   const move = async (spec: ApikerSpecSource, by: -1 | 1) => {
@@ -103,7 +130,12 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   // Replaces one source's document from an uploaded file: same source, order and name.
   const reimportFile = async (spec: ApikerSpecSource, file: File | null) => {
     if (!file) return
-    await perform("file", () => apikerApi.reimportSourceFile(spec.id, file))
+    setNotice(null)
+    const done = await perform("file", async () => {
+      const outcome = await apikerApi.reimportSourceFile(spec.id, file, removeMissing)
+      setNotice(removedNotice(outcome.removed))
+    })
+    if (done) setRemoveMissing(false)
   }
 
   // Saves the inline URL edit; resolving right after applies it.
@@ -159,6 +191,26 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
         onDelete={(spec) => setDeleting(spec)}
       />
 
+      {specs.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md border px-3 py-2">
+          <Label className="cursor-pointer justify-between font-normal">
+            Remove requests no longer in the spec
+            <Switch
+              className="cursor-pointer"
+              checked={removeMissing}
+              // Turning it on asks first; turning it off needs no confirmation.
+              onCheckedChange={(on) => { if (on) setConfirmingRemoveMissing(true); else setRemoveMissing(false) }}
+            />
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            Applies to the next reimport or resolve from this panel: requests tracked by this
+            source that the document no longer declares are deleted. Manual and detached
+            requests are not touched.
+          </p>
+        </div>
+      )}
+      {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+
       <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void importSource() }}>
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <Label htmlFor={`${id}-url`} className="text-xs font-normal text-muted-foreground">Add a source - openapi.json URL</Label>
@@ -204,6 +256,36 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
         onCancel={() => setDeleting(null)}
         onDelete={remove}
       />
+
+      <AlertDialog
+        open={confirmingRemoveMissing}
+        onOpenChange={(open) => { if (!open) setConfirmingRemoveMissing(false) }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove requests no longer in the spec?</AlertDialogTitle>
+            <AlertDialogDescription>
+              On the next reimport or resolve, requests tracked by this source that the spec no
+              longer declares are deleted. This cannot be undone. Manual and detached requests
+              are not touched.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              className="cursor-pointer"
+              onClick={() => { setRemoveMissing(false); setConfirmingRemoveMissing(false) }}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="cursor-pointer"
+              onClick={() => { setRemoveMissing(true); setConfirmingRemoveMissing(false) }}
+            >
+              Enable removal
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
