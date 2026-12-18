@@ -3,10 +3,12 @@
 import { ArrowDown, ArrowUp, Pencil, RefreshCw, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 
 import type { ApikerSpecSource } from "./apiker-client"
 import type { InlineDraft } from "./source-inline-edit"
 import { isHttpUrl } from "./source-detail"
+import { formatTime } from "./source-format"
 import { effectiveSourceName, generatedSourceName } from "./source-name"
 import { SourceInlineEditor } from "./SourceInlineEditor"
 import { SourceStatusBadge } from "./SourceStatusBadge"
@@ -14,8 +16,6 @@ import { SourceStatusBadge } from "./SourceStatusBadge"
 type Props = {
   /** The module's sources, highest priority first. */
   specs: ApikerSpecSource[]
-  selectedId: string | null
-  onSelect: (id: string) => void
   /** True while any source action runs. */
   busy: boolean
   /** True while the chain is resolving, for the button's own state. */
@@ -32,17 +32,18 @@ type Props = {
   onSaveUrl: (resolveAfter: boolean) => void
   onSaveName: () => void
   onMove: (spec: ApikerSpecSource, by: -1 | 1) => void
+  /** Replaces a source's document from a file; null when the picker was dismissed. */
+  onReimportFile: (spec: ApikerSpecSource, file: File | null) => void
   onDelete: (spec: ApikerSpecSource) => void
 }
 
 /**
  * The source chain in priority order: resolve, inline name and URL edits,
- * reorder and delete. The first source that fetches and parses wins.
+ * reorder, reimport a file and delete. The first source that fetches and
+ * parses wins; each row carries its own status and last run.
  */
 export function SourceList({
   specs,
-  selectedId,
-  onSelect,
   busy,
   resolving,
   onResolve,
@@ -57,9 +58,9 @@ export function SourceList({
   onSaveUrl,
   onSaveName,
   onMove,
+  onReimportFile,
   onDelete,
 }: Props) {
-  const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
   const used = specs.find((s) => s.lastStatus === "ok") ?? null
 
   if (specs.length === 0) {
@@ -97,7 +98,7 @@ export function SourceList({
           return (
           <li
             key={spec.id}
-            className={`flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-2 ${selected?.id === spec.id ? "bg-muted/60" : ""}`}
+            className="flex w-full flex-wrap items-center gap-2 rounded-md border px-2.5 py-2"
           >
             <span className="w-4 text-xs text-muted-foreground tabular-nums">{index + 1}</span>
             {naming !== null ? (
@@ -113,17 +114,16 @@ export function SourceList({
               />
             ) : (
               <>
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 text-left"
+                <div
+                  className="flex min-w-0 flex-1 items-baseline gap-2"
                   title={spec.kind === "url" ? spec.url ?? "" : `File ${spec.originalFileName ?? "openapi.json"}`}
-                  onClick={() => onSelect(spec.id)}
                 >
                   <span className="truncate text-sm">{effectiveSourceName(spec)}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {spec.kind === "url" ? "URL" : "file"} · {spec.operationCount} ops
+                    {spec.lastRunAt && ` · last run ${formatTime(spec.lastRunAt)}`}
                   </span>
-                </button>
+                </div>
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -171,7 +171,7 @@ export function SourceList({
             >
               <Trash2 aria-hidden="true" />
             </Button>
-            {spec.kind === "url" && (
+            {spec.kind === "url" ? (
               <div className="w-full pl-6">
                 {editing !== null ? (
                   <SourceInlineEditor
@@ -208,6 +208,23 @@ export function SourceList({
                     <Pencil className="size-3 shrink-0" aria-hidden="true" />
                   </button>
                 )}
+              </div>
+            ) : (
+              <div className="flex w-full flex-wrap items-center gap-2 pl-6">
+                <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  {spec.originalFileName
+                    ? "Reimport replaces this source's document; its position and name stay."
+                    : "This source has neither a URL nor a file, so nothing can be fetched."}
+                </span>
+                <Input
+                  type="file"
+                  accept=".json,application/json"
+                  className="h-7 max-w-64 text-xs"
+                  aria-label={spec.originalFileName
+                    ? `Reimport ${effectiveSourceName(spec)}`
+                    : `Choose a file for ${effectiveSourceName(spec)}`}
+                  onChange={(e) => onReimportFile(spec, e.target.files?.[0] ?? null)}
+                />
               </div>
             )}
           </li>

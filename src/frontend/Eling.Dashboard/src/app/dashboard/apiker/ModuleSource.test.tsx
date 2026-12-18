@@ -51,22 +51,25 @@ function renderPanel(specs: ApikerSpecSource[]) {
 }
 
 describe("ModuleSource", () => {
-  it("shows each source's URL inline and opens the detail editor on click", () => {
+  it("shows each source's URL inline, once, without a detail card", () => {
     renderPanel([
       spec("s1", "First API", "https://one.example.com/openapi.json", 226),
       spec("s2", "Second API", "https://two.example.com/openapi.json", 12),
     ])
 
-    // The URL is readable in the row, not only in its tooltip; the detail
-    // panel shows the selected source's URL too.
+    // The URL is readable in the row, not only in its tooltip.
     const row = screen.getByText("First API | v1").closest("li")!
     expect(row.textContent).toContain("https://one.example.com/openapi.json")
     expect(row.textContent).toContain("226 ops")
-    expect(screen.getAllByText("https://one.example.com/openapi.json")).toHaveLength(2)
-
-    fireEvent.click(screen.getByText("Second API | v1"))
-    expect(screen.getAllByText("https://two.example.com/openapi.json")).toHaveLength(2)
     expect(screen.getAllByText("https://one.example.com/openapi.json")).toHaveLength(1)
+    expect(screen.queryByText("Source detail")).toBeNull()
+  })
+
+  it("shows a source's last run in its row", () => {
+    renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226,
+      { lastRunAt: "2026-12-17T10:00:00Z" })])
+
+    expect(screen.getByText(/last run/)).toBeTruthy()
   })
 
   it("edits a URL inline and saves it without opening the detail", async () => {
@@ -122,7 +125,7 @@ describe("ModuleSource", () => {
     await waitFor(() => expect(mocks.updateSourceName).toHaveBeenCalledWith("s1", null))
   })
 
-  it("reimports a file source in place from its detail card", async () => {
+  it("reimports a file source in place from its row", async () => {
     const fileSource = spec("s1", "Files", "", 1, { kind: "file", url: null, originalFileName: "old.json" })
     mocks.reimportSourceFile.mockResolvedValue(fileSource)
     renderPanel([fileSource])
@@ -145,7 +148,7 @@ describe("ModuleSource", () => {
     mocks.deleteSource.mockResolvedValue({ deleted: "s1" })
     renderPanel([spec("s1", "First API", "https://one.example.com/openapi.json", 226)])
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete source" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete First API | v1" }))
     expect(screen.getByText("Delete source First API | v1?")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
 

@@ -10,7 +10,6 @@ import { apikerApi, type ApikerSpecSource } from "./apiker-client"
 import { DeleteSourceDialog } from "./DeleteSourceDialog"
 import { movedIds } from "./source-order"
 import { effectiveSchedule, MIN_SCHEDULE_MINUTES } from "./source-schedule"
-import { SourceDetail } from "./SourceDetail"
 import { useInlineDraft } from "./source-inline-edit"
 import { SourceList } from "./SourceList"
 import { SourceScheduleForm } from "./SourceScheduleForm"
@@ -36,7 +35,6 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [fileKey, setFileKey] = useState(0)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<ApikerSpecSource | null>(null)
   // The shared schedule is edited as one draft for the whole module.
   const [scheduleDraft, setScheduleDraft] = useState<{ enabled: boolean; interval: string } | null>(null)
@@ -46,7 +44,6 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   const urlDraft = urlEdit.draft
   const nameDraft = nameEdit.draft
 
-  const selected = specs.find((s) => s.id === selectedId) ?? specs[0] ?? null
   const sharedSchedule = effectiveSchedule(specs)
   const scheduled = scheduleDraft?.enabled ?? sharedSchedule.enabled
   const interval = scheduleDraft?.interval ?? String(sharedSchedule.intervalMinutes)
@@ -100,8 +97,7 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
   }
 
   const remove = async (spec: ApikerSpecSource) => {
-    const done = await perform("delete", () => apikerApi.deleteSource(spec.id))
-    if (done && selectedId === spec.id) setSelectedId(null)
+    await perform("delete", () => apikerApi.deleteSource(spec.id))
   }
 
   // Replaces one source's document from an uploaded file: same source, order and name.
@@ -145,8 +141,6 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
     <div className="flex w-full flex-col gap-4">
       <SourceList
         specs={specs}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
         busy={busy !== null}
         resolving={busy === "resolve"}
         onResolve={resolve}
@@ -161,16 +155,9 @@ export function ModuleSource({ moduleId, moduleName, specs, onChanged, onDirtyCh
         onSaveUrl={saveUrl}
         onSaveName={saveName}
         onMove={move}
+        onReimportFile={(spec, file) => void reimportFile(spec, file)}
         onDelete={(spec) => setDeleting(spec)}
       />
-
-      {selected && (
-        <SourceDetail
-          source={selected}
-          onReimportFile={(file) => void reimportFile(selected, file)}
-          onDelete={() => setDeleting(selected)}
-        />
-      )}
 
       <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void importSource() }}>
         {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
