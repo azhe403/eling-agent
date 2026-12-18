@@ -73,6 +73,38 @@ public sealed class CodebaseIndexService
     }
 
     /// <summary>
+    /// Metadata for an enumerated file, or null when it disappeared between
+    /// enumeration and this read (a build or temp file deleted mid-scan). A
+    /// vanished file is routine, not an error.
+    /// </summary>
+    internal static FileInfo? ExistingFile(string fullPath)
+    {
+        var info = new FileInfo(fullPath);
+        try
+        {
+            _ = info.Length;
+            return info;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>File content, or null when the file vanished after it was enumerated.</summary>
+    internal static async Task<string?> ReadExistingAsync(string fullPath, CancellationToken ct)
+    {
+        try
+        {
+            return await File.ReadAllTextAsync(fullPath, ct);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Distinct, full-path project roots for a federated read. Falls back to
     /// this project when the caller passes nothing usable. Explicit roots are
     /// honored exactly as given — this project is not auto-added, otherwise
@@ -231,7 +263,17 @@ public sealed class CodebaseIndexService
                 ct.ThrowIfCancellationRequested();
                 var rel = Path.GetRelativePath(_projectRoot, fullPath).Replace('\\', '/');
                 seen.Add(rel);
-                var info = new FileInfo(fullPath);
+                var info = ExistingFile(fullPath);
+                if (info is null)
+                {
+                    // Deleted between enumeration and the read (a build or temp
+                    // file). Routine: drop it from seen so the stale sweep can
+                    // purge its row, and move on.
+                    seen.Remove(rel);
+                    skipped++;
+                    _logger.LogDebug("Skipping file {Path}: it disappeared during the scan.", rel);
+                    continue;
+                }
                 if (info.Length > MaxBytes)
                 {
                     _logger.LogDebug("Skipping file {Path}: size ({Bytes} bytes) exceeds limit ({MaxBytes} bytes).", rel, info.Length, MaxBytes);
@@ -244,7 +286,14 @@ public sealed class CodebaseIndexService
                     skipped++;
                     continue;
                 }
-                var content = await File.ReadAllTextAsync(fullPath, ct);
+                var content = await ReadExistingAsync(fullPath, ct);
+                if (content is null)
+                {
+                    seen.Remove(rel);
+                    skipped++;
+                    _logger.LogDebug("Skipping file {Path}: it disappeared during the scan.", rel);
+                    continue;
+                }
                 var hash = Hash(content);
                 var mtime = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeSeconds();
                 if (!full)
