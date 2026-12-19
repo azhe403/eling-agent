@@ -1,0 +1,340 @@
+using CliWrap;
+using CliWrap.Buffered;
+
+namespace Eling.Core.Backup;
+
+/// <summary>
+/// The small git working copy the data backup lives in: clone once, then
+/// export, commit, pull --rebase and push.
+/// </summary>
+/// <remarks>
+/// The access token never touches the disk or the command line. It is handed
+/// to git through an environment variable that an inline credential helper
+/// reads, and every command runs with <c>GIT_TERMINAL_PROMPT=0</c> so a missing
+/// credential fails fast instead of waiting for input. Output is scrubbed of
+/// the token before it can reach a log or an API response.
+/// </remarks>
+public sealed class GitBackupMirror
+{
+    private const string TokenEnvironmentVariable = "ELING_BACKUP_TOKEN";
+    private const string CredentialHelper =
+        "!f() { echo username=x-access-token; echo \"password=$ELING_BACKUP_TOKEN\"; }; f";
+
+    private readonly string _directory;
+    private readonly string _remoteUrl;
+    private readonly Func<string?> _tokenProvider;
+
+    public GitBackupMirror(string directory, string remoteUrl, Func<string?> tokenProvider)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(remoteUrl);
+        ArgumentNullException.ThrowIfNull(tokenProvider);
+
+        _directory = Path.GetFullPath(directory);
+        _remoteUrl = remoteUrl;
+        _tokenProvider = tokenProvider;
+    }
+
+    public string DirectoryPath => _directory;
+
+    /// <summary>
+    /// Writes the working copy's pending changes as one commit, rebases onto
+    /// the remote and pushes. A no-op when nothing changed and nothing is
+    /// ahead.
+    /// </summary>
+    public async Task<GitSyncResult> SyncAsync(string commitMessage, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(commitMessage);
+
+        var readinessError = await EnsureRepositoryAsync(cancellationToken);
+        if (readinessError is not null)
+        {
+            return new GitSyncResult(false, false, null, readinessError);
+        }
+
+        var add = await RunAsync(["add", "-A"], cancellationToken);
+        if (add.ExitCode != 0)
+        {
+            return Failure(add, "staging");
+        }
+
+        var status = await RunAsync(["status", "--porcelain"], cancellationToken);
+        if (status.ExitCode != 0)
+        {
+            return Failure(status, "status");
+        }
+
+        if (!string.IsNullOrWhiteSpace(status.StandardOutput))
+        {
+            var commit = await RunAsync(["commit", "-m", commitMessage], cancellationToken);
+            if (commit.ExitCode != 0)
+            {
+                return Failure(commit, "commit");
+            }
+        }
+
+        // Nothing committed yet (a fresh empty remote and an unchanged
+        // workspace): there is no HEAD to push, and that is not an error.
+        var headExists = (await RunAsync(["rev-parse", "--verify", "HEAD"], cancellationToken)).ExitCode == 0;
+        if (!headExists)
+        {
+            return new GitSyncResult(true, false, null, null);
+        }
+
+        var branch = await ReadBranchAsync(cancellationToken);
+        if (branch is null)
+        {
+            return new GitSyncResult(false, false, null, "The backup mirror has no checked-out branch.");
+        }
+
+        // Two attempts cover the ordinary race with another machine pushing
+        // between our fetch and our push; a second rejection is reported.
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var fetch = await RunAsync(["fetch", "origin"], cancellationToken);
+            if (fetch.ExitCode != 0)
+            {
+                return Failure(fetch, "fetch");
+            }
+
+            var upstreamExists = (await RunAsync(
+                ["rev-parse", "--verify", $"refs/remotes/origin/{branch}"],
+                cancellationToken)).ExitCode == 0;
+
+            if (upstreamExists)
+            {
+                var rebase = await RunAsync(["rebase", $"origin/{branch}"], cancellationToken);
+                if (rebase.ExitCode != 0)
+                {
+                    await RunAsync(["rebase", "--abort"], CancellationToken.None);
+                    return new GitSyncResult(
+                        false,
+                        false,
+                        null,
+                        "The backup remote has changes that conflict with this snapshot. Nothing was pushed; the mirror was left as it was.");
+                }
+            }
+
+            var push = await RunAsync(["push", "origin", $"HEAD:{branch}"], cancellationToken);
+            if (push.ExitCode == 0)
+            {
+                var head = await RunAsync(["rev-parse", "HEAD"], cancellationToken);
+                return new GitSyncResult(true, true, head.StandardOutput.Trim(), null);
+            }
+
+            if (attempt == 2)
+            {
+                return Failure(push, "push");
+            }
+        }
+
+        return new GitSyncResult(false, false, null, "The backup push did not complete.");
+    }
+
+    /// <summary>The mirror's commits, newest first; empty when it is not a repository yet.</summary>
+    public async Task<IReadOnlyList<GitCommitInfo>> LogAsync(int limit, CancellationToken cancellationToken = default)
+    {
+        if (!IsRepository())
+        {
+            return [];
+        }
+
+        var clamped = Math.Clamp(limit, 1, 100);
+        var run = await RunAsync(
+            ["log", $"-n{clamped}", "--pretty=format:%H%x1f%s%x1f%an%x1f%aI"],
+            cancellationToken);
+        if (run.ExitCode != 0)
+        {
+            return [];
+        }
+
+        var commits = new List<GitCommitInfo>();
+        foreach (var line in run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Split('\x1f');
+            if (parts.Length < 4)
+            {
+                continue;
+            }
+
+            commits.Add(new GitCommitInfo(
+                parts[0],
+                parts[1],
+                parts[2],
+                DateTimeOffset.TryParse(parts[3], out var at) ? at : DateTimeOffset.MinValue));
+        }
+
+        return commits;
+    }
+
+    /// <summary>True when the mirror directory already holds a git repository.</summary>
+    public bool IsRepository() => Directory.Exists(Path.Combine(_directory, ".git"));
+
+    /// <summary>
+    /// Prepares the mirror: clone when absent, otherwise keep it attached to
+    /// the configured remote. Returns null on success, an error message
+    /// otherwise.
+    /// </summary>
+    private async Task<string?> EnsureRepositoryAsync(CancellationToken cancellationToken)
+    {
+        if (!IsRepository())
+        {
+            var parent = Path.GetDirectoryName(_directory);
+            if (string.IsNullOrEmpty(parent))
+            {
+                return $"The backup mirror path has no parent directory: {_directory}";
+            }
+
+            Directory.CreateDirectory(parent);
+
+            if (Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any())
+            {
+                return $"The backup mirror directory is not empty and is not a git repository: {_directory}";
+            }
+
+            var clone = await RunAtAsync(
+                parent,
+                ["clone", "--origin", "origin", _remoteUrl, _directory],
+                cancellationToken);
+
+            if (clone.ExitCode != 0)
+            {
+                // An empty remote has no HEAD to clone; a local repository
+                // attached to it is the same thing and can push its first commit.
+                Directory.CreateDirectory(_directory);
+                var init = await RunAtAsync(_directory, ["init", "-b", "main"], cancellationToken);
+                if (init.ExitCode != 0)
+                {
+                    return Failure(clone, "clone").Error;
+                }
+
+                var remote = await RunAtAsync(_directory, ["remote", "add", "origin", _remoteUrl], cancellationToken);
+                if (remote.ExitCode != 0)
+                {
+                    return Failure(remote, "remote add").Error;
+                }
+            }
+        }
+
+        var setUrl = await RunAsync(["remote", "set-url", "origin", _remoteUrl], cancellationToken);
+        if (setUrl.ExitCode != 0)
+        {
+            var addRemote = await RunAsync(["remote", "add", "origin", _remoteUrl], cancellationToken);
+            if (addRemote.ExitCode != 0)
+            {
+                return Failure(addRemote, "remote").Error;
+            }
+        }
+
+        // A mirror must not depend on machine-global git settings: no CRLF
+        // rewriting of the LF snapshot, no signing key blocking a commit.
+        var config = new[]
+        {
+            new[] { "config", "user.name", "Eling Backup" },
+            new[] { "config", "user.email", "eling@localhost" },
+            new[] { "config", "core.autocrlf", "false" },
+            new[] { "config", "commit.gpgsign", "false" },
+        };
+        foreach (var arguments in config)
+        {
+            var run = await RunAsync(arguments, cancellationToken);
+            if (run.ExitCode != 0)
+            {
+                return Failure(run, "config").Error;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<string?> ReadBranchAsync(CancellationToken cancellationToken)
+    {
+        var run = await RunAsync(["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
+        if (run.ExitCode != 0)
+        {
+            return null;
+        }
+
+        var branch = run.StandardOutput.Trim();
+        return branch.Length == 0 || branch == "HEAD" ? null : branch;
+    }
+
+    private Task<GitRun> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+        => RunAtAsync(_directory, arguments, cancellationToken);
+
+    private async Task<GitRun> RunAtAsync(
+        string workingDirectory,
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken)
+    {
+        var token = _tokenProvider();
+        var hasToken = !string.IsNullOrEmpty(token);
+
+        var fullArguments = new List<string>();
+        if (hasToken)
+        {
+            fullArguments.Add("-c");
+            fullArguments.Add("credential.helper=" + CredentialHelper);
+            fullArguments.Add("-c");
+            fullArguments.Add("credential.useHttpPath=true");
+        }
+
+        fullArguments.AddRange(arguments);
+
+        var command = Cli.Wrap("git")
+            .WithArguments(fullArguments)
+            .WithWorkingDirectory(workingDirectory)
+            .WithEnvironmentVariables(environment =>
+            {
+                environment.Set("GIT_TERMINAL_PROMPT", "0");
+                if (hasToken)
+                {
+                    environment.Set(TokenEnvironmentVariable, token!);
+                }
+            })
+            .WithValidation(CommandResultValidation.None);
+
+        var result = await command.ExecuteBufferedAsync(cancellationToken);
+        return new GitRun(
+            result.ExitCode,
+            Scrub(result.StandardOutput, token),
+            Scrub(result.StandardError, token));
+    }
+
+    private static string Scrub(string text, string? token)
+    {
+        if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        return text.Replace(token, "***", StringComparison.Ordinal);
+    }
+
+    private static GitSyncResult Failure(GitRun run, string step)
+    {
+        var detail = run.StandardError.Trim();
+        if (detail.Length == 0)
+        {
+            detail = run.StandardOutput.Trim();
+        }
+
+        if (detail.Length > 400)
+        {
+            detail = detail[..400];
+        }
+
+        return new GitSyncResult(
+            false,
+            false,
+            null,
+            detail.Length == 0
+                ? $"git {step} failed with exit code {run.ExitCode}."
+                : $"git {step} failed ({run.ExitCode}): {detail}");
+    }
+
+    private sealed record GitRun(
+        int ExitCode,
+        string StandardOutput,
+        string StandardError);
+}
