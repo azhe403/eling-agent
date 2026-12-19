@@ -364,9 +364,14 @@ export function DataBackupCard() {
               <span className="font-medium text-foreground">Last sync: </span>
               {loading ? "…" : formatTime(lastRun?.lastSyncAt ?? null)}
             </div>
-            <div className="flex min-w-0 items-start gap-1.5">
-              <span className="shrink-0 font-medium text-foreground">Mirror: </span>
-              <span className="min-w-0 break-all font-mono">{mirrorDirectory || "…"}</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0 font-medium text-foreground">Mirror</span>
+              <code
+                className="min-w-0 flex-1 truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]"
+                title={mirrorDirectory}
+              >
+                {mirrorDirectory || "…"}
+              </code>
               <Button
                 size="icon-xs"
                 variant="ghost"
