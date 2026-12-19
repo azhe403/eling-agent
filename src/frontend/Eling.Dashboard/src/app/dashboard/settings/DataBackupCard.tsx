@@ -359,7 +359,7 @@ export function DataBackupCard() {
             </p>
           )}
 
-          <div className="grid gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
             <div>
               <span className="font-medium text-foreground">Last sync: </span>
               {loading ? "…" : formatTime(lastRun?.lastSyncAt ?? null)}
@@ -384,16 +384,16 @@ export function DataBackupCard() {
                 {mirrorCopied ? <Check className="size-3" /> : <Copy className="size-3" />}
               </Button>
             </div>
+            <div>
+              <span className="font-medium text-foreground">Latest commit: </span>
+              {commits[0] ? `${commits[0].subject} · ${new Date(commits[0].committedAt).toLocaleString()}` : "none yet"}
+            </div>
             {lastRun?.lastError && (
-              <div className="text-destructive sm:col-span-2">
+              <div className="text-destructive">
                 <span className="font-medium">Last error: </span>
                 {lastRun.lastError}
               </div>
             )}
-            <div className="sm:col-span-2">
-              <span className="font-medium text-foreground">Latest commit: </span>
-              {commits[0] ? `${commits[0].subject} · ${new Date(commits[0].committedAt).toLocaleString()}` : "none yet"}
-            </div>
           </div>
         </CardContent>
 
