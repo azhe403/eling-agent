@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   History,
   Loader2,
@@ -31,6 +33,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { apiFetch } from "@/lib/api"
+import { copyText } from "@/lib/clipboard"
 
 interface DataBackupSettingsView {
   remoteUrl: string
@@ -119,9 +122,11 @@ export function DataBackupCard() {
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [prune, setPrune] = useState(false)
   const [restoreReport, setRestoreReport] = useState<DataBackupRestoreReport | null>(null)
+  const [mirrorCopied, setMirrorCopied] = useState(false)
 
   const settings = status?.settings
   const configured = settings?.isConfigured ?? false
+  const mirrorDirectory = settings?.mirrorDirectory ?? ""
 
   const load = useCallback(async () => {
     try {
@@ -200,6 +205,14 @@ export function DataBackupCard() {
       setSyncing(false)
     }
   }, [load])
+
+  const copyMirrorPath = useCallback(async () => {
+    if (mirrorDirectory.length === 0) return
+    if (await copyText(mirrorDirectory)) {
+      setMirrorCopied(true)
+      window.setTimeout(() => setMirrorCopied(false), 1500)
+    }
+  }, [mirrorDirectory])
 
   const openLog = useCallback(async () => {
     setLogOpen(true)
@@ -351,9 +364,20 @@ export function DataBackupCard() {
               <span className="font-medium text-foreground">Last sync: </span>
               {loading ? "…" : formatTime(lastRun?.lastSyncAt ?? null)}
             </div>
-            <div>
-              <span className="font-medium text-foreground">Mirror: </span>
-              <span className="break-all font-mono">{settings?.mirrorDirectory ?? "…"}</span>
+            <div className="flex min-w-0 items-start gap-1.5">
+              <span className="shrink-0 font-medium text-foreground">Mirror: </span>
+              <span className="min-w-0 break-all font-mono">{mirrorDirectory || "…"}</span>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="shrink-0"
+                aria-label="Copy mirror path"
+                title="Copy mirror path"
+                disabled={mirrorDirectory.length === 0}
+                onClick={() => void copyMirrorPath()}
+              >
+                {mirrorCopied ? <Check className="size-3" /> : <Copy className="size-3" />}
+              </Button>
             </div>
             {lastRun?.lastError && (
               <div className="text-destructive sm:col-span-2">
