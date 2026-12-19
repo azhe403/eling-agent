@@ -192,6 +192,10 @@ public sealed class SqliteDocsIndex : IDocsIndex
         }
 
         await ClearFtsAsync(connection, tx, doc.Id.Value);
+        // Each FTS row stands for one section, so it carries that section's own
+        // text. Storing the whole document body on every row made one match
+        // return every section and multiplied the index size by the section count.
+        var bodyLines = body?.Split('\n');
         foreach (var section in sections)
         {
             long sectionId;
@@ -223,7 +227,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
                 Add(fts, "$rowid", sectionId);
                 Add(fts, "$title", doc.Title);
                 Add(fts, "$heading", section.Heading);
-                Add(fts, "$body", string.IsNullOrEmpty(body) ? section.Heading : body);
+                Add(fts, "$body", SectionText(bodyLines, section));
                 await fts.ExecuteNonQueryAsync();
             }
         }
@@ -248,6 +252,19 @@ public sealed class SqliteDocsIndex : IDocsIndex
         }
 
         await tx.CommitAsync();
+    }
+
+    /// <summary>
+    /// The section's own lines: [LineStart, LineEnd) in 1-based coordinates,
+    /// which is exactly the range the chunker assigned to it (the preamble
+    /// included). Falls back to the heading when the body is unavailable.
+    /// </summary>
+    private static string SectionText(string[]? lines, DocSection section)
+    {
+        if (lines is null || lines.Length == 0) return section.Heading;
+        var start = Math.Clamp(section.LineStart - 1, 0, lines.Length);
+        var end = Math.Clamp(section.LineEnd, start, lines.Length);
+        return end > start ? string.Join('\n', lines[start..end]) : section.Heading;
     }
 
     private static async Task ClearFtsAsync(SqliteConnection connection, SqliteTransaction tx, string docId)
