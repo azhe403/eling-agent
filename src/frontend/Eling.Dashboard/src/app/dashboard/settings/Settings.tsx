@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { apiFetch } from "@/lib/api"
+import { DataBackupCard } from "./DataBackupCard"
 
 type LogFormat = "text" | "jsonl"
 
@@ -209,6 +210,8 @@ export function Settings() {
             </span>
           </CardFooter>
         </Card>
+
+        <DataBackupCard />
       </div>
     </>
   )
