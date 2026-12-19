@@ -87,19 +87,13 @@ public sealed class GitBackupMirror
             }
         }
 
-        // Nothing committed yet (a fresh empty remote and an unchanged
-        // workspace): there is no HEAD to push, and that is not an error.
-        var headExists = (await RunAsync(["rev-parse", "--verify", "HEAD"], cancellationToken)).ExitCode == 0;
-        if (!headExists)
-        {
-            return new GitSyncResult(true, false, null, null);
-        }
-
         var branch = await ReadBranchAsync(cancellationToken);
         if (branch is null)
         {
             return new GitSyncResult(false, false, null, "The backup mirror has no checked-out branch.");
         }
+
+        var headExists = (await RunAsync(["rev-parse", "--verify", "HEAD"], cancellationToken)).ExitCode == 0;
 
         // Two attempts cover the ordinary race with another machine pushing
         // between our fetch and our push; a second rejection is reported.
@@ -115,7 +109,26 @@ public sealed class GitBackupMirror
                 ["rev-parse", "--verify", $"refs/remotes/origin/{branch}"],
                 cancellationToken)).ExitCode == 0;
 
-            if (upstreamExists)
+            if (!headExists)
+            {
+                if (!upstreamExists)
+                {
+                    // A fresh empty remote and an unchanged workspace: there is
+                    // no HEAD to push, and that is not an error.
+                    return new GitSyncResult(true, false, null, null);
+                }
+
+                // Safety net for a remote that gained history after Ensure:
+                // adopt it instead of creating an unrelated root commit.
+                var adopt = await RunAsync(["checkout", "-f", "-B", branch, $"origin/{branch}"], cancellationToken);
+                if (adopt.ExitCode != 0)
+                {
+                    return Failure(adopt, "checkout");
+                }
+
+                headExists = true;
+            }
+            else if (upstreamExists)
             {
                 var rebase = await RunAsync(["rebase", $"origin/{branch}"], cancellationToken);
                 if (rebase.ExitCode != 0)
@@ -258,11 +271,51 @@ public sealed class GitBackupMirror
             }
         }
 
+        // A mirror with no commit yet but a remote that already has history
+        // (another machine backed up first) must start from that history, or
+        // its first commit would be an unrelated root.
+        var headExists = (await RunAsync(["rev-parse", "--verify", "HEAD"], cancellationToken)).ExitCode == 0;
+        if (!headExists)
+        {
+            var branch = await ReadBranchAsync(cancellationToken);
+            var fetch = await RunAsync(["fetch", "origin"], cancellationToken);
+            if (branch is not null && fetch.ExitCode == 0)
+            {
+                var upstream = await RunAsync(
+                    ["rev-parse", "--verify", $"refs/remotes/origin/{branch}"],
+                    cancellationToken);
+                if (upstream.ExitCode == 0)
+                {
+                    // -f: the exported snapshot may already sit in the working
+                    // tree as untracked files; the next export rewrites them.
+                    var adopt = await RunAsync(["checkout", "-f", "-B", branch, $"origin/{branch}"], cancellationToken);
+                    if (adopt.ExitCode != 0)
+                    {
+                        return Failure(adopt, "checkout").Error;
+                    }
+                }
+            }
+        }
+
         return null;
     }
 
+    /// <summary>
+    /// The checked-out branch name. symbolic-ref answers for an unborn branch
+    /// too (a fresh clone of an empty remote has no HEAD commit yet).
+    /// </summary>
     private async Task<string?> ReadBranchAsync(CancellationToken cancellationToken)
     {
+        var symbolic = await RunAsync(["symbolic-ref", "--short", "HEAD"], cancellationToken);
+        if (symbolic.ExitCode == 0)
+        {
+            var name = symbolic.StandardOutput.Trim();
+            if (name.Length > 0)
+            {
+                return name;
+            }
+        }
+
         var run = await RunAsync(["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
         if (run.ExitCode != 0)
         {
@@ -336,6 +389,16 @@ public sealed class GitBackupMirror
         if (detail.Length > 400)
         {
             detail = detail[..400];
+        }
+
+        if (detail.Contains("could not read Username", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("Authentication failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return new GitSyncResult(
+                false,
+                false,
+                null,
+                "The backup remote asked for credentials. Add an access token in Settings > Data backup (or set ELING_DATA_BACKUP_TOKEN). " + detail);
         }
 
         return new GitSyncResult(
