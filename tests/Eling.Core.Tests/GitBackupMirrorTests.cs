@@ -1,5 +1,6 @@
-using System.Diagnostics;
 using System.Text;
+using CliWrap;
+using CliWrap.Buffered;
 using Eling.Core.Backup;
 
 namespace Eling.Core.Tests;
@@ -10,7 +11,7 @@ public class GitBackupMirrorTests
     public async Task Sync_ClonesTheRemote_CommitsAndPushes()
     {
         using var workspace = new TempWorkspace();
-        var remote = BareRemote(workspace);
+        var remote = await BareRemoteAsync(workspace);
         var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror-a"), remote, () => null);
 
         var empty = await mirror.SyncAsync("empty");
@@ -29,7 +30,7 @@ public class GitBackupMirrorTests
         Assert.Single(await mirror.LogAsync(10));
 
         var fresh = Path.Combine(workspace.Root, "fresh");
-        Git(workspace.Root, "clone", remote, fresh);
+        await GitAsync(workspace.Root, "clone", remote, fresh);
         Assert.True(File.Exists(Path.Combine(fresh, "apiker.json")));
     }
 
@@ -37,7 +38,7 @@ public class GitBackupMirrorTests
     public async Task TwoMirrors_RebaseOnEachOther()
     {
         using var workspace = new TempWorkspace();
-        var remote = BareRemote(workspace);
+        var remote = await BareRemoteAsync(workspace);
 
         var mirrorA = new GitBackupMirror(Path.Combine(workspace.Root, "a"), remote, () => null);
         Assert.True((await mirrorA.SyncAsync("init a")).Success);
@@ -58,7 +59,7 @@ public class GitBackupMirrorTests
         Assert.Equal(3, (await mirrorA.LogAsync(10)).Count);
 
         var fresh = Path.Combine(workspace.Root, "fresh");
-        Git(workspace.Root, "clone", remote, fresh);
+        await GitAsync(workspace.Root, "clone", remote, fresh);
         Assert.True(File.Exists(Path.Combine(fresh, "a.txt")));
         Assert.True(File.Exists(Path.Combine(fresh, "b.txt")));
         Assert.True(File.Exists(Path.Combine(fresh, "c.txt")));
@@ -68,7 +69,7 @@ public class GitBackupMirrorTests
     public async Task Token_IsNeverWrittenToTheMirror()
     {
         using var workspace = new TempWorkspace();
-        var remote = BareRemote(workspace);
+        var remote = await BareRemoteAsync(workspace);
         const string token = "super-secret-token-value";
         var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror"), remote, () => token);
 
@@ -88,7 +89,7 @@ public class GitBackupMirrorTests
     public async Task Ensure_CreatesTheRepositoryWithoutACommit()
     {
         using var workspace = new TempWorkspace();
-        var remote = BareRemote(workspace);
+        var remote = await BareRemoteAsync(workspace);
         var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror"), remote, () => null);
 
         var result = await mirror.EnsureAsync();
@@ -98,34 +99,23 @@ public class GitBackupMirrorTests
         Assert.Empty(await mirror.LogAsync(10));
     }
 
-    private static string BareRemote(TempWorkspace workspace)
+    private static async Task<string> BareRemoteAsync(TempWorkspace workspace)
     {
         var remote = Path.Combine(workspace.Root, "remote.git");
-        Git(workspace.Root, "init", "--bare", remote);
+        await GitAsync(workspace.Root, "init", "--bare", remote);
         return remote;
     }
 
-    private static void Git(string workingDirectory, params string[] arguments)
+    private static async Task GitAsync(string workingDirectory, params string[] arguments)
     {
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(start)
-            ?? throw new InvalidOperationException("Could not start git.");
-        _ = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        var result = await Cli.Wrap("git")
+            .WithArguments(arguments)
+            .WithWorkingDirectory(workingDirectory)
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync();
 
         Assert.True(
-            process.ExitCode == 0,
-            $"git {string.Join(' ', arguments)} failed ({process.ExitCode}): {stderr}");
+            result.ExitCode == 0,
+            $"git {string.Join(' ', arguments)} failed ({result.ExitCode}): {result.StandardError}");
     }
 }
