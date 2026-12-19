@@ -72,8 +72,17 @@ public sealed class DocsService
             {
                 var workspaceId = ResolveWorkspaceId(root);
                 var coverage = await _docsIndex.GetPolicyAsync(ct);
-                var files = paths?.Where(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)).ToList()
-                            ?? EnumerateMarkdown(root, coverage).ToList();
+                // One physical file must have one owner: when a registered
+                // workspace sits inside this root, its files belong to the more
+                // specific workspace, otherwise the same file is indexed twice
+                // under two workspace ids.
+                var nestedRoots = _workspaceRoots
+                    .Where(other => !SameRoot(other, root) && IsUnder(other, root))
+                    .ToArray();
+                var files = (paths?.Where(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)).ToList()
+                            ?? EnumerateMarkdown(root, coverage).ToList())
+                    .Where(file => !nestedRoots.Any(nested => IsUnder(file, nested)))
+                    .ToList();
                 var coveredPaths = files.Select(file => GetRelativePath(file, root)).ToHashSet(StringComparer.Ordinal);
 
                 foreach (var file in files)
@@ -203,6 +212,16 @@ public sealed class DocsService
 
     private static string GetRelativePath(string file, string root)
         => Path.GetRelativePath(root, file).Replace('\\', '/');
+
+    private static string NormalizeRoot(string path)
+        => Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+
+    private static bool SameRoot(string a, string b)
+        => string.Equals(NormalizeRoot(a), NormalizeRoot(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True when <paramref name="file"/> is strictly inside <paramref name="root"/>.</summary>
+    private static bool IsUnder(string file, string root)
+        => NormalizeRoot(file).StartsWith(NormalizeRoot(root) + "/", StringComparison.OrdinalIgnoreCase);
 
     private async Task<DocParseResult> ParseAsync(
         string absolutePath, string relativePath, string workspaceId, string hash,

@@ -58,6 +58,25 @@ public class DocsServiceUnifiedTests : IDisposable
     }
 
     [Fact]
+    public async Task Scan_NestedWorkspace_OwnsFileOnceAndPrunesTheParentCopy()
+    {
+        var parent = Path.Combine(_rootA, "parent");
+        var child = Path.Combine(parent, "child");
+        Directory.CreateDirectory(child);
+        Write(child, "docs/specs/nested.md", "# Nested\n\nBody");
+
+        // A parent-only view indexes the file under the parent...
+        await new DocsService(_index, _audit, [parent]).ScanAsync();
+        Assert.Equal(DocsService.ResolveWorkspaceId(parent), Assert.Single(await _service.ListAsync()).WorkspaceId);
+
+        // ...and once the child workspace is registered, the child owns it and
+        // the parent's duplicate row is pruned rather than kept beside it.
+        await new DocsService(_index, _audit, [parent, child]).ScanAsync();
+        var item = Assert.Single(await _service.ListAsync());
+        Assert.Equal(DocsService.ResolveWorkspaceId(child), item.WorkspaceId);
+    }
+
+    [Fact]
     public async Task Scan_UsesExistingUlidForSamePathAndAssignsNewForUnseenPath()
     {
         Write(_rootA, "docs/specs/a.md", "# Alpha\n\nBody");
