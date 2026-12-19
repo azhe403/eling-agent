@@ -116,6 +116,44 @@ public static class ApikerPresetsStore
         }
     }
 
+    /// <summary>
+    /// Adds presets that do not exist yet, keeping their ids (a restore must
+    /// not mint new ones). Returns how many were added.
+    /// </summary>
+    public static int ImportMissing(string directory, IEnumerable<ApikerPreset> presets)
+    {
+        lock (Gate)
+        {
+            var list = Load(directory);
+            var ids = list.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            var added = 0;
+            foreach (var preset in presets)
+            {
+                if (ids.Add(preset.Id))
+                {
+                    list.Add(preset);
+                    added++;
+                }
+            }
+
+            if (added > 0) Save(directory, list);
+            return added;
+        }
+    }
+
+    /// <summary>Removes the named presets; returns how many existed and were removed.</summary>
+    public static int RemoveByIds(string directory, IEnumerable<string> ids)
+    {
+        lock (Gate)
+        {
+            var wanted = ids.ToHashSet(StringComparer.Ordinal);
+            var list = Load(directory);
+            var removed = list.RemoveAll(p => wanted.Contains(p.Id));
+            if (removed > 0) Save(directory, list);
+            return removed;
+        }
+    }
+
     /// <summary>A JSON object string, or an error message.</summary>
     public static CleanInputsResult CleanInputs(string? raw)
     {

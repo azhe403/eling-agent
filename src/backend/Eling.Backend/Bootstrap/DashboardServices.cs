@@ -2,7 +2,9 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eling.Backend.Agent.Infrastructure.Ai;
+using Eling.Backend.Apiker;
 using Eling.Backend.Approval;
+using Eling.Backend.Backup;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Agent.Services.Tools;
@@ -107,6 +109,20 @@ public static class DashboardServices
             services.AddSingleton<MemoryChangeBroadcaster>();
             services.AddSingleton<IMemoryChangeNotifier>(sp => sp.GetRequiredService<MemoryChangeBroadcaster>());
         }
+
+        // Data backup: settings (with the secret token) and the service that
+        // exports Apiker + global memories into the git mirror and restores
+        // from it. The mirror is a small working copy under the config root,
+        // never part of the backup itself.
+        services.TryAddSingleton(sp => new DataBackupSettingsStore(
+            context.UserScope,
+            sp.GetService<ILogger<DataBackupSettingsStore>>() ?? NullLogger<DataBackupSettingsStore>.Instance));
+        services.TryAddSingleton(sp => new DataBackupService(
+            context.UserScope,
+            sp.GetRequiredService<JsonApikerStore>(),
+            sp.GetRequiredService<RuntimeRegistry>(),
+            sp.GetRequiredService<DataBackupSettingsStore>(),
+            sp.GetService<ILogger<DataBackupService>>() ?? NullLogger<DataBackupService>.Instance));
 
         // eling-mediated skill mutations must reach the owner's SSE stream no
         // matter which container serves them; the owner has an in-proc path.
@@ -305,6 +321,10 @@ public static class DashboardServices
             {
                 services.AddHostedService<SkillStoreAutoSyncService>();
             }
+
+            // Debounced backup after Apiker or global-memory changes; the
+            // manual endpoints share the same service and semaphore.
+            services.AddHostedService<DataBackupAutoSyncService>();
 
             // The machine-global lease file is also a change signal: a peer
             // may relay its mutation to a different dashboard port, leaving

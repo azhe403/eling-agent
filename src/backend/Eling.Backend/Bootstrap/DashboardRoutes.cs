@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Eling.Backend.Apiker;
 using Eling.Backend.Approval;
+using Eling.Backend.Backup;
 using Eling.Backend.Codebase;
 using Eling.Backend.Dtos;
 using Eling.Backend.Endpoints;
@@ -99,6 +100,7 @@ public static class DashboardRoutes
         app.MapToolsEndpoints();
         app.MapShellEndpoints();
         app.MapApikerEndpoints();
+        app.MapDataBackupEndpoints();
         app.MapLogsEndpoints();
         app.MapAgentEndpoints();
         app.MapAgentWorkspaceEndpoints();
