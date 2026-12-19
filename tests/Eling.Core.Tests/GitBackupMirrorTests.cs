@@ -84,6 +84,20 @@ public class GitBackupMirrorTests
         }
     }
 
+    [Fact]
+    public async Task Ensure_CreatesTheRepositoryWithoutACommit()
+    {
+        using var workspace = new TempWorkspace();
+        var remote = BareRemote(workspace);
+        var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror"), remote, () => null);
+
+        var result = await mirror.EnsureAsync();
+
+        Assert.True(result.Success, result.Error);
+        Assert.True(Directory.Exists(Path.Combine(mirror.DirectoryPath, ".git")));
+        Assert.Empty(await mirror.LogAsync(10));
+    }
+
     private static string BareRemote(TempWorkspace workspace)
     {
         var remote = Path.Combine(workspace.Root, "remote.git");

@@ -38,6 +38,20 @@ public sealed class GitBackupMirror
     public string DirectoryPath => _directory;
 
     /// <summary>
+    /// Prepares the working copy (clone, or attach the configured remote)
+    /// without syncing anything. Idempotent; <see cref="SyncAsync"/> calls it
+    /// too, but a caller that writes files into the mirror first must call it
+    /// before those writes, because clone needs a directory it can create.
+    /// </summary>
+    public async Task<GitSyncResult> EnsureAsync(CancellationToken cancellationToken = default)
+    {
+        var error = await EnsureRepositoryAsync(cancellationToken);
+        return error is null
+            ? new GitSyncResult(true, false, null, null)
+            : new GitSyncResult(false, false, null, error);
+    }
+
+    /// <summary>
     /// Writes the working copy's pending changes as one commit, rebases onto
     /// the remote and pushes. A no-op when nothing changed and nothing is
     /// ahead.
