@@ -114,6 +114,25 @@ public sealed class DataBackupService
                     "Set the backup remote URL first."));
             }
 
+            await using var mirrorLock = await BackupFileLock.AcquireAsync(
+                _dataSettings.MirrorDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".lock",
+                TimeSpan.FromSeconds(30),
+                _logger,
+                cancellationToken);
+            if (mirrorLock is null)
+            {
+                return Record(new DataBackupSyncReport(
+                    false,
+                    false,
+                    0,
+                    0,
+                    EmptyCounts(),
+                    null,
+                    "Another Eling process is using the backup mirror; try again in a moment."));
+            }
+
+            ClearStaleGitLock();
+
             var payload = await ReadLocalPayloadAsync();
             var mirror = CreateMirror(settings);
 
@@ -172,6 +191,16 @@ public sealed class DataBackupService
             if (!Directory.Exists(Path.Combine(mirrorDirectory, ".git")))
             {
                 return RestoreFailure("The backup mirror is empty; run Backup now first.");
+            }
+
+            await using var mirrorLock = await BackupFileLock.AcquireAsync(
+                mirrorDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".lock",
+                TimeSpan.FromSeconds(30),
+                _logger,
+                cancellationToken);
+            if (mirrorLock is null)
+            {
+                return RestoreFailure("Another Eling process is using the backup mirror; try again in a moment.");
             }
 
             var contents = new BackupSnapshotStore(mirrorDirectory).Read();
@@ -346,6 +375,32 @@ public sealed class DataBackupService
         {
             _logger.LogWarning(ex, "Could not stamp the global memories directory for backup change detection.");
             return "memory:unreadable";
+        }
+    }
+
+    /// <summary>
+    /// Removes a git index lock left behind by a run that died mid-operation.
+    /// Only called while this process holds the mirror lock, so no sibling
+    /// Eling process can be running git here; the age check still keeps a
+    /// user's own git session in the mirror safe.
+    /// </summary>
+    private void ClearStaleGitLock()
+    {
+        var lockPath = Path.Combine(_dataSettings.MirrorDirectory, ".git", "index.lock");
+        try
+        {
+            var info = new FileInfo(lockPath);
+            if (!info.Exists || DateTimeOffset.UtcNow - info.LastWriteTimeUtc < TimeSpan.FromSeconds(60))
+            {
+                return;
+            }
+
+            info.Delete();
+            _logger.LogWarning("Removed a stale git index lock at {Path}", lockPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not remove a stale git index lock at {Path}", lockPath);
         }
     }
 
