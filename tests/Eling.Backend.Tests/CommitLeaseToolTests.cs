@@ -663,11 +663,11 @@ public sealed class CommitLeaseToolTests : IDisposable
     }
 
     [Fact]
-    public async Task Claim_DefaultTtl_CapsHistoryAt1800()
+    public async Task Claim_DefaultTtl_CapsHistoryAt3600()
     {
         using var store = NewStore();
         var cwd = Checkout("a");
-        // p75 of [4000, 4000, 4000] is 4000; the cap is 1800.
+        // p75 of [4000, 4000, 4000] is 4000; the cap is 3600.
         await SeedReleasedAsync(store, cwd, "ses_test_2_000000000000000000000", heldSeconds: 4000);
         await SeedReleasedAsync(store, cwd, "ses_test_2_000000000000000000000", heldSeconds: 4000);
         await SeedReleasedAsync(store, cwd, "ses_test_2_000000000000000000000", heldSeconds: 4000);
@@ -676,7 +676,7 @@ public sealed class CommitLeaseToolTests : IDisposable
         await tool.LeaseAsync("ses_test_1_000000000000000000000", "main");
 
         var stored = Assert.Single(await store.ListActiveAsync(cwd, null));
-        Assert.Equal(1800, stored.TtlSeconds);
+        Assert.Equal(3600, stored.TtlSeconds);
     }
 
     [Fact]
