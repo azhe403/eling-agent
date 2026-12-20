@@ -5,6 +5,10 @@
 - When the frontend dev server is running on **4427**, NEVER run `pnpm build` or `next build` to verify changes — it overwrites `.next/` and deadlocks Turbopack on Windows. Use `pnpm --filter eling-dashboard exec tsc --noEmit` for type checking instead.
 - When backend is running under `dotnet watch`, do not kill it to verify; build to a separate output directory.
 
+## Environment Setup
+- `pwsh` (PowerShell 7) is required by the repo scripts and the git hooks. If it is missing from PATH, ask the user for confirmation first and install it with `dotnet tool install --global PowerShell` only after an explicit yes — never auto-install.
+- On Windows, git's MINGW sh cannot resolve the `pwsh.cmd` shim: for hook runs, prepend the folder holding the real `pwsh.exe` (inside the .NET tools store) to PATH.
+
 ## Install from URL
 - When the user prompts `install <github-url>` (e.g. install https://github.com/azhe403/eling-agent), do NOT clone the repo for exploration. Run the one-line installer for the current OS from README/INSTALL.md (stable first, pre-release fallback). Clone only when the user explicitly asks to build from source or contribute.
 
