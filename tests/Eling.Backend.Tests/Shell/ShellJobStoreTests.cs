@@ -277,6 +277,21 @@ public sealed class ShellJobStoreTests : IDisposable
         Assert.Contains("busy", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void LostJobs_AreDroppedAfterThreeDays_OtherFinishedJobsKeepSeven()
+    {
+        var store = NewStore();
+        store.Add(Job("lost-old", ShellJobStatus.Lost, 0, _now.AddDays(-4)) with { FinishedAt = _now.AddDays(-4) });
+        store.Add(Job("lost-new", ShellJobStatus.Lost, 0, _now.AddDays(-2)) with { FinishedAt = _now.AddDays(-2) });
+        store.Add(Job("exited-old", ShellJobStatus.Exited, 0, _now.AddDays(-4)) with { FinishedAt = _now.AddDays(-4) });
+
+        var ids = store.List().Select(job => job.Id).ToList();
+
+        Assert.DoesNotContain("lost-old", ids);
+        Assert.Contains("lost-new", ids);
+        Assert.Contains("exited-old", ids);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

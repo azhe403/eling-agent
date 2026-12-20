@@ -16,6 +16,13 @@ public sealed class ShellJobStore
     private const int MaxFinishedJobs = 50;
     private static readonly TimeSpan RetentionWindow = TimeSpan.FromDays(7);
 
+    /// <summary>
+    /// A lost job has no exit record and nothing to inspect later, so it goes
+    /// after three days instead of the normal seven. The anchor is when it was
+    /// noticed as lost, falling back to its start when that is unknown.
+    /// </summary>
+    private static readonly TimeSpan LostRetentionWindow = TimeSpan.FromDays(3);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -361,6 +368,8 @@ public sealed class ShellJobStore
         var finished = _shellJobs
             .Where(job => job.Status != ShellJobStatus.Running)
             .Where(job => now - job.StartedAt <= RetentionWindow)
+            .Where(job => job.Status != ShellJobStatus.Lost
+                || now - (job.FinishedAt ?? job.StartedAt) <= LostRetentionWindow)
             .OrderByDescending(job => job.StartedAt)
             .Take(MaxFinishedJobs)
             .ToList();
