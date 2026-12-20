@@ -563,7 +563,7 @@ export function DocDetailPanel({
             )
           })}
         </div>
-        <ScrollArea className="h-full flex-1">
+        <ScrollArea className="min-h-0 flex-1">
           {viewMode === "preview" ? (
             // react-markdown v10 removed the `className` prop; scope the styles
             // through a wrapper instead.
@@ -817,7 +817,7 @@ export function DocDetailPanel({
   // renders the panel body only — the same split the skills page uses.
   if (variant === "stacked") {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-background">
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
         <div className="flex shrink-0 flex-col gap-3 border-b border-border/40 p-4">
           {renderHeader()}
         </div>

@@ -588,7 +588,7 @@ export function DocsList() {
                 showCloseButton={false}
                 container={dialogContainerRef}
                 overlayClassName="absolute"
-                className="absolute max-h-[85svh] w-[94vw] overflow-hidden p-0 sm:max-w-3xl"
+                className="absolute flex max-h-[85svh] w-[94vw] flex-col overflow-hidden p-0 sm:max-w-3xl"
               >
                 <DialogTitle className="sr-only">
                   {createMode ? "New document" : (selectedListItem?.title ?? "Document detail")}
