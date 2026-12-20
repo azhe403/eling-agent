@@ -21,6 +21,7 @@ import {
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { SortControl } from "@/components/ui/sort-control"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -483,55 +484,27 @@ export function WorkspacesList() {
 
             {/*
               The order of the cards. Same segmented shape as the status
-              filter, because it is the same kind of answer — one of a small,
-              fixed set — and the two sit side by side as the toolbar's two
-              questions: which workspaces, and in what order.
+              filter, because it is the same kind of answer - one of a small,
+              fixed set - and the two sit side by side as the toolbar's two
+              questions: which workspaces, and in what order. SortControl owns
+              the key segments and the direction toggle; the labels and titles
+              come from SORT_COPY, and sorting itself lives in ./sorting.
             */}
-            <div
-              className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1"
-              role="group"
-              aria-label="Sort workspaces"
-            >
-              {SORT_KEYS.map((key) => (
-                <button
-                  key={key}
-                  onClick={() => setSort(key)}
-                  aria-pressed={sort === key}
-                  title={SORT_COPY[key].title}
-                  className={
-                    (sort === key
-                      ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
-                      : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground") +
-                    " whitespace-nowrap"
-                  }
-                >
-                  {SORT_COPY[key].label}
-                </button>
-              ))}
-              {/*
-                The direction of the chosen key: a small arrow that mirrors the
-                whole list when flipped, next to the key it acts on rather than
-                buried in the label it would rename six times.
-              */}
-              <button
-                type="button"
-                onClick={toggleDir}
-                aria-pressed={dir === "flipped"}
-                aria-label={
-                  dir === "flipped"
-                    ? "Reversed order — click to restore the natural order"
-                    : "Natural order — click to reverse it"
-                }
-                title={
-                  dir === "flipped"
-                    ? "Reversed — the natural order, mirrored"
-                    : "Natural order for the chosen key"
-                }
-                className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/50 bg-background text-xs font-medium text-foreground shadow-sm hover:bg-muted"
-              >
-                {dir === "flipped" ? "↓" : "↑"}
-              </button>
-            </div>
+            <SortControl
+              label="Sort workspaces"
+              options={SORT_KEYS}
+              value={sort}
+              onChange={setSort}
+              getLabel={(key) => SORT_COPY[key].label}
+              getTitle={(key) => SORT_COPY[key].title}
+              reversed={dir === "flipped"}
+              onToggleDirection={toggleDir}
+              directionLabel={
+                dir === "flipped"
+                  ? "Reversed order — click to restore the natural order"
+                  : "Natural order — click to reverse it"
+              }
+            />
           </div>
         </div>
 
