@@ -91,8 +91,10 @@ public sealed class DocsService
                 var nestedRoots = _workspaceRoots
                     .Where(other => !SameRoot(other, root) && IsUnder(other, root))
                     .ToArray();
-                var files = (paths?.Where(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)).ToList()
-                            ?? EnumerateMarkdown(root, coverage).ToList())
+                var scanned = paths is not null
+                    ? paths.Where(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(p)).ToList()
+                    : EnumerateMarkdown(root, coverage).ToList();
+                var files = scanned
                     .Where(file => !nestedRoots.Any(nested => IsUnder(file, nested)))
                     .ToList();
                 var coveredPaths = files.Select(file => GetRelativePath(file, root)).ToHashSet(StringComparer.Ordinal);
@@ -266,7 +268,11 @@ public sealed class DocsService
     private static string GetRelativePath(string file, string root)
         => Path.GetRelativePath(root, file).Replace('\\', '/');
 
-    private sealed record ScanFile(string File, string Rel, string Abs, string Hash);
+    private sealed record ScanFile(
+        string File,
+        string Rel,
+        string Abs,
+        string Hash);
 
     private static string NormalizeAbs(string path)
         => Path.GetFullPath(path).Replace('\\', '/');

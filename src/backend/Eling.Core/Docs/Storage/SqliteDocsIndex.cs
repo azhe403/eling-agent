@@ -430,7 +430,10 @@ public sealed class SqliteDocsIndex : IDocsIndex
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
 
-    private sealed record DocAbsRow(string Id, string WorkspaceId, string AbsPath);
+    private sealed record DocAbsRow(
+        string Id,
+        string WorkspaceId,
+        string AbsPath);
 
     public async Task<CoveragePolicy> GetPolicyAsync(CancellationToken ct = default)
     {

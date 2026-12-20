@@ -52,7 +52,7 @@ public sealed class SqliteDocsIndexSectionFtsTests
             {
                 var candidate = path + suffix;
                 try { if (File.Exists(candidate)) File.Delete(candidate); }
-                catch (IOException) { /* Windows may keep a short-lived handle. */ }
+                catch (IOException ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
         }
     }

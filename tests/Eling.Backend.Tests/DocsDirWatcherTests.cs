@@ -263,6 +263,11 @@ public class DocsDirWatcherTests : IDisposable
             return null;
         }
 
+        public Task<Doc?> GetByAbsPathAsync(string absPath, CancellationToken ct = default) => Task.FromResult<Doc?>(null);
+        public Task<int> BackfillAbsPathsAsync(IReadOnlyDictionary<string, string> workspaceRoots, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<bool> EnsureAbsPathUniqueIndexAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<bool> ReassignAsync(string docId, string workspaceId, string path, string absPath, CancellationToken ct = default) => Task.FromResult(false);
+
         public Task IndexAsync(Doc doc, IReadOnlyList<DocSection> sections, IReadOnlyList<DocRef> refs, string? body = null)
         {
             lock (_sync) _indexed.Add(doc.Path.Replace('\\', '/'));
