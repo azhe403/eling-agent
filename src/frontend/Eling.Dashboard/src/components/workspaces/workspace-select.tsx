@@ -34,6 +34,7 @@ export function WorkspaceSelect({
   onSelectOnly,
   onToggleRoots,
   label,
+  forceVisible = false,
 }: {
   rows: readonly WorkspaceRow[]
   selection: WorkspaceSelection
@@ -41,6 +42,8 @@ export function WorkspaceSelect({
   onSelectOnly: (root: string) => void
   onToggleRoots?: (roots: readonly string[]) => void
   label?: string
+  /** The parent owns the breakpoint (e.g. WORKSPACE_PANEL_BREAKPOINT) and shows or hides this itself. */
+  forceVisible?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const isNarrow = useSyncExternalStore(
@@ -53,7 +56,7 @@ export function WorkspaceSelect({
   )
   const { mode, setMode } = useWorkspaceGroupMode()
 
-  if (!isNarrow) return null
+  if (!isNarrow && !forceVisible) return null
 
   if (!onToggleRoots) {
     return <SingleSelect rows={rows} selection={selection} onSelectAll={onSelectAll} onSelectOnly={onSelectOnly} label={label} open={open} onOpenChange={setOpen} />

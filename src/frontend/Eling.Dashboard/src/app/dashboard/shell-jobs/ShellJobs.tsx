@@ -62,7 +62,7 @@ export function ShellJobs() {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
           <div className={workspaceSidebar ? "hidden" : ""}>
-            <WorkspaceSelect {...handlers} />
+            <WorkspaceSelect {...handlers} forceVisible />
           </div>
           <ShellJobsCard workspaceSelection={selection} />
           <p className="flex items-center gap-2 text-xs leading-relaxed text-muted-foreground">

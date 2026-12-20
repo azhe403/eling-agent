@@ -464,6 +464,7 @@ export function DocsList() {
               onSelectAll={() => applyWorkspaceSelection(selectAll())}
               onSelectOnly={(root) => applyWorkspaceSelection(selectOnly(root))}
               onToggleRoots={(roots) => applyWorkspaceSelection(toggleRoots(workspaceSelection, roots, allRoots))}
+              forceVisible
             />
           </div>
           {error && (
