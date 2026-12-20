@@ -6,6 +6,12 @@ import { Badge } from "@/components/ui/badge"
 import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
 import type { RedisPage, RedisPrefixPreview } from "@/app/dashboard/databases/redis-browser"
 import { visibleIndices } from "@/app/dashboard/databases/es-browser"
+import {
+  TREE_DEFAULT_WIDTH,
+  TREE_MAX_WIDTH,
+  TREE_MIN_WIDTH,
+  clampTreeWidth,
+} from "@/app/dashboard/databases/utils/tree-width"
 import { ConnectionTree } from "./connection-tree/ConnectionTree"
 import { DdlView } from "./ddl-view/DdlView"
 import { SchemaView } from "./schema-view/SchemaView"
@@ -88,6 +94,9 @@ export interface ExplorerPanelsProps {
   /** Elasticsearch index being inspected in split-view (like Redis). */
   esInspect: import("@/app/dashboard/databases/types").EsInspect | null
   isWide: boolean
+  /** Width of the Connections column, in pixels. */
+  treeWidth: number
+  onTreeWidthChange: (width: number) => void
   /** The countdown a schema read shows while it retries, or null. */
   retryLabel: (key: string) => string | null
   onSortChange: (sort: import("@/app/dashboard/databases/conn-sorting").ConnSortKey) => void
@@ -236,7 +245,44 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
   return (
     <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
       {isWide ? (
-        <aside className="w-72 shrink-0 min-h-0 overflow-y-auto">{renderConnectionsTree()}</aside>
+        <div className="flex min-h-0 shrink-0" style={{ width: props.treeWidth }}>
+          <aside className="min-h-0 flex-1 overflow-y-auto">{renderConnectionsTree()}</aside>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize connections panel"
+            aria-valuenow={props.treeWidth}
+            aria-valuemin={TREE_MIN_WIDTH}
+            aria-valuemax={TREE_MAX_WIDTH}
+            tabIndex={0}
+            title="Drag to resize, double-click to reset"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              const startX = e.clientX
+              const startWidth = props.treeWidth
+              const onMove = (ev: MouseEvent) =>
+                props.onTreeWidthChange(clampTreeWidth(startWidth + ev.clientX - startX))
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove)
+                window.removeEventListener("mouseup", onUp)
+                document.body.style.cursor = ""
+                document.body.style.userSelect = ""
+              }
+              document.body.style.cursor = "col-resize"
+              document.body.style.userSelect = "none"
+              window.addEventListener("mousemove", onMove)
+              window.addEventListener("mouseup", onUp)
+            }}
+            onDoubleClick={() => props.onTreeWidthChange(TREE_DEFAULT_WIDTH)}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+              e.preventDefault()
+              const step = e.key === "ArrowLeft" ? -16 : 16
+              props.onTreeWidthChange(clampTreeWidth(props.treeWidth + step))
+            }}
+            className="w-1.5 shrink-0 cursor-col-resize rounded bg-transparent hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+          />
+        </div>
       ) : null}
 
       {!isWide && connectionsOpen ? (

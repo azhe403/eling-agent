@@ -12,6 +12,7 @@ import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
 import { ddlFromQueryResult, ddlFromSchema, ddlSqlFor } from "./utils/ddl"
 import { DEFAULT_CONN_GROUP, parseConnGroup, type ConnGroupMode } from "./utils/conn-grouping"
+import { TREE_DEFAULT_WIDTH, parseTreeWidth } from "./utils/tree-width"
 import { toggleSortColumn, type BrowseFilter, type BrowseSort } from "./filter-model"
 import { RedisDbInfo, fetchRedisDatabases, pickRedisDb, parseRedisDb } from "./redis-browser"
 import {
@@ -106,6 +107,18 @@ export function Databases() {
   // How those rows are sectioned. Same persistence chain as the sort pair,
   // and it changes nothing about the order the server sent.
   const [connGroup, setConnGroup] = useState<ConnGroupMode>(() => initialConnGroup())
+
+  // The Connections column's width: a drag preference, remembered in the same
+  // explorer state as the sort pair.
+  const [treeWidth, setTreeWidth] = useState<number>(() => {
+    if (typeof window === "undefined") return TREE_DEFAULT_WIDTH
+    try {
+      const raw = localStorage.getItem("db.explorer.state")
+      return parseTreeWidth(raw ? JSON.parse(raw)?.treeWidth : null)
+    } catch {
+      return TREE_DEFAULT_WIDTH
+    }
+  })
 
   // Every folder already in use, for the picker in the connection form:
   // choosing from it is what keeps a group name from being mistyped.
@@ -929,6 +942,7 @@ export function Databases() {
           sort: connSort,
           order: connOrder,
           group: connGroup,
+          treeWidth,
         })
       )
       const params = new URLSearchParams()
@@ -964,7 +978,7 @@ export function Databases() {
     } catch {
       // ignore
     }
-  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder, connGroup])
+  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder, connGroup, treeWidth])
 
   /* ------------------------------------------------------------- connection */
 
@@ -1431,6 +1445,8 @@ export function Databases() {
           esInspect={esInspect}
           onEsInspectChange={setEsInspect}
           isWide={isWide}
+          treeWidth={treeWidth}
+          onTreeWidthChange={setTreeWidth}
           retryLabel={retryLabel}
           onSortChange={setConnSort}
           onOrderChange={setConnOrder}
