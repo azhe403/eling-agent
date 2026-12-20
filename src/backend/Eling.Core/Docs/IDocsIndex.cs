@@ -8,6 +8,10 @@ public interface IDocsIndex
     Task RebuildAsync(IEnumerable<DocRebuildItem> items);
     Task<Doc?> GetAsync(string docId);
     Task<Doc?> GetByPathAsync(string workspaceId, string path, CancellationToken ct = default);
+    Task<Doc?> GetByAbsPathAsync(string absPath, CancellationToken ct = default);
+    Task<int> BackfillAbsPathsAsync(IReadOnlyDictionary<string, string> workspaceRoots, CancellationToken ct = default);
+    Task<bool> EnsureAbsPathUniqueIndexAsync(CancellationToken ct = default);
+    Task<bool> ReassignAsync(string docId, string workspaceId, string path, string absPath, CancellationToken ct = default);
     Task<DocSection?> GetSectionAsync(string docId, string anchor);
     Task<IReadOnlyList<DocSection>> GetSectionsAsync(string docId);
     Task<IReadOnlyList<DocRef>> GetRefsAsync(string docId);

@@ -9,6 +9,7 @@ public sealed class Doc
     public DocId Id { get; }
     public string WorkspaceId { get; }
     public string Path { get; }
+    public string? AbsPath { get; set; }
     public DocKind Kind { get; set; }
     public string Title { get; set; }
     public DocStatusValue Status { get; set; }

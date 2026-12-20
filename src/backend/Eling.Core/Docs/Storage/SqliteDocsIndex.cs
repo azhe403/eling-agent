@@ -13,6 +13,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
             id TEXT PRIMARY KEY,
             workspace_id TEXT NOT NULL,
             path TEXT NOT NULL,
+            abs_path TEXT NULL,
             kind TEXT NOT NULL,
             title TEXT NOT NULL,
             status INTEGER NOT NULL,
@@ -111,6 +112,21 @@ public sealed class SqliteDocsIndex : IDocsIndex
 
     private static async Task EnsureSchemaAsync(SqliteConnection connection)
     {
+        await using (var absCheck = connection.CreateCommand())
+        {
+            absCheck.CommandText = "SELECT COUNT(*) FROM pragma_table_info('docs') WHERE name = 'abs_path';";
+            var hasAbsPath = Convert.ToInt32(await absCheck.ExecuteScalarAsync() ?? 0L) > 0;
+            await using var tableCheck = connection.CreateCommand();
+            tableCheck.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'docs';";
+            var hasDocsTable = Convert.ToInt32(await tableCheck.ExecuteScalarAsync() ?? 0L) > 0;
+            if (hasDocsTable && !hasAbsPath)
+            {
+                await using var alter = connection.CreateCommand();
+                alter.CommandText = "ALTER TABLE docs ADD COLUMN abs_path TEXT NULL;";
+                await alter.ExecuteNonQueryAsync();
+            }
+        }
+
         await using var check = connection.CreateCommand();
         check.CommandText = "SELECT COUNT(*) FROM pragma_table_info('docs') WHERE name = 'workspace_id';";
         var current = Convert.ToInt32(await check.ExecuteScalarAsync() ?? 0L);
@@ -161,12 +177,12 @@ public sealed class SqliteDocsIndex : IDocsIndex
         {
             upsert.Transaction = tx;
             upsert.CommandText = """
-                INSERT INTO docs (id, workspace_id, path, kind, title, status, topic, read_order, archived,
+                INSERT INTO docs (id, workspace_id, path, abs_path, kind, title, status, topic, read_order, archived,
                                   superseded_by, steps_total, steps_done, file_hash, mtime, indexed_at)
-                VALUES ($id, $ws, $path, $kind, $title, $status, $topic, $order, $archived,
+                VALUES ($id, $ws, $path, $abs, $kind, $title, $status, $topic, $order, $archived,
                         $super, $total, $done, $hash, $mtime, $indexed)
                 ON CONFLICT(id) DO UPDATE SET
-                    workspace_id=excluded.workspace_id, path=excluded.path, kind=excluded.kind,
+                    workspace_id=excluded.workspace_id, path=excluded.path, abs_path=excluded.abs_path, kind=excluded.kind,
                     title=excluded.title, status=excluded.status, topic=excluded.topic,
                     read_order=excluded.read_order, archived=excluded.archived,
                     superseded_by=excluded.superseded_by, steps_total=excluded.steps_total,
@@ -176,6 +192,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
             Add(upsert, "$id", doc.Id.Value);
             Add(upsert, "$ws", doc.WorkspaceId);
             Add(upsert, "$path", doc.Path);
+            Add(upsert, "$abs", (object?)doc.AbsPath ?? DBNull.Value);
             Add(upsert, "$kind", doc.Kind.ToString().ToLowerInvariant());
             Add(upsert, "$title", doc.Title);
             Add(upsert, "$status", doc.Status.Value);
@@ -192,9 +209,8 @@ public sealed class SqliteDocsIndex : IDocsIndex
         }
 
         await ClearFtsAsync(connection, tx, doc.Id.Value);
-        // Each FTS row stands for one section, so it carries that section's own
-        // text. Storing the whole document body on every row made one match
-        // return every section and multiplied the index size by the section count.
+        // Each FTS row carries only its own section's text: a full-body row
+        // matched every section and multiplied the index size.
         var bodyLines = body?.Split('\n');
         foreach (var section in sections)
         {
@@ -254,11 +270,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
         await tx.CommitAsync();
     }
 
-    /// <summary>
-    /// The section's own lines: [LineStart, LineEnd) in 1-based coordinates,
-    /// which is exactly the range the chunker assigned to it (the preamble
-    /// included). Falls back to the heading when the body is unavailable.
-    /// </summary>
+    /// <summary>The section's own lines, [LineStart, LineEnd); falls back to the heading.</summary>
     private static string SectionText(string[]? lines, DocSection section)
     {
         if (lines is null || lines.Length == 0) return section.Heading;
@@ -339,6 +351,86 @@ public sealed class SqliteDocsIndex : IDocsIndex
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? ReadDoc(reader) : null;
     }
+
+    public async Task<Doc?> GetByAbsPathAsync(string absPath, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT * FROM docs WHERE abs_path = $abs COLLATE NOCASE LIMIT 1;";
+        Add(cmd, "$abs", absPath.Replace('\\', '/'));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? ReadDoc(reader) : null;
+    }
+
+    public async Task<int> BackfillAbsPathsAsync(IReadOnlyDictionary<string, string> workspaceRoots, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync();
+        foreach (var entry in workspaceRoots)
+        {
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE docs SET abs_path = $root || '/' || path WHERE workspace_id = $ws AND abs_path IS NULL;";
+            Add(update, "$root", Path.GetFullPath(entry.Value).Replace('\\', '/').TrimEnd('/'));
+            Add(update, "$ws", entry.Key);
+            await update.ExecuteNonQueryAsync(ct);
+        }
+
+        var rows = new List<DocAbsRow>();
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, workspace_id, abs_path FROM docs WHERE abs_path IS NOT NULL;";
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) rows.Add(new DocAbsRow(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        // One physical file is one doc: keep the row of the most specific root
+        // (the longest workspace path) and delete the copies above it.
+        var removed = 0;
+        foreach (var group in rows.GroupBy(row => row.AbsPath.Replace('\\', '/').ToLowerInvariant()))
+        {
+            var ordered = group
+                .OrderByDescending(row => workspaceRoots.TryGetValue(row.WorkspaceId, out var root) ? root.Length : 0)
+                .ThenBy(row => row.Id, StringComparer.Ordinal)
+                .ToList();
+            foreach (var duplicate in ordered.Skip(1))
+            {
+                await DeleteAsync(duplicate.Id);
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    public async Task<bool> EnsureAbsPathUniqueIndexAsync(CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using (var check = connection.CreateCommand())
+        {
+            check.CommandText = """
+                SELECT COUNT(*) FROM (
+                    SELECT abs_path FROM docs WHERE abs_path IS NOT NULL
+                    GROUP BY lower(abs_path) HAVING COUNT(*) > 1);
+                """;
+            if (Convert.ToInt32(await check.ExecuteScalarAsync(ct) ?? 0L) > 0) return false;
+        }
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS idx_docs_abs_path ON docs(abs_path) WHERE abs_path IS NOT NULL;";
+        await cmd.ExecuteNonQueryAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> ReassignAsync(string docId, string workspaceId, string path, string absPath, CancellationToken ct = default)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = "UPDATE docs SET workspace_id = $ws, path = $path, abs_path = $abs WHERE id = $id;";
+        Add(cmd, "$ws", workspaceId);
+        Add(cmd, "$path", path);
+        Add(cmd, "$abs", absPath.Replace('\\', '/'));
+        Add(cmd, "$id", docId);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    private sealed record DocAbsRow(string Id, string WorkspaceId, string AbsPath);
 
     public async Task<CoveragePolicy> GetPolicyAsync(CancellationToken ct = default)
     {
@@ -529,7 +621,9 @@ public sealed class SqliteDocsIndex : IDocsIndex
         return results;
     }
 
-    private static Doc ReadDoc(SqliteDataReader reader) => new(
+    private static Doc ReadDoc(SqliteDataReader reader)
+    {
+        var doc = new Doc(
         DocId.Parse(reader.GetString(reader.GetOrdinal("id"))),
         reader.GetString(reader.GetOrdinal("workspace_id")),
         reader.GetString(reader.GetOrdinal("path")),
@@ -545,6 +639,10 @@ public sealed class SqliteDocsIndex : IDocsIndex
         reader.GetString(reader.GetOrdinal("file_hash")),
         DateTimeOffset.Parse(reader.GetString(reader.GetOrdinal("mtime"))),
         DateTimeOffset.Parse(reader.GetString(reader.GetOrdinal("indexed_at"))));
+        var absOrdinal = reader.GetOrdinal("abs_path");
+        doc.AbsPath = reader.IsDBNull(absOrdinal) ? null : reader.GetString(absOrdinal);
+        return doc;
+    }
 
     private static DocSection ReadSection(SqliteDataReader reader) => new(
         DocId.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),

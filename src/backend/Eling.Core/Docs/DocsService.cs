@@ -68,14 +68,26 @@ public sealed class DocsService
             var indexed = 0; var skipped = 0; var deleted = 0; var errors = 0;
             var messages = new List<string>();
 
+            // One physical file is one doc: fill in absolute paths for legacy
+            // rows and drop the copies that a nested workspace used to mint,
+            // then lock the identity with a unique index.
+            var rootsById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var registered in _workspaceRoots) rootsById[ResolveWorkspaceId(registered)] = registered;
+            if (rootsById.Count > 0)
+            {
+                var duplicates = await _docsIndex.BackfillAbsPathsAsync(rootsById, ct);
+                if (duplicates > 0)
+                    _logger.LogInformation("Docs index dropped {Count} rows that shared one physical file", duplicates);
+                if (!await _docsIndex.EnsureAbsPathUniqueIndexAsync(ct))
+                    _logger.LogWarning("Docs index still has duplicate absolute paths; the unique index was not created");
+            }
+
             foreach (var root in roots)
             {
                 var workspaceId = ResolveWorkspaceId(root);
                 var coverage = await _docsIndex.GetPolicyAsync(ct);
-                // One physical file must have one owner: when a registered
-                // workspace sits inside this root, its files belong to the more
-                // specific workspace, otherwise the same file is indexed twice
-                // under two workspace ids.
+                // One physical file has one owner: files under a nested
+                // registered workspace belong to it, never to this root.
                 var nestedRoots = _workspaceRoots
                     .Where(other => !SameRoot(other, root) && IsUnder(other, root))
                     .ToArray();
@@ -85,16 +97,57 @@ public sealed class DocsService
                     .ToList();
                 var coveredPaths = files.Select(file => GetRelativePath(file, root)).ToHashSet(StringComparer.Ordinal);
 
+                var entries = new List<ScanFile>();
                 foreach (var file in files)
+                    entries.Add(new ScanFile(file, GetRelativePath(file, root), NormalizeAbs(file),
+                        ComputeHash(await File.ReadAllTextAsync(file, ct))));
+
+                // A rename keeps the doc with its content: when a path now
+                // holds other content, move the old row to the file that holds
+                // its hash instead of rewriting the row in place.
+                var rowsByAbs = new Dictionary<string, Doc>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in entries)
                 {
-                    var path = GetRelativePath(file, root);
-                    var hash = ComputeHash(await File.ReadAllTextAsync(file, ct));
-                    var existing = await _docsIndex.GetByPathAsync(workspaceId, path, ct);
-                    if (!full && existing is not null && existing.FileHash == hash) { skipped++; continue; }
+                    var row = await _docsIndex.GetByAbsPathAsync(entry.Abs, ct);
+                    if (row is not null) rowsByAbs[entry.Abs] = row;
+                }
+                var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in entries)
+                {
+                    if (!rowsByAbs.TryGetValue(entry.Abs, out var row) || row.FileHash == entry.Hash) continue;
+                    var candidates = entries
+                        .Where(other => other.Hash == row.FileHash
+                                        && !rowsByAbs.ContainsKey(other.Abs)
+                                        && !claimed.Contains(other.Abs))
+                        .ToList();
+                    if (candidates.Count != 1) continue;
+                    var target = candidates[0];
+                    if (await _docsIndex.ReassignAsync(row.Id.Value, workspaceId, target.Rel, target.Abs, ct))
+                    {
+                        rowsByAbs.Remove(entry.Abs);
+                        rowsByAbs[target.Abs] = row;
+                        claimed.Add(target.Abs);
+                    }
+                }
+
+                foreach (var entry in entries)
+                {
+                    var path = entry.Rel;
+                    var hash = entry.Hash;
+                    // The physical path is the identity; the workspace pair is
+                    // only a fallback for rows written before abs_path existed.
+                    rowsByAbs.TryGetValue(entry.Abs, out var existing);
+                    existing ??= await _docsIndex.GetByPathAsync(workspaceId, path, ct);
+                    // Same file, different owner: re-index so the row moves to
+                    // the workspace that now contains it, even without edits.
+                    var reattribute = existing is not null
+                                       && (!string.Equals(existing.WorkspaceId, workspaceId, StringComparison.OrdinalIgnoreCase)
+                                           || existing.Path != path);
+                    if (!full && !reattribute && existing is not null && existing.FileHash == hash) { skipped++; continue; }
 
                     try
                     {
-                        var doc = await ParseAsync(file, path, workspaceId, hash, existing, ct);
+                        var doc = await ParseAsync(entry.File, path, workspaceId, hash, existing, ct);
                         await _docsIndex.IndexAsync(doc.Doc, doc.Sections, doc.Refs, doc.Body);
                         foreach (var relation in doc.Relations) await _docsIndex.UpsertRelationAsync(relation);
                         indexed++;
@@ -102,8 +155,8 @@ public sealed class DocsService
                     catch (Exception ex)
                     {
                         errors++;
-                        messages.Add($"Error indexing {file}: {ex.Message}");
-                        _logger.LogWarning(ex, "Error indexing file {File}", file);
+                        messages.Add($"Error indexing {entry.File}: {ex.Message}");
+                        _logger.LogWarning(ex, "Error indexing file {File}", entry.File);
                     }
                 }
 
@@ -213,6 +266,11 @@ public sealed class DocsService
     private static string GetRelativePath(string file, string root)
         => Path.GetRelativePath(root, file).Replace('\\', '/');
 
+    private sealed record ScanFile(string File, string Rel, string Abs, string Hash);
+
+    private static string NormalizeAbs(string path)
+        => Path.GetFullPath(path).Replace('\\', '/');
+
     private static string NormalizeRoot(string path)
         => Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
 
@@ -252,7 +310,8 @@ public sealed class DocsService
             counts.Total, counts.Done, hash,
             new DateTimeOffset(new FileInfo(absolutePath).LastWriteTimeUtc),
             frontMatterError: frontMatter.ErrorMessage is not null,
-            frontMatterErrorMessage: frontMatter.ErrorMessage);
+            frontMatterErrorMessage: frontMatter.ErrorMessage)
+        { AbsPath = NormalizeAbs(absolutePath) };
 
         var oldSections = existing is null ? [] : await _docsIndex.GetSectionsAsync(id.Value);
         var chunk = HeadingChunker.Chunk(body);

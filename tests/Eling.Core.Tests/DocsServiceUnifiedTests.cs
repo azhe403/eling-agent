@@ -2,6 +2,7 @@ namespace Eling.Core.Tests;
 
 using Eling.Core.Docs;
 using Eling.Core.Docs.Storage;
+using Microsoft.Data.Sqlite;
 using Xunit;
 
 public class DocsServiceUnifiedTests : IDisposable
@@ -69,11 +70,45 @@ public class DocsServiceUnifiedTests : IDisposable
         await new DocsService(_index, _audit, [parent]).ScanAsync();
         Assert.Equal(DocsService.ResolveWorkspaceId(parent), Assert.Single(await _service.ListAsync()).WorkspaceId);
 
-        // ...and once the child workspace is registered, the child owns it and
-        // the parent's duplicate row is pruned rather than kept beside it.
-        await new DocsService(_index, _audit, [parent, child]).ScanAsync();
+        // ...a child-only scan recognises the same physical file and the row
+        // moves to the child instead of a second row appearing.
+        await new DocsService(_index, _audit, [child]).ScanAsync();
         var item = Assert.Single(await _service.ListAsync());
         Assert.Equal(DocsService.ResolveWorkspaceId(child), item.WorkspaceId);
+
+        // A legacy row without an absolute path is backfilled and stays single.
+        await using (var connection = new SqliteConnection($"Data Source={_dbPath}"))
+        {
+            await connection.OpenAsync();
+            await using var clear = connection.CreateCommand();
+            clear.CommandText = "UPDATE docs SET abs_path = NULL;";
+            await clear.ExecuteNonQueryAsync();
+        }
+        await new DocsService(_index, _audit, [parent, child]).ScanAsync();
+        var afterBackfill = Assert.Single(await _service.ListAsync());
+        Assert.Equal(DocsService.ResolveWorkspaceId(child), afterBackfill.WorkspaceId);
+    }
+
+    [Fact]
+    public async Task Scan_RenamedFiles_KeepTheirIdentityWithTheirContent()
+    {
+        Write(_rootA, "docs/a.md", "# A\n\ncontent a");
+        Write(_rootA, "docs/b.md", "# B\n\ncontent b");
+        var service = new DocsService(_index, _audit, [_rootA]);
+        await service.ScanAsync();
+        var ws = DocsService.ResolveWorkspaceId(_rootA);
+        var beforeA = await _index.GetByPathAsync(ws, "docs/a.md");
+        Assert.NotNull(beforeA);
+
+        // a becomes aa, b becomes a: the contents swap names.
+        File.Move(Path.Combine(_rootA, "docs", "a.md"), Path.Combine(_rootA, "docs", "aa.md"));
+        File.Move(Path.Combine(_rootA, "docs", "b.md"), Path.Combine(_rootA, "docs", "a.md"));
+        await service.ScanAsync();
+
+        var afterAa = await _index.GetByPathAsync(ws, "docs/aa.md");
+        var afterA = await _index.GetByPathAsync(ws, "docs/a.md");
+        Assert.Equal(beforeA!.Id.Value, afterAa!.Id.Value);
+        Assert.NotEqual(beforeA.Id.Value, afterA!.Id.Value);
     }
 
     [Fact]
