@@ -54,6 +54,15 @@ public sealed class RecallResponse
     [JsonPropertyName("projectScope")]
     public RecallProjectScopeDto ProjectScope { get; set; } = new();
 
+    [JsonPropertyName("recallAt")]
+    public DateTimeOffset RecallAt { get; set; }
+
+    [JsonPropertyName("dashboardUrl")]
+    public string DashboardUrl { get; set; } = string.Empty;
+
+    [JsonPropertyName("dashboardHint")]
+    public string DashboardHint { get; set; } = string.Empty;
+
     /// <summary>
     /// Codebase index status for the current workspace. Included so agents can
     /// verify index readiness at session start without a separate tool call.

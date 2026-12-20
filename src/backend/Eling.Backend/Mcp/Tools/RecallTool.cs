@@ -113,6 +113,7 @@ public RecallTool(
 
             var posture = await ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _policyStore);
 
+            var dashboardUrl = $"http://127.0.0.1:{DashboardPort.Resolve()}";
             var response = new RecallResponse
             {
                 RecallMemories = result.RecallMemories.Select(RecallMemory.From).ToList().AsReadOnly(),
@@ -121,6 +122,9 @@ public RecallTool(
                 Skills = result.Skills?.Select(SkillReferenceDto.From).ToList().AsReadOnly() ?? [],
                 Intentions = result.Intentions.Select(RecallIntention.From).ToList().AsReadOnly(),
                 Stats = RecallStatsDto.From(result.Stats),
+                RecallAt = DateTimeOffset.Now,
+                DashboardUrl = dashboardUrl,
+                DashboardHint = $"Eling has a web dashboard at {dashboardUrl} - memories, logs, approvals, settings.",
                 ProjectScope = new RecallProjectScopeDto
                 {
                     Posture = posture.Posture,
