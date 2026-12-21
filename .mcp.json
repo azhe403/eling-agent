@@ -4,16 +4,20 @@
 			"type": "stdio",
 			"command": "dotnet",
 			"args": [
-				"watch",
-				"--project",
-				"src/backend/Eling.Backend/Eling.Backend.csproj"
+				"run",
+				"--artifacts-path",
+				".bin-relay",
+				"--file",
+				"scripts/DevRelay.cs"
 			],
 			"tools": [
 				"*"
 			],
 			"env": {
-				"ELING_OUTPUT_ROOT": ".bin-vscode",
-				"ELING_DASHBOARD_PORT": "4417"
+				"ELING_DASHBOARD_PORT": "4417",
+				"ELING_WATCH_DASHBOARD": "1",
+				"ASPNETCORE_ENVIRONMENT": "Development",
+				"DOTNET_gcServer": "0"
 			}
 		}
 	}
