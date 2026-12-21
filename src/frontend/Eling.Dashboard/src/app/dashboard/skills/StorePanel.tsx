@@ -268,19 +268,38 @@ export function StoreRepositoriesPanel() {
           No repositories configured. Add one below to search skills from the repository.
         </p>
       ) : (
-        <ul className="mt-2 grid gap-1.5">
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {repositories.map((repo) => (
             <li
               key={repo.key}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground"
+              className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background p-3 text-xs"
             >
+              <div className="flex min-w-0 items-center gap-2">
+                <Switch
+                  size="sm"
+                  checked={repo.enabled}
+                  onCheckedChange={() => void toggleRepository(repo)}
+                  aria-label={`Enable ${repo.key}`}
+                />
+                <span
+                  className={
+                    repo.enabled
+                      ? "min-w-0 truncate text-sm font-medium"
+                      : "min-w-0 truncate text-sm font-medium text-muted-foreground line-through"
+                  }
+                  title={repo.key}
+                >
+                  {repo.key}
+                </span>
+              </div>
+
               {editingKey === repo.key ? (
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <Input
                     aria-label={`Repository URL for ${repo.key}`}
                     value={editUrl}
                     onChange={(e) => setEditUrl(e.target.value)}
-                    className="h-7 flex-1 text-xs"
+                    className="h-7 min-w-0 flex-1 text-xs"
                   />
                   <Button size="sm" variant="outline" onClick={() => void saveEdit()}>
                     Save
@@ -288,42 +307,25 @@ export function StoreRepositoriesPanel() {
                   <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>
                     Cancel
                   </Button>
-                </span>
+                </div>
               ) : (
                 <>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Switch
-                      size="sm"
-                      checked={repo.enabled}
-                      onCheckedChange={() => void toggleRepository(repo)}
-                      aria-label={`Enable ${repo.key}`}
-                    />
-                    <span
-                      className={
-                        repo.enabled
-                          ? "shrink-0"
-                          : "shrink-0 text-muted-foreground line-through"
-                      }
+                  {/^https?:\/\//i.test(repo.url) ? (
+                    <a
+                      href={repo.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-w-0 truncate text-muted-foreground hover:text-foreground hover:underline"
+                      title={repo.url}
                     >
-                      {repo.key}
+                      {repo.url}
+                    </a>
+                  ) : (
+                    <span className="min-w-0 truncate text-muted-foreground" title={repo.url}>
+                      {repo.url}
                     </span>
-                    {/^https?:\/\//i.test(repo.url) ? (
-                      <a
-                        href={repo.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="truncate text-muted-foreground hover:text-foreground hover:underline"
-                        title={repo.url}
-                      >
-                        {repo.url}
-                      </a>
-                    ) : (
-                      <span className="truncate text-muted-foreground" title={repo.url}>
-                        {repo.url}
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
+                  )}
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2">
                     <button
                       type="button"
                       onClick={() => void toggleAutoSync(repo)}
@@ -332,37 +334,39 @@ export function StoreRepositoriesPanel() {
                       title="Auto sync: fetch this repository periodically in the background"
                       className={
                         repo.autoSync
-                          ? "rounded bg-emerald-500/10 px-1 text-emerald-600 dark:text-emerald-400"
-                          : "rounded px-1 text-muted-foreground hover:text-foreground"
+                          ? "rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-600 dark:text-emerald-400"
+                          : "rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
                       }
                     >
                       auto
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => startEdit(repo)}
-                      aria-label={`Edit ${repo.key}`}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void copyUrl(repo)}
-                      aria-label={`Copy ${repo.key} URL`}
-                      className="text-muted-foreground hover:text-foreground"
-                    >
-                      <Copy className="size-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void removeRepository(repo.key)}
-                      aria-label={`Remove ${repo.key}`}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(repo)}
+                        aria-label={`Edit ${repo.key}`}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void copyUrl(repo)}
+                        aria-label={`Copy ${repo.key} URL`}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Copy className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeRepository(repo.key)}
+                        aria-label={`Remove ${repo.key}`}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </span>
+                  </div>
                 </>
               )}
             </li>
