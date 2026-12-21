@@ -162,6 +162,7 @@ export function WorkspacesList() {
     [setParam, dir]
   )
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<WorkspaceGroup | null>(null)
@@ -175,8 +176,10 @@ export function WorkspacesList() {
       const { runtimes, statuses } = await fetchWorkspacesAndStatuses()
       setGroups(group(runtimes))
       setStatusMap(statuses)
+      // Load failures live apart from action errors, so a good poll clears only its own.
+      setLoadError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load workspaces")
+      setLoadError(err instanceof Error ? err.message : "Failed to load workspaces")
     }
   }, [])
 
@@ -187,10 +190,11 @@ export function WorkspacesList() {
         if (!isMounted) return
         setGroups(group(runtimes))
         setStatusMap(statuses)
+        setLoadError(null)
       })
       .catch((err: unknown) => {
         if (!isMounted) return
-        setError(err instanceof Error ? err.message : "Failed to load workspaces")
+        setLoadError(err instanceof Error ? err.message : "Failed to load workspaces")
       })
       .finally(() => {
         if (isMounted) setLoading(false)
@@ -444,9 +448,9 @@ export function WorkspacesList() {
           )}
         </div>
 
-        {error && (
+        {(loadError ?? error) && (
           <div className="shrink-0 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            {error}
+            {loadError ?? error}
           </div>
         )}
 
