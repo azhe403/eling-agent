@@ -317,7 +317,14 @@ public static class McpServiceExtensions
         }
 
         // The global SQLite database is the docs store; audit has its own file.
-        services.TryAddSingleton<IDocsIndex>(_ => new SqliteDocsIndex(Path.Combine(dataDir, "docs.db")));
+        // Disposable index: it lives with the other rebuildable databases and a
+        // rescan repopulates it, so the old <data>/docs.db is simply left behind.
+        services.TryAddSingleton<IDocsIndex>(_ =>
+        {
+            var indexesDir = ElingPaths.ResolveIndexesDir();
+            Directory.CreateDirectory(indexesDir);
+            return new SqliteDocsIndex(Path.Combine(indexesDir, "docs.db"));
+        });
         services.TryAddSingleton<IDocsAuditStore>(_ => new SqliteDocsAuditStore(auditPath));
 
         services.AddSingleton<DocsService>(sp =>
