@@ -497,6 +497,15 @@ export function StoreInstalledPanel() {
               : "all up to date"}
           </span>
         )}
+        <button
+          type="button"
+          onClick={() => void checkForUpdates()}
+          disabled={checking}
+          className="ml-auto inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-normal text-muted-foreground hover:text-foreground disabled:opacity-50"
+        >
+          <RefreshCcw className={checking ? "size-3 animate-spin" : "size-3"} />
+          {checking ? "Checking…" : "Check for updates"}
+        </button>
       </div>
 
       {loading ? (

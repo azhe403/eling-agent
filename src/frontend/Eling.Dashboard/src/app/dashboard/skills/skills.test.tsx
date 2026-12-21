@@ -273,6 +273,7 @@ beforeEach(() => {
         return env(state.storeRepositories)
       }
       if (url.includes("/api/skills/store/refresh") && method === "POST") {
+        state.storeWrites.push({ method, body: { refresh: true } })
         return env({ refreshed: 0, failed: 0, errors: [] })
       }
 
@@ -639,6 +640,26 @@ describe("SkillsList", () => {
       },
     ]
     render(<SkillsList />)
+    expect(await screen.findByText("1 update available")).toBeTruthy()
+  })
+
+  it("checks for updates by fetching the repositories and reloading the installed list", async () => {
+    state.installed = []
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("tab", { name: "Updates" }))
+
+    state.installed = [
+      {
+        name: "demo-skill",
+        repoKey: "official",
+        installedCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        currentCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        updateAvailable: true,
+      },
+    ]
+    fireEvent.click(await screen.findByRole("button", { name: /check for updates/i }))
+
+    await waitFor(() => expect(state.storeWrites).toContainEqual({ method: "POST", body: { refresh: true } }))
     expect(await screen.findByText("1 update available")).toBeTruthy()
   })
 
