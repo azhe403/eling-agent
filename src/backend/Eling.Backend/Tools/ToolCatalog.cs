@@ -105,6 +105,7 @@ public static class ToolCatalog
         new("doc_scope_policy", DocsGroup, "Inspect or change the workspace's docs coverage policy."),
         new("apiker_modules", ApikerGroup, "List Apiker module ids and names as a tree (no contents)."),
         new("apiker_requests", ApikerGroup, "List request ids and names in a module or the Scratchpad."),
+        new("apiker_environments", ApikerGroup, "List environment ids and names per module (no base URLs or headers)."),
         new("apiker_specs", ApikerGroup, "List imported spec ids, names and schedule status (no values)."),
         new("apiker_run", ApikerGroup, "Execute a named Apiker item with optional body, query, variables or a preset."),
         new("apiker_import_curl", ApikerGroup, "Parse a curl command and save it in the Scratchpad."),

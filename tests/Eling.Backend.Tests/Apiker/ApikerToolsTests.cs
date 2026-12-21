@@ -25,10 +25,10 @@ public sealed class ApikerToolsTests : IDisposable
     }
 
     [Fact]
-    public void ToolCatalog_ContainsAllEightApikerTools_InApikerGroup()
+    public void ToolCatalog_ContainsAllNineApikerTools_InApikerGroup()
     {
         Assert.Equal(
-            new[] { "apiker_modules", "apiker_requests", "apiker_specs", "apiker_run", "apiker_import_curl", "apiker_presets", "apiker_save_preset", "apiker_delete_preset" },
+            new[] { "apiker_modules", "apiker_requests", "apiker_environments", "apiker_specs", "apiker_run", "apiker_import_curl", "apiker_presets", "apiker_save_preset", "apiker_delete_preset" },
             ToolCatalog.MembersOf(ToolCatalog.ApikerGroup));
     }
 
@@ -144,6 +144,51 @@ public sealed class ApikerToolsTests : IDisposable
     }
 
     [Fact]
+    public async Task Environments_ReturnsIdsAndNamesOnly()
+    {
+        var store = Store;
+        store.Update(current => current with
+        {
+            Modules = [new ApikerModule("m1", "Users", null, null, 0, Stamp, Stamp)],
+            Environments = [new ApikerEnvironment("e1", "m1", "prod", "https://secret.example.com",
+                [new ApikerHeader("Authorization", "Bearer TOP-SECRET")], true, Stamp, Stamp)],
+        });
+
+        var items = await new ApikerEnvironmentsTool(store).EnvironmentsAsync();
+
+        var item = Assert.Single(items);
+        Assert.Equal("e1", item.Id);
+        Assert.Equal("m1", item.ModuleId);
+        Assert.Equal("prod", item.Name);
+        var json = JsonSerializer.Serialize(item);
+        Assert.DoesNotContain("secret.example.com", json);
+        Assert.DoesNotContain("TOP-SECRET", json);
+    }
+
+    [Fact]
+    public async Task Environments_FilterByModuleAndName()
+    {
+        var store = Store;
+        store.Update(current => current with
+        {
+            Modules = [new ApikerModule("m1", "One", null, null, 0, Stamp, Stamp), new ApikerModule("m2", "Two", null, null, 1, Stamp, Stamp)],
+            Environments =
+            [
+                new ApikerEnvironment("e1", "m1", "Dev", "https://a.example.com", [], true, Stamp, Stamp),
+                new ApikerEnvironment("e2", "m1", "Prod", "https://b.example.com", [], false, Stamp, Stamp),
+                new ApikerEnvironment("e3", "m2", "Dev", "https://c.example.com", [], true, Stamp, Stamp),
+            ],
+        });
+        var tool = new ApikerEnvironmentsTool(store);
+
+        var byModule = await tool.EnvironmentsAsync(moduleId: "m1");
+        Assert.Equal(new[] { "e1", "e2" }, byModule.Select(e => e.Id));
+
+        var byName = await tool.EnvironmentsAsync(name: "dev");
+        Assert.Equal(new[] { "e1", "e3" }, byName.Select(e => e.Id));
+    }
+
+    [Fact]
     public async Task ImportCurl_PersistsToScratchpad()
     {
         var store = Store;
@@ -170,6 +215,7 @@ public sealed class ApikerToolsTests : IDisposable
             await new ApikerModulesTool(store).ModulesAsync(),
             await new ApikerRequestsTool(store).RequestsAsync("m1"),
             await new ApikerSpecsTool(store).SpecsAsync(),
+            await new ApikerEnvironmentsTool(store).EnvironmentsAsync(),
         };
         var json = JsonSerializer.Serialize(parts);
 
