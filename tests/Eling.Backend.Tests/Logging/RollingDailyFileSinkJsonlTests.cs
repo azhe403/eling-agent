@@ -90,6 +90,34 @@ public sealed class RollingDailyFileSinkJsonlTests : IDisposable
     }
 
     [Fact]
+    public void JsonlSink_RolloverSplitsManyMixedLinesAndLeavesNoTempFile()
+    {
+        var yesterdayKey = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
+        var todayKey = DateTime.Today.ToString("yyyy-MM-dd");
+        var activePath = Path.Combine(_tempLogsDir, "backend.jsonl");
+
+        var builder = new StringBuilder();
+        for (var i = 0; i < 5000; i++)
+        {
+            var key = i % 2 == 0 ? yesterdayKey : todayKey;
+            builder.Append($"{{\"Timestamp\":\"{key}T10:00:00.0000000+07:00\",\"Level\":\"Information\",\"MessageTemplate\":\"line {i}\"}}\n");
+        }
+
+        File.WriteAllText(activePath, builder.ToString(), Encoding.UTF8);
+
+        using var sink = ElingLoggingConfig.CreateSink(
+            _tempLogsDir, "backend.jsonl", "backend", 7, LogFormat.Jsonl);
+
+        var archive = ReadFileShared(Path.Combine(_tempLogsDir, $"backend-{yesterdayKey}.jsonl"));
+        var active = ReadFileShared(activePath);
+        Assert.Equal(2500, archive.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Contains("\"line 0\"", archive);
+        Assert.DoesNotContain("\"line 0\"", active);
+        Assert.Contains("\"line 4999\"", active);
+        Assert.False(File.Exists(activePath + ".rotating"));
+    }
+
+    [Fact]
     public void PruneOldLogs_RemovesBothExtensions()
     {
         var oldDate = DateTime.Today.AddDays(-10).ToString("yyyy-MM-dd");

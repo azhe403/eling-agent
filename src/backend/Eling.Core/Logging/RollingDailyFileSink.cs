@@ -215,76 +215,76 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
 
     private void TryRotateActiveLog(string activePath, DateTime today)
     {
+        var tempPath = activePath + ".rotating";
         try
         {
-            // Read lines with FileShare.ReadWrite to allow concurrent readers/writers
-            var lines = new List<string>();
-            using (var stream = new FileStream(activePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            using (var reader = new StreamReader(stream, Encoding.UTF8))
-            {
-                string? line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    lines.Add(line);
-                }
-            }
-
-            if (lines.Count == 0) return;
-
-            var priorDayGroups = new Dictionary<string, List<string>>();
-            var todayLines = new List<string>();
-            string? currentLineDate = null;
-
+            // Stream the file line by line: a multi-gigabyte active log must never be
+            // held in memory (it once pushed the process past 2 GB at startup).
             var dateRegex = _format == LogFormat.Jsonl ? JsonlDateRegex : TextDateRegex;
             var archiveExtension = _format == LogFormat.Jsonl ? ".jsonl" : ".log";
-
-            foreach (var line in lines)
+            var archiveWriters = new Dictionary<string, StreamWriter>();
+            var movedPriorLines = false;
+            try
             {
-                var match = dateRegex.Match(line);
-                if (match.Success)
+                using (var input = new FileStream(activePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var reader = new StreamReader(input, Encoding.UTF8))
+                using (var todayOut = new StreamWriter(new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None), Encoding.UTF8))
                 {
-                    currentLineDate = _format == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
-                }
-
-                if (currentLineDate != null && DateTime.TryParse(currentLineDate, out var parsedDate) && parsedDate.Date < today.Date)
-                {
-                    var dateKey = parsedDate.Date.ToString("yyyy-MM-dd");
-                    if (!priorDayGroups.TryGetValue(dateKey, out var group))
+                    string? currentLineDate = null;
+                    string? line;
+                    while ((line = reader.ReadLine()) != null)
                     {
-                        group = new List<string>();
-                        priorDayGroups[dateKey] = group;
-                    }
-                    group.Add(line);
-                }
-                else
-                {
-                    todayLines.Add(line);
-                }
-            }
+                        var match = dateRegex.Match(line);
+                        if (match.Success)
+                        {
+                            currentLineDate = _format == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
+                        }
 
-            if (priorDayGroups.Count > 0)
-            {
-                // Write prior day lines to their respective archive files
-                foreach (var entry in priorDayGroups)
-                {
-                    var archivePath = Path.Combine(_logsDirectory, $"{_archivePrefix}-{entry.Key}{archiveExtension}");
-                    File.AppendAllLines(archivePath, entry.Value, Encoding.UTF8);
-                }
+                        if (currentLineDate != null && DateTime.TryParse(currentLineDate, out var parsedDate) && parsedDate.Date < today.Date)
+                        {
+                            var dateKey = parsedDate.Date.ToString("yyyy-MM-dd");
+                            if (!archiveWriters.TryGetValue(dateKey, out var writer))
+                            {
+                                var archivePath = Path.Combine(_logsDirectory, $"{_archivePrefix}-{dateKey}{archiveExtension}");
+                                writer = new StreamWriter(new FileStream(archivePath, FileMode.Append, FileAccess.Write, FileShare.Read), Encoding.UTF8);
+                                archiveWriters[dateKey] = writer;
+                            }
 
-                // Rewrite active file with today's lines (or truncate if empty)
-                using (var stream = new FileStream(activePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
-                using (var writer = new StreamWriter(stream, Encoding.UTF8))
-                {
-                    foreach (var line in todayLines)
-                    {
-                        writer.WriteLine(line);
+                            writer.WriteLine(line);
+                            movedPriorLines = true;
+                        }
+                        else
+                        {
+                            todayOut.WriteLine(line);
+                        }
                     }
                 }
             }
+            finally
+            {
+                foreach (var writer in archiveWriters.Values)
+                {
+                    writer.Dispose();
+                }
+            }
+
+            if (!movedPriorLines)
+            {
+                return;
+            }
+
+            // Replace the active file in place (other processes may hold it open).
+            using var source = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var target = new FileStream(activePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+            source.CopyTo(target);
         }
         catch (Exception ex)
         {
             SelfLog.WriteLine("Log rollover skipped (transient file lock): {Error}", ex.Message);
+        }
+        finally
+        {
+            try { File.Delete(tempPath); } catch (Exception ex) { SelfLog.WriteLine("Could not remove the rollover temp file: {Error}", ex.Message); }
         }
     }
 
