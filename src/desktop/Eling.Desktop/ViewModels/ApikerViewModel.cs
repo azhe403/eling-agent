@@ -67,6 +67,8 @@ public class ApikerViewModel : ViewModelBase
     private string _newPresetName = "";
     private bool _suppressPresetAutosave;
     private CancellationTokenSource? _presetAutosave;
+    private readonly SemaphoreSlim _presetSaveGate = new(1, 1);
+    private string? _conflictedPresetId;
     private bool _showPresetNameDialog;
     private string _presetNameDialogTitle = "";
     private string _presetNameDraft = "";
@@ -112,6 +114,8 @@ public class ApikerViewModel : ViewModelBase
         CancelRequestPathCommand = ReactiveCommand.Create(ResetRequestDrafts);
         SendRequestCommand = ReactiveCommand.CreateFromTask(SendRequestAsync);
         SavePresetCommand = ReactiveCommand.CreateFromTask(SavePresetAsync);
+        TakeServerPresetCommand = ReactiveCommand.CreateFromTask(TakeServerPresetAsync);
+        KeepMinePresetCommand = ReactiveCommand.CreateFromTask(KeepMinePresetAsync);
         OpenRenamePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(preset => OpenPresetNameDialog(preset, duplicates: false));
         OpenDuplicatePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(preset => OpenPresetNameDialog(preset, duplicates: true));
         OpenDeletePresetCommand = ReactiveCommand.Create<ApikerPresetRow>(OpenDeletePresetDialog);
@@ -164,6 +168,8 @@ public class ApikerViewModel : ViewModelBase
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CancelRequestPathCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SendRequestCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SavePresetCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> TakeServerPresetCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> KeepMinePresetCommand { get; }
     public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenRenamePresetCommand { get; }
     public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenDuplicatePresetCommand { get; }
     public ReactiveCommand<ApikerPresetRow, System.Reactive.Unit> OpenDeletePresetCommand { get; }
@@ -484,11 +490,16 @@ public class ApikerViewModel : ViewModelBase
             if (ReferenceEquals(_selectedPreset, value)) return;
             this.RaiseAndSetIfChanged(ref _selectedPreset, value);
             this.RaisePropertyChanged(nameof(HasSelectedPreset));
+            // Selecting reloads the panel, so the edits in conflict are gone.
+            SetPresetConflict(null);
             if (value is not null) ApplyPresetInputs(value.Preset);
         }
     }
 
     public bool HasSelectedPreset => SelectedPreset is not null;
+
+    /// <summary>The selected preset was changed elsewhere, so the last save was refused.</summary>
+    public bool HasPresetConflict => _conflictedPresetId is not null && SelectedPreset?.Id == _conflictedPresetId;
 
     /// <summary>The name typed for a new preset of the selected request.</summary>
     public string NewPresetName
@@ -1368,10 +1379,11 @@ public class ApikerViewModel : ViewModelBase
         _presetAutosave?.Cancel();
         _presetAutosave?.Dispose();
         _presetAutosave = new CancellationTokenSource();
-        PendingPresetAutosave = AutosavePresetAsync(preset, _presetAutosave.Token);
+        // Captured now: after the delay the panel may already show another preset.
+        PendingPresetAutosave = AutosavePresetAsync(preset, CurrentPresetInputs(), _presetAutosave.Token);
     }
 
-    private async Task AutosavePresetAsync(ApikerPresetRow preset, CancellationToken token)
+    private async Task AutosavePresetAsync(ApikerPresetRow preset, string inputs, CancellationToken token)
     {
         try
         {
@@ -1383,16 +1395,82 @@ public class ApikerViewModel : ViewModelBase
             return;
         }
 
-        if (token.IsCancellationRequested) return;
-        var updated = await _apiClient.UpdateApikerPresetAsync(preset.Id, inputs: CurrentPresetInputs());
-        if (updated is null)
+        // One write at a time: overlapping saves would send the same version
+        // and make the second one conflict with the first.
+        await _presetSaveGate.WaitAsync();
+        try
+        {
+            if (token.IsCancellationRequested) return;
+            await WritePresetInputsAsync(preset, inputs, preset.Preset.UpdatedAt);
+        }
+        finally
+        {
+            _presetSaveGate.Release();
+        }
+    }
+
+    private async Task WritePresetInputsAsync(ApikerPresetRow preset, string inputs, DateTimeOffset? expectedUpdatedAt)
+    {
+        var result = await _apiClient.UpdateApikerPresetAsync(
+            preset.Id, inputs: inputs, expectedUpdatedAt: expectedUpdatedAt);
+        if (result.IsConflict)
+        {
+            SetPresetConflict(preset.Id);
+            SetStatus("This preset changed elsewhere.", true);
+            return;
+        }
+
+        if (result.Preset is null)
         {
             SetStatus("Failed to save the preset.", true);
             return;
         }
 
-        preset.Apply(updated);
+        preset.Apply(result.Preset);
+        SetPresetConflict(null);
         SetStatus("Preset saved.", false);
+    }
+
+    private void SetPresetConflict(string? presetId)
+    {
+        _conflictedPresetId = presetId;
+        this.RaisePropertyChanged(nameof(HasPresetConflict));
+    }
+
+    /// <summary>Resolves a conflict by dropping the local edits for the stored copy.</summary>
+    private async Task TakeServerPresetAsync()
+    {
+        if (SelectedPreset is not { } preset || SelectedRequest is not { } request) return;
+        _presetAutosave?.Cancel();
+        var presets = await _apiClient.GetApikerPresetsAsync(request.Id);
+        if (!ReferenceEquals(SelectedPreset, preset)) return;
+        if (presets?.FirstOrDefault(item => item.Id == preset.Id) is not { } server)
+        {
+            SetStatus("Failed to read the server version.", true);
+            return;
+        }
+
+        preset.Apply(server);
+        ApplyPresetInputs(server);
+        SetPresetConflict(null);
+        SetStatus("Loaded the server version.", false);
+    }
+
+    /// <summary>Resolves a conflict by overwriting the stored copy with the local edits.</summary>
+    private async Task KeepMinePresetAsync()
+    {
+        if (SelectedPreset is not { } preset) return;
+        _presetAutosave?.Cancel();
+        var inputs = CurrentPresetInputs();
+        await _presetSaveGate.WaitAsync();
+        try
+        {
+            await WritePresetInputsAsync(preset, inputs, expectedUpdatedAt: null);
+        }
+        finally
+        {
+            _presetSaveGate.Release();
+        }
     }
 
     private async Task SavePresetAsync()
@@ -1445,7 +1523,7 @@ public class ApikerViewModel : ViewModelBase
         {
             var updated = _presetDialogDuplicates
                 ? await _apiClient.DuplicateApikerPresetAsync(preset.Id, name)
-                : await _apiClient.UpdateApikerPresetAsync(preset.Id, name: name);
+                : (await _apiClient.UpdateApikerPresetAsync(preset.Id, name: name)).Preset;
             if (updated is null)
             {
                 PresetNameDialogFailure = "Failed to save the preset.";

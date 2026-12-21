@@ -42,7 +42,11 @@ public class ApikerViewModelTests
         string Id,
         string RequestId,
         string Name,
-        string Inputs);
+        string Inputs,
+        int Version = 0)
+    {
+        public DateTimeOffset UpdatedAt => new DateTimeOffset(2026, 12, 16, 5, 0, 0, TimeSpan.Zero).AddMinutes(Version);
+    }
 
     private sealed class SourceState(
         string id,
@@ -299,7 +303,19 @@ public class ApikerViewModelTests
                 var inputs = root.TryGetProperty("inputs", out var saved) && saved.ValueKind == JsonValueKind.String
                     ? saved.GetString()
                     : null;
-                var updated = stored with { Name = name ?? stored.Name, Inputs = inputs ?? stored.Inputs };
+                if (root.TryGetProperty("expectedUpdatedAt", out var expected)
+                    && expected.ValueKind == JsonValueKind.String
+                    && expected.GetDateTimeOffset() != stored.UpdatedAt)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Conflict);
+                }
+
+                var updated = stored with
+                {
+                    Name = name ?? stored.Name,
+                    Inputs = inputs ?? stored.Inputs,
+                    Version = stored.Version + 1
+                };
                 Presets[index] = updated;
                 return Json(Envelope(JsonSerializer.Serialize(PresetJson(updated))));
             }
@@ -404,7 +420,7 @@ public class ApikerViewModelTests
             name = preset.Name,
             inputs = preset.Inputs,
             createdAt = "2026-12-16T05:00:00Z",
-            updatedAt = "2026-12-16T05:00:00Z"
+            updatedAt = preset.UpdatedAt
         };
 
         private object ModuleJson() => new
@@ -1175,6 +1191,75 @@ public class ApikerViewModelTests
         using var inputs = JsonDocument.Parse(document.RootElement.GetProperty("inputs").GetString()!);
         Assert.Equal("7", inputs.RootElement.GetProperty("query").GetProperty("page").GetString());
         Assert.Contains("PUT /api/apiker/presets/preset-1", handler.Requests);
+    }
+
+    /// <summary>Selects the preset, changes it on the server, then edits it here.</summary>
+    private static async Task<(ApikerViewModel Vm, StubHandler Handler)> CreateConflictAsync()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+        vm.SelectedPreset = vm.PresetRows[0];
+        handler.Presets[0] = handler.Presets[0] with { Inputs = "{\"body\":\"from elsewhere\"}", Version = 5 };
+
+        vm.RequestBodyDraft = "mine";
+        await vm.PendingPresetAutosave!;
+        return (vm, handler);
+    }
+
+    [Fact]
+    public async Task Autosave_OfAPresetChangedElsewhere_ReportsAConflict_AndKeepsTheServerCopy()
+    {
+        var (vm, handler) = await CreateConflictAsync();
+
+        Assert.True(vm.HasPresetConflict);
+        Assert.Contains("from elsewhere", handler.Presets[0].Inputs);
+        Assert.Equal("mine", vm.RequestBodyDraft);
+    }
+
+    [Fact]
+    public async Task TakeServerPreset_LoadsTheServerCopy_AndClearsTheConflict()
+    {
+        var (vm, handler) = await CreateConflictAsync();
+
+        await vm.TakeServerPresetCommand.Execute().FirstAsync().ToTask();
+
+        Assert.False(vm.HasPresetConflict);
+        Assert.Equal("from elsewhere", vm.RequestBodyDraft);
+
+        // The new version was adopted, so the next edit saves normally.
+        vm.RequestBodyDraft = "edited again";
+        await vm.PendingPresetAutosave!;
+        Assert.False(vm.HasPresetConflict);
+        Assert.Contains("edited again", handler.Presets[0].Inputs);
+    }
+
+    [Fact]
+    public async Task KeepMinePreset_OverwritesTheServerCopy_AndClearsTheConflict()
+    {
+        var (vm, handler) = await CreateConflictAsync();
+
+        await vm.KeepMinePresetCommand.Execute().FirstAsync().ToTask();
+
+        Assert.False(vm.HasPresetConflict);
+        Assert.Contains("mine", handler.Presets[0].Inputs);
+    }
+
+    [Fact]
+    public async Task SwitchingPresetsDuringTheDebounce_SavesTheEditedPresetsOwnInputs()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        handler.Presets.Add(new PresetState("preset-2", "r1", "Other", "{\"body\":\"other\"}"));
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == "r1");
+        await vm.PendingPresetLoad!;
+        vm.SelectedPreset = vm.PresetRows[0];
+
+        vm.RequestBodyDraft = "edited first";
+        vm.SelectedPreset = vm.PresetRows[1];
+        await vm.PendingPresetAutosave!;
+
+        Assert.Contains("edited first", handler.Presets[0].Inputs);
+        Assert.Contains("other", handler.Presets[1].Inputs);
     }
 
     [Fact]

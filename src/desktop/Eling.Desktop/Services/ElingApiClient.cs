@@ -2556,18 +2556,28 @@ public sealed class ElingApiClient
         return null;
     }
 
-    /// <summary>Renames a preset, replaces its inputs, or both; a null leaves that part alone.</summary>
-    public async Task<ApikerPresetDto?> UpdateApikerPresetAsync(
-        string id, string? name = null, string? inputs = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Renames a preset, replaces its inputs, or both; a null leaves that part alone.
+    /// With an expected version the server refuses to overwrite a newer copy.
+    /// </summary>
+    public async Task<ApikerPresetSaveResult> UpdateApikerPresetAsync(
+        string id, string? name = null, string? inputs = null, DateTimeOffset? expectedUpdatedAt = null,
+        CancellationToken cancellationToken = default)
     {
         var path = $"api/apiker/presets/{Uri.EscapeDataString(id)}";
         try
         {
             using var client = GetClient();
-            var response = await client.PutAsJsonAsync(path, new { name, inputs }, cancellationToken);
+            var response = await client.PutAsJsonAsync(path, new { name, inputs, expectedUpdatedAt }, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
-                return await ReadEnvelopeAsync<ApikerPresetDto>(response, cancellationToken);
+                return new ApikerPresetSaveResult(
+                    await ReadEnvelopeAsync<ApikerPresetDto>(response, cancellationToken), IsConflict: false);
+            }
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                return new ApikerPresetSaveResult(null, IsConflict: true);
             }
 
             await WarnOnFailureAsync("UpdateApikerPreset", response, cancellationToken);
@@ -2577,7 +2587,7 @@ public sealed class ElingApiClient
             _logger.LogError(ex, "Error updating Apiker preset {Preset}", id);
         }
 
-        return null;
+        return new ApikerPresetSaveResult(null, IsConflict: false);
     }
 
     public async Task<bool> DeleteApikerPresetAsync(string id, CancellationToken cancellationToken = default)

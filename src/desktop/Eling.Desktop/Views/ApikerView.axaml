@@ -216,6 +216,17 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
+                            <!-- Preset changed elsewhere -->
+                            <StackPanel IsVisible="{Binding HasPresetConflict}" Spacing="4">
+                                <TextBlock Text="This preset changed elsewhere." FontSize="10"
+                                           Foreground="#ef4444" TextWrapping="Wrap"/>
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Button Content="Use the server version" FontSize="10" Padding="8,2"
+                                            Command="{Binding TakeServerPresetCommand}"/>
+                                    <Button Content="Keep mine" FontSize="10" Padding="8,2"
+                                            Command="{Binding KeepMinePresetCommand}"/>
+                                </StackPanel>
+                            </StackPanel>
                             <!-- Rename or duplicate dialog -->
                             <Border IsVisible="{Binding ShowPresetNameDialog}" Background="#1c1c1c"
                                     BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="6" Padding="8">
