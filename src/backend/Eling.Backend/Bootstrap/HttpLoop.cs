@@ -295,6 +295,7 @@ public static class HttpLoop
         {
             builder.Services.AddHostedService<UpdateCheckerService>();
             builder.Services.AddHostedService<AuditIndexRebuildService>();
+            builder.Services.AddHostedService<LegacyIndexCleanupService>();
         }
 
         if (ownerMode)
