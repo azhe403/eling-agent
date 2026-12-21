@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react"
 /**
  * One shared subscription to the approval queue's signal-only stream
  * (`GET /api/db-approvals/stream`). A frame carries no data: every listener
- * just reloads what it shows over the REST routes.
+ * just reloads what it shows over the REST routes. Apiker approvals also signal here.
  *
  * One EventSource per tab, however many components listen - the sidebar badge
  * and the approvals page both do, and browsers allow only a few open streams

@@ -1,34 +1,34 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
+import { useDbApprovalStream } from "@/hooks/use-db-approval-stream"
 import { apiFetch } from "@/lib/api"
 
 /**
- * How many agent requests wait for a decision in Apiker. Polled rather than
- * streamed: this runs on every dashboard page, and browsers allow only a few
- * open streams per address.
+ * How many agent requests wait for a decision in Apiker, for the sidebar
+ * badge. The count comes from the REST snapshot; the shared approval stream
+ * says when to re-read it, so the badge has no timer of its own.
  */
-export function useApikerPendingCount(intervalMs = 4000): number {
+export function useApikerPendingCount(): number {
   const [count, setCount] = useState(0)
 
+  const read = useCallback(async () => {
+    try {
+      const pending = await apiFetch<unknown[]>("/api/apiker/approvals")
+      setCount(Array.isArray(pending) ? pending.length : 0)
+    } catch {
+      setCount(0)
+    }
+  }, [])
+
+  // Deferred one tick so the effect body does not set state synchronously.
   useEffect(() => {
-    let live = true
-    const read = async () => {
-      try {
-        const pending = await apiFetch<unknown[]>("/api/apiker/approvals")
-        if (live) setCount(Array.isArray(pending) ? pending.length : 0)
-      } catch {
-        if (live) setCount(0)
-      }
-    }
-    void read()
-    const timer = setInterval(() => { if (!document.hidden) void read() }, intervalMs)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [intervalMs])
+    const first = setTimeout(() => void read(), 0)
+    return () => clearTimeout(first)
+  }, [read])
+
+  useDbApprovalStream(() => void read())
 
   return count
 }
