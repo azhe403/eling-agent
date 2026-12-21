@@ -519,39 +519,48 @@ export function StoreInstalledPanel() {
           Every installed store skill is up to date. Manage copies from the Local view.
         </p>
       ) : (
-        <ul className="mt-2 grid gap-1.5">
+        <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {pending.map((item) => (
             <li
               key={item.name}
-              className="flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-xs"
+              className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background p-3 text-xs"
             >
-              <span className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium">{item.name}</span>
-                <span className="text-muted-foreground">
-                  {item.repoKey}@{item.installedCommit.slice(0, 7)}
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate text-sm font-medium" title={item.name}>
+                  {item.name}
                 </span>
-                <span className="rounded bg-amber-500/10 px-1 text-amber-600 dark:text-amber-400">
+                <span className="ml-auto shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">
                   update
                 </span>
+              </div>
+              <span className="min-w-0 truncate text-muted-foreground" title={item.repoKey}>
+                {item.repoKey}
               </span>
-              <span className="flex items-center gap-1.5">
-                <button
-                  type="button"
+              <span className="font-mono text-muted-foreground">
+                {item.installedCommit.slice(0, 7)}
+                {item.currentCommit ? ` → ${item.currentCommit.slice(0, 7)}` : ""}
+              </span>
+              <div className="mt-auto flex items-center justify-end gap-2 border-t pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => void updateSkill(item.name)}
                   aria-label={`Update ${item.name}`}
-                  className="text-muted-foreground hover:text-foreground"
                 >
                   <RefreshCcw className="size-3.5" />
-                </button>
-                <button
-                  type="button"
+                  Update
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => void uninstallSkill(item.name)}
                   aria-label={`Uninstall ${item.name}`}
                   className="text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="size-3.5" />
-                </button>
-              </span>
+                  Uninstall
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
