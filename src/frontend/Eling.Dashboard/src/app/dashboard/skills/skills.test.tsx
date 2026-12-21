@@ -671,7 +671,7 @@ describe("SkillsList", () => {
     // No key field at all: the user only pastes the URL.
     expect(await screen.findByLabelText("Repository URL")).toBeTruthy()
     expect(screen.queryByLabelText("Repository key")).toBeNull()
-    expect(screen.getByText(/the repository key is generated from this url/i)).toBeTruthy()
+    expect(screen.queryByText(/the repository key is generated from this url/i)).toBeNull()
 
     fireEvent.change(screen.getByLabelText("Repository URL"), {
       target: { value: "https://github.com/miqdadbadjuber/anti-slop.git" },
@@ -697,7 +697,7 @@ describe("SkillsList", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
 
     expect(
-      (await screen.findByRole("link", { name: "https://example.com/skills.git" })).getAttribute("href"),
+      (await screen.findByRole("link", { name: /open official in a new tab/i })).getAttribute("href"),
     ).toBe("https://example.com/skills.git")
 
     fireEvent.click(screen.getByRole("switch", { name: /enable official/i }))
@@ -729,6 +729,39 @@ describe("SkillsList", () => {
         body: { key: "official", url: "https://example.com/new.git", enabled: true },
       }),
     )
+  })
+
+  it("refuses a repository that is already added without sending a request", async () => {
+    state.storeRepositories = [
+      { key: "official", url: "https://example.com/skills.git", enabled: true },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
+
+    await screen.findByRole("link", { name: /open official in a new tab/i })
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://example.com/skills" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
+
+    expect(await screen.findByText(/already added as 'official'/i)).toBeTruthy()
+    expect(state.storeWrites).toEqual([])
+  })
+
+  it("turns a repository URL into an edit field when it is clicked", async () => {
+    state.storeRepositories = [
+      { key: "official", url: "https://example.com/old.git", enabled: true },
+    ]
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
+
+    const url = await screen.findByRole("button", { name: /edit the url of official/i })
+    expect(url.getAttribute("title")).toMatch(/click to edit/i)
+    fireEvent.click(url)
+
+    expect(
+      (screen.getByLabelText(/repository url for official/i) as HTMLInputElement).value,
+    ).toBe("https://example.com/old.git")
   })
 
   it("offers install on a store-sourced card", () => {
@@ -839,5 +872,73 @@ describe("SkillsList", () => {
     expect(screen.queryByText("external")).toBeNull()
     expect(screen.queryByText("store:official")).toBeNull()
     expect(screen.queryByText("#beta")).toBeNull()
+  })
+
+  it("names the store repository a store row comes from", () => {
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:github-com-org-skills", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        showProvenance={false}
+        showRepository
+      />,
+    )
+
+    expect(screen.getByText("github-com-org-skills")).toBeTruthy()
+  })
+
+  it("names the repository of an installed copy from its store tag", () => {
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: undefined, tags: ["skill-store", "store-github-com-org-skills"] }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        showProvenance={false}
+        showRepository
+      />,
+    )
+
+    expect(screen.getByText("github-com-org-skills")).toBeTruthy()
+  })
+
+  it("offers delete on an installed copy but not on a store snapshot row", () => {
+    const { rerender } = render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:official", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        onDelete={() => {}}
+      />,
+    )
+    expect(screen.queryByRole("button", { name: `Delete ${externalSummary.name}` })).toBeNull()
+
+    rerender(
+      <SkillCard
+        skill={{ ...externalSummary, source: undefined }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        onDelete={() => {}}
+      />,
+    )
+    expect(screen.getByRole("button", { name: `Delete ${externalSummary.name}` })).toBeTruthy()
+  })
+
+  it("shows no repository badge unless the view asks for it", () => {
+    render(
+      <SkillCard
+        skill={{ ...externalSummary, source: { upstream: "store:github-com-org-skills", tracked: true } }}
+        selected={false}
+        trashMode={false}
+        onSelect={() => {}}
+        showProvenance={false}
+      />,
+    )
+
+    expect(screen.queryByText("github-com-org-skills")).toBeNull()
   })
 })

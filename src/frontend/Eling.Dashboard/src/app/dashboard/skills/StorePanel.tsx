@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Copy, Loader2, Pencil, Plus, RefreshCcw, Store, Trash2 } from "lucide-react"
+import { Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCcw, Store, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -42,6 +42,11 @@ function deriveRepositoryKey(url: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 128)
+}
+
+/** A URL without a trailing ".git" or slashes, lower-cased, so two spellings compare equal. */
+function normalizeRepositoryUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "").replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase()
 }
 
 /**
@@ -109,6 +114,18 @@ export function StoreRepositoriesPanel() {
       return
     }
 
+    // Already configured: say so now, before any request or clone.
+    const existing = repositories.find(
+      (repository) =>
+        repository.key.toLowerCase() === key ||
+        normalizeRepositoryUrl(repository.url) === normalizeRepositoryUrl(url),
+    )
+    if (existing) {
+      setNotice(null)
+      setError(`This repository is already added as '${existing.key}'.`)
+      return
+    }
+
     setBusy(true)
     try {
       await apiFetch<SkillStoreRepository>("/api/skills/store/repositories", {
@@ -123,7 +140,7 @@ export function StoreRepositoriesPanel() {
     } finally {
       setBusy(false)
     }
-  }, [urlDraft, load])
+  }, [urlDraft, repositories, load])
 
   const toggleRepository = useCallback(
     async (repository: SkillStoreRepository) => {
@@ -255,17 +272,16 @@ export function StoreRepositoriesPanel() {
             Add repository
           </Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          The repository key is generated from this URL (github.com/org/anti-slop →
-          github-com-org-anti-slop).
-        </p>
+        {/* Next to the field that caused it: a message under the card grid is out of sight. */}
+        {notice && <p className="text-xs text-emerald-600 dark:text-emerald-400">{notice}</p>}
+        {error && <p className="whitespace-pre-line text-xs text-destructive">{error}</p>}
       </div>
 
       {loading ? (
         <p className="mt-2 text-xs text-muted-foreground">Loading repositories…</p>
       ) : repositories.length === 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          No repositories configured. Add one below to search skills from the repository.
+          No repositories configured. Add one above to search skills from the repository.
         </p>
       ) : (
         <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -291,6 +307,18 @@ export function StoreRepositoriesPanel() {
                 >
                   {repo.key}
                 </span>
+                {/^https?:\/\//i.test(repo.url) && (
+                  <a
+                    href={repo.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open ${repo.key} in a new tab`}
+                    title={`Open ${repo.url}`}
+                    className="ml-auto shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                )}
               </div>
 
               {editingKey === repo.key ? (
@@ -310,21 +338,15 @@ export function StoreRepositoriesPanel() {
                 </div>
               ) : (
                 <>
-                  {/^https?:\/\//i.test(repo.url) ? (
-                    <a
-                      href={repo.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="min-w-0 truncate text-muted-foreground hover:text-foreground hover:underline"
-                      title={repo.url}
-                    >
-                      {repo.url}
-                    </a>
-                  ) : (
-                    <span className="min-w-0 truncate text-muted-foreground" title={repo.url}>
-                      {repo.url}
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => startEdit(repo)}
+                    aria-label={`Edit the URL of ${repo.key}`}
+                    title={`${repo.url}\nClick to edit the URL`}
+                    className="min-w-0 truncate text-left text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    {repo.url}
+                  </button>
                   <div className="mt-auto flex items-center justify-between gap-2 border-t pt-2">
                     <button
                       type="button"
@@ -374,8 +396,6 @@ export function StoreRepositoriesPanel() {
         </ul>
       )}
 
-      {notice && <p className="mt-2 text-xs text-emerald-600 dark:text-emerald-400">{notice}</p>}
-      {error && <p className="mt-2 whitespace-pre-line text-xs text-destructive">{error}</p>}
     </section>
   )
 }
@@ -387,6 +407,7 @@ export function StoreRepositoriesPanel() {
  */
 export function StoreInstalledPanel() {
   const [installed, setInstalled] = useState<InstalledStoreSkill[]>([])
+  const [checking, setChecking] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -410,6 +431,22 @@ export function StoreInstalledPanel() {
     void fetchAll()
     return () => {
       isMounted = false
+    }
+  }, [load])
+
+  // The pending flag compares against the local clone, so fetch the
+  // repositories first; otherwise a new upstream commit stays invisible.
+  const checkForUpdates = useCallback(async () => {
+    setChecking(true)
+    setNotice(null)
+    try {
+      const report = await apiFetch<StoreSyncReport>("/api/skills/store/refresh", { method: "POST" })
+      setError(report.errors.length > 0 ? report.errors.join(" \u00B7 ") : null)
+      await load()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Failed to check for updates.")
+    } finally {
+      setChecking(false)
     }
   }, [load])
 

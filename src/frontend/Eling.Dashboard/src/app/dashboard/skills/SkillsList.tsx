@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronDown,
   ChevronUp,
@@ -209,14 +209,19 @@ export function SkillsList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftQuery])
 
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
+    const isStale = () => seq !== loadSeq.current
     try {
       const params = new URLSearchParams()
       params.set("pageSize", "100")
       params.set("sort", sort)
       if (query.trim()) params.set("q", query.trim())
-      if (tag) params.set("tag", tag)
-      if (origin !== "all") params.set("origin", origin)
+      if (tag && view !== "store") params.set("tag", tag)
+      // Origin splits the local catalog only; a remembered choice must not
+      // empty the store rows.
+      if (origin !== "all" && view !== "store") params.set("origin", origin)
       // Local means "everything that is not a store snapshot"; the Store view
       // is the store rows only.
       params.set("source", view === "store" ? "store" : "not-store")
@@ -225,39 +230,74 @@ export function SkillsList() {
       // 100, so fetch every page until the backend's `matching` is reached.
       // No catalog state change happens in the fetch path; both origin
       // types are fetched.
-      let items: SkillListItem[] = []
-      let total = 0
-      let matching = 0
-      for (let page = 1; ; page++) {
-        params.set("page", String(page))
-        const data = await apiFetch<SkillsListResponse>(`/api/skills?${params}`, {
-          cache: "no-store",
-          headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
-        })
-        const pageItems = Array.isArray(data?.items) ? data.items : []
-        const meta = data?.metadata
-        const totalNow = typeof meta?.total === "number" ? meta.total : pageItems.length
-        const matchingNow = typeof meta?.matching === "number" ? meta.matching : pageItems.length
-        if (page === 1) {
-          total = totalNow
-          matching = matchingNow
+      // A page is published as soon as it arrives, so a slow backend (the
+      // store holds ~1500 rows) shows the first rows at once instead of after
+      // the last page. A newer load supersedes this one between pages.
+      const fetchEveryPage = async (
+        pageQuery: URLSearchParams,
+        onPage?: (items: SkillListItem[], total: number, matching: number) => void,
+      ) => {
+        let items: SkillListItem[] = []
+        let total = 0
+        let matching = 0
+        for (let page = 1; ; page++) {
+          pageQuery.set("page", String(page))
+          const data = await apiFetch<SkillsListResponse>(`/api/skills?${pageQuery}`, {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
+          })
+          if (isStale()) break
+          const pageItems = Array.isArray(data?.items) ? data.items : []
+          const meta = data?.metadata
+          const totalNow = typeof meta?.total === "number" ? meta.total : pageItems.length
+          const matchingNow = typeof meta?.matching === "number" ? meta.matching : pageItems.length
+          if (page === 1) {
+            total = totalNow
+            matching = matchingNow
+          }
+          items = items.concat(pageItems)
+          onPage?.(items, total, matching)
+          // Stop when a page is short (end of results) or everything the
+          // backend counted as matching has been fetched. `page` hard-caps the
+          // loop for safety.
+          if (pageItems.length < 100 || items.length >= matchingNow || page >= 20) {
+            break
+          }
         }
-        items = items.concat(pageItems)
-        // Stop when a page is short (end of results) or everything the
-        // backend counted as matching has been fetched. `page` hard-caps the
-        // loop for safety.
-        if (pageItems.length < 100 || items.length >= matchingNow || page >= 20) {
-          break
-        }
+        return { items, total, matching }
       }
-      setSkills(items)
-      setTotal(total)
-      setMatching(matching)
-      setError(null)
+
+      // Installing replaces the store row with a catalog copy that carries
+      // the skill-store tag, so the copies are fetched first (a handful of
+      // rows) or they would vanish from the Store tabs. The copy wins on a
+      // shared name.
+      let installedCopies: SkillListItem[] = []
+      if (view === "store") {
+        const copies = new URLSearchParams(params)
+        copies.set("source", "not-store")
+        copies.set("tag", "skill-store")
+        installedCopies = (await fetchEveryPage(copies)).items
+      }
+      const copyNames = new Set(installedCopies.map((skill) => skill.name))
+      await fetchEveryPage(params, (items, total, matching) => {
+        // Pages are fetched one by one while the catalog can change, so a row
+        // may arrive twice; the id is the identity.
+        const seen = new Set(installedCopies.map((skill) => skill.id))
+        const rows = items.filter((skill) => {
+          if (copyNames.has(skill.name) || seen.has(skill.id)) return false
+          seen.add(skill.id)
+          return true
+        })
+        setSkills(installedCopies.concat(rows))
+        setTotal(total)
+        setMatching(matching)
+        setError(null)
+        setLoading(false)
+      })
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load skills")
+      if (!isStale()) setError(e instanceof Error ? e.message : "Failed to load skills")
     } finally {
-      setLoading(false)
+      if (!isStale()) setLoading(false)
     }
   }, [query, origin, tag, trashMode, sort, view])
 
@@ -736,30 +776,35 @@ export function SkillsList() {
                 className={`min-w-[180px] flex-1 ${panelOpen ? "basis-full" : "max-lg:basis-full"}`}
                 aria-label="Search skills"
               />
-              <div
-                className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1"
-                role="group"
-                aria-label="Origin filter"
-              >
-                {ORIGINS.map((o) => (
-                  <button
-                    key={o}
-                    onClick={() => {
-                      setLoading(true)
-                      setOrigin(o)
-                    }}
-                    aria-pressed={origin === o}
-                    className={
-                      (origin === o
-                        ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
-                        : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground") +
-                      " whitespace-nowrap capitalize"
-                    }
-                  >
-                    {o === "all" ? "All" : o === "eling" ? "Eling" : "External"}
-                  </button>
-                ))}
-              </div>
+              {view !== "store" && (
+                <div
+                  className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1"
+                  role="group"
+                  aria-label="Origin filter"
+                >
+                  {ORIGINS.map((o) => (
+                    <button
+                      key={o}
+                      onClick={() => {
+                        // Re-picking the active value reloads nothing, so it must not
+                        // switch the loading bar on.
+                        if (origin === o) return
+                        setLoading(true)
+                        setOrigin(o)
+                      }}
+                      aria-pressed={origin === o}
+                      className={
+                        (origin === o
+                          ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-sm"
+                          : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground") +
+                        " whitespace-nowrap capitalize"
+                      }
+                    >
+                      {o === "all" ? "All" : o === "eling" ? "Eling" : "External"}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div
                 className="flex shrink-0 items-center gap-1 rounded-lg border bg-muted/40 p-1"
                 role="group"
@@ -774,6 +819,9 @@ export function SkillsList() {
                   <button
                     key={value}
                     onClick={() => {
+                      // Re-picking the active sort reloads nothing, so it must not
+                      // switch the loading bar on.
+                      if (sort === value) return
                       setLoading(true)
                       // The list has no page state — every change refetches
                       // from page 1.
@@ -893,6 +941,7 @@ export function SkillsList() {
                     onInstall={(s) => void handleInstall(s)}
                     onCopy={(s) => setCopyTarget(s)}
                     showProvenance={view !== "store"}
+                    showRepository={view === "store"}
                     showTags={view !== "store"}
                   />
                 ))}

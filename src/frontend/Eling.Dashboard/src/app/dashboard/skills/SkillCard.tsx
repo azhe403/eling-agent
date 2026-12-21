@@ -23,10 +23,11 @@ export type SkillCardProps = {
   onCopy?: (skill: SkillListItem) => void
   /**
    * Origin and source badges. Off in views where they carry no information
-   * (the Store view: every row is external and from the store, and the name
-   * already contains the repository key).
+   * (the Store view: every row is external and from the store).
    */
   showProvenance?: boolean
+  /** The store repository the skill comes from, for the Store view. */
+  showRepository?: boolean
   /** Tag chips; off where tags are bookkeeping (installed/store markers). */
   showTags?: boolean
 }
@@ -35,6 +36,20 @@ export function originBadgeClass(origin: string): string {
   return origin === "external"
     ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
     : "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+}
+
+/**
+ * The store repository key of a skill: a store row carries it in its upstream
+ * (`store:<key>`), an installed copy only in its `store-<key>` tag.
+ */
+export function storeRepositoryOf(skill: SkillListItem): string | null {
+  const upstream = skill.source?.upstream
+  if (upstream?.startsWith("store:")) {
+    return upstream.slice("store:".length)
+  }
+
+  const tag = skill.tags?.find((t) => t.startsWith("store-"))
+  return tag ? tag.slice("store-".length) : null
 }
 
 export function SkillCard({
@@ -47,8 +62,10 @@ export function SkillCard({
   onInstall,
   onCopy,
   showProvenance = true,
+  showRepository = false,
   showTags = true,
 }: SkillCardProps) {
+  const repository = showRepository ? storeRepositoryOf(skill) : null
   return (
     <button
       type="button"
@@ -80,6 +97,14 @@ export function SkillCard({
                 </span>
               )}
             </>
+          )}
+          {repository && (
+            <span
+              className="max-w-full truncate rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
+              title={`Skill store repository: ${repository}`}
+            >
+              {repository}
+            </span>
           )}
           {trashMode && (
             <span
@@ -159,7 +184,8 @@ export function SkillCard({
               <PackageCheck className="size-5" />
             </span>
           )}
-          {!trashMode && onDelete && (
+          {/* A store row is a read-only snapshot of a repository: only an installed copy can be removed. */}
+          {!trashMode && onDelete && !skill.source?.upstream?.startsWith("store:") && (
             <span
               role="button"
               tabIndex={0}
