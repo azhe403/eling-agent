@@ -284,7 +284,7 @@ export function StoreRepositoriesPanel() {
           No repositories configured. Add one above to search skills from the repository.
         </p>
       ) : (
-        <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="mt-2 grid max-h-[calc(100dvh-17rem)] gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2 xl:grid-cols-3">
           {repositories.map((repo) => (
             <li
               key={repo.key}
