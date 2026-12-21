@@ -552,6 +552,49 @@ public sealed class SkillService : ISkillService
         return new SkillListResult(items, total, matching.Count);
     }
 
+    public async Task<SkillListResult> ListPageAsync(
+        bool includeTrashed, string? origin, string? tag, string? query, int page, int pageSize, string sort = "name", string? source = null)
+    {
+        if (page < 1)
+        {
+            throw new SkillValidationException("Page must be at least 1.");
+        }
+
+        if (pageSize < 1)
+        {
+            throw new SkillValidationException("PageSize must be at least 1.");
+        }
+
+        var offset = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+        try
+        {
+            return await _index.ListPageAsync(includeTrashed, origin, sort, source, tag, query, offset, pageSize);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new SkillValidationException(ex.Message, ex);
+        }
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>> GetMarkdownPathsAsync(IEnumerable<string> names)
+    {
+        var paths = await _index.ListPathsAsync();
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            string? resolved = null;
+            if (paths.TryGetValue(name, out var info))
+            {
+                resolved = SkillPathResolver.Resolve(
+                    info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _storage.CatalogRoot);
+            }
+
+            result[name] = resolved ?? _storage.FilePath(name);
+        }
+
+        return result;
+    }
+
     public async Task DeleteAsync(string name)
     {
         ValidateNameOrThrow(name, nameof(name));

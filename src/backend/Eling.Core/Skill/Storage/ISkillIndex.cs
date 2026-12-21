@@ -55,6 +55,14 @@ public interface ISkillIndex
     /// <summary>Lists skills ordered by <paramref name="sort"/> ("name" or "updated_at"). Trashed rows are included only when <paramref name="includeTrashed"/>.</summary>
     Task<IReadOnlyList<Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name", string? source = null);
 
+    /// <summary>
+    /// Lists one window of skills with the paging done in SQL. Items carry only
+    /// a body preview (never the full body) and their tags; Total ignores the
+    /// origin, source and tag filters, Matching honors them.
+    /// </summary>
+    Task<SkillListResult> ListPageAsync(
+        bool includeTrashed, string? origin, string sort, string? source, string? tag, string? query, int offset, int limit);
+
     /// <summary>Sets or clears the <c>trashed_at</c> marker. Throws when the name is not in the index.</summary>
     Task MarkTrashedAsync(string name, bool trashed);
 

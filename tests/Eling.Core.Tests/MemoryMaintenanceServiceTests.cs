@@ -622,6 +622,9 @@ public class MemoryMaintenanceServiceTests
         public Task<IReadOnlyList<Eling.Core.Skill.Skill>> ListAsync(bool includeTrashed, string? origin, string sort = "name", string? source = null)
             => Task.FromResult<IReadOnlyList<Eling.Core.Skill.Skill>>(_items.Values.ToList());
 
+        public Task<Eling.Core.Skill.SkillListResult> ListPageAsync(bool includeTrashed, string? origin, string sort, string? source, string? tag, string? query, int offset, int limit)
+            => Task.FromResult(new Eling.Core.Skill.SkillListResult(_items.Values.ToList(), _items.Count, _items.Count));
+
         public Task MarkTrashedAsync(string name, bool trashed) => Task.CompletedTask;
 
         public Task AdoptExternalScanResultAsync(Eling.Core.Skill.Skill skill, string? bodyPath = null, string? sourceRoot = null)

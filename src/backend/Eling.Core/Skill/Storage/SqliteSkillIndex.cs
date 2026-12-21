@@ -309,6 +309,137 @@ public sealed class SqliteSkillIndex : ISkillIndex
         return results;
     }
 
+    public async Task<SkillListResult> ListPageAsync(
+        bool includeTrashed, string? origin, string sort, string? source, string? tag, string? query, int offset, int limit)
+    {
+        var originWire = ParseOriginFilter(origin);
+        var sourceWire = NormalizeSourceFilter(source);
+        var tagWire = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim().ToLowerInvariant();
+        var orderBy = sort switch
+        {
+            "name" => "name ASC",
+            "updated_at" => "updated_at DESC, name ASC",
+            _ => throw new ArgumentException("Sort must be \"name\" or \"updated_at\".", nameof(sort)),
+        };
+
+        var where = new List<string>();
+        if (!includeTrashed)
+        {
+            where.Add("trashed_at IS NULL");
+        }
+
+        var selection = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : string.Empty;
+
+        if (originWire is not null)
+        {
+            where.Add("origin = $origin");
+        }
+
+        AppendSourceFilter(where, sourceWire, prefix: string.Empty);
+        if (tagWire is not null)
+        {
+            where.Add("EXISTS (SELECT 1 FROM skill_tags t WHERE t.skill_id = skills.id AND t.tag = $tag)");
+        }
+
+        var queryLike = string.IsNullOrWhiteSpace(query) ? null : "%" + query.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        if (queryLike is not null)
+        {
+            where.Add("(name LIKE $q ESCAPE '\\' OR description LIKE $q ESCAPE '\\' OR body LIKE $q ESCAPE '\\')");
+        }
+
+        var whereClause = where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : string.Empty;
+
+        await using var connection = await OpenConnectionAsync();
+
+        int total;
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"SELECT COUNT(*) FROM skills{selection};";
+            total = (int)(long)(await command.ExecuteScalarAsync())!;
+        }
+
+        int matching;
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"SELECT COUNT(*) FROM skills{whereClause};";
+            BindListFilters(command, originWire, sourceWire, tagWire, queryLike);
+            matching = (int)(long)(await command.ExecuteScalarAsync())!;
+        }
+
+        var rows = new List<SkillRow>();
+        await using (var command = connection.CreateCommand())
+        {
+            // The body is cut to a preview: the list never renders it.
+            command.CommandText = $"""
+                SELECT id, name, description, substr(body, 1, 200), origin, created_at, updated_at, source_upstream, source_tracked, source_root
+                FROM skills{whereClause} ORDER BY {orderBy} LIMIT $limit OFFSET $offset;
+                """;
+            BindListFilters(command, originWire, sourceWire, tagWire, queryLike);
+            AddParameter(command, "$limit", limit);
+            AddParameter(command, "$offset", offset);
+
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                rows.Add(ReadSkillRow(reader));
+            }
+        }
+
+        var items = new List<Skill>(rows.Count);
+        foreach (var row in rows)
+        {
+            items.Add(await HydrateTagsOnlyAsync(connection, row));
+        }
+
+        return new SkillListResult(items, total, matching);
+    }
+
+    private static void BindListFilters(DbCommand command, string? originWire, string? sourceWire, string? tagWire, string? queryLike)
+    {
+        if (originWire is not null)
+        {
+            AddParameter(command, "$origin", originWire);
+        }
+
+        AddSourceParameters(command, sourceWire);
+        if (queryLike is not null)
+        {
+            AddParameter(command, "$q", queryLike);
+        }
+
+        if (tagWire is not null)
+        {
+            AddParameter(command, "$tag", tagWire);
+        }
+    }
+
+    private static async Task<Skill> HydrateTagsOnlyAsync(DbConnection connection, SkillRow row)
+    {
+        var tags = new List<string>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT tag FROM skill_tags WHERE skill_id = $id ORDER BY tag;";
+            AddParameter(command, "$id", row.Id);
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                tags.Add(reader.GetString(0));
+            }
+        }
+
+        var origin = row.Origin == SkillOrigin.External.WireName ? SkillOrigin.External : SkillOrigin.Eling;
+        return new Skill(
+            row.Name,
+            row.Description,
+            string.IsNullOrWhiteSpace(row.Body) ? "-" : row.Body,
+            tags,
+            source: string.IsNullOrEmpty(row.SourceUpstream) ? null : new SkillSource(row.SourceUpstream, row.SourceTracked),
+            id: new SkillId(row.Id),
+            origin: origin,
+            createdAt: DateTimeOffset.Parse(row.CreatedAt),
+            updatedAt: DateTimeOffset.Parse(row.UpdatedAt));
+    }
+
     public async Task MarkTrashedAsync(string name, bool trashed)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

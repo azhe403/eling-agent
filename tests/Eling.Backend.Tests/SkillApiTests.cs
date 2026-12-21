@@ -126,6 +126,32 @@ public class SkillApiTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Store_repository_add_refuses_a_configured_key_before_any_fetch()
+    {
+        var client = _client!;
+        var repoDir = Path.Combine(_tempDir, "store-repo-dup");
+        Directory.CreateDirectory(Path.Combine(repoDir, "skills", "demo"));
+        await File.WriteAllTextAsync(
+            Path.Combine(repoDir, "skills", "demo", "SKILL.md"),
+            "---\nname: demo\ndescription: d\n---\n# demo\n");
+        RunGit(repoDir, "init", "-q");
+        RunGit(repoDir, "add", ".");
+        RunGit(repoDir, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "-m", "init");
+
+        var first = await client.PostAsJsonAsync(
+            "/api/skills/store/repositories",
+            new { key = "official", url = repoDir });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        // The URL is unreachable: were it fetched first, the answer would be a
+        // 400 "could not fetch" instead of the conflict.
+        var again = await client.PostAsJsonAsync(
+            "/api/skills/store/repositories",
+            new { key = "official", url = Path.Combine(_tempDir, "missing-repo") });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
     public async Task Install_rejects_a_non_store_skill()
     {
         var client = EnsureClient();

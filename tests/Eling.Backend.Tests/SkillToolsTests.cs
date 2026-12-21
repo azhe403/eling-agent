@@ -446,6 +446,9 @@ public sealed class SkillToolsTests : IDisposable
             ListCalls++;
             return _inner.ListAsync(includeTrashed, origin, page, pageSize, sort, source);
         }
+        public Task<SkillListResult> ListPageAsync(bool includeTrashed, string? origin, string? tag, string? query, int page, int pageSize, string sort = "name", string? source = null) =>
+            _inner.ListPageAsync(includeTrashed, origin, tag, query, page, pageSize, sort, source);
+        public Task<IReadOnlyDictionary<string, string>> GetMarkdownPathsAsync(IEnumerable<string> names) => _inner.GetMarkdownPathsAsync(names);
         public Task DeleteAsync(string name) => _inner.DeleteAsync(name);
         public Task RestoreAsync(string name) => _inner.RestoreAsync(name);
         public Task RebuildIndexAsync() => _inner.RebuildIndexAsync();

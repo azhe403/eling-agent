@@ -46,6 +46,25 @@ public sealed class SkillStoreConfigStore
         }
     }
 
+    /// <summary>
+    /// The checks an add would make, without writing: valid, and neither the
+    /// key nor the URL is configured yet. Callers run it before any network
+    /// work so a repository that is already there is refused at once.
+    /// </summary>
+    public async Task EnsureCanAddAsync(SkillStoreRepository repository, CancellationToken ct = default)
+    {
+        Validate(repository);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            EnsureNotConfigured((await ReadUnlockedAsync(ct)).ToList(), repository);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<SkillStoreRepository> AddAsync(SkillStoreRepository repository, CancellationToken ct = default)
     {
         Validate(repository);
@@ -53,12 +72,7 @@ public sealed class SkillStoreConfigStore
         try
         {
             var list = (await ReadUnlockedAsync(ct)).ToList();
-            if (list.Any(r => string.Equals(r.Key, repository.Key, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new SkillConflictException($"A store repository named '{repository.Key}' already exists.");
-            }
-
-            EnsureUrlIsUnique(list, repository, excludingIndex: -1);
+            EnsureNotConfigured(list, repository);
 
             list.Add(repository);
             await WriteUnlockedAsync(list, ct);
@@ -115,6 +129,16 @@ public sealed class SkillStoreConfigStore
         {
             _gate.Release();
         }
+    }
+
+    private static void EnsureNotConfigured(List<SkillStoreRepository> list, SkillStoreRepository repository)
+    {
+        if (list.Any(r => string.Equals(r.Key, repository.Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new SkillConflictException($"A store repository named '{repository.Key}' already exists.");
+        }
+
+        EnsureUrlIsUnique(list, repository, excludingIndex: -1);
     }
 
     /// <summary>

@@ -117,6 +117,17 @@ public interface ISkillService
         bool includeTrashed, string? origin, int page = 1, int pageSize = 20, string sort = "name", string? source = null);
 
     /// <summary>
+    /// Pages in the index (no full catalog load, bodies cut to a preview) with
+    /// an optional tag filter and text query (name, description, body). Same
+    /// Total/Matching meaning as <see cref="ListAsync"/>.
+    /// </summary>
+    Task<SkillListResult> ListPageAsync(
+        bool includeTrashed, string? origin, string? tag, string? query, int page, int pageSize, string sort = "name", string? source = null);
+
+    /// <summary>Resolves the markdown path of many skills with a single index read.</summary>
+    Task<IReadOnlyDictionary<string, string>> GetMarkdownPathsAsync(IEnumerable<string> names);
+
+    /// <summary>
     /// Moves a skill to the catalog-local trash and marks the index row
     /// trashed (kept in the index, excluded from list/search by default).
     /// Works for both origins — external skills are moved, never edited, and

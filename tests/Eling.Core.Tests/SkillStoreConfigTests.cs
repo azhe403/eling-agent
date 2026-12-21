@@ -34,6 +34,21 @@ public sealed class SkillStoreConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task EnsureCanAdd_refuses_a_configured_key_or_url_and_writes_nothing()
+    {
+        var store = NewStore();
+        await store.AddAsync(new SkillStoreRepository("official", "https://example.com/skills.git"));
+
+        await Assert.ThrowsAsync<Eling.Core.Skill.Storage.SkillConflictException>(() =>
+            store.EnsureCanAddAsync(new SkillStoreRepository("official", "https://example.com/other.git")));
+        await Assert.ThrowsAsync<Eling.Core.Skill.Storage.SkillConflictException>(() =>
+            store.EnsureCanAddAsync(new SkillStoreRepository("mirror", "https://example.com/skills.git/")));
+
+        await store.EnsureCanAddAsync(new SkillStoreRepository("fresh", "https://example.com/fresh.git"));
+        Assert.Single(await store.ListAsync());
+    }
+
+    [Fact]
     public async Task Remove_drops_the_entry()
     {
         var store = NewStore();

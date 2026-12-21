@@ -123,50 +123,24 @@ public static class SkillEndpoints
         var pageNumber = page ?? 1;
         var size = pageSize ?? 20;
 
-        // The service pages, but the query/tag filters are applied on top in
-        // memory — the same two-phase the MCP list uses — so fetch the whole
-        // (already origin-filtered) set first, filter, then window it.
-        SkillListResult everything;
+        // Filters and paging run in SQL, so only the requested window is read.
+        SkillListResult window;
         try
         {
-            everything = await service.ListAsync(
-                includeTrashed, originWire, page: 1, pageSize: int.MaxValue, sort: serviceSort, source: source);
+            window = await service.ListPageAsync(
+                includeTrashed, originWire, tag, q, pageNumber, size, serviceSort, source);
         }
         catch (ArgumentException ex)
         {
             return TypedResults.BadRequest(ex.Message);
         }
 
-        var filtered = everything.Items.AsEnumerable();
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var needle = q.Trim();
-            filtered = filtered.Where(s =>
-                s.Name.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                s.Description.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-                s.Body.Contains(needle, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (!string.IsNullOrWhiteSpace(tag))
-        {
-            var needle = tag.Trim().ToLowerInvariant();
-            filtered = filtered.Where(s => s.Tags.Contains(needle, StringComparer.OrdinalIgnoreCase));
-        }
-
-        var materialized = filtered.ToList();
-        var offset = (int)Math.Min((long)(pageNumber - 1) * size, int.MaxValue);
-        var items = new List<SkillListItemDto>();
-        foreach (var skill in materialized.Skip(offset).Take(size))
-        {
-            // The indexed name is not always the folder name (sourced rows live
-            // in another tool's root), so the service resolves the real path.
-            items.Add(SkillListItemDto.From(skill, await service.GetMarkdownPathAsync(skill.Name)));
-        }
-
+        var paths = await service.GetMarkdownPathsAsync(window.Items.Select(s => s.Name));
         return TypedResults.Ok(new SkillListDto
         {
-            Items = items,
-            Metadata = new SkillListMetadata(everything.Total, materialized.Count, size, offset)
+            Items = window.Items.Select(s => SkillListItemDto.From(s, paths[s.Name])).ToList(),
+            Metadata = new SkillListMetadata(
+                window.Total, window.Matching, size, (int)Math.Min((long)(pageNumber - 1) * size, int.MaxValue))
         });
     }
 
@@ -561,6 +535,10 @@ public static class SkillEndpoints
     {
         try
         {
+            // A repository that is already configured is refused before any
+            // git work: the fetch would only fight over the existing cache.
+            await store.EnsureCanAddAsync(repository, ct);
+
             // Prove the repository first: reachable, and holding at least one
             // SKILL.md. Nothing is persisted for a repository that fails that.
             var skillCount = await skillStore.ProbeAsync(repository, ct);
