@@ -59,6 +59,28 @@ public class SqliteDocsIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task BackfillAbsPaths_LegacyRowCollidingWithExistingAbsPath_IsDroppedNotThrown()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "eling-backfill-root");
+        var roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ws-outer"] = root,
+            ["ws-inner"] = Path.Combine(root, "sub"),
+        };
+
+        await _index.IndexAsync(NewDoc("sub/a.md", "ws-outer"), [], []);
+        await _index.IndexAsync(NewDoc("a.md", "ws-inner"), [], []);
+        Assert.Equal(1, await _index.BackfillAbsPathsAsync(roots));
+        Assert.True(await _index.EnsureAbsPathUniqueIndexAsync());
+
+        // A legacy row for the same physical file shows up after the unique
+        // index exists: the old bulk UPDATE threw UNIQUE on every rescan.
+        await _index.IndexAsync(NewDoc("sub/a.md", "ws-outer"), [], []);
+        Assert.Equal(1, await _index.BackfillAbsPathsAsync(roots));
+        Assert.Single(await _index.ListAsync(null));
+    }
+
+    [Fact]
     public async Task ListAsync_SortsServerSideByNameAscDefault_AndByOtherKeysWithOrder()
     {
         await _index.IndexAsync(NewDoc("docs/b.md", "ws-a", title: "Beta"), [], []);

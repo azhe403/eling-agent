@@ -365,12 +365,41 @@ public sealed class SqliteDocsIndex : IDocsIndex
     public async Task<int> BackfillAbsPathsAsync(IReadOnlyDictionary<string, string> workspaceRoots, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync();
-        foreach (var entry in workspaceRoots)
+        var removed = 0;
+
+        // Fill legacy rows one at a time: a bulk UPDATE hits the unique index when
+        // another row already owns the path, and such a row is just a duplicate.
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var legacy = new List<(string Id, string Abs, int RootLength)>();
+        await using (var cmd = connection.CreateCommand())
         {
+            cmd.CommandText = "SELECT id, workspace_id, path, abs_path FROM docs;";
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                if (!reader.IsDBNull(3))
+                {
+                    taken.Add(reader.GetString(3).Replace('\\', '/'));
+                    continue;
+                }
+                if (!workspaceRoots.TryGetValue(reader.GetString(1), out var root)) continue;
+                var abs = Path.GetFullPath(root).Replace('\\', '/').TrimEnd('/') + "/" + reader.GetString(2);
+                legacy.Add((reader.GetString(0), abs, root.Length));
+            }
+        }
+
+        foreach (var row in legacy.OrderByDescending(r => r.RootLength).ThenBy(r => r.Id, StringComparer.Ordinal))
+        {
+            if (!taken.Add(row.Abs))
+            {
+                await DeleteAsync(row.Id);
+                removed++;
+                continue;
+            }
             await using var update = connection.CreateCommand();
-            update.CommandText = "UPDATE docs SET abs_path = $root || '/' || path WHERE workspace_id = $ws AND abs_path IS NULL;";
-            Add(update, "$root", Path.GetFullPath(entry.Value).Replace('\\', '/').TrimEnd('/'));
-            Add(update, "$ws", entry.Key);
+            update.CommandText = "UPDATE docs SET abs_path = $abs WHERE id = $id;";
+            Add(update, "$abs", row.Abs);
+            Add(update, "$id", row.Id);
             await update.ExecuteNonQueryAsync(ct);
         }
 
@@ -384,7 +413,6 @@ public sealed class SqliteDocsIndex : IDocsIndex
 
         // One physical file is one doc: keep the row of the most specific root
         // (the longest workspace path) and delete the copies above it.
-        var removed = 0;
         foreach (var group in rows.GroupBy(row => row.AbsPath.Replace('\\', '/').ToLowerInvariant()))
         {
             var ordered = group
