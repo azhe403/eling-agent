@@ -4,7 +4,6 @@ using System.Net.Sockets;
 using Eling.Backend.Apiker;
 using Eling.Backend.Mcp;
 using Eling.Core;
-using Eling.Core.Audit.Storage;
 using Eling.Core.Logging;
 using Eling.Backend.Updates;
 using Microsoft.AspNetCore.Builder;
@@ -73,7 +72,7 @@ public static class HttpLoop
             // This token ends owner mode on heartbeat loss as well as on shutdown.
             using var ownerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             // Start the heartbeat before any slow startup work so a dead owner's
-            // lease cannot outlive the hard grace while the audit index rebuilds.
+            // lease cannot outlive the hard grace while the app is being built.
             var heartbeat = RunHeartbeatAsync(leaseStore, lease, ownerCts, heartbeatInterval, logger);
             WebApplication? app = null;
             var retryWithJitter = false;
@@ -83,41 +82,13 @@ public static class HttpLoop
                     "HTTP host attempt #{Attempt}: OWNER, binding Kestrel to 127.0.0.1:{Port} (lease {LeaseId})",
                     attempt, dashboardPort, lease.LeaseId);
 
+                StartupStopwatch.Mark("dashboard-owner-acquired");
                 app = BuildWebApplication(
                     shared, context, dashboardPort, isDevMode, loggerFactory,
                     ownerMode: true, enableUpdateCheck: true);
 
-                // The audit index is a rebuildable cache over the JSONL files. Rebuild
-                // on every owner startup so a stale, partial, or deleted index
-                // self-heals from the canonical store (design 6.3). Cheap for
-                // realistic store sizes and idempotent.
-                try
-                {
-                    var auditIndex = app.Services.GetRequiredService<IAuditIndex>();
-                    // Test-only hook: holds the owner in startup after the
-                    // heartbeat has started, so a lifecycle test can prove a
-                    // slow rebuild cannot outlive the lease TTL.
-                    var slowAuditMsRaw = Environment.GetEnvironmentVariable("ELING_TEST_SLOW_AUDIT_MS");
-                    if (int.TryParse(slowAuditMsRaw, out var slowAuditMs) && slowAuditMs > 0)
-                    {
-                        logger.LogInformation(
-                            "Audit rebuild delayed by {Ms}ms for lifecycle testing", slowAuditMs);
-                        try
-                        {
-                            await Task.Delay(slowAuditMs, cancellationToken);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            logger.LogDebug("Slow-audit test delay cancelled during startup");
-                        }
-                    }
-
-                    await auditIndex.RebuildAsync(cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Audit index rebuild failed on startup; continuing with existing cache.");
-                }
+                StartupStopwatch.Mark("dashboard-app-built");
+                app.Lifetime.ApplicationStarted.Register(() => StartupStopwatch.Mark("dashboard-listening"));
 
                 if (isDevMode)
                 {
@@ -323,6 +294,7 @@ public static class HttpLoop
         if (ownerMode && enableUpdateCheck)
         {
             builder.Services.AddHostedService<UpdateCheckerService>();
+            builder.Services.AddHostedService<AuditIndexRebuildService>();
         }
 
         if (ownerMode)

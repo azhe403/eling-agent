@@ -535,7 +535,7 @@ public static class McpServiceExtensions
     {
         var auditRoot = CentralAuditDirectory.Resolve();
         var store = new AuditFileStore(auditRoot, TimeProvider.System);
-        var index = new SqliteAuditIndex(auditRoot, store, sp.GetService<ILogger<SqliteAuditIndex>>());
+        var index = new SqliteAuditIndex(ElingPaths.ResolveIndexesDir(), store, sp.GetService<ILogger<SqliteAuditIndex>>());
 
         // The index is a cache that starts empty and creates its tables only on
         // initialize. Left uninitialized, the logger's first flush would fail on

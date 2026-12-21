@@ -685,6 +685,33 @@ public sealed class DashboardLifecycleTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// The port must not wait for the audit index: with a rebuild far longer
+    /// than the wait below, only a background rebuild can answer in time.
+    /// </summary>
+    [Fact]
+    public async Task DashboardAnswers_WhileTheAuditIndexIsStillRebuilding()
+    {
+        await WaitForCleanPortAsync();
+
+        var env = new Dictionary<string, string>(LeaseTimingEnv)
+        {
+            ["ELING_TEST_SLOW_AUDIT_MS"] = "300000"
+        };
+        var owner = StartRuntime(env);
+
+        using var client = new HttpClient(new EnvelopeTestHandler { InnerHandler = new HttpClientHandler() })
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            BaseAddress = new Uri(TestProcesses.BaseUrl)
+        };
+        var ownerPid = await TestProcesses.WaitForDashboardPidAsync(client, TimeSpan.FromSeconds(45));
+
+        Assert.True(ownerPid.HasValue, $"Dashboard waited for the audit rebuild. Runtime stderr:\n{DumpDiagnostics()}");
+        Assert.DoesNotContain("Audit index rebuilt", await FullLogsAsync());
+        await GracefulStopAsync(owner);
+    }
+
+    /// <summary>
     /// Source-level guard for the lease-based ownership design: the HTTP host
     /// must never fall back to polling the port for availability. PortMonitor.cs
     /// stays in the tree for now, but no code path in HttpLoop may call it.
