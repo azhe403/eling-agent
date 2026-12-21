@@ -29,6 +29,9 @@ const nextConfig: NextConfig = {
       }),
   experimental: isDev
     ? {
+        // The /api rewrite proxy cuts a request after 30 s by default; adding a
+        // large skill store repository (a git clone) takes longer than that.
+        proxyTimeout: 10 * 60 * 1000,
         // Reclaim in-memory Turbopack cache after persisting to disk
         turbopackMemoryEviction: "full",
         // GC unreachable work in memory + persistent cache (16.4.0+).

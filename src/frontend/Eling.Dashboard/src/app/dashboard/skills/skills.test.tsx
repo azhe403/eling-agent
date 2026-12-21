@@ -108,6 +108,7 @@ const state = {
   listUrls: [] as string[],
   storeWrites: [] as Array<{ method: string; body: Record<string, unknown> | null }>,
   storeRepositories: [] as Array<{ key: string; url: string; enabled: boolean; autoSync?: boolean }>,
+  repoAddTimesOut: false,
   installed: [] as Array<{
     name: string
     repoKey: string
@@ -160,6 +161,7 @@ beforeEach(() => {
   state.listUrls = []
   state.storeWrites = []
   state.storeRepositories = []
+  state.repoAddTimesOut = false
   state.installed = []
   state.trashed = new Set()
   state.adopted = new Set()
@@ -253,10 +255,13 @@ beforeEach(() => {
 
       if (url.includes("/api/skills/store/repositories")) {
         if (method === "POST") {
-          state.storeWrites.push({
-            method,
-            body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-          })
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>
+          state.storeWrites.push({ method, body })
+          if (state.repoAddTimesOut) {
+            // The proxy gives up while the server still saves the repository.
+            state.storeRepositories.push({ key: String(body.key), url: String(body.url), enabled: true })
+            return new Response("Internal Server Error", { status: 500 })
+          }
           return env({ key: "official", url: "https://example.com/skills.git", enabled: true })
         }
         if (method === "PUT") {
@@ -767,6 +772,21 @@ describe("SkillsList", () => {
 
     expect(await screen.findByText(/already added as 'official'/i)).toBeTruthy()
     expect(state.storeWrites).toEqual([])
+  })
+
+  it("treats an add whose request timed out as added when the server saved it", async () => {
+    state.repoAddTimesOut = true
+    render(<SkillsList />)
+    fireEvent.click(screen.getByRole("tab", { name: "Repositories" }))
+
+    fireEvent.change(await screen.findByLabelText("Repository URL"), {
+      target: { value: "https://github.com/shadcn-ui/ui" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /add repository/i }))
+
+    expect(await screen.findByText(/the clone took longer than the request/i)).toBeTruthy()
+    expect(screen.queryByText("Internal Server Error")).toBeNull()
+    expect(await screen.findByRole("link", { name: /open github-com-shadcn-ui-ui in a new tab/i })).toBeTruthy()
   })
 
   it("turns a repository URL into an edit field when it is clicked", async () => {

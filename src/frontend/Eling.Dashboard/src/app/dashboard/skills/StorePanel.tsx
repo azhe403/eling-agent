@@ -136,7 +136,19 @@ export function StoreRepositoriesPanel() {
       setUrlDraft("")
       await load()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Failed to add the repository.")
+      // A slow clone can outlive the HTTP request while the server still saves
+      // the repository, so check the stored list before reporting a failure.
+      const saved = await apiFetch<SkillStoreRepository[]>("/api/skills/store/repositories").catch(
+        () => null,
+      )
+      if (saved?.some((repository) => repository.key.toLowerCase() === key)) {
+        setUrlDraft("")
+        setError(null)
+        setNotice(`Added ${key}; the clone took longer than the request.`)
+        await load()
+      } else {
+        setError(e instanceof ApiError ? e.message : "Failed to add the repository.")
+      }
     } finally {
       setBusy(false)
     }
