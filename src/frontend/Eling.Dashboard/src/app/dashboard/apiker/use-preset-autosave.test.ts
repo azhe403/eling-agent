@@ -91,4 +91,33 @@ describe("usePresetAutosave", () => {
     expect(save).not.toHaveBeenCalled()
     expect(result.current.state).toBe("idle")
   })
+
+  it("writes nothing while the tab matches the server copy", async () => {
+    const save = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = renderHook(
+      ({ dirty }) => usePresetAutosave({ presetId: "p1", inputs: { body: "a" }, save, dirty }),
+      { initialProps: { dirty: false } },
+    )
+
+    await act(async () => { vi.advanceTimersByTime(600) })
+    expect(save).not.toHaveBeenCalled()
+
+    rerender({ dirty: true })
+    await act(async () => { vi.advanceTimersByTime(600) })
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a conflict instead of a retryable error", async () => {
+    const save = vi.fn().mockRejectedValue(new Error("409"))
+    const { result } = renderHook(() => usePresetAutosave({
+      presetId: "p1",
+      inputs: { body: "x" },
+      save,
+      isConflict: (error) => (error as Error).message === "409",
+    }))
+
+    await act(async () => { vi.advanceTimersByTime(600) })
+
+    expect(result.current.state).toBe("conflict")
+  })
 })

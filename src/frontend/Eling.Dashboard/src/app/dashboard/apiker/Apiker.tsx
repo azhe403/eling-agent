@@ -107,6 +107,10 @@ export function Apiker() {
   const [scratchpad, setScratchpad] = useState<ApikerScratchEntry[]>([])
   const [scratchFolders, setScratchFolders] = useState<string[]>([])
   const [presetsByRequest, setPresetsByRequest] = useState<Record<string, ApikerPreset[]>>({})
+  // What each preset sub tab last agreed on with the server: its inputs and the
+  // preset version they were saved with. An empty version means the tab must be
+  // reviewed by a person before anything is written.
+  const [presetBases, setPresetBases] = useState<Record<string, { inputs: string; updatedAt: string }>>({})
   const [requestsByModule, setRequestsByModule] = useState<Record<string, ApikerRequest[]>>({})
   const [environmentsByModule, setEnvironmentsByModule] = useState<Record<string, ApikerEnvironment[]>>({})
   const [specByModule, setSpecByModule] = useState<Record<string, ApikerSpecSource[]>>({})
@@ -526,6 +530,26 @@ export function Apiker() {
 
   const storedBody = (requestId: string): string | null => storedStep(requestId)?.body ?? null
 
+  // The tab inputs a preset carries, with the stored body as the fallback for
+  // an old preset that saved none. Throws on unreadable preset JSON.
+  const inputsFromPreset = (preset: ApikerPreset): RequestInputs => {
+    const parsed = JSON.parse(preset.inputs) as Record<string, unknown>
+    const stored = parseInputsObject(parsed)
+    return {
+      ...(stored ?? emptyInputs(storedBody(preset.requestId), storedStep(preset.requestId))),
+      body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
+    }
+  }
+
+  // An unreadable preset renders as "no server copy" instead of throwing mid-render.
+  const tryInputsFromPreset = (preset: ApikerPreset): RequestInputs | null => {
+    try {
+      return inputsFromPreset(preset)
+    } catch {
+      return null
+    }
+  }
+
   const savePreset = async (requestId: string, name: string) => {
     // The preset keeps what the user is looking at: a sub tab of this request
     // when one is active, otherwise the request's own inputs.
@@ -544,16 +568,13 @@ export function Apiker() {
 
   const openPreset = (preset: ApikerPreset) => {
     try {
-      const parsed = JSON.parse(preset.inputs) as Record<string, unknown>
-      const stored = parseInputsObject(parsed)
-      const inputs: RequestInputs = {
-        ...(stored ?? emptyInputs(storedBody(preset.requestId), storedStep(preset.requestId))),
-        // An old preset carries no body, so the stored one shows instead.
-        body: typeof parsed.body === "string" ? parsed.body : storedBody(preset.requestId) ?? "",
-      }
+      const inputs = inputsFromPreset(preset)
       const childId = childTabId(preset.requestId, preset.id)
       // Seed the sub tab once; whatever is edited there afterwards stays.
       setInputsByTab((prev) => (prev[childId] ? prev : { ...prev, [childId]: inputs }))
+      setPresetBases((prev) => (prev[childId]
+        ? prev
+        : { ...prev, [childId]: { inputs: JSON.stringify(inputs), updatedAt: preset.updatedAt } }))
       const request = Object.values(requestsByModule).flat().find((r) => r.id === preset.requestId)
       const scratch = scratchpad.find((e) => e.id === preset.requestId)
       if (request) openTab(request.id, request.name, request.moduleId)
@@ -762,22 +783,85 @@ export function Apiker() {
   const duplicateNeedsConfirm = activeRequest !== undefined
     && activeRequest.source === "openapi"
     && activeSource?.kind === "url"
-  const activeInputs = activeTab
-    ? tabInputs(inputsByTab, activeTab.id, activeStep)
-    : null
-
   // The preset whose sub tab is open, if any: its edited inputs autosave back
   // into the preset (the tab promise is inputs.json; the preset itself was
   // only written on create/rename before this).
   const activePreset = activeTab?.parentId
     ? (presetsByRequest[activeTab.parentId] ?? []).find((preset) => childTabId(preset.requestId, preset.id) === activeTab.id) ?? null
     : null
+  // What this tab last agreed on with the server; an empty version means it
+  // must be reviewed before writing (the server copy changed under it).
+  const activePresetBase = activeTab ? presetBases[activeTab.id] : undefined
+  const activePresetServerInputs = activePreset === null ? null : tryInputsFromPreset(activePreset)
+  const activePresetLocal = activeTab ? inputsByTab[activeTab.id] : undefined
+  const activePresetLocalJson = activePresetLocal === undefined ? null : JSON.stringify(activePresetLocal)
+  const activePresetServerJson = activePresetServerInputs === null ? null : JSON.stringify(activePresetServerInputs)
+  // A restored tab has no version to trust: equal to the server it is clean,
+  // different it waits for a person instead of overwriting the server.
+  const presetNeedsReview = activePreset !== null && activePresetLocalJson !== null && (
+    (activePresetBase !== undefined && activePresetBase.updatedAt === "")
+    || (activePresetBase === undefined && activePresetServerJson !== null && activePresetLocalJson !== activePresetServerJson))
+  const presetClean = activePreset !== null && !presetNeedsReview && (
+    activePresetBase !== undefined
+      ? activePresetLocalJson === activePresetBase.inputs
+      : activePresetLocalJson === null || activePresetLocalJson === activePresetServerJson)
+  const presetDirty = activePreset !== null && !presetNeedsReview && !presetClean
+
+  // A clean preset tab shows the server copy, so a change saved elsewhere (an
+  // agent, another dashboard) appears without writing anything back.
+  const activeInputs = activeTab
+    ? (activePreset !== null && presetClean && activePresetServerInputs !== null
+      ? activePresetServerInputs
+      : tabInputs(inputsByTab, activeTab.id, activeStep))
+    : null
+
   const presetAutosave = usePresetAutosave({
     presetId: activePreset?.id ?? null,
-    inputs: activeTab ? inputsByTab[activeTab.id] : null,
+    inputs: activeInputs,
     hydrated: inputsHydrated,
-    save: (id, inputs) => presetsApi.saveInputs(id, JSON.stringify(inputs ?? {})),
+    dirty: presetDirty,
+    isConflict: (error) => error instanceof ApiError && error.status === 409,
+    save: async (id, inputs) => {
+      const payload = JSON.stringify(inputs ?? {})
+      const tabId = activeTab?.id
+      try {
+        const saved = await presetsApi.saveInputs(id, payload, activePresetBase?.updatedAt || undefined)
+        if (tabId) setPresetBases((prev) => ({ ...prev, [tabId]: { inputs: payload, updatedAt: saved.updatedAt } }))
+      } catch (error) {
+        // The server copy is newer: hold the tab for a person's decision and
+        // refresh what the server holds so both choices name the same version.
+        if (error instanceof ApiError && error.status === 409 && tabId) {
+          setPresetBases((prev) => ({ ...prev, [tabId]: { inputs: prev[tabId]?.inputs ?? payload, updatedAt: "" } }))
+          void load()
+        }
+        throw error
+      }
+    },
   })
+
+  // The person's answer to "the preset changed elsewhere": take the server copy,
+  // or keep the tab's and write it over the current version.
+  const takeServerPreset = () => {
+    if (!activePreset || !activeTab) return
+    const inputs = tryInputsFromPreset(activePreset)
+    if (inputs === null) {
+      setError("Preset is not readable")
+      return
+    }
+    setInputsByTab((prev) => ({ ...prev, [activeTab.id]: inputs }))
+    setPresetBases((prev) => ({ ...prev, [activeTab.id]: { inputs: JSON.stringify(inputs), updatedAt: activePreset.updatedAt } }))
+  }
+
+  const keepMinePreset = async () => {
+    if (!activePreset || !activeTab) return
+    const payload = JSON.stringify(inputsByTab[activeTab.id] ?? {})
+    try {
+      const saved = await presetsApi.saveInputs(activePreset.id, payload, activePreset.updatedAt)
+      setPresetBases((prev) => ({ ...prev, [activeTab.id]: { inputs: payload, updatedAt: saved.updatedAt } }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save preset")
+    }
+  }
 
   const duplicateRequest = async () => {
     if (!activeTab || !rootTab) return
@@ -1200,6 +1284,17 @@ export function Apiker() {
                   <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
                     {presetAutosave.state === "saving" && "Saving preset…"}
                     {presetAutosave.state === "saved" && "Preset saved."}
+                    {presetNeedsReview && (
+                      <>
+                        <span className="text-destructive">This preset changed elsewhere.</span>
+                        <Button type="button" variant="link" className="h-auto cursor-pointer p-0 text-xs" onClick={takeServerPreset}>
+                          Use the server version
+                        </Button>
+                        <Button type="button" variant="link" className="h-auto cursor-pointer p-0 text-xs" onClick={() => void keepMinePreset()}>
+                          Keep mine
+                        </Button>
+                      </>
+                    )}
                     {presetAutosave.state === "error" && (
                       <>
                         <span className="text-destructive">Could not save the preset.</span>
