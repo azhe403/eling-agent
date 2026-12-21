@@ -115,6 +115,31 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task PresetUpdate_WithAStaleVersion_Answers409_AndTheCurrentOneWins()
+    {
+        var blob = "{\"body\":\"one\"}";
+        var saved = await (await _client!.PostAsJsonAsync("/api/apiker/presets",
+            new ApikerPresetRequest("v", "scratch-x", blob), WebJson)).Content.ReadFromJsonAsync<List<ApikerPreset>>(WebJson);
+        var preset = Assert.Single(saved!);
+
+        // The version the dashboard read is still current: the write lands.
+        var accepted = await _client.PutAsJsonAsync($"/api/apiker/presets/{preset.Id}",
+            new ApikerPresetRequest(Inputs: "{\"body\":\"dash\"}", ExpectedUpdatedAt: preset.UpdatedAt), WebJson);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var current = (await accepted.Content.ReadFromJsonAsync<ApikerPreset>(WebJson))!;
+
+        // The same now-stale version is refused instead of overwriting the newer copy.
+        var refused = await _client.PutAsJsonAsync($"/api/apiker/presets/{preset.Id}",
+            new ApikerPresetRequest(Inputs: "{\"body\":\"late\"}", ExpectedUpdatedAt: preset.UpdatedAt), WebJson);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+
+        var after = Assert.Single((await _client.GetFromJsonAsync<List<ApikerPreset>>("/api/apiker/presets", WebJson))!
+            .Where(p => p.Id == preset.Id));
+        Assert.Equal("{\"body\":\"dash\"}", after.Inputs);
+        Assert.Equal(current.UpdatedAt, after.UpdatedAt);
+    }
+
+    [Fact]
     public async Task DuplicateScratch_CopiesWithNewIdAndName()
     {
         var created = await (await _client!.PostAsJsonAsync("/api/apiker/scratchpad",

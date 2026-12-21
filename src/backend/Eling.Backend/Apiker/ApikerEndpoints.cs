@@ -669,9 +669,11 @@ public static class ApikerEndpoints
                 if (cleaned.Error is not null) return Results.BadRequest(cleaned.Error);
                 json = cleaned.Json;
             }
-            var before = ApikerPresetsStore.All(store.StorageDirectory).Count(p => p.Id == id);
-            ApikerPresetsStore.Update(store.StorageDirectory, id, req.Name?.Trim(), json, DateTimeOffset.UtcNow);
-            return before == 0 ? Results.NotFound("preset not found") : Results.Ok(ApikerPresetsStore.All(store.StorageDirectory).Where(p => p.Id == id).First());
+            var outcome = ApikerPresetsStore.UpdateIfCurrent(
+                store.StorageDirectory, id, req.Name?.Trim(), json, req.ExpectedUpdatedAt, DateTimeOffset.UtcNow);
+            if (outcome.Conflict)
+                return Results.Conflict($"preset changed since it was read (server updated {outcome.Preset!.UpdatedAt:O})");
+            return outcome.Ok ? Results.Ok(outcome.Preset) : Results.NotFound("preset not found");
         });
 
         // Copies a preset - the whole saved input set - under a new name. A blank

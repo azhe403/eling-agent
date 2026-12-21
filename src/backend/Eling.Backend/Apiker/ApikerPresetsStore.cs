@@ -72,6 +72,31 @@ public static class ApikerPresetsStore
         }
     }
 
+    /// <summary>
+    /// Updates one preset only when it still carries the version the caller read;
+    /// a stale version answers Conflict with the server's copy instead of overwriting it.
+    /// </summary>
+    public static ApikerPresetUpdate UpdateIfCurrent(
+        string directory, string id, string? name, string? inputs, DateTimeOffset? expectedUpdatedAt, DateTimeOffset now)
+    {
+        lock (Gate)
+        {
+            var list = Load(directory);
+            var at = list.FindIndex(p => p.Id == id);
+            if (at < 0) return new ApikerPresetUpdate(false, false, null);
+            if (expectedUpdatedAt is not null && list[at].UpdatedAt != expectedUpdatedAt)
+                return new ApikerPresetUpdate(false, true, list[at]);
+            list[at] = list[at] with
+            {
+                Name = name ?? list[at].Name,
+                Inputs = inputs ?? list[at].Inputs,
+                UpdatedAt = now,
+            };
+            Save(directory, list);
+            return new ApikerPresetUpdate(true, false, list[at]);
+        }
+    }
+
     public static bool Delete(string directory, string id)
     {
         lock (Gate)

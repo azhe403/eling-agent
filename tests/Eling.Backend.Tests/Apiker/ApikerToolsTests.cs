@@ -189,6 +189,50 @@ public sealed class ApikerToolsTests : IDisposable
     }
 
     [Fact]
+    public void UpdateIfCurrent_StaleVersion_IsRefusedWithTheServerCopy()
+    {
+        var store = Store;
+        var preset = Assert.Single(ApikerPresetsStore.Add(store.StorageDirectory, "r1", "prod", "{\"body\":\"a\"}", Stamp));
+        var stale = preset.UpdatedAt;
+
+        // Another writer (an agent or a dashboard) changes it first.
+        Assert.True(ApikerPresetsStore.UpdateIfCurrent(store.StorageDirectory, preset.Id, null, "{\"body\":\"b\"}", stale, Stamp.AddMinutes(1)).Ok);
+
+        var outcome = ApikerPresetsStore.UpdateIfCurrent(store.StorageDirectory, preset.Id, null, "{\"body\":\"dash\"}", stale, Stamp.AddMinutes(2));
+
+        Assert.False(outcome.Ok);
+        Assert.True(outcome.Conflict);
+        Assert.Equal("{\"body\":\"b\"}", outcome.Preset!.Inputs);
+        Assert.Equal("{\"body\":\"b\"}", Assert.Single(ApikerPresetsStore.All(store.StorageDirectory)).Inputs);
+    }
+
+    [Fact]
+    public void UpdateIfCurrent_CurrentVersion_WritesAndReturnsTheNewCopy()
+    {
+        var store = Store;
+        var preset = Assert.Single(ApikerPresetsStore.Add(store.StorageDirectory, "r1", "prod", "{}", Stamp));
+
+        var outcome = ApikerPresetsStore.UpdateIfCurrent(store.StorageDirectory, preset.Id, "prod-2", "{\"body\":\"x\"}", preset.UpdatedAt, Stamp.AddMinutes(1));
+
+        Assert.True(outcome.Ok);
+        Assert.False(outcome.Conflict);
+        Assert.Equal("prod-2", outcome.Preset!.Name);
+        Assert.Equal(Stamp.AddMinutes(1), outcome.Preset.UpdatedAt);
+    }
+
+    [Fact]
+    public void UpdateIfCurrent_NoVersion_KeepsLastWriteWins()
+    {
+        var store = Store;
+        var preset = Assert.Single(ApikerPresetsStore.Add(store.StorageDirectory, "r1", "prod", "{}", Stamp));
+
+        var outcome = ApikerPresetsStore.UpdateIfCurrent(store.StorageDirectory, preset.Id, null, "{\"body\":\"x\"}", null, Stamp.AddMinutes(1));
+
+        Assert.True(outcome.Ok);
+        Assert.Equal("{\"body\":\"x\"}", outcome.Preset!.Inputs);
+    }
+
+    [Fact]
     public async Task ImportCurl_PersistsToScratchpad()
     {
         var store = Store;

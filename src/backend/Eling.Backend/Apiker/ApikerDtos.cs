@@ -73,7 +73,9 @@ public sealed record ApikerPresetRequest(
     string? Name = null,
     string? RequestId = null,
     // The dashboard input shape as a JSON object; null leaves a stored preset unchanged.
-    string? Inputs = null);
+    string? Inputs = null,
+    // When set, the update is refused with 409 if the stored preset changed since this version.
+    DateTimeOffset? ExpectedUpdatedAt = null);
 
 /// <summary>Body for replacing a request's stored path; an omitted method keeps the stored one.</summary>
 public sealed record ApikerRequestPathRequest(
