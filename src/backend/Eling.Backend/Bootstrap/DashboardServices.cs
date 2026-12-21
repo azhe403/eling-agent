@@ -391,6 +391,12 @@ public static class DashboardServices
             services.AddSingleton(sp => new ToolApprovalChangeWatcher(
                 sp.GetRequiredService<ToolApprovalBroadcaster>(),
                 logger: sp.GetService<ILogger<ToolApprovalChangeWatcher>>()));
+            // Apiker requests ride the same stream; the watcher checks the queue
+            // itself, since nothing polls it any more.
+            services.AddSingleton(sp => new ApikerApprovalChangeWatcher(
+                ApikerApprovalStore.For(sp.GetRequiredService<JsonApikerStore>().StorageDirectory),
+                sp.GetRequiredService<ToolApprovalBroadcaster>(),
+                logger: sp.GetService<ILogger<ApikerApprovalChangeWatcher>>()));
 
             // Browser push: one VAPID identity (environment override or a
             // persisted pair) plus the dispatcher that turns new attention

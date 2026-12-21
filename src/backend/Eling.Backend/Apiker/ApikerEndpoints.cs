@@ -37,6 +37,7 @@ public static class ApikerEndpoints
             var approvals = ApikerApprovalStore.For(store.StorageDirectory);
             var last = store.ChangeToken();
             var lastApprovals = approvals.ChangeToken();
+            var lastApprovalsSignature = approvals.Signature();
             var lastPresets = ApikerPresetsStore.ChangeToken(store.StorageDirectory);
             var idle = 0;
             try
@@ -52,9 +53,17 @@ public static class ApikerEndpoints
                         idle = 0;
                         await context.Response.WriteAsync("data: changed\n\n", ct);
                     }
+                    // Heartbeats move the token every 400 ms; only a visible change sends a frame.
+                    var approvalsChanged = false;
                     if (nowApprovals != lastApprovals)
                     {
                         lastApprovals = nowApprovals;
+                        var signature = approvals.Signature();
+                        approvalsChanged = signature != lastApprovalsSignature;
+                        lastApprovalsSignature = signature;
+                    }
+                    if (approvalsChanged)
+                    {
                         idle = 0;
                         await context.Response.WriteAsync("data: approvals\n\n", ct);
                     }

@@ -72,6 +72,7 @@ public static class DashboardRoutes
         app.Services.GetService<CommitLeaseFileWatcher>()?.Start();
         app.Services.GetService<NotificationFileWatcher>()?.Start();
         app.Services.GetService<ToolApprovalChangeWatcher>()?.Start();
+        app.Services.GetService<ApikerApprovalChangeWatcher>()?.Start();
         // Attention entries leave the app here: the dispatcher consumes the
         // same snapshot channel and sends browser pushes for new unread ones.
         app.Services.GetService<WebPushDispatcher>()?.Start();

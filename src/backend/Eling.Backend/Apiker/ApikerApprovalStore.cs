@@ -85,6 +85,9 @@ public sealed class ApikerApprovalStore
         a => a.Status == ApikerApprovalStatus.Pending,
         a => a with { Status = ApikerApprovalStatus.Expired, DecidedAt = DateTimeOffset.UtcNow });
 
+    /// <summary>What a person sees of the queue: id and status per entry. Heartbeats are left out.</summary>
+    public string Signature() => string.Join("|", All().Select(a => $"{a.Id}:{a.Status}"));
+
     /// <summary>Changes whenever the queue file does, whichever process wrote it.</summary>
     public string ChangeToken()
     {
