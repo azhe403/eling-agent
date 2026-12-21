@@ -21,6 +21,7 @@ public static class ElingPaths
     public const string RuntimeDirName = "runtime";
     public const string CodebaseDirName = "codebase";
     public const string AuditDirName = "audit";
+    public const string IndexesDirName = "indexes";
     public const string MemoryDbFileName = "memory.db";
     public const string LegacyMemoryDbFileName = "index.db";
     public const string CodebaseDbFileName = "codebase.db";
@@ -117,6 +118,19 @@ public static class ElingPaths
     {
         var dataRoot = ResolveDataDir(xdgDataHome, userHome, elingDataDir);
         return Path.Combine(dataRoot, AuditDirName);
+    }
+
+    /// <summary>
+    /// The home of rebuildable index databases: &lt;dataRoot&gt;/indexes. Anything
+    /// here can be deleted and is rebuilt from its source on the next start.
+    /// </summary>
+    public static string ResolveIndexesDir(
+        string? xdgDataHome = null,
+        string? userHome = null,
+        string? elingDataDir = null)
+    {
+        var dataRoot = ResolveDataDir(xdgDataHome, userHome, elingDataDir);
+        return Path.Combine(dataRoot, IndexesDirName);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Eling.Core.Memory;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -10,14 +11,14 @@ namespace Eling.Core.Audit.Storage;
 /// Losing this database is safe: <see cref="RebuildAsync"/> rescans every JSONL
 /// file and repopulates it, the same cache-not-truth contract as the memory index.
 /// </summary>
-public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILogger<SqliteAuditIndex>? logger = null) : IAuditIndex
+public sealed class SqliteAuditIndex(string indexRoot, AuditFileStore store, ILogger<SqliteAuditIndex>? logger = null) : IAuditIndex
 {
     private const string After = "after";
     private const string Previous = "previous";
 
     private readonly ILogger<SqliteAuditIndex>? _logger = logger;
 
-    private string DbPath => Path.Combine(auditRoot, "audit-index.db");
+    private string DbPath => Path.Combine(indexRoot, "audit-index.db");
 
     private string ConnectionString => new SqliteConnectionStringBuilder
     {
@@ -27,7 +28,7 @@ public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILo
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(auditRoot);
+        Directory.CreateDirectory(indexRoot);
         await using var connection = await OpenConnectionAsync(cancellationToken);
 
         // A rebuild deletes every row and reinserts the whole trail, and SQLite
@@ -72,6 +73,12 @@ public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILo
             CREATE INDEX IF NOT EXISTS ix_audit_events_timestamp ON audit_events(timestamp);
             CREATE INDEX IF NOT EXISTS ix_audit_events_action ON audit_events(action);
             CREATE INDEX IF NOT EXISTS ix_audit_events_actor ON audit_events(actor);
+            CREATE INDEX IF NOT EXISTS ix_audit_events_file ON audit_events(file);
+
+            CREATE TABLE IF NOT EXISTS audit_files (
+                file   TEXT PRIMARY KEY,
+                length INTEGER NOT NULL
+            );
 
             CREATE TABLE IF NOT EXISTS audit_state (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,55 +306,60 @@ public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILo
     {
         await InitializeAsync(cancellationToken);
 
-        // Rebuild incrementally rather than from scratch. The old pass deleted
-        // every row and reinserted the whole trail on every startup, which is
-        // what let an index over a couple of megabytes of JSONL grow to 162 MB
-        // of freelist pages: each pass wrote a whole copy and handed the previous
-        // copy back to SQLite, never to the OS.
-        //
-        // A day file is immutable once rotation compresses it, and the open day
-        // only ever grows, so "file present with at least as many lines as it has
-        // now" is a sound seen-marker. Only files that are new, or whose line
-        // count grew, are re-read; on a quiet startup nothing is re-read at all.
-        var indexedLines = await ReadIndexedLineCountsAsync(cancellationToken);
+        var clock = Stopwatch.StartNew();
+        int filesRead = 0, entriesIndexed = 0, staleFiles = 0;
+
+        // A file whose recorded byte length still matches is skipped unopened;
+        // the length is recorded last, so an interrupted day is read again.
+        var indexedLengths = await ReadIndexedLengthsAsync(cancellationToken);
+
+        // Live rows up to here are already in the day files read below, because
+        // the logger appends to the file before it indexes.
+        var lastLiveId = await ReadLastEventIdAsync(cancellationToken);
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var trail in new[] { AuditTrail.Change, AuditTrail.Access })
         {
-            // The trail directory comes from the store rather than a second
-            // hard-coded "changes"/"access" mapping, and every day form is read
-            // through the shared day-file reader: a rebuild after rotation must
-            // still see the closed days, and Directory.GetFiles(dir, "*.jsonl")
-            // does not match "*.jsonl.gz".
             var dir = Path.GetDirectoryName(store.GetCurrentFilePath(trail, DateTimeOffset.UnixEpoch))!;
 
-            // Streamed day by day: the previous version materialised every entry
-            // of every day into one list before writing a single row.
-            await foreach (var day in AuditDayFiles.ReadAsync(dir, trail, cancellationToken))
+            foreach (var file in AuditDayFiles.Enumerate(dir))
             {
-                // The seen-marker and the delete scope must both be trail-qualified.
-                // A bare file name collides: changes/2026-10-23.jsonl.gz and
-                // access/2026-10-23.jsonl.gz share a name, so keying on it alone
-                // made the second trail look already-indexed and skip it — 30k
-                // access entries silently stayed out of the index.
-                var sourceKey = TrailQualifiedKey(trail, day.SourceFile);
-                if (indexedLines.TryGetValue(sourceKey, out var already) && already >= day.Entries.Count)
-                {
-                    continue;
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                var sourceKey = TrailQualifiedKey(trail, file);
+                present.Add(sourceKey);
 
-                // A file that changed is replaced wholesale: its rows are keyed by
-                // (file, line), so a longer file renumbers nothing and a shorter
-                // one must not leave stale tail rows behind.
-                await DeleteFileRowsAsync(sourceKey, cancellationToken);
+                var length = new FileInfo(file).Length;
+                if (indexedLengths.TryGetValue(sourceKey, out var known) && known == length) continue;
 
+                var day = await AuditDayFiles.ReadDayAsync(file, trail, cancellationToken);
+
+                // Replaced wholesale: rows are keyed by (file, line), so a changed
+                // file must not leave stale rows behind.
+                await DeleteFileRowsAsync(sourceKey, long.MaxValue, cancellationToken);
                 foreach (var chunk in ToRecords(sourceKey, day.Entries).Chunk(500))
                 {
                     await IndexAsync(chunk, cancellationToken);
                 }
 
-                indexedLines[sourceKey] = day.Entries.Count;
+                await RecordLengthAsync(sourceKey, length, cancellationToken);
+                filesRead++;
+                entriesIndexed += day.Entries.Count;
             }
         }
+
+        var indexMs = clock.ElapsedMilliseconds;
+
+        // Drop second copies: live rows the day files now cover, and days whose
+        // file is gone because rotation compressed it under another name.
+        foreach (var stale in await ReadIndexedFilesAsync(cancellationToken))
+        {
+            if (present.Contains(stale)) continue;
+            var upTo = stale.Contains('/') ? long.MaxValue : lastLiveId;
+            await DeleteFileRowsAsync(stale, upTo, cancellationToken);
+            staleFiles++;
+        }
+
+        var cleanupMs = clock.ElapsedMilliseconds - indexMs;
 
         // Hand the pages the deletes above freed back to the OS. Under
         // auto_vacuum=INCREMENTAL this is what actually shrinks the file;
@@ -364,6 +376,12 @@ public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILo
             // size problem, not a correctness one.
             _logger?.LogDebug(ex, "Audit index incremental_vacuum failed; cache not shrunk");
         }
+
+        _logger?.LogInformation(
+            "Audit index rebuilt in {TotalMs}ms (index {IndexMs}ms, cleanup {CleanupMs}ms, vacuum {VacuumMs}ms): "
+            + "{FilesRead} of {FilesTotal} files read, {Entries} entries indexed, {StaleFiles} stale files dropped",
+            clock.ElapsedMilliseconds, indexMs, cleanupMs, clock.ElapsedMilliseconds - indexMs - cleanupMs,
+            filesRead, present.Count, entriesIndexed, staleFiles);
     }
 
     /// <summary>
@@ -373,46 +391,77 @@ public sealed class SqliteAuditIndex(string auditRoot, AuditFileStore store, ILo
     private static string TrailQualifiedKey(AuditTrail trail, string sourceFile)
         => AuditLabels.ToWireString(trail) + "/" + Path.GetFileName(sourceFile);
 
-    /// <summary>
-    /// How many lines each indexed file already contributed, keyed by the
-    /// trail-qualified source key. One grouped query replaces a per-file count
-    /// probe, and an absent key means the file was never indexed.
-    /// </summary>
-    private async Task<Dictionary<string, int>> ReadIndexedLineCountsAsync(CancellationToken cancellationToken)
+    private async Task<Dictionary<string, long>> ReadIndexedLengthsAsync(CancellationToken cancellationToken)
     {
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var lengths = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT file, MAX(line) FROM audit_events GROUP BY file;";
+        command.CommandText = "SELECT file, length FROM audit_files;";
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            if (reader.IsDBNull(0) || reader.IsDBNull(1)) continue;
-            counts[reader.GetString(0)] = reader.GetInt32(1);
+            lengths[reader.GetString(0)] = reader.GetInt64(1);
         }
-        return counts;
+        return lengths;
     }
 
-    /// <summary>
-    /// Drops every row that came from <paramref name="fileName"/>, children
-    /// first so the cascade does not have to do it row by row.
-    /// </summary>
-    private async Task DeleteFileRowsAsync(string fileName, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ReadIndexedFilesAsync(CancellationToken cancellationToken)
+    {
+        var files = new List<string>();
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT file FROM audit_events;";
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) files.Add(reader.GetString(0));
+        return files;
+    }
+
+    private async Task<long> ReadLastEventIdAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COALESCE(MAX(id), 0) FROM audit_events;";
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+    }
+
+    private async Task RecordLengthAsync(string file, long length, CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
+            INSERT INTO audit_files (file, length) VALUES ($file, $length)
+            ON CONFLICT(file) DO UPDATE SET length = excluded.length;
+            """;
+        command.Parameters.AddWithValue("$file", file);
+        command.Parameters.AddWithValue("$length", length);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Drops the rows of <paramref name="fileName"/> with an id up to
+    /// <paramref name="upToId"/>, children first, and forgets its length.
+    /// </summary>
+    private async Task DeleteFileRowsAsync(string fileName, long upToId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM audit_files WHERE file = $file;
             DELETE FROM audit_tags
             WHERE state_id IN (
                 SELECT s.id FROM audit_state s
                 JOIN audit_events e ON e.id = s.event_id
-                WHERE e.file = $file);
+                WHERE e.file = $file AND e.id <= $upTo);
             DELETE FROM audit_state
-            WHERE event_id IN (SELECT id FROM audit_events WHERE file = $file);
-            DELETE FROM audit_events WHERE file = $file;
+            WHERE event_id IN (SELECT id FROM audit_events WHERE file = $file AND id <= $upTo);
+            DELETE FROM audit_events WHERE file = $file AND id <= $upTo;
             """;
         command.Parameters.AddWithValue("$file", fileName);
+        command.Parameters.AddWithValue("$upTo", upToId);
         await command.ExecuteNonQueryAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private static IEnumerable<AuditRecord> ToRecords(string fileName, IReadOnlyList<AuditEvent> entries)

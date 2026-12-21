@@ -45,26 +45,30 @@ internal static class AuditDayFiles
         AuditTrail trail,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (!Directory.Exists(directory)) yield break;
-
-        foreach (var file in Directory.EnumerateFiles(directory)
-            .Where(IsDayFile)
-            .OrderBy(Path.GetFileName, StringComparer.Ordinal))
+        foreach (var file in Enumerate(directory))
         {
-            if (TryParseDate(file) is not DateTimeOffset date) continue;
-            if (file.EndsWith(RawExtension, StringComparison.OrdinalIgnoreCase)
-                && File.Exists(file + GzipSuffix))
-            {
-                continue;
-            }
-
-            yield return new AuditDay(
-                date,
-                trail,
-                await ReadEntriesAsync(file, cancellationToken),
-                file);
+            yield return await ReadDayAsync(file, trail, cancellationToken);
         }
     }
+
+    /// <summary>
+    /// The day files <see cref="ReadAsync"/> would read, oldest first, without
+    /// opening them, so a caller can skip the ones it already knows.
+    /// </summary>
+    internal static IReadOnlyList<string> Enumerate(string directory)
+    {
+        if (!Directory.Exists(directory)) return [];
+
+        return Directory.EnumerateFiles(directory)
+            .Where(IsDayFile)
+            .Where(file => !file.EndsWith(RawExtension, StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(file + GzipSuffix))
+            .OrderBy(Path.GetFileName, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    internal static async Task<AuditDay> ReadDayAsync(string file, AuditTrail trail, CancellationToken cancellationToken)
+        => new(TryParseDate(file)!.Value, trail, await ReadEntriesAsync(file, cancellationToken), file);
 
     /// <summary>
     /// Whether the file name is a day file at all: it must end in exactly one of
@@ -122,7 +126,11 @@ internal static class AuditDayFiles
         }
         else
         {
-            lines = await File.ReadAllLinesAsync(file, cancellationToken);
+            // The open day has live writers: share the file so neither side fails.
+            await using var stream = new FileStream(
+                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            lines = (await reader.ReadToEndAsync(cancellationToken)).Split('\n');
         }
 
         return lines

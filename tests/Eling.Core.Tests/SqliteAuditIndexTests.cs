@@ -164,6 +164,27 @@ public class SqliteAuditIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task RebuildAsync_DropsLiveAndPreRotationCopiesOfTheSameEntry()
+    {
+        var day = new DateTimeOffset(2026, 9, 10, 9, 0, 0, TimeSpan.Zero);
+        var store = new AuditFileStore(_root, new FixedTimeProvider(day));
+        var entry = new AuditEvent { Timestamp = day, Trail = AuditTrail.Change, Action = "memory_save" };
+        await store.AppendAsync(AuditTrail.Change, [entry], flushToDisk: true, CancellationToken.None);
+
+        // The live logger indexes under the bare file name with line 0.
+        var index = new SqliteAuditIndex(Path.Combine(_root, "indexes"), store);
+        await index.InitializeAsync(CancellationToken.None);
+        await index.IndexAsync([new AuditRecord("2026-09-10.jsonl", 0, entry)], CancellationToken.None);
+
+        await index.RebuildAsync(CancellationToken.None);
+        Assert.Single(await index.QueryAsync(new AuditQuery(AuditTrail.Change, null, null), CancellationToken.None));
+
+        await AuditRotation.RotateIfNeededAsync(store, AuditTrail.Change, day.AddDays(1), compress: true, CancellationToken.None);
+        await index.RebuildAsync(CancellationToken.None);
+        Assert.Single(await index.QueryAsync(new AuditQuery(AuditTrail.Change, null, null), CancellationToken.None));
+    }
+
+    [Fact]
     public async Task IndexAsync_StoresTheCanonicalKebabLabels()
     {
         var store = new AuditFileStore(_root, TimeProvider.System);

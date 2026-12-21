@@ -370,7 +370,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
         // Fill legacy rows one at a time: a bulk UPDATE hits the unique index when
         // another row already owns the path, and such a row is just a duplicate.
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var legacy = new List<(string Id, string Abs, int RootLength)>();
+        var legacy = new List<LegacyDocRow>();
         await using (var cmd = connection.CreateCommand())
         {
             cmd.CommandText = "SELECT id, workspace_id, path, abs_path FROM docs;";
@@ -384,7 +384,7 @@ public sealed class SqliteDocsIndex : IDocsIndex
                 }
                 if (!workspaceRoots.TryGetValue(reader.GetString(1), out var root)) continue;
                 var abs = Path.GetFullPath(root).Replace('\\', '/').TrimEnd('/') + "/" + reader.GetString(2);
-                legacy.Add((reader.GetString(0), abs, root.Length));
+                legacy.Add(new LegacyDocRow(reader.GetString(0), abs, root.Length));
             }
         }
 
@@ -457,6 +457,11 @@ public sealed class SqliteDocsIndex : IDocsIndex
         Add(cmd, "$id", docId);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
+
+    private sealed record LegacyDocRow(
+        string Id,
+        string Abs,
+        int RootLength);
 
     private sealed record DocAbsRow(
         string Id,
