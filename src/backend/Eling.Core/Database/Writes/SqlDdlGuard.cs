@@ -52,8 +52,9 @@ public static class SqlDdlGuard
         }
 
         var i = 1;
-        // CREATE OR REPLACE VIEW and CREATE UNIQUE INDEX are the two extra forms.
-        if (verb == "create" && IsWord(tokens, i, "or") && IsWord(tokens, i + 1, "replace"))
+        // CREATE OR REPLACE and CREATE UNIQUE INDEX are the two extra forms.
+        var replaces = verb == "create" && IsWord(tokens, i, "or") && IsWord(tokens, i + 1, "replace");
+        if (replaces)
         {
             i += 2;
         }
@@ -93,7 +94,9 @@ public static class SqlDdlGuard
             i += 2;
         }
 
-        var destructive = false;
+        // MariaDB drops the existing table or index and creates the new one. A
+        // replaced view loses no data.
+        var destructive = replaces && kind != "view";
         var depth = 0;
         for (var j = 0; j < tokens.Count; j++)
         {

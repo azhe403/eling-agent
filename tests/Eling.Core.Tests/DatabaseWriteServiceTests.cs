@@ -268,6 +268,18 @@ public sealed class DatabaseWriteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Ddl_ReplacingATable_NeedsTheDropPermission()
+    {
+        var id = await AddConnection(ddl: true, drop: false);
+
+        var result = await _writes.ExecuteDdlAsync(id, "CREATE OR REPLACE TABLE items (id INTEGER)", "rebuild", null);
+
+        Assert.Equal(DatabaseWriteResult.Refused, result.Status);
+        Assert.Contains("agent drop is not allowed", result.Message);
+        Assert.Null(_gate.Last);
+    }
+
+    [Fact]
     public async Task Ddl_OnAReadOnlyDatabase_IsRefused()
     {
         var id = await AddConnection(readOnly: true);

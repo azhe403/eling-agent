@@ -46,6 +46,14 @@ public sealed class SqlDdlGuardTests
         Assert.False(SqlDdlGuard.Check("CREATE TABLE users (id int)").Destructive);
     }
 
+    [Fact]
+    public void ReplacingATableOrIndexIsDestructive_ButNotAView()
+    {
+        Assert.True(SqlDdlGuard.Check("CREATE OR REPLACE TABLE users (id int)").Destructive);
+        Assert.True(SqlDdlGuard.Check("CREATE OR REPLACE INDEX ix ON users (id)").Destructive);
+        Assert.False(SqlDdlGuard.Check("CREATE OR REPLACE VIEW v AS SELECT 1").Destructive);
+    }
+
     [Theory]
     [InlineData("INSERT INTO t VALUES (1)")]
     [InlineData("UPDATE t SET a = 1")]
