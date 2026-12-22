@@ -39,6 +39,55 @@ public sealed class RollingDailyFileSinkJsonlTests : IDisposable
     }
 
     [Fact]
+    public void Startup_DoesNotRewriteALogThatStartsToday()
+    {
+        var activePath = Path.Combine(_tempLogsDir, "backend.jsonl");
+        File.WriteAllText(activePath, $"{{\"Timestamp\":\"{DateTime.Today:yyyy-MM-dd}T00:00:01.0000000+07:00\"}}\n", Encoding.UTF8);
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        // A rewrite would need this temp file and report that it is locked.
+        using var blocker = new FileStream(
+            activePath + ".rotating", FileMode.Create, FileAccess.Write, FileShare.None);
+
+        Serilog.Debugging.SelfLog.Enable(messages.Enqueue);
+        try
+        {
+            using var sink = ElingLoggingConfig.CreateSink(
+                _tempLogsDir, "backend.jsonl", "backend", 7, LogFormat.Jsonl);
+        }
+        finally
+        {
+            Serilog.Debugging.SelfLog.Disable();
+        }
+
+        Assert.DoesNotContain(messages, m => m.Contains("Log rollover skipped"));
+    }
+
+    [Fact]
+    public void Startup_SurvivesBlockedRotation_WhenSelfLogIsEnabled()
+    {
+        // Same setup as Program.cs: with SelfLog enabled its string.Format really runs,
+        // so a named placeholder there used to crash the whole backend at startup.
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var activePath = Path.Combine(_tempLogsDir, "backend.jsonl");
+        File.WriteAllText(activePath, "{}\n", Encoding.UTF8);
+        using var blocker = new FileStream(
+            activePath + ".rotating", FileMode.Create, FileAccess.Write, FileShare.None);
+
+        Serilog.Debugging.SelfLog.Enable(messages.Enqueue);
+        try
+        {
+            using var sink = ElingLoggingConfig.CreateSink(
+                _tempLogsDir, "backend.jsonl", "backend", 7, LogFormat.Jsonl);
+        }
+        finally
+        {
+            Serilog.Debugging.SelfLog.Disable();
+        }
+
+        Assert.Contains(messages, m => m.Contains("Log rollover skipped (transient file lock): ") && !m.Contains("{0}"));
+    }
+
+    [Fact]
     public void JsonlSink_ArchivesToJsonl_WithJsonlDateRegex()
     {
         var yesterday = DateTime.Today.AddDays(-1);

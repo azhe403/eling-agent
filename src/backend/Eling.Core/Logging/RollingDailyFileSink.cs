@@ -132,7 +132,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Failed to open active log file {Path}: {Error}", activePath, ex.Message);
+            SelfLog.WriteLine("Failed to open active log file {0}: {1}", activePath, ex.Message);
         }
     }
 
@@ -145,7 +145,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Failed to close log writer: {Error}", ex.Message);
+            SelfLog.WriteLine("Failed to close log writer: {0}", ex.Message);
         }
         finally
         {
@@ -158,7 +158,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Failed to dispose log stream: {Error}", ex.Message);
+            SelfLog.WriteLine("Failed to dispose log stream: {0}", ex.Message);
         }
         finally
         {
@@ -188,7 +188,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Log rollover skipped (OS mutex unavailable): {Error}", ex.Message);
+            SelfLog.WriteLine("Log rollover skipped (OS mutex unavailable): {0}", ex.Message);
             // Best-effort in case of OS mutex restrictions
             RotateAndPruneLogsUnderLock(today);
         }
@@ -196,7 +196,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         {
             if (acquired && mutex != null)
             {
-                try { mutex.ReleaseMutex(); } catch (Exception ex) { SelfLog.WriteLine("Failed to release log rollover mutex: {Error}", ex.Message); }
+                try { mutex.ReleaseMutex(); } catch (Exception ex) { SelfLog.WriteLine("Failed to release log rollover mutex: {0}", ex.Message); }
             }
             mutex?.Dispose();
         }
@@ -221,6 +221,8 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
             // Stream the file line by line: a multi-gigabyte active log must never be
             // held in memory (it once pushed the process past 2 GB at startup).
             var dateRegex = _format == LogFormat.Jsonl ? JsonlDateRegex : TextDateRegex;
+            if (StartsOnOrAfter(activePath, dateRegex, today)) return;
+
             var archiveExtension = _format == LogFormat.Jsonl ? ".jsonl" : ".log";
             var archiveWriters = new Dictionary<string, StreamWriter>();
             var movedPriorLines = false;
@@ -280,12 +282,32 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Log rollover skipped (transient file lock): {Error}", ex.Message);
+            SelfLog.WriteLine("Log rollover skipped (transient file lock): {0}", ex.Message);
         }
         finally
         {
-            try { File.Delete(tempPath); } catch (Exception ex) { SelfLog.WriteLine("Could not remove the rollover temp file: {Error}", ex.Message); }
+            try { File.Delete(tempPath); } catch (Exception ex) { SelfLog.WriteLine("Could not remove the rollover temp file: {0}", ex.Message); }
         }
+    }
+
+    /// <summary>
+    /// True when the file's first dated line is not from an earlier day. The log is
+    /// append-only, so there is nothing to archive then, and a start need not read
+    /// and copy hundreds of megabytes to find that out.
+    /// </summary>
+    private bool StartsOnOrAfter(string activePath, Regex dateRegex, DateTime today)
+    {
+        using var input = new FileStream(activePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(input, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var match = dateRegex.Match(line);
+            if (!match.Success) continue;
+            var date = _format == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
+            if (DateTime.TryParse(date, out var parsed)) return parsed.Date >= today.Date;
+        }
+
+        return false;
     }
 
     private void PruneOldLogs(DateTime today)
@@ -309,19 +331,19 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
                     {
                         if (logDate.Date < cutoff)
                         {
-                            try { File.Delete(filePath); } catch (Exception ex) { SelfLog.WriteLine("Failed to delete archived log {Path}: {Error}", filePath, ex.Message); }
+                            try { File.Delete(filePath); } catch (Exception ex) { SelfLog.WriteLine("Failed to delete archived log {0}: {1}", filePath, ex.Message); }
                         }
                     }
                     else if (File.GetLastWriteTime(filePath).Date < cutoff)
                     {
-                        try { File.Delete(filePath); } catch (Exception ex) { SelfLog.WriteLine("Failed to delete archived log {Path}: {Error}", filePath, ex.Message); }
+                        try { File.Delete(filePath); } catch (Exception ex) { SelfLog.WriteLine("Failed to delete archived log {0}: {1}", filePath, ex.Message); }
                     }
                 }
             }
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Failed to prune archived logs: {Error}", ex.Message);
+            SelfLog.WriteLine("Failed to prune archived logs: {0}", ex.Message);
         }
     }
 
