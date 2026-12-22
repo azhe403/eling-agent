@@ -7,7 +7,6 @@ import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey } from "@/ap
 import type { RedisPage, RedisPrefixPreview } from "@/app/dashboard/databases/redis-browser"
 import { visibleIndices } from "@/app/dashboard/databases/es-browser"
 import {
-  TREE_DEFAULT_WIDTH,
   TREE_MAX_WIDTH,
   TREE_MIN_WIDTH,
   clampTreeWidth,
@@ -96,7 +95,8 @@ export interface ExplorerPanelsProps {
   isWide: boolean
   /** Width of the Connections column, in pixels. */
   treeWidth: number
-  onTreeWidthChange: (width: number) => void
+  /** Null drops the dragged width and returns to the screen's default. */
+  onTreeWidthChange: (width: number | null) => void
   /** The countdown a schema read shows while it retries, or null. */
   retryLabel: (key: string) => string | null
   onSortChange: (sort: import("@/app/dashboard/databases/conn-sorting").ConnSortKey) => void
@@ -273,7 +273,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
               window.addEventListener("mousemove", onMove)
               window.addEventListener("mouseup", onUp)
             }}
-            onDoubleClick={() => props.onTreeWidthChange(TREE_DEFAULT_WIDTH)}
+            onDoubleClick={() => props.onTreeWidthChange(null)}
             onKeyDown={(e) => {
               if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
               e.preventDefault()

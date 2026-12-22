@@ -4,8 +4,10 @@ import {
   TREE_DEFAULT_WIDTH,
   TREE_MAX_WIDTH,
   TREE_MIN_WIDTH,
+  TREE_WIDE_DEFAULT_WIDTH,
   clampTreeWidth,
   parseTreeWidth,
+  resolveTreeWidth,
 } from "./tree-width"
 
 describe("clampTreeWidth", () => {
@@ -30,9 +32,18 @@ describe("parseTreeWidth", () => {
     expect(parseTreeWidth(1)).toBe(TREE_MIN_WIDTH)
   })
 
-  it("falls back to the default for anything else", () => {
-    expect(parseTreeWidth(undefined)).toBe(TREE_DEFAULT_WIDTH)
-    expect(parseTreeWidth("420")).toBe(TREE_DEFAULT_WIDTH)
-    expect(parseTreeWidth(null)).toBe(TREE_DEFAULT_WIDTH)
+  it("remembers nothing for anything else, the old stored default included", () => {
+    expect(parseTreeWidth(undefined)).toBeNull()
+    expect(parseTreeWidth("420")).toBeNull()
+    expect(parseTreeWidth(null)).toBeNull()
+    expect(parseTreeWidth(TREE_DEFAULT_WIDTH)).toBeNull()
+  })
+})
+
+describe("resolveTreeWidth", () => {
+  it("follows the screen until the panel is dragged", () => {
+    expect(resolveTreeWidth(null, false)).toBe(TREE_DEFAULT_WIDTH)
+    expect(resolveTreeWidth(null, true)).toBe(TREE_WIDE_DEFAULT_WIDTH)
+    expect(resolveTreeWidth(320, true)).toBe(320)
   })
 })

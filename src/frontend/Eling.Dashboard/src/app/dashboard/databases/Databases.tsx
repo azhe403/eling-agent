@@ -12,7 +12,7 @@ import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
 import { ddlFromQueryResult, ddlFromSchema, ddlSqlFor } from "./utils/ddl"
 import { DEFAULT_CONN_GROUP, parseConnGroup, type ConnGroupMode } from "./utils/conn-grouping"
-import { TREE_DEFAULT_WIDTH, parseTreeWidth } from "./utils/tree-width"
+import { parseTreeWidth, resolveTreeWidth } from "./utils/tree-width"
 import { toggleSortColumn, type BrowseFilter, type BrowseSort } from "./filter-model"
 import { RedisDbInfo, fetchRedisDatabases, pickRedisDb, parseRedisDb } from "./redis-browser"
 import {
@@ -25,7 +25,7 @@ import {
 } from "./conn-sorting"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { useMediaQuery } from "@/hooks/use-media-query"
-import { XL_BREAKPOINT } from "@/lib/constants"
+import { WORKSPACE_PANEL_BREAKPOINT, XL_BREAKPOINT } from "@/lib/constants"
 
 import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect } from "./types"
 import type { SqlFileRow } from "./sql-workspace/useSqlFiles"
@@ -108,15 +108,15 @@ export function Databases() {
   // and it changes nothing about the order the server sent.
   const [connGroup, setConnGroup] = useState<ConnGroupMode>(() => initialConnGroup())
 
-  // The Connections column's width: a drag preference, remembered in the same
-  // explorer state as the sort pair.
-  const [treeWidth, setTreeWidth] = useState<number>(() => {
-    if (typeof window === "undefined") return TREE_DEFAULT_WIDTH
+  // The Connections column's dragged width, remembered in the same explorer
+  // state as the sort pair; null follows the screen's default.
+  const [treeWidth, setTreeWidth] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null
     try {
       const raw = localStorage.getItem("db.explorer.state")
       return parseTreeWidth(raw ? JSON.parse(raw)?.treeWidth : null)
     } catch {
-      return TREE_DEFAULT_WIDTH
+      return null
     }
   })
 
@@ -401,6 +401,7 @@ export function Databases() {
   const selectedIsRedis = selectedConn?.provider === "Redis"
 
   const isWide = useMediaQuery(`(min-width: ${XL_BREAKPOINT}px)`)
+  const isWideScreen = useMediaQuery(`(min-width: ${WORKSPACE_PANEL_BREAKPOINT}px)`)
 
   /* ---------------------------------------------------------------- the list */
 
@@ -1445,7 +1446,7 @@ export function Databases() {
           esInspect={esInspect}
           onEsInspectChange={setEsInspect}
           isWide={isWide}
-          treeWidth={treeWidth}
+          treeWidth={resolveTreeWidth(treeWidth, isWideScreen)}
           onTreeWidthChange={setTreeWidth}
           retryLabel={retryLabel}
           onSortChange={setConnSort}
