@@ -28,6 +28,10 @@ StreamWriter? activeChildIn = null;
 string? cachedInitialize = null;
 bool isRestarting = false;
 bool isBuilding = false;
+// True once the client got its initialize reply. Until then a restarted backend's
+// reply must be forwarded, not swallowed as a replay.
+var initializeAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+bool rebuildAfterStart = false;
 
 // Every backend generation (and the pnpm/next tree it spawns for 4427) joins this
 // job. KILL_ON_JOB_CLOSE makes the OS reap the whole tree when the relay dies for
@@ -46,7 +50,9 @@ void Log(string message)
 
 Log($"[DevRelay] Starting. Repo root: {repoRoot}");
 
-// Ensure an initial binary exists, in whichever slot is safe to build into.
+// Ensure an initial binary exists, in whichever slot is safe to use. A stale one is
+// started as is and rebuilt behind it: MCP clients give up after 30 s, which a
+// build plus a backend start can exceed.
 var initialSlot = EnsureInitialSlot(slotA, slotB, backendCsproj, repoRoot);
 
 // Graceful cleanup on process exit
@@ -131,6 +137,18 @@ else
     Log($"[DevRelay] WARNING: Backend dir not found: {backendDir}");
 }
 
+if (rebuildAfterStart)
+{
+    // Not before the client is connected: the build would compete with the
+    // starting backend for the CPU and eat into the connect timeout.
+    var firstChild = currentChild!;
+    _ = Task.Run(async () =>
+    {
+        await Task.WhenAny(initializeAnswered.Task, firstChild.WaitForExitAsync());
+        await TriggerRebuildAsync();
+    });
+}
+
 // 4. Main inbox loop (reads from OpenCode stdin)
 var clientIn = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
 while (await clientIn.ReadLineAsync() is { } line)
@@ -201,7 +219,8 @@ async Task TriggerRebuildAsync()
             return;
         }
 
-        Log($"[DevRelay] File change detected. Compiling into slot {nextSlot.ToUpper()}...");
+        Log($"[DevRelay] Source is newer than the running backend. Compiling into slot {nextSlot.ToUpper()}...");
+        var buildStartedUtc = DateTime.UtcNow;
 
         var psi = new ProcessStartInfo
         {
@@ -241,7 +260,15 @@ async Task TriggerRebuildAsync()
             return;
         }
 
+        MarkBuilt(nextDir, buildStartedUtc);
         Log($"[DevRelay] Build SUCCEEDED. Auto-applying changes to slot {nextSlot.ToUpper()}...");
+
+        // Replacing the backend before it answered initialize would restart the
+        // client's connect timeout; one that already died has nothing to wait for.
+        if (currentChild is { HasExited: false } starting)
+        {
+            await Task.WhenAny(initializeAnswered.Task, starting.WaitForExitAsync());
+        }
         await RestartChildAsync(nextSlot, nextDir);
     }
     catch (Exception ex)
@@ -313,7 +340,7 @@ async Task RestartChildAsync(string nextSlot, string nextDir)
 
         if (!string.IsNullOrEmpty(cachedInitialize))
         {
-            AttachChildPipes(currentChild, isReplay: true);
+            AttachChildPipes(currentChild, isReplay: initializeAnswered.Task.IsCompleted);
             await activeChildIn.WriteLineAsync(cachedInitialize);
             await activeChildIn.FlushAsync();
         }
@@ -389,6 +416,7 @@ void AttachChildPipes(Process child, bool isReplay)
                 }
 
                 outbox.Writer.TryWrite(line);
+                if (cachedInitialize != null) initializeAnswered.TrySetResult();
             }
         }
         catch { }
@@ -470,43 +498,27 @@ string EnsureInitialSlot(string dirA, string dirB, string csproj, string root)
         return slot;
     }
 
-    var slotExe = Path.Combine(targetSlot, "eling-backend.exe");
-    var slotDll = Path.Combine(targetSlot, "eling-backend.dll");
-    var hasSlot = File.Exists(slotExe) || File.Exists(slotDll);
-    var slotTime = DateTime.MinValue;
-    if (File.Exists(slotExe)) slotTime = File.GetLastWriteTimeUtc(slotExe);
-    if (File.Exists(slotDll))
+    var newestSource = NewestSourceUtc(root);
+    if (HasBinary(targetSlot))
     {
-        var dllTime = File.GetLastWriteTimeUtc(slotDll);
-        if (dllTime > slotTime) slotTime = dllTime;
-    }
+        if (BuiltUtc(targetSlot) >= newestSource) return slot;
 
-    var newestSource = DateTime.MinValue;
-    var backendDir = Path.Combine(root, "src", "backend");
-    if (Directory.Exists(backendDir))
-    {
-        try
+        var otherSlot = slot == DevSlotSelection.SlotA ? DevSlotSelection.SlotB : DevSlotSelection.SlotA;
+        var otherDir = slot == DevSlotSelection.SlotA ? dirB : dirA;
+        var otherInUse = slot == DevSlotSelection.SlotA ? bInUse : aInUse;
+        if (!otherInUse && HasBinary(otherDir) && BuiltUtc(otherDir) >= newestSource)
         {
-            foreach (var file in Directory.EnumerateFiles(backendDir, "*.*", SearchOption.AllDirectories))
-            {
-                if (!(file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))) continue;
-                if (file.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) || file.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase) ||
-                    file.Contains("/obj/", StringComparison.OrdinalIgnoreCase) || file.Contains("/bin/", StringComparison.OrdinalIgnoreCase)) continue;
-                var t = File.GetLastWriteTimeUtc(file);
-                if (t > newestSource) newestSource = t;
-            }
+            Log($"[DevRelay] Slot {slot.ToUpper()} is stale; slot {otherSlot.ToUpper()} is current, using that.");
+            return otherSlot;
         }
-        catch { }
-    }
 
-    if (hasSlot && slotTime >= newestSource)
-    {
+        Log($"[DevRelay] Slot {slot.ToUpper()} is stale; starting it now and rebuilding in the background.");
+        rebuildAfterStart = true;
         return slot;
     }
 
-    Log(hasSlot
-        ? $"[DevRelay] Slot {slot.ToUpper()} is stale; rebuilding from source..."
-        : $"[DevRelay] Performing initial build into slot {slot.ToUpper()}...");
+    Log($"[DevRelay] Performing initial build into slot {slot.ToUpper()}...");
+    var buildStartedUtc = DateTime.UtcNow;
     var psi = new ProcessStartInfo
     {
         FileName = "dotnet",
@@ -523,20 +535,56 @@ string EnsureInitialSlot(string dirA, string dirB, string csproj, string root)
     p.WaitForExit();
     if (p.ExitCode == 0)
     {
+        MarkBuilt(targetSlot, buildStartedUtc);
         return slot;
     }
 
     Log($"[DevRelay] Initial slot build failed (exit code {p.ExitCode}).");
-    if (hasSlot)
-    {
-        Log($"[DevRelay] Keeping stale slot {slot.ToUpper()} because the rebuild failed.");
-        return slot;
-    }
-
     // Nothing usable was produced in the chosen slot: fall back to A, whose
     // binary (if any) is the only one left.
     Log("[DevRelay] Falling back to slot A after the failed initial build.");
     return DevSlotSelection.SlotA;
+}
+
+bool HasBinary(string slotDir) =>
+    File.Exists(Path.Combine(slotDir, "eling-backend.exe")) || File.Exists(Path.Combine(slotDir, "eling-backend.dll"));
+
+// The stamp holds the build's start time. File times of the output do not work:
+// an incremental build leaves eling-backend.dll untouched when only another
+// project changed, and the slot would look stale forever.
+string StampPath(string slotDir) => Path.Combine(slotDir, ".devrelay-built");
+
+void MarkBuilt(string slotDir, DateTime startedUtc)
+{
+    try
+    {
+        File.WriteAllText(StampPath(slotDir), "");
+        File.SetLastWriteTimeUtc(StampPath(slotDir), startedUtc);
+    }
+    catch (Exception ex) { Log($"[DevRelay] Could not stamp the slot: {ex.Message}"); }
+}
+
+DateTime BuiltUtc(string slotDir) =>
+    File.Exists(StampPath(slotDir)) ? File.GetLastWriteTimeUtc(StampPath(slotDir)) : DateTime.MinValue;
+
+DateTime NewestSourceUtc(string root)
+{
+    var newest = DateTime.MinValue;
+    var dir = Path.Combine(root, "src", "backend");
+    if (!Directory.Exists(dir)) return newest;
+    try
+    {
+        foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories))
+        {
+            if (!(file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))) continue;
+            var path = file.Replace('\\', '/');
+            if (path.Contains("/obj/", StringComparison.OrdinalIgnoreCase) || path.Contains("/bin/", StringComparison.OrdinalIgnoreCase)) continue;
+            var time = File.GetLastWriteTimeUtc(file);
+            if (time > newest) newest = time;
+        }
+    }
+    catch (Exception ex) { Log($"[DevRelay] Source scan stopped early: {ex.Message}"); }
+    return newest;
 }
 
 async Task WaitPortFreeAsync(int port, TimeSpan timeout)
