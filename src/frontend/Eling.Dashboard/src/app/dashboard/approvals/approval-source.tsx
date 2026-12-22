@@ -1,7 +1,7 @@
 import type { ApprovalSource } from "@/components/approvals/approval-source"
 import { Badge } from "@/components/ui/badge"
 
-import { approvalsApi, isDestructiveOperation } from "./approvals-client"
+import { approvalsApi, isDestructiveRequest } from "./approvals-client"
 import { PayloadDetails } from "./PayloadDetails"
 
 /** SQL, DDL and Redis writes. Their grants are managed on the Approvals page. */
@@ -17,7 +17,7 @@ export const databaseApprovalSource: ApprovalSource = {
         name: `${request.operation} on ${request.connectionName}`,
         reason: request.reason,
         createdAt: request.createdAt,
-        isDestructive: isDestructiveOperation(request.operation),
+        isDestructive: isDestructiveRequest(request),
         details: (
           <>
             <div className="flex flex-wrap items-center gap-2">

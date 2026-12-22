@@ -20,7 +20,7 @@ import { relativeTime } from "@/lib/date-utils"
 
 import {
   approvalsApi,
-  isDestructiveOperation,
+  isDestructiveRequest,
   permittedRedisOperations,
   permittedSqlOperations,
   type ApprovalConnection,
@@ -221,23 +221,23 @@ function RequestCard({
   busy: boolean
   onDecide: (request: ApprovalRequest, approve: boolean) => void
 }) {
-  // A delete is the one irreversible operation, so it reads differently:
+  // A delete or a drop cannot be undone, so it reads differently:
   // destructive badge and border, plus a trash mark on the operation.
-  const isDelete = isDestructiveOperation(request.operation)
+  const isDestructive = isDestructiveRequest(request)
 
   return (
     <li
       aria-label={`${request.operation} on ${request.connectionName}`}
-      data-tone={isDelete ? "danger" : "request"}
+      data-tone={isDestructive ? "danger" : "request"}
       className={
-        isDelete
+        isDestructive
           ? "flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4"
           : "flex flex-col gap-3 rounded-xl border bg-card p-4"
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={isDelete ? "destructive" : "secondary"} className="font-mono">
-          {isDelete && <Trash2 aria-hidden />}
+        <Badge variant={isDestructive ? "destructive" : "secondary"} className="font-mono">
+          {isDestructive && <Trash2 aria-hidden />}
           {request.operation}
         </Badge>
         <span className="text-sm font-medium">{request.connectionName}</span>
@@ -262,7 +262,7 @@ function RequestCard({
           Deny
         </Button>
         <Button
-          variant={isDelete ? "destructive" : "default"}
+          variant={isDestructive ? "destructive" : "default"}
           size="sm"
           disabled={busy}
           onClick={() => onDecide(request, true)}

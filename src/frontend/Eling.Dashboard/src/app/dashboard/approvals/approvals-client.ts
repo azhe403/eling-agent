@@ -77,8 +77,13 @@ export type AutoAllow = { minutes: number; operations: string[] }
 /** The operation names a Redis request carries and a grant may name. */
 export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
 
-/** The operations that cannot be undone, so they read differently. */
-export function isDestructiveOperation(operation: string): boolean {
+/**
+ * Whether approving cannot be undone, so the request reads differently. A DDL
+ * request says so in its payload (anything that drops); one that cannot be read
+ * counts as destructive.
+ */
+export function isDestructiveRequest({ operation, payload }: Pick<ApprovalRequest, "operation" | "payload">): boolean {
+  if (operation === "db.ddl") return parsePayload(payload)?.destructive !== false
   return operation === "redis.delete" || operation === "db.delete"
 }
 
@@ -94,6 +99,8 @@ export type ApprovalPayload = {
   sql?: string
   maxAffectedRows?: number
   identity?: string
+  /** DDL: the statement drops something. */
+  destructive?: boolean
 }
 
 /**

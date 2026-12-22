@@ -92,4 +92,22 @@ describe("database approval source", () => {
     await item.approve()
     expect(vi.mocked(apiFetch).mock.calls.at(-1)?.[0]).toBe("/api/db-approvals/d1/approve")
   })
+
+  it.each([
+    ["DROP TABLE orders", JSON.stringify({ sql: "DROP TABLE orders", destructive: true }), true],
+    ["CREATE TABLE extra", JSON.stringify({ sql: "CREATE TABLE extra (id int)", destructive: false }), false],
+    ["an unreadable statement", "DROP TABLE ord…", true],
+  ])("marks DDL that drops: %s", async (_, payload, expected) => {
+    answers = {
+      "/api/db-approvals": {
+        requests: [{
+          id: "d2", operation: "db.ddl", connectionName: "Orders DB", environment: "Development", reason: "cleanup",
+          payload, createdAt: "2026-12-22T10:00:00Z",
+        }],
+        grants: [], settings: { waitSeconds: 50 },
+      },
+    }
+    const { items: [item] } = await source("database").load()
+    expect(item.isDestructive).toBe(expected)
+  })
 })
