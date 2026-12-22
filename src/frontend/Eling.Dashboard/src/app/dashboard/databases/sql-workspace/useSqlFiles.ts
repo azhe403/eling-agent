@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useBackendEpoch, useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch, ApiError } from "@/lib/api"
 
 export interface SqlFileRow {
@@ -55,6 +56,9 @@ export function useSqlFiles(onRemote: (files: SqlFileRow[]) => void) {
     void load()
   }, [load])
 
+  useBackendRecovery(() => void load())
+
+  const epoch = useBackendEpoch()
   useEffect(() => {
     if (typeof window === "undefined") return
     let source: EventSource | null = null
@@ -77,7 +81,7 @@ export function useSqlFiles(onRemote: (files: SqlFileRow[]) => void) {
       // SSE is a live refresh; REST still works when it is unavailable.
     }
     return () => source?.close()
-  }, [])
+  }, [epoch])
 
   const create = useCallback(async (patch: SqlFilePatch): Promise<SqlFileRow> => {
     const created = await apiFetch<SqlFileRow>("/api/db/sql-files", {

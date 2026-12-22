@@ -1,3 +1,5 @@
+import { reportBackendDown } from "@/lib/backend-recovery"
+
 /**
  * The dashboard's one shared event connection (`GET /api/events/stream`).
  * Browsers allow only six connections per host across all tabs, so a live
@@ -67,6 +69,7 @@ function connect() {
     for (const listener of listeners) listener.onApiker?.()
   })
   source.onerror = () => {
+    reportBackendDown()
     startSlowPoll()
     // The browser retries a live source itself; a closed one is rebuilt here.
     if (source.readyState !== EventSource.CLOSED || eventSource !== source) return

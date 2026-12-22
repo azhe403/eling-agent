@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useLogTail } from "@/hooks/use-log-tail"
 import { apiFetch, ApiError } from "@/lib/api"
 import { LogsViewer } from "./LogsViewer"
@@ -134,6 +135,13 @@ export function Logs() {
     }, 0)
     return () => clearTimeout(t)
   }, [fetchFormat])
+
+  useBackendRecovery(() => {
+    setError(null)
+    void fetchFiles()
+    void fetchFormat()
+    if (!live) void fetchHistory()
+  })
 
   useEffect(() => {
     const t = setTimeout(() => {

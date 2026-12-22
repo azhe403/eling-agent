@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
+
 export type LogTailStatus = "connected" | "connecting" | "error" | "idle"
 
 const MAX_BUFFER = 10000
@@ -59,6 +61,7 @@ export function useLogTail(params: {
 
   const clear = useCallback(() => setLines([]), [])
 
+  const epoch = useBackendEpoch()
   useEffect(() => {
     if (!params.enabled) {
       esRef.current?.close()
@@ -114,7 +117,7 @@ export function useLogTail(params: {
       // Clear on reconnect/param change to avoid duplicate backlog.
       setLines([])
     }
-  }, [params.enabled, params.level, params.contains, params.tail])
+  }, [params.enabled, params.level, params.contains, params.tail, epoch])
 
   return { status, lines, clear }
 }

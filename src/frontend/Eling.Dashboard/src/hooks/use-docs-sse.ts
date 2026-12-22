@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
+
 export type DocsSseStatus = "connected" | "connecting" | "error"
 
 /**
@@ -33,6 +35,7 @@ export function useDocsSse(
     onMutationRef.current = onMutation
   }, [onMutation])
 
+  const epoch = useBackendEpoch()
   useEffect(() => {
     if (typeof window === "undefined") return
     let es: EventSource | null = null
@@ -116,7 +119,7 @@ export function useDocsSse(
       console.log("[DOCS SSE CLEANUP] Closing EventSource connection")
       es?.close()
     }
-  }, [])
+  }, [epoch])
 
   return { status }
 }

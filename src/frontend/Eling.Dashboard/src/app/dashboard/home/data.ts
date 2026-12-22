@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse, type SseStatus } from "@/hooks/use-memories-sse"
 import { apiFetch, ApiError } from "@/lib/api"
 import {
@@ -442,6 +443,8 @@ export function useDashboardData(): {
       abortRef.current?.abort()
     }
   }, [load])
+
+  useBackendRecovery(scheduleReload)
 
   const { status: streamStatus } = useMemoriesSse(
     scheduleReload,

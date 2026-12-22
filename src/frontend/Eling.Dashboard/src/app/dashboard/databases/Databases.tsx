@@ -23,6 +23,7 @@ import {
   type ConnSortKey,
   type ConnSortOrder,
 } from "./conn-sorting"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { WORKSPACE_PANEL_BREAKPOINT, XL_BREAKPOINT } from "@/lib/constants"
@@ -535,6 +536,12 @@ export function Databases() {
     // the selection wrote another database's rows under this table's name.
     await browseData(activeTable.connId, activeTable.table, activeTable.database, false, true)
   }, [activeTable, browseData])
+
+  useBackendRecovery(() => {
+    void load()
+    for (const id of expandedConns) void ensureSchema(id, { force: true })
+    if (rightTab === "data" && activeTable && activeTable.kind === undefined) void refreshData()
+  })
 
   // Committing a filter/sort set: session view state, page resets to 1,
   // the grid refetches against the server-side builder.

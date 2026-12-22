@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { LoadingBar } from "@/components/ui/loading-bar"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useDocsSse } from "@/hooks/use-docs-sse"
 import { useWorkspaceRows } from "@/components/workspaces/use-workspace-rows"
 import { WorkspaceScopePanel } from "@/components/workspaces/workspace-scope-panel"
@@ -238,6 +239,8 @@ export function DocsList() {
     void load()
     setDetailNonce((n) => n + 1)
   }, [load])
+
+  useBackendRecovery(handleDocsChanged)
 
   const sseScopes = workspaceSelection.kind === "workspaces" ? workspaceSelection.roots : []
   const { status: sseStatus } = useDocsSse(handleDocsChanged, ["docs"], sseScopes)

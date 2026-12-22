@@ -6,6 +6,7 @@ import { Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCcw, Store, Trash2 } 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch, ApiError } from "@/lib/api"
 import type { SkillStoreRepository } from "@/lib/types"
 
@@ -88,6 +89,8 @@ export function StoreRepositoriesPanel() {
       isMounted = false
     }
   }, [load])
+
+  useBackendRecovery(() => void load())
 
   const sync = useCallback(async () => {
     setSyncing(true)
@@ -445,6 +448,8 @@ export function StoreInstalledPanel() {
       isMounted = false
     }
   }, [load])
+
+  useBackendRecovery(() => void load())
 
   // The pending flag compares against the local clone, so fetch the
   // repositories first; otherwise a new upstream commit stays invisible.

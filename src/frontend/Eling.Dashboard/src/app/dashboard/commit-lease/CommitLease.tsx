@@ -47,6 +47,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useBackendEpoch, useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch, ApiError } from "@/lib/api"
 import { relativeTime, utcToLocal } from "@/lib/date-utils"
 
@@ -198,6 +199,9 @@ export function CommitLease() {
     return () => clearTimeout(t)
   }, [load])
 
+  useBackendRecovery(() => void load())
+
+  const epoch = useBackendEpoch()
   // SSE carries full snapshots; a reconnect resyncs from the stream itself,
   // so there is nothing to refetch and no polling anywhere on this page.
   useEffect(() => {
@@ -238,7 +242,7 @@ export function CommitLease() {
       if (initErrorTimer) clearTimeout(initErrorTimer)
       es?.close()
     }
-  }, [applySnapshot])
+  }, [applySnapshot, epoch])
 
   // One-second ticker: frame values are anchored to snapshotAt, so Age and
   // the TTL countdown advance with the wall clock instead of freezing at

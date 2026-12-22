@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/select"
 import { LoadingBar } from "@/components/ui/loading-bar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { utcToLocal } from "@/lib/date-utils"
 import { apiFetch, ApiError } from "@/lib/api"
@@ -355,6 +356,11 @@ export function MemoriesList() {
       isMounted = false
     }
   }, [load, loadScopes])
+
+  useBackendRecovery(() => {
+    void loadScopes()
+    void load("backend_recovered")
+  })
 
   // Real-time memory and workspace refresh via Server-Sent Events (SSE).
   // A memory write reloads the list. A "runtimes" event means membership

@@ -1,3 +1,5 @@
+import { reportBackendDown } from "@/lib/backend-recovery"
+
 /**
  * The one door to the Eling API: every dashboard call goes through apiFetch.
  * It unwraps the standard response envelope so call sites work with the
@@ -79,7 +81,10 @@ async function fetchWithRetry(path: string, init?: RequestInit): Promise<Respons
       // Consume the body so the connection is released before the retry.
       await res.text()
     } catch (error) {
-      if (!retryable || attempt >= RETRY_DELAYS_MS.length || init?.signal?.aborted) throw error
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length || init?.signal?.aborted) {
+        if (!init?.signal?.aborted) reportBackendDown()
+        throw error
+      }
     }
     await sleep(RETRY_DELAYS_MS[attempt])
   }
@@ -102,6 +107,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       body = null
     }
   }
+
+  // Eling wraps its own errors in the envelope; a bare 5xx is its proxy saying
+  // that nobody answered.
+  if (RETRYABLE_STATUSES.has(res.status) && !isEnvelope(body)) reportBackendDown()
 
   if (!res.ok) {
     const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null

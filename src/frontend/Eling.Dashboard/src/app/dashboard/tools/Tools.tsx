@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 
 interface ToolItem {
@@ -142,6 +143,8 @@ export function Tools() {
       isMounted = false
     }
   }, [notify])
+
+  useBackendRecovery(() => void reload())
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

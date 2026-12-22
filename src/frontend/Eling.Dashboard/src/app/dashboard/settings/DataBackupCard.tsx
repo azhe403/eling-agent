@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
 
@@ -149,6 +150,11 @@ export function DataBackupCard() {
     }, 0)
     return () => clearTimeout(timer)
   }, [load])
+
+  // Only a card that never loaded: a reload would overwrite what is being typed.
+  useBackendRecovery(() => {
+    if (status === null) void load()
+  })
 
   useEffect(() => {
     if (message === null) return

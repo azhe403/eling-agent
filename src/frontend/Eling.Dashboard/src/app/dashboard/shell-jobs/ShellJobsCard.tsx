@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -351,6 +352,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
   // log is fetched once, and that also loads the final lines when a job ends
   // while it is open (the list poll flips its status and re-runs this effect).
   const running = selected?.status === "Running"
+  const epoch = useBackendEpoch()
   useEffect(() => {
     if (!selectedId) return
 
@@ -393,7 +395,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
       if (source.readyState === EventSource.CLOSED) setError("The log stream was closed.")
     }
     return () => source.close()
-  }, [selectedId, running, paused, refresh])
+  }, [selectedId, running, paused, refresh, epoch])
   const select = (job: ShellJobRecord) => {
     setAutoScroll(true)
     setSelectedId(job.id)

@@ -37,6 +37,7 @@ import { Input } from "@/components/ui/input"
 import { LoadingBar } from "@/components/ui/loading-bar"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { usePersistedState, useResumePageParams } from "@/lib/persisted-state"
@@ -363,6 +364,7 @@ export function SkillsList() {
     setDetailNonce((n) => n + 1)
   }, [load])
   useMemoriesSse(handleSkillsChanged, undefined, ["skills"])
+  useBackendRecovery(handleSkillsChanged)
 
   useEffect(() => {
     if (!selectedId) return

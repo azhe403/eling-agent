@@ -6,6 +6,7 @@ import { Clock, ShieldCheck, Trash2 } from "lucide-react"
 
 import { TimeLeft } from "@/components/approvals/time-left"
 import { DashboardHeader } from "@/components/dashboard-header"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useDbApprovalStream } from "@/hooks/use-db-approval-stream"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -103,6 +104,12 @@ export function ApprovalsView() {
     const first = setTimeout(() => void loadConnections(), 0)
     return () => clearTimeout(first)
   }, [loadConnections])
+
+  useBackendRecovery(() => {
+    setActionError(null)
+    void reload()
+    void loadConnections()
+  })
 
   /** Run one mutation, then reload the queue so the page reflects the server. */
   const run = useCallback(

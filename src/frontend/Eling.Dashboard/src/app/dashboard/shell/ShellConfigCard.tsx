@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 import { utcToLocal, utcToLocalDate } from "@/lib/date-utils"
 
@@ -123,7 +124,12 @@ export function ShellConfigCard() {
     return apiFetch<ShellConfigDto>("/api/shell/config", { cache: "no-store" })
   }, [])
 
+  // Only a card that never loaded reads again when the backend is back: a
+  // reload would overwrite what is being typed.
+  const epoch = useBackendEpoch()
+  const loaded = config !== null
   useEffect(() => {
+    if (loaded) return
     let active = true
     void (async () => {
       try {
@@ -140,7 +146,7 @@ export function ShellConfigCard() {
     return () => {
       active = false
     }
-  }, [load])
+  }, [load, loaded, epoch])
 
   // Optimistic write: apply the change to the UI immediately, then revert with a
   // fresh read from the server so a rejected value never lingers. The server is

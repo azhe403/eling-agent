@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { LoadingBar } from "@/components/ui/loading-bar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import type { SseTopic } from "@/hooks/use-memories-sse"
 import {
@@ -321,6 +322,9 @@ export function CodebaseList() {
     // Membership changes alter the "all" aggregate, so refresh the numbers too.
     await handleCodebaseEvent()
   }, [reload, handleCodebaseEvent])
+
+  // The status and workspace errors heal through the probe above; the file list has none.
+  useBackendRecovery(() => void handleCodebaseEvent())
 
   // This page lives on codebase traffic: "codebase" for index changes anywhere
   // (rebuild button, MCP call, background watcher) and "runtimes" for membership

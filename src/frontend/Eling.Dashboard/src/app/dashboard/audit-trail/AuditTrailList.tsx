@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { utcToLocal } from "@/lib/date-utils"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 
 type AuditEntry = {
@@ -201,6 +202,8 @@ export function AuditTrailList() {
     loadRef.current = load
   }, [load])
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useBackendRecovery(() => void load(null))
+
   const scheduleLiveReload = useCallback(() => {
     if (liveTimer.current !== null) clearTimeout(liveTimer.current)
     liveTimer.current = setTimeout(() => {

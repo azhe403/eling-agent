@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 
 /** Shown until the backend answers, and kept if it never does. */
@@ -30,6 +31,7 @@ export function useHostIdentity(): HostIdentity {
     email: "",
   })
 
+  const epoch = useBackendEpoch()
   React.useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_URL ?? ""
     const url = base
@@ -56,7 +58,7 @@ export function useHostIdentity(): HostIdentity {
       })
 
     return () => controller.abort()
-  }, [])
+  }, [epoch])
 
   return identity
 }

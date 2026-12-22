@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { ApiError, apiFetch } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -117,6 +118,8 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
     }, 0)
     return () => clearTimeout(timer)
   }, [load])
+
+  useBackendRecovery(() => void load())
 
   // Poll only while an install runs; the backend owns the work, this is just
   // the window into it.

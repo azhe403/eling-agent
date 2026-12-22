@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { useBackendEpoch } from "@/hooks/use-backend-recovery"
+
 export type SseStatus = "connected" | "connecting" | "error"
 
 /** Notification topics the backend broadcasts on `/api/events/memories`. */
@@ -54,6 +56,7 @@ export function useMemoriesSse(
     onRuntimesChangeRef.current = onRuntimesChange
   }, [onRuntimesChange])
 
+  const epoch = useBackendEpoch()
   useEffect(() => {
     if (typeof window === "undefined") return
     let es: EventSource | null = null
@@ -130,7 +133,7 @@ export function useMemoriesSse(
       console.log("[SSE CLEANUP] Closing EventSource connection")
       es?.close()
     }
-  }, [])
+  }, [epoch])
 
   return { status }
 }

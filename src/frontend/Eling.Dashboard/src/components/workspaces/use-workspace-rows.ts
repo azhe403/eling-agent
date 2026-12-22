@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useSyncExternalStore } from "react"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import {
   fetchWorkspaceTrees,
   type WorkspaceRow,
@@ -132,6 +133,8 @@ export function useWorkspaceTrees(
   useEffect(() => {
     void load(mode, false)
   }, [mode])
+
+  useBackendRecovery(() => void load(mode, false))
 
   const reload = useCallback(
     async (opts?: { silent?: boolean }) => {

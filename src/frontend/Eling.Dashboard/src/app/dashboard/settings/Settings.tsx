@@ -13,6 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
 import { DataBackupCard } from "./DataBackupCard"
 
@@ -77,6 +78,8 @@ export function Settings() {
     }, 0)
     return () => clearTimeout(t)
   }, [reload])
+
+  useBackendRecovery(() => void reload())
 
   // Selection applies immediately: there is one setting and one writer, so a
   // Save step would only add a way to leave the page in a state that is not

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import {
   AlertCircle,
@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch, ApiError } from "@/lib/api"
 
 interface JudgeView {
@@ -121,10 +122,14 @@ export function Judge() {
     []
   )
 
+  // False until the stored configuration is in the form.
+  const loaded = useRef(false)
+
   const reload = useCallback(async () => {
     setLoading(true)
     try {
       const data = await apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" })
+      loaded.current = true
       setEnabled(data?.enabled ?? false)
       setBaseUrl(data?.baseUrl ?? "")
       const initialModel = data?.model ?? ""
@@ -154,6 +159,7 @@ export function Judge() {
         const data = await apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" })
         if (ignore) return
 
+        loaded.current = true
         setEnabled(data?.enabled ?? false)
         setBaseUrl(data?.baseUrl ?? "")
         const initialModel = data?.model ?? ""
@@ -204,6 +210,13 @@ export function Judge() {
       ignore = true
     }
   }, [])
+
+  // Only a form that never loaded: a reload would overwrite what is being typed.
+  useBackendRecovery(() => {
+    if (loaded.current) return
+    setMessage(null)
+    void reload()
+  })
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()

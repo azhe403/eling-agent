@@ -34,6 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse, type SseTopic } from "@/hooks/use-memories-sse"
 import { utcToLocal } from "@/lib/date-utils"
 import { formatBytes, formatMegabytes } from "@/lib/format"
@@ -215,6 +216,8 @@ export function WorkspacesList() {
     }, POLL_MS)
     return () => clearInterval(id)
   }, [loadData])
+
+  useBackendRecovery(() => void loadData())
 
   // Live SSE update when runtimes register/unregister or codebase re-indexes
   const handleReload = useCallback(() => {
