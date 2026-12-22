@@ -100,6 +100,7 @@ const connections = [
     allowAgentUpdate: false,
     allowAgentDelete: false,
     allowAgentDdl: false,
+    allowAgentDrop: false,
   },
   {
     id: "conn-long",
@@ -240,6 +241,8 @@ describe("ApprovalsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
     const insert = screen.getByRole("checkbox", { name: "Insert" })
     expect(insert.getAttribute("aria-checked")).toBe("false")
+    expect(screen.getByRole("checkbox", { name: "Create / alter" })).toBeTruthy()
+    expect(screen.getByRole("checkbox", { name: "Drop" }).getAttribute("aria-checked")).toBe("false")
     fireEvent.click(insert)
     fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
 

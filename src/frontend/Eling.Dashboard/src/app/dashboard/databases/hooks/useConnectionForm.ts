@@ -25,6 +25,7 @@ export type CreateFormState = {
   allowAgentUpdate: boolean
   allowAgentDelete: boolean
   allowAgentDdl: boolean
+  allowAgentDrop: boolean
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -48,6 +49,7 @@ const emptyCreate = (): CreateFormState => ({
   allowAgentUpdate: false,
   allowAgentDelete: false,
   allowAgentDdl: false,
+  allowAgentDrop: false,
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -76,6 +78,7 @@ export type EditFormState = {
   allowAgentUpdate: boolean
   allowAgentDelete: boolean
   allowAgentDdl: boolean
+  allowAgentDrop: boolean
 }
 
 /**
@@ -125,6 +128,7 @@ export function useConnectionForm() {
       allowAgentUpdate: create.allowAgentUpdate,
       allowAgentDelete: create.allowAgentDelete,
       allowAgentDdl: create.allowAgentDdl,
+      allowAgentDrop: create.allowAgentDrop,
     }
     if (create.group.trim()) body.group = create.group.trim()
     if (create.mode === "raw") {
@@ -159,6 +163,8 @@ export function useConnectionForm() {
       allowAgentInsert: edit.allowAgentInsert,
       allowAgentUpdate: edit.allowAgentUpdate,
       allowAgentDelete: edit.allowAgentDelete,
+      allowAgentDdl: edit.allowAgentDdl,
+      allowAgentDrop: edit.allowAgentDrop,
     }
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
@@ -222,6 +228,7 @@ export function useConnectionForm() {
       allowAgentUpdate: conn.allowAgentUpdate ?? false,
       allowAgentDelete: conn.allowAgentDelete ?? false,
       allowAgentDdl: conn.allowAgentDdl ?? false,
+      allowAgentDrop: conn.allowAgentDrop ?? false,
     })
   }, [])
 

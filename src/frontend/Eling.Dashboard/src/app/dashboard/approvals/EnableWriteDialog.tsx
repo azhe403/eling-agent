@@ -15,13 +15,15 @@ export type WritePermissions = {
   allowAgentUpdate: boolean
   allowAgentDelete: boolean
   allowAgentDdl: boolean
+  allowAgentDrop: boolean
 }
 
 const PERMISSIONS: Array<{ key: keyof WritePermissions; label: string }> = [
   { key: "allowAgentInsert", label: "Insert" },
   { key: "allowAgentUpdate", label: "Update" },
   { key: "allowAgentDelete", label: "Delete" },
-  { key: "allowAgentDdl", label: "DDL (create / alter / drop)" },
+  { key: "allowAgentDdl", label: "Create / alter" },
+  { key: "allowAgentDrop", label: "Drop" },
 ]
 
 type Props = {
@@ -43,6 +45,7 @@ export function EnableWriteDialog({ connection, busy, failure, onCancel, onConfi
     allowAgentUpdate: connection.allowAgentUpdate ?? false,
     allowAgentDelete: connection.allowAgentDelete ?? false,
     allowAgentDdl: connection.allowAgentDdl ?? false,
+    allowAgentDrop: connection.allowAgentDrop ?? false,
   })
 
   const toggle = (key: keyof WritePermissions, on: boolean) =>

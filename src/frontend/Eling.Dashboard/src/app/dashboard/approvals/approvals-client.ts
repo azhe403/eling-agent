@@ -66,7 +66,9 @@ export type ApprovalConnection = {
   allowAgentInsert?: boolean
   allowAgentUpdate?: boolean
   allowAgentDelete?: boolean
+  /** CREATE and ALTER; anything that drops needs `allowAgentDrop`. */
   allowAgentDdl?: boolean
+  allowAgentDrop?: boolean
 }
 
 /** An auto-allow window: how long it stays open and which operations it covers. */
@@ -155,6 +157,7 @@ export const approvalsApi = {
       allowAgentUpdate: boolean
       allowAgentDelete: boolean
       allowAgentDdl: boolean
+      allowAgentDrop: boolean
     },
   ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
   /** Approve one request; an auto-allow window opens with it when given. */

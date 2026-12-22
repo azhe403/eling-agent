@@ -1609,11 +1609,13 @@ export function Databases() {
                 allowAgentUpdate={create.allowAgentUpdate}
                 allowAgentDelete={create.allowAgentDelete}
                 allowAgentDdl={create.allowAgentDdl}
+                allowAgentDrop={create.allowAgentDrop}
                 onReadOnlyChange={(value) => setCreate((prev) => ({ ...prev, readOnly: value }))}
                 onAllowAgentInsertChange={(value) => setCreate((prev) => ({ ...prev, allowAgentInsert: value }))}
                 onAllowAgentUpdateChange={(value) => setCreate((prev) => ({ ...prev, allowAgentUpdate: value }))}
                 onAllowAgentDeleteChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDelete: value }))}
                 onAllowAgentDdlChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDdl: value }))}
+                onAllowAgentDropChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDrop: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1676,10 +1678,13 @@ export function Databases() {
                 allowAgentUpdate={edit.allowAgentUpdate}
                 allowAgentDelete={edit.allowAgentDelete}
                 allowAgentDdl={edit.allowAgentDdl}
+                allowAgentDrop={edit.allowAgentDrop}
                 onReadOnlyChange={(value) => setEdit((prev) => (prev ? { ...prev, readOnly: value } : prev))}
                 onAllowAgentInsertChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentInsert: value } : prev))}
                 onAllowAgentUpdateChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentUpdate: value } : prev))}
                 onAllowAgentDeleteChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDelete: value } : prev))}
+                onAllowAgentDdlChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDdl: value } : prev))}
+                onAllowAgentDropChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDrop: value } : prev))}
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
                 onGroupChange={(value) => setEdit((prev) => (prev ? { ...prev, group: value } : prev))}
                 onEnvironmentChange={(value) =>

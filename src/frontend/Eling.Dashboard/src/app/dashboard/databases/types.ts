@@ -29,7 +29,9 @@ export type DbConn = {
   allowAgentInsert?: boolean
   allowAgentUpdate?: boolean
   allowAgentDelete?: boolean
+  /** CREATE and ALTER; anything that drops needs `allowAgentDrop`. */
   allowAgentDdl?: boolean
+  allowAgentDrop?: boolean
 }
 
 export type DbConnDetails = {

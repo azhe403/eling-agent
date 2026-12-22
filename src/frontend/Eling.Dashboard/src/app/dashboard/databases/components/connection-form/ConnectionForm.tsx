@@ -55,6 +55,7 @@ export interface ConnectionFormProps {
   allowAgentUpdate?: boolean
   allowAgentDelete?: boolean
   allowAgentDdl?: boolean
+  allowAgentDrop?: boolean
   onNameChange: (value: string) => void
   onGroupChange: (value: string) => void
   onReadOnlyChange: (value: boolean) => void
@@ -62,6 +63,7 @@ export interface ConnectionFormProps {
   onAllowAgentUpdateChange?: (value: boolean) => void
   onAllowAgentDeleteChange?: (value: boolean) => void
   onAllowAgentDdlChange?: (value: boolean) => void
+  onAllowAgentDropChange?: (value: boolean) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -117,6 +119,7 @@ export const ConnectionForm = ({
   allowAgentUpdate,
   allowAgentDelete,
   allowAgentDdl,
+  allowAgentDrop,
   onNameChange,
   onGroupChange,
   onReadOnlyChange,
@@ -124,6 +127,7 @@ export const ConnectionForm = ({
   onAllowAgentUpdateChange,
   onAllowAgentDeleteChange,
   onAllowAgentDdlChange,
+  onAllowAgentDropChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -234,7 +238,11 @@ export const ConnectionForm = ({
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={allowAgentDdl} onChange={(e) => onAllowAgentDdlChange?.(e.target.checked)} />
-              Allow agent DDL
+              Allow agent create / alter
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={allowAgentDrop} onChange={(e) => onAllowAgentDropChange?.(e.target.checked)} />
+              Allow agent drop
             </label>
           </div>
         ) : null}
