@@ -884,19 +884,25 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task Events_SendsConnected_ThenChangedAfterAModuleIsCreated()
+    public async Task SharedStream_SendsAnApikerEvent_AfterAModuleIsCreated()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var response = await _client!.GetAsync("/api/apiker/events", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        using var response = await _client!.GetAsync("/api/events/stream", HttpCompletionOption.ResponseHeadersRead, cts.Token);
         Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cts.Token));
 
         Assert.Equal("data: connected", await reader.ReadLineAsync(cts.Token));
+        // The notification snapshot comes last, so Apiker is being watched by now.
+        await SkipToAsync("event: notifications");
         await CreateModule("Live", null);
+        await SkipToAsync("event: apiker");
 
-        string? line;
-        do { line = await reader.ReadLineAsync(cts.Token); } while (line is not null && line != "data: changed");
-        Assert.Equal("data: changed", line);
+        async Task SkipToAsync(string expected)
+        {
+            string? line;
+            do { line = await reader.ReadLineAsync(cts.Token); } while (line is not null && line != expected);
+            Assert.Equal(expected, line);
+        }
     }
 
     private ApikerApprovalStore Approvals() =>

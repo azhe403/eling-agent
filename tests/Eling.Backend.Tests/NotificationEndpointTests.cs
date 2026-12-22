@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Eling.Backend.Approval;
 using Eling.Backend.Bootstrap;
 using Eling.Core.Notifications;
 using Eling.Core.Scope;
@@ -237,6 +238,32 @@ public sealed class NotificationEndpointTests : IAsyncLifetime, IDisposable
 
         var resync = await ReadFrameAsync(secondReader, cts.Token);
         Assert.Equal(2, resync.GetProperty("notifications").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task SharedStream_NamesEachTopic_AndKeepsThemApart()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var response = await Client.GetAsync("/api/events/stream", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        await using var body = await response.Content.ReadAsStreamAsync(cts.Token);
+        using var reader = new StreamReader(body);
+
+        Assert.Equal("data: connected", await reader.ReadLineAsync(cts.Token));
+        Assert.Equal("", await reader.ReadLineAsync(cts.Token));
+        await ReadFrameAsync(reader, cts.Token); // the resync snapshot
+        Assert.Equal("event: notifications", await reader.ReadLineAsync(cts.Token));
+        Assert.Equal("", await reader.ReadLineAsync(cts.Token));
+
+        _app!.Services.GetRequiredService<ToolApprovalBroadcaster>().Publish();
+        Assert.Equal("data: changed", await reader.ReadLineAsync(cts.Token));
+        Assert.Equal("event: approvals", await reader.ReadLineAsync(cts.Token));
+        Assert.Equal("", await reader.ReadLineAsync(cts.Token));
+
+        await Store.PublishAsync(Attention("req-after"));
+        var next = await ReadFrameAsync(reader, cts.Token);
+        Assert.Equal(1, next.GetProperty("notifications").GetArrayLength());
+        Assert.Equal("event: notifications", await reader.ReadLineAsync(cts.Token));
     }
 
     private static async Task<JsonElement> ReadFrameAsync(StreamReader reader, CancellationToken ct)

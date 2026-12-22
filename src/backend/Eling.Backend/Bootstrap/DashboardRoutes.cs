@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading.Channels;
 using Eling.Backend.Apiker;
 using Eling.Backend.Approval;
 using Eling.Backend.Backup;
@@ -152,6 +153,31 @@ public static class DashboardRoutes
             return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct);
         });
 
+        // The dashboard's one shared connection: every topic is a named event.
+        // Browsers allow six connections per host across all tabs, so a new
+        // live feature adds a topic here instead of a stream of its own.
+        // "notifications" carries a whole snapshot; the others only say
+        // "re-read this over REST". The desktop reader ignores event names, so
+        // it keeps the single-topic routes.
+        app.MapGet("/api/events/stream", (
+            HttpContext context,
+            NotificationBroadcaster notifications,
+            ToolApprovalBroadcaster approvals,
+            [Microsoft.AspNetCore.Mvc.FromServices] JsonApikerStore apikerStore) =>
+        {
+            var ct = context.RequestAborted;
+            // Notifications go last: their first frame then tells a client that
+            // every topic before it is subscribed.
+            var frames = MergeFrames(
+                [
+                    TopicFrames("apiker", ApikerChanges.WatchAsync(apikerStore, ct), _ => "changed", ct),
+                    TopicFrames("approvals", approvals.SubscribeAsync(ct), _ => "changed", ct),
+                    TopicFrames("notifications", notifications.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct),
+                ],
+                ct);
+            return WriteSseAsync(context, frames, frame => frame, ct);
+        });
+
         // Approval queue changes are signal-only: a frame says "reload the
         // queue over REST", so no snapshot is built here.
         app.MapGet("/api/db-approvals/stream", (HttpContext context, ToolApprovalBroadcaster broadcaster) =>
@@ -191,6 +217,60 @@ public static class DashboardRoutes
             var ct = context.RequestAborted;
             return WriteSseAsync(context, broadcaster.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct);
         });
+    }
+
+    /// <summary>Turns a source into frames of one named topic.</summary>
+    private static async IAsyncEnumerable<string> TopicFrames<T>(
+        string topic,
+        IAsyncEnumerable<T> source,
+        Func<T, string> serialize,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var item in source.WithCancellation(ct))
+        {
+            // WriteSseAsync prefixes "data: "; field order inside an SSE event
+            // is free, so the event name can follow the data line.
+            yield return $"{serialize(item)}\nevent: {topic}";
+        }
+    }
+
+    /// <summary>
+    /// Forwards every source in arrival order. Any one ending or failing ends the
+    /// merged stream, so the client reconnects instead of going half blind.
+    /// </summary>
+    private static async IAsyncEnumerable<string> MergeFrames(
+        IReadOnlyList<IAsyncEnumerable<string>> sources,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var merged = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        async Task PumpAsync(IAsyncEnumerable<string> source)
+        {
+            await foreach (var frame in source.WithCancellation(stop.Token))
+            {
+                merged.Writer.TryWrite(frame);
+            }
+        }
+
+        foreach (var source in sources)
+        {
+            _ = PumpAsync(source).ContinueWith(
+                pump => merged.Writer.TryComplete(pump.Exception?.GetBaseException()),
+                TaskScheduler.Default);
+        }
+
+        try
+        {
+            await foreach (var frame in merged.Reader.ReadAllAsync(ct))
+            {
+                yield return frame;
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
     }
 
     // SSE frames must stay on a single line: the event format terminates a
