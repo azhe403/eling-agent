@@ -11,6 +11,7 @@ import {
   useState,
 } from "react"
 
+import { subscribeDashboardEvents } from "@/hooks/dashboard-events"
 import { apiFetch } from "@/lib/api"
 
 import { NotificationToasts } from "./notification-toasts"
@@ -55,7 +56,7 @@ export function useNotifications(): NotificationContextValue {
 }
 
 /**
- * Owns the feed for the whole dashboard: one SSE connection, the history read,
+ * Owns the feed for the whole dashboard: the shared event stream, the history read,
  * the per-browser display flag, and the toast stack. Mounted in the dashboard
  * layout so every page shares one subscription.
  */
@@ -113,33 +114,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
-    let source: EventSource | null = null
-    try {
-      source = new EventSource("/api/events/notifications")
-      source.onmessage = (event) => {
-        if (!event.data || event.data === "connected") return
-        try {
-          const snapshot = JSON.parse(event.data) as NotificationSnapshot
-          const fresh = snapshot.notifications.filter((entry) => !seenRef.current.has(entry.id))
-          seenRef.current = new Set(snapshot.notifications.map((entry) => entry.id))
-          dispatch({ type: "snapshot", snapshot })
-          // Only needs-attention entries toast, and only once the person
-          // enabled display in this browser.
-          if (enabledRef.current) {
-            const newest = fresh.filter((entry) => entry.readAt === null)
-            if (newest.length > 0) {
-              setToasts((current) => [...current, ...newest].slice(-MAX_TOASTS))
-            }
+    const onNotifications = (data: string) => {
+      try {
+        const snapshot = JSON.parse(data) as NotificationSnapshot
+        const fresh = snapshot.notifications.filter((entry) => !seenRef.current.has(entry.id))
+        seenRef.current = new Set(snapshot.notifications.map((entry) => entry.id))
+        dispatch({ type: "snapshot", snapshot })
+        // Only needs-attention entries toast, and only once the person
+        // enabled display in this browser.
+        if (enabledRef.current) {
+          const newest = fresh.filter((entry) => entry.readAt === null)
+          if (newest.length > 0) {
+            setToasts((current) => [...current, ...newest].slice(-MAX_TOASTS))
           }
-        } catch (error) {
-          console.warn("[notifications] malformed frame", event.data, error)
         }
+      } catch (error) {
+        console.warn("[notifications] malformed frame", data, error)
       }
-    } catch (error) {
-      console.error("[notifications] stream init failed", error)
     }
-    return () => source?.close()
+    return subscribeDashboardEvents({ onNotifications })
   }, [])
 
   const setDisplayEnabled = useCallback((enabled: boolean) => {

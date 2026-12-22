@@ -18,6 +18,11 @@ class FakeEventSource {
   onmessage: (() => void) | null = null
   onerror: (() => void) | null = null
   closed = false
+  approvals: (() => void) | null = null
+
+  addEventListener(type: string, listener: () => void) {
+    if (type === "approvals") this.approvals = listener
+  }
 
   constructor(url: string) {
     this.url = url
@@ -60,12 +65,12 @@ describe("useApikerPendingCount", () => {
     unmount()
   })
 
-  it("re-reads when the shared approval stream sends a frame", async () => {
+  it("re-reads when the dashboard stream signals approvals", async () => {
     const { unmount } = renderHook(() => useApikerPendingCount())
     await settle()
     expect(apiFetch).toHaveBeenCalledTimes(1)
 
-    act(() => { FakeEventSource.instances[0].onmessage?.() })
+    act(() => { FakeEventSource.instances[0].approvals?.() })
     await settle()
 
     expect(apiFetch).toHaveBeenCalledTimes(2)

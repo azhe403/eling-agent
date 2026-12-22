@@ -7,8 +7,8 @@ import { apiFetch } from "@/lib/api"
 
 /**
  * How many agent requests wait for a decision in Apiker, for the sidebar
- * badge. The count comes from the REST snapshot; the shared approval stream
- * says when to re-read it, so the badge has no timer of its own.
+ * badge. The count comes from the REST snapshot; the shared dashboard
+ * stream says when to re-read it, so the badge has no timer of its own.
  */
 export function useApikerPendingCount(): number {
   const [count, setCount] = useState(0)

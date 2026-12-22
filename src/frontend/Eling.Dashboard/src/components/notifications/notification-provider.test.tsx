@@ -5,13 +5,17 @@ import { DISPLAY_ENABLED_KEY, NotificationProvider } from "./notification-provid
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
-  onmessage: ((event: { data: string }) => void) | null = null
+  notifications: ((event: { data: string }) => void) | null = null
   onopen: (() => void) | null = null
   onerror: (() => void) | null = null
   readyState = 1
 
   constructor(readonly url: string) {
     FakeEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: (event: { data: string }) => void): void {
+    if (type === "notifications") this.notifications = listener
   }
 
   close(): void {}
@@ -59,7 +63,7 @@ describe("NotificationProvider", () => {
 
   const pushFrame = async () => {
     await act(async () => {
-      FakeEventSource.instances.at(-1)!.onmessage?.({ data: frame })
+      FakeEventSource.instances.at(-1)!.notifications?.({ data: frame })
     })
   }
 

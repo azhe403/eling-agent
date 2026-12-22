@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, ShieldQuestion, Terminal } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
+import { subscribeDashboardEvents } from "@/hooks/dashboard-events"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { XL_BREAKPOINT } from "@/lib/constants"
 import { Button } from "@/components/ui/button"
@@ -391,29 +392,24 @@ export function Apiker() {
   // The stream only says that something changed; the tree is re-read, once per burst.
   useEffect(() => {
     let reload: ReturnType<typeof setTimeout> | undefined
-    let source: EventSource | null = null
-    try {
-      source = new EventSource("/api/apiker/events")
+    const leave = subscribeDashboardEvents({
       // The backend restarts often in a shared checkout. The stream reconnects
       // by itself; a page whose first load failed retries when it does.
-      source.onopen = () => {
+      onOpen: () => {
         if (!loadFailed.current) return
         // The stream is back: retry now instead of waiting out the backoff.
         setLoadFailures(0)
         void load()
-      }
-      source.onmessage = (event) => {
-        if (event.data === "approvals") void loadApprovals()
-        if (event.data !== "changed") return
+      },
+      onApprovals: () => void loadApprovals(),
+      onApiker: () => {
         clearTimeout(reload)
         reload = setTimeout(() => void load(), 300)
-      }
-    } catch {
-      // The list still loads without the live channel.
-    }
+      },
+    })
     return () => {
       clearTimeout(reload)
-      source?.close()
+      leave()
     }
   }, [load, loadApprovals])
 

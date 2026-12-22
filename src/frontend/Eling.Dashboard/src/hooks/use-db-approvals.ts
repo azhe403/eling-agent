@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/api"
 
 /**
  * How many tool calls wait for a decision, for the sidebar badge. The count
- * itself still comes from the REST snapshot; the approval stream says when to
+ * itself still comes from the REST snapshot; the dashboard stream says when to
  * re-read it (with a slow poll as its fallback), so the badge is up to date
  * without its own timer.
  */
