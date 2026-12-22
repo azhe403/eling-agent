@@ -77,6 +77,11 @@ export type AutoAllow = { minutes: number; operations: string[] }
 /** The operation names a Redis request carries and a grant may name. */
 export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
 
+/** The operations that cannot be undone, so they read differently. */
+export function isDestructiveOperation(operation: string): boolean {
+  return operation === "redis.delete" || operation === "db.delete"
+}
+
 /** The known fields a request payload may carry, when its text parses. */
 export type ApprovalPayload = {
   key?: string

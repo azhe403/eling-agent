@@ -230,7 +230,7 @@ describe("ApprovalsView", () => {
     expect(screen.getByText("This connection is read-only for agents.")).toBeTruthy()
     expect(screen.getByText(/Enable write access in/)).toBeTruthy()
     expect(screen.getByRole("link", { name: "Databases" }).getAttribute("href")).toBe("/dashboard/databases")
-    expect((screen.getByLabelText("Minutes") as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText("Duration") as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByRole("button", { name: "Allow" }).hasAttribute("disabled")).toBe(true)
   })
 
@@ -273,10 +273,36 @@ describe("ApprovalsView", () => {
       .toContain("stg_reference@dev-ibl-mysql-very-long-connection-name")
   })
 
+  it("offers durations with their unit, up to 6 hours", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Dev/)
+    fireEvent.click(screen.getByRole("checkbox", { name: "redis.set" }))
+    const trigger = screen.getByRole("combobox", { name: "Duration" })
+    expect(trigger.textContent).toContain("10 minutes")
+
+    fireEvent.click(trigger)
+    await screen.findByRole("option", { name: "3 hours" })
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "10 minutes", "15 minutes", "30 minutes", "1 hour", "3 hours", "6 hours",
+    ])
+    const longest = screen.getByRole("option", { name: "6 hours" })
+    fireEvent.pointerDown(longest, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(longest, { button: 0, pointerType: "mouse" })
+    fireEvent.click(longest)
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/db-approvals/grants/conn-dev",
+        body: expect.objectContaining({ minutes: 360 }),
+      }),
+    )
+  })
+
   it("grants with the default 10 minutes", async () => {
     await renderLoaded()
     await chooseConnection(/Redis Dev/)
-    expect(screen.getByLabelText("Minutes")).toBeTruthy()
+    expect(screen.getByLabelText("Duration")).toBeTruthy()
 
     fireEvent.click(screen.getByRole("checkbox", { name: "redis.set" }))
     fireEvent.click(screen.getByRole("button", { name: "Allow" }))

@@ -1,9 +1,10 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Clock, ShieldCheck, Trash2 } from "lucide-react"
 
+import { TimeLeft } from "@/components/approvals/time-left"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { useDbApprovalStream } from "@/hooks/use-db-approval-stream"
 import { Badge } from "@/components/ui/badge"
@@ -18,9 +19,9 @@ import { relativeTime } from "@/lib/date-utils"
 
 import {
   approvalsApi,
+  isDestructiveOperation,
   permittedRedisOperations,
   permittedSqlOperations,
-  parsePayload,
   type ApprovalConnection,
   type ApprovalGrant,
   type ApprovalRequest,
@@ -28,6 +29,7 @@ import {
   type AutoAllow,
 } from "./approvals-client"
 import { EnableWriteDialog, type WritePermissions } from "./EnableWriteDialog"
+import { PayloadDetails } from "./PayloadDetails"
 
 /**
  * The shared tool-approval queue: agent tool calls waiting for a person,
@@ -42,8 +44,13 @@ import { EnableWriteDialog, type WritePermissions } from "./EnableWriteDialog"
 
 const DEFAULT_GRANT_MINUTES = 10
 
-/** The grant lengths offered; a grant is minutes, not a free number. */
-const GRANT_MINUTES = [10, 15, 30, 60]
+/** The grant lengths offered, in minutes; the longest is 6 hours. */
+const GRANT_MINUTES = [10, 15, 30, 60, 180, 360]
+
+function durationLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} minutes`
+  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`
+}
 
 // Not a legal connection id: it stands for "nothing chosen yet", so the
 // trigger can show the placeholder instead of an empty option.
@@ -51,10 +58,6 @@ const NO_CONNECTION = "\u0000none"
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-function minutesLeft(iso: string): number {
-  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60000))
 }
 
 export function ApprovalsView() {
@@ -186,6 +189,7 @@ export function ApprovalsView() {
           busy={busy !== null}
           onGrant={grant}
           onRevoke={revoke}
+          onExpired={() => void reload()}
           onConnectionsChanged={loadConnections}
         />
 
@@ -212,7 +216,7 @@ function RequestCard({
 }) {
   // A delete is the one irreversible operation, so it reads differently:
   // destructive badge and border, plus a trash mark on the operation.
-  const isDelete = request.operation === "redis.delete" || request.operation === "db.delete"
+  const isDelete = isDestructiveOperation(request.operation)
 
   return (
     <li
@@ -263,63 +267,13 @@ function RequestCard({
   )
 }
 
-/** The known payload fields when the text is a JSON object, the raw text otherwise. */
-function PayloadDetails({ payload }: { payload: string }) {
-  const fields = parsePayload(payload)
-  const rows: Array<[string, string]> = []
-  const sql = fields && typeof fields.sql === "string" && fields.sql.length > 0 ? fields.sql : null
-  if (fields) {
-    if (typeof fields.key === "string" && fields.key.length > 0) rows.push(["Key", fields.key])
-    if (typeof fields.database === "number" || (typeof fields.database === "string" && fields.database.length > 0)) {
-      rows.push(["Database", String(fields.database)])
-    }
-    if (typeof fields.ttlSeconds === "number") rows.push(["TTL", `${fields.ttlSeconds}s`])
-    if (typeof fields.persist === "boolean") rows.push(["Persist", fields.persist ? "yes" : "no"])
-    if (typeof fields.valuePreview === "string" && fields.valuePreview.length > 0) {
-      rows.push(["Value", fields.valuePreview])
-    }
-    if (typeof fields.verb === "string" && fields.verb.length > 0) rows.push(["Verb", fields.verb])
-    if (typeof fields.maxAffectedRows === "number") rows.push(["Row limit", String(fields.maxAffectedRows)])
-    if (typeof fields.identity === "string" && fields.identity.length > 0) {
-      rows.push(["Identity", fields.identity])
-    }
-  }
-
-  if (rows.length === 0 && !sql) {
-    return (
-      <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-        {payload}
-      </pre>
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-2">
-      {sql ? (
-        <pre className="max-h-52 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-          {sql}
-        </pre>
-      ) : null}
-      {rows.length > 0 ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-          {rows.map(([label, value]) => (
-            <Fragment key={label}>
-              <dt className="uppercase tracking-wide text-muted-foreground">{label}</dt>
-              <dd className="min-w-0 font-mono break-all text-foreground">{value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      ) : null}
-    </div>
-  )
-}
-
 function GrantPanel({
   connections,
   grants,
   busy,
   onGrant,
   onRevoke,
+  onExpired,
   onConnectionsChanged,
 }: {
   connections: ApprovalConnection[]
@@ -327,6 +281,8 @@ function GrantPanel({
   busy: boolean
   onGrant: (connectionId: string, autoAllow: AutoAllow) => void
   onRevoke: (connectionId: string) => void
+  /** A grant ran out; the list is stale. */
+  onExpired: () => void
   /** Re-reads the connection list after write access was enabled here. */
   onConnectionsChanged: () => Promise<void>
 }) {
@@ -393,7 +349,7 @@ function GrantPanel({
                   {() => connection ? `${connection.name} · ${connection.environment}` : "Choose a connection…"}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
+              <SelectContent alignItemWithTrigger={false} align="start" className="w-auto min-w-(--anchor-width) max-w-(--available-width)">
                 {connections.map((row) => (
                   <SelectItem key={row.id} value={row.id} className="cursor-pointer">
                     {row.name} · {row.environment}
@@ -403,19 +359,19 @@ function GrantPanel({
             </Select>
           </div>
           <div className="grid gap-1">
-            <Label htmlFor="grant-minutes">Minutes</Label>
+            <Label htmlFor="grant-minutes">Duration</Label>
             <Select
               value={minutes}
               onValueChange={(next) => setMinutes(next ?? String(DEFAULT_GRANT_MINUTES))}
               disabled={offered.length === 0}
             >
-              <SelectTrigger id="grant-minutes" className="w-24 cursor-pointer" aria-label="Minutes">
-                <SelectValue>{() => minutes}</SelectValue>
+              <SelectTrigger id="grant-minutes" className="w-32 cursor-pointer" aria-label="Duration">
+                <SelectValue>{() => durationLabel(duration)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {GRANT_MINUTES.map((value) => (
                   <SelectItem key={value} value={String(value)} className="cursor-pointer">
-                    {value}
+                    {durationLabel(value)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -494,7 +450,7 @@ function GrantPanel({
                   <span className="font-mono text-xs text-muted-foreground">
                     {grant.operations.join(", ")}
                   </span>
-                  <span className="text-xs text-muted-foreground">{minutesLeft(grant.expiresAt)} min left</span>
+                  <TimeLeft expiresAt={grant.expiresAt} onExpired={onExpired} />
                   <Button
                     variant="outline"
                     size="sm"

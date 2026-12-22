@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, ShieldQuestion, Terminal } from "lucide-react"
 
+import { useApprovalDialog } from "@/components/approvals/approval-provider"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { subscribeDashboardEvents } from "@/hooks/dashboard-events"
 import { useMediaQuery } from "@/hooks/use-media-query"
@@ -45,8 +46,6 @@ import {
   type ApikerModule,
   type ApikerNode,
   type ApikerRequest,
-  type ApikerApproval,
-  type ApikerAutoAllow,
   type ApikerRunResult,
   type ApikerPreset,
   type ApikerScratchEntry,
@@ -75,7 +74,7 @@ import { duplicateApi, presetsApi } from "./apiker-client"
 import { ModuleSortControl } from "./ModuleSortControl"
 import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-sorting"
 import { ResponsePanel } from "./ResponsePanel"
-import { ApprovalsDialog } from "./ApprovalsDialog"
+import { APIKER_APPROVALS } from "./approval-source"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
 import { TabContextMenu } from "./TabContextMenu"
 import { isTransientError, RETRY_MAX_ATTEMPTS, useAutoRetry } from "./use-auto-retry"
@@ -135,10 +134,7 @@ export function Apiker() {
   const [presetName, setPresetName] = useState("")
   // The last sent request as curl, per request tab; the response panel shows it.
   const [curlByTab, setCurlByTab] = useState<Record<string, string>>({})
-  const [approvals, setApprovals] = useState<ApikerApproval[]>([])
-  const [windows, setWindows] = useState<ApikerAutoAllow[]>([])
-  const [approvalsOpen, setApprovalsOpen] = useState(false)
-  const knownApprovals = useRef<ReadonlySet<string>>(new Set())
+  const agentRequests = useApprovalDialog(APIKER_APPROVALS)
   const [newModule, setNewModule] = useState("")
   const [newModuleParent, setNewModuleParent] = useState<string | null>(null)
   const [moduleDialogOpen, setModuleDialogOpen] = useState(false)
@@ -359,35 +355,6 @@ export function Apiker() {
     return () => clearTimeout(id)
   }, [load])
 
-  // Agent requests wait for an answer for about a minute, so a new one opens the
-  // list by itself instead of waiting to be noticed.
-  const loadApprovals = useCallback(async () => {
-    try {
-      const [pending, active] = await Promise.all([apikerApi.approvals(), apikerApi.autoAllow()])
-      setApprovals(pending)
-      setWindows(active)
-      if (pending.some((a) => !knownApprovals.current.has(a.id))) setApprovalsOpen(true)
-      knownApprovals.current = new Set(pending.map((a) => a.id))
-    } catch {
-      // The list is retried on the next signal.
-    }
-  }, [])
-
-  useEffect(() => {
-    const id = setTimeout(() => void loadApprovals(), 0)
-    return () => clearTimeout(id)
-  }, [loadApprovals])
-
-  const decideApproval = async (id: string, approve: boolean, allowMinutes?: number) => {
-    await apikerApi.decide(id, approve, allowMinutes)
-    await loadApprovals()
-  }
-
-  const revokeWindow = async (moduleId: string, method?: string | null) => {
-    await apikerApi.revokeAutoAllow(moduleId, method)
-    await loadApprovals()
-  }
-
   // Another window, a scheduled reimport or an agent may change the workspace.
   // The stream only says that something changed; the tree is re-read, once per burst.
   useEffect(() => {
@@ -401,7 +368,6 @@ export function Apiker() {
         setLoadFailures(0)
         void load()
       },
-      onApprovals: () => void loadApprovals(),
       onApiker: () => {
         clearTimeout(reload)
         reload = setTimeout(() => void load(), 300)
@@ -411,7 +377,7 @@ export function Apiker() {
       clearTimeout(reload)
       leave()
     }
-  }, [load, loadApprovals])
+  }, [load])
 
   const sidebarWidth = tree.length > 0 ? savedSidebarWidth : SIDEBAR_WIDTH.initial
 
@@ -960,16 +926,16 @@ export function Apiker() {
   return (
     <>
       <DashboardHeader label="Apiker">
-        {(approvals.length > 0 || windows.length > 0) && (
+        {(agentRequests.waiting > 0 || agentRequests.allowances > 0) && (
           <Button
             variant="outline"
             className="relative cursor-pointer gap-2"
-            onClick={() => setApprovalsOpen(true)}
+            onClick={agentRequests.show}
           >
             <ShieldQuestion aria-hidden="true" />
             Agent requests
-            {approvals.length > 0 && (
-              <span className="rounded-full bg-destructive px-1.5 text-xs text-white tabular-nums">{approvals.length}</span>
+            {agentRequests.waiting > 0 && (
+              <span className="rounded-full bg-destructive px-1.5 text-xs text-white tabular-nums">{agentRequests.waiting}</span>
             )}
           </Button>
         )}
@@ -1418,17 +1384,6 @@ export function Apiker() {
           failure={error}
           onCreate={createEndpoint}
           onClose={() => { setNewEndpoint(null); setError(null) }}
-        />
-      )}
-
-      {approvalsOpen && (
-        <ApprovalsDialog
-          approvals={approvals}
-          windows={windows}
-          moduleNames={Object.fromEntries(flatten(tree).map(({ node }) => [node.id, node.name]))}
-          onDecide={decideApproval}
-          onRevoke={revokeWindow}
-          onClose={() => setApprovalsOpen(false)}
         />
       )}
 

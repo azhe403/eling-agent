@@ -1,4 +1,5 @@
 import { AppSidebar } from "@/components/app-sidebar"
+import { ApprovalProvider } from "@/components/approvals/approval-provider"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
 import { UpdateBanner } from "@/components/update/update-banner"
 import { SidebarInset } from "@/components/ui/sidebar"
@@ -21,7 +22,7 @@ export default function DashboardLayout({
       <SidebarInset>
         <NotificationProvider>
           <UpdateBanner />
-          {children}
+          <ApprovalProvider>{children}</ApprovalProvider>
         </NotificationProvider>
       </SidebarInset>
     </DashboardSidebar>
