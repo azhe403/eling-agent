@@ -153,7 +153,7 @@ public static class SqlDdlGuard
             }
         }
 
-        return new SqlDdlPlan(target, kind, destructive, sql);
+        return new SqlDdlPlan(target, kind, destructive, sql, verb);
     }
 
     private static bool IsWord(IReadOnlyList<SqlToken> tokens, int index, string word) =>

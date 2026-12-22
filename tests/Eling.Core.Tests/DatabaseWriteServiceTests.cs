@@ -67,7 +67,7 @@ public sealed class DatabaseWriteServiceTests : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    private async Task<string> AddConnection(bool insert = true, bool readOnly = false, bool ddl = true)
+    private async Task<string> AddConnection(bool insert = true, bool readOnly = false, bool ddl = true, bool drop = true)
     {
         var conn = DatabaseConnection.Create(
             "items@local",
@@ -78,7 +78,8 @@ public sealed class DatabaseWriteServiceTests : IDisposable
             allowAgentUpdate: true,
             allowAgentDelete: true,
             readOnly: readOnly,
-            allowAgentDdl: ddl);
+            allowAgentDdl: ddl,
+            allowAgentDrop: drop);
         await _store.UpsertAsync(conn);
         return conn.Id;
     }
@@ -244,6 +245,26 @@ public sealed class DatabaseWriteServiceTests : IDisposable
 
         Assert.Equal(DatabaseWriteResult.Refused, result.Status);
         Assert.Null(_gate.Last);
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE extra (id INTEGER PRIMARY KEY)", true, false, true)]
+    [InlineData("ALTER TABLE items ADD COLUMN note TEXT", true, false, true)]
+    [InlineData("DROP TABLE items", true, false, false)]
+    [InlineData("ALTER TABLE items DROP COLUMN name", true, false, false)]
+    [InlineData("DROP TABLE items", false, true, true)]
+    [InlineData("CREATE TABLE extra (id INTEGER PRIMARY KEY)", false, true, false)]
+    [InlineData("ALTER TABLE items DROP COLUMN name", false, true, false)]
+    [InlineData("ALTER TABLE items DROP COLUMN name", true, true, true)]
+    public async Task Ddl_CreateAlterAndDrop_ArePermittedSeparately(string sql, bool ddl, bool drop, bool allowed)
+    {
+        var id = await AddConnection(ddl: ddl, drop: drop);
+
+        var result = await _writes.ExecuteDdlAsync(id, sql, "check the permission", null);
+
+        Assert.Equal(allowed ? DatabaseWriteResult.Executed : DatabaseWriteResult.Refused, result.Status);
+        // A refusal never reaches a person.
+        Assert.Equal(allowed, _gate.Last is not null);
     }
 
     [Fact]

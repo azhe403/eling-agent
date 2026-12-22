@@ -22,7 +22,9 @@ public sealed record DatabaseConnection(
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
-    bool AllowAgentDdl = false)
+    /// <summary>CREATE and ALTER; a statement that drops something needs <see cref="AllowAgentDrop"/>.</summary>
+    bool AllowAgentDdl = false,
+    bool AllowAgentDrop = false)
 {
     public static DatabaseConnection Create(
         string name,
@@ -40,7 +42,8 @@ public sealed record DatabaseConnection(
         bool allowAgentInsert = false,
         bool allowAgentUpdate = false,
         bool allowAgentDelete = false,
-        bool allowAgentDdl = false)
+        bool allowAgentDdl = false,
+        bool allowAgentDrop = false)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -82,7 +85,8 @@ public sealed record DatabaseConnection(
             allowAgentInsert,
             allowAgentUpdate,
             allowAgentDelete,
-            allowAgentDdl);
+            allowAgentDdl,
+            allowAgentDrop);
     }
 
     /// <summary>

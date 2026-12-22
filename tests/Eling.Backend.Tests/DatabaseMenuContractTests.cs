@@ -151,6 +151,26 @@ public sealed class DatabaseMenuContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Update_StoresDropApartFromCreateAlter()
+    {
+        var id = await CreateConnection();
+
+        var res = await _client.PutAsync($"/api/databases/{id}", Json("""{ "allowAgentDdl": true }"""));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var stored = await _store.FindAsync(id);
+        Assert.True(stored!.AllowAgentDdl);
+        Assert.False(stored.AllowAgentDrop);
+
+        res = await _client.PutAsync($"/api/databases/{id}", Json("""{ "allowAgentDdl": false, "allowAgentDrop": true }"""));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        Assert.False(doc.RootElement.GetProperty("allowAgentDdl").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("allowAgentDrop").GetBoolean());
+        var row = Assert.Single((await new DatabaseListConnectionsTool(_store).ListAsync()).Registered);
+        Assert.True(row.AllowAgentDrop);
+    }
+
+    [Fact]
     public async Task Update_ClearsAFlagThatWasSetBefore()
     {
         var id = await CreateConnection(insert: true, update: true, delete: true);

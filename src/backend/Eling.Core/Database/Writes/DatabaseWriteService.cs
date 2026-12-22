@@ -178,7 +178,7 @@ public sealed class DatabaseWriteService(
         var row = await store.FindAsync(connectionId, ct);
         if (row is null) return Refused($"connection '{connectionId}' not found");
 
-        var refusal = DdlEligibility(row);
+        var refusal = DdlConnectionRefusal(row);
         if (refusal is not null) return Refused(refusal);
 
         SqlDdlPlan plan;
@@ -190,6 +190,9 @@ public sealed class DatabaseWriteService(
         {
             return Refused(ex.Message);
         }
+
+        refusal = DdlPermissionRefusal(row, plan);
+        if (refusal is not null) return Refused(refusal);
 
         var now = time.GetUtcNow();
         var request = new ToolApprovalRequest(
@@ -232,7 +235,7 @@ public sealed class DatabaseWriteService(
 
         var fresh = await store.FindAsync(connectionId, ct);
         if (fresh is null) return Refused($"connection '{connectionId}' no longer exists");
-        refusal = DdlEligibility(fresh);
+        refusal = DdlConnectionRefusal(fresh) ?? DdlPermissionRefusal(fresh, plan);
         if (refusal is not null)
         {
             await RecordDdlAsync(fresh, plan.Target, AuditOutcome.Denied, "recheck refused", CancellationToken.None);
@@ -264,7 +267,7 @@ public sealed class DatabaseWriteService(
             $"DDL executed on {plan.Target} ({approval} approval)");
     }
 
-    private static string? DdlEligibility(DatabaseConnection row)
+    private static string? DdlConnectionRefusal(DatabaseConnection row)
     {
         if (row.Provider is not (DatabaseProvider.Sqlite or DatabaseProvider.MySql or DatabaseProvider.PostgreSql))
         {
@@ -274,9 +277,22 @@ public sealed class DatabaseWriteService(
         {
             return "mutations are not allowed on a read-only connection";
         }
-        return row.AllowAgentDdl
-            ? null
-            : $"agent DDL is not allowed on '{row.Name}': enable it for this connection";
+        return null;
+    }
+
+    /// <summary>
+    /// CREATE and ALTER share one permission and dropping has its own. An
+    /// ALTER that drops something (a column, a constraint) needs both.
+    /// </summary>
+    private static string? DdlPermissionRefusal(DatabaseConnection row, SqlDdlPlan plan)
+    {
+        if (plan.Verb != "drop" && !row.AllowAgentDdl)
+        {
+            return $"agent create/alter is not allowed on '{row.Name}': enable it for this connection";
+        }
+        return plan.Destructive && !row.AllowAgentDrop
+            ? $"agent drop is not allowed on '{row.Name}': enable it for this connection"
+            : null;
     }
 
     private static string DdlPayload(SqlDdlPlan plan, string? database)

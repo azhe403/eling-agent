@@ -100,7 +100,8 @@ public static class DatabaseEndpoints
                     allowAgentInsert: req.AllowAgentInsert,
                     allowAgentUpdate: req.AllowAgentUpdate,
                     allowAgentDelete: req.AllowAgentDelete,
-                    allowAgentDdl: req.AllowAgentDdl);
+                    allowAgentDdl: req.AllowAgentDdl,
+                    allowAgentDrop: req.AllowAgentDrop);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -145,6 +146,7 @@ public static class DatabaseEndpoints
             var allowAgentUpdate = req.AllowAgentUpdate ?? existing.AllowAgentUpdate;
             var allowAgentDelete = req.AllowAgentDelete ?? existing.AllowAgentDelete;
             var allowAgentDdl = req.AllowAgentDdl ?? existing.AllowAgentDdl;
+            var allowAgentDrop = req.AllowAgentDrop ?? existing.AllowAgentDrop;
 
             try
             {
@@ -164,7 +166,8 @@ public static class DatabaseEndpoints
                     AllowAgentInsert = allowAgentInsert,
                     AllowAgentUpdate = allowAgentUpdate,
                     AllowAgentDelete = allowAgentDelete,
-                    AllowAgentDdl = allowAgentDdl
+                    AllowAgentDdl = allowAgentDdl,
+                    AllowAgentDrop = allowAgentDrop
                 };
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
@@ -184,7 +187,9 @@ public static class DatabaseEndpoints
                     || existing.Environment != env
                     || existing.AllowAgentInsert != allowAgentInsert
                     || existing.AllowAgentUpdate != allowAgentUpdate
-                    || existing.AllowAgentDelete != allowAgentDelete)
+                    || existing.AllowAgentDelete != allowAgentDelete
+                    || existing.AllowAgentDdl != allowAgentDdl
+                    || existing.AllowAgentDrop != allowAgentDrop)
                 {
                     ClearApprovals(httpContext, id);
                 }
@@ -1072,7 +1077,8 @@ public static class DatabaseEndpoints
         c.AllowAgentInsert,
         c.AllowAgentUpdate,
         c.AllowAgentDelete,
-        c.AllowAgentDdl);
+        c.AllowAgentDdl,
+        c.AllowAgentDrop);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

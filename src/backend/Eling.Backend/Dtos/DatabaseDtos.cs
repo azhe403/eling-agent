@@ -22,7 +22,8 @@ public sealed record DatabaseConnectionView(
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
-    bool AllowAgentDdl = false);
+    bool AllowAgentDdl = false,
+    bool AllowAgentDrop = false);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -51,7 +52,8 @@ public sealed record CreateDatabaseConnectionRequest(
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
-    bool AllowAgentDdl = false);
+    bool AllowAgentDdl = false,
+    bool AllowAgentDrop = false);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -68,26 +70,12 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? AllowAgentInsert = null,
     bool? AllowAgentUpdate = null,
     bool? AllowAgentDelete = null,
-    bool? AllowAgentDdl = null);
+    bool? AllowAgentDdl = null,
+    bool? AllowAgentDrop = null);
 
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,
     ManualConnectionFields? Manual = null);
-
-public sealed record DatabaseQueryRequest(
-    string Sql,
-    int MaxRows = 100,
-    string? Database = null,
-    bool Refresh = false);
-
-public sealed record DatabaseMutateRequest(
-    string Sql,
-    int MaxAffectedRows = 1000,
-    string? Database = null);
-
-public sealed record DatabaseMutateResponse(
-    int AffectedRows,
-    bool Truncated);
 
 public sealed record DetectedConnectionDto(
     string SettingsKey,
