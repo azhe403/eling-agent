@@ -152,25 +152,27 @@ export function NotificationPanel() {
       </div>
 
       <div className="border-t px-3 py-2">
-        <label htmlFor="browser-push-enabled" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch
-            id="browser-push-enabled"
-            checked={pushEnabled}
-            disabled={pushBusy}
-            onCheckedChange={(checked) => setPushEnabled(Boolean(checked))}
-          />
-          Browser push (works while the dashboard is closed)
-        </label>
-        {pushStatus ? <p className="mt-1 text-[10px] text-muted-foreground">{pushStatus}</p> : null}
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-2 h-7 text-[11px]"
-          disabled={pushBusy || !pushEnabled}
-          onClick={sendTestPush}
-        >
-          Send test push
-        </Button>
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="browser-push-enabled" className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <Switch
+              id="browser-push-enabled"
+              checked={pushEnabled}
+              disabled={pushBusy}
+              onCheckedChange={(checked) => setPushEnabled(Boolean(checked))}
+            />
+            Browser push (works while the dashboard is closed)
+          </label>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 text-[11px]"
+            disabled={pushBusy || !pushEnabled}
+            onClick={sendTestPush}
+          >
+            Send test push
+          </Button>
+        </div>
+        {pushStatus ? <p className="mt-1 text-xs text-muted-foreground">{pushStatus}</p> : null}
       </div>
     </div>
   )

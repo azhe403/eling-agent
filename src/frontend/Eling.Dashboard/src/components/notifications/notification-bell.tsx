@@ -24,7 +24,7 @@ export function NotificationBell() {
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] max-w-[calc(100vw-2rem)] p-0">
+      <PopoverContent align="end" className="w-[30rem] max-w-[calc(100vw-2rem)] p-0">
         <NotificationPanel />
       </PopoverContent>
     </Popover>
