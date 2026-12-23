@@ -406,7 +406,11 @@ Test-Phase "Dashboard HTTP API" {
     $r = $script:phaseClient.PostAsync("$base/api/memories", $content).Result
     if ($r.StatusCode -ne 201) { Write-Host "  POST /api/memories returned $($r.StatusCode)"; return $false }
     $json = $r.Content.ReadAsStringAsync().Result | ConvertFrom-Json
-    $id = $json.id
+    # Every API response is wrapped in an envelope: { code, message, data }.
+    $id = $json.data.id
+    if ([string]::IsNullOrWhiteSpace($id)) {
+        Write-Host "  POST /api/memories -> 201 but the response has no data.id"; return $false
+    }
     Write-Host "  POST /api/memories -> 201 (id=$id)"
 
     # GET /api/memories/$id
