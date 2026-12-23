@@ -1,5 +1,6 @@
 using Eling.Backend.Dtos;
 using Eling.Core;
+using Eling.Core.Database;
 using Eling.Core.Memory;
 using Eling.Core.Scope;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -42,15 +43,27 @@ public static class ScopedMemoryEndpoints
         return app;
     }
 
+    /// <summary>
+    /// Applies <c>?sort=&amp;order=</c>. Without a sort key each list keeps its own
+    /// <paramref name="defaultKey"/>.
+    /// </summary>
+    private static IReadOnlyList<T> SortMemories<T>(
+        IEnumerable<T> rows, Func<T, Memory> memoryOf, string? sort, string? order, string defaultKey)
+    {
+        DatabaseConnectionSort.TryParseOrder(order, out var direction);
+        return MemoryListSort.Apply(rows, memoryOf, MemoryListSort.ResolveKey(sort, defaultKey), direction);
+    }
+
     // ---- Global ----
 
     private static async Task<Results<Ok<MemoryListDto>, BadRequest<string>>> ListGlobalAsync(
-        RuntimeRegistry registry, string? status, string? type, string? q, int? limit, int? offset)
+        RuntimeRegistry registry, string? status, string? type, string? q, int? limit, int? offset,
+        string? sort = null, string? order = null)
     {
         var service = registry.GetGlobalMemoryService();
         var all = await service.ListAllAsync();
         var scopeCount = all.Count;
-        all = all.OrderByDescending(m => m.UpdatedAt).ThenByDescending(m => m.CreatedAt).ToList();
+        all = SortMemories(all, m => m, sort, order, MemoryListSort.UpdatedKey);
         if (!string.IsNullOrEmpty(status))
         {
             if (!Enum.TryParse<MemoryStatus>(status, true, out var parsed)) return TypedResults.BadRequest<string>($"Invalid status '{status}'");
@@ -151,7 +164,9 @@ public static class ScopedMemoryEndpoints
 
     // ---- Aggregated ----
 
-    private static async Task<Results<Ok<MemoryListDto>, BadRequest<string>>> ListAggregatedAsync(RuntimeRegistry registry, string? status, string? type, string? q, int? limit, int? offset)
+    private static async Task<Results<Ok<MemoryListDto>, BadRequest<string>>> ListAggregatedAsync(
+        RuntimeRegistry registry, string? status, string? type, string? q, int? limit, int? offset,
+        string? sort = null, string? order = null)
     {
         MemoryStatus? statusFilter = null;
         if (!string.IsNullOrEmpty(status) && Enum.TryParse<MemoryStatus>(status, true, out var parsedStatus)) statusFilter = parsedStatus;
@@ -172,7 +187,7 @@ public static class ScopedMemoryEndpoints
                 s.Memory.Id.Value.Contains(needle, StringComparison.OrdinalIgnoreCase));
         }
         var matching = filtered.Count();
-        filtered = filtered.OrderByDescending(s => s.Memory.CreatedAt);
+        filtered = SortMemories(filtered, s => s.Memory, sort, order, MemoryListSort.CreatedKey);
         if (offset is > 0) filtered = filtered.Skip(offset.Value);
         if (limit is not null) filtered = filtered.Take(limit.Value);
         var dtos = filtered.Select(s => ScopedMemoryDto.From(s.Memory, s.Scope, s.ProjectRoot)).ToList().AsReadOnly();
@@ -232,7 +247,9 @@ public static class ScopedMemoryEndpoints
         string? q = null,
         int? limit = null,
         int? offset = null,
-        string? tier = null)
+        string? tier = null,
+        string? sort = null,
+        string? order = null)
     {
         var roots = CollectRequestedRoots(projectRoot, project);
         if (roots.Count == 0) return TypedResults.BadRequest<string>("projectRoot is required");
@@ -364,9 +381,7 @@ public static class ScopedMemoryEndpoints
                 s.Memory.Id.Value.Contains(needle, StringComparison.OrdinalIgnoreCase));
         }
         var matching = filtered.Count();
-        filtered = filtered
-            .OrderByDescending(s => s.Memory.UpdatedAt)
-            .ThenByDescending(s => s.Memory.CreatedAt);
+        filtered = SortMemories(filtered, s => s.Memory, sort, order, MemoryListSort.UpdatedKey);
         if (offset is > 0) filtered = filtered.Skip(offset.Value);
         if (limit is not null) filtered = filtered.Take(limit.Value);
         var dtos = filtered

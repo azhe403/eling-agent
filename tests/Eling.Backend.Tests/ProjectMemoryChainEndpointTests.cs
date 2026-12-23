@@ -392,6 +392,37 @@ public class ProjectMemoryChainEndpointTests : IAsyncLifetime, IDisposable
         Assert.Equal(1, metadata.GetProperty("matching").GetInt32());
     }
 
+    [Theory]
+    [InlineData("project")]
+    [InlineData("global")]
+    [InlineData("aggregated")]
+    public async Task ListMemories_SortByType_OrdersBeforeThePageWindow(string endpoint)
+    {
+        // Saved in neither order, so the save order cannot pass for a sort.
+        foreach (var type in new[] { "Lesson", "Preference", "Decision" })
+        {
+            if (endpoint == "project") await CreateMemoryAsync(_childARoot, $"a {type}", type: type);
+            else await CreateGlobalMemoryAsync($"a {type}", type: type);
+        }
+        var root = endpoint == "project" ? $"projectRoot={Uri.EscapeDataString(_childARoot)}&" : "";
+
+        async Task<string[]> TypesAsync(string query)
+        {
+            var response = await EnsureClient().GetAsync($"/api/{endpoint}/memories?{root}{query}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            return body.GetProperty("items").EnumerateArray()
+                .Select(m => m.GetProperty("type").GetString()!)
+                .ToArray();
+        }
+
+        Assert.Equal(["Decision", "Lesson", "Preference"], await TypesAsync("sort=type"));
+        Assert.Equal(["Preference", "Lesson", "Decision"], await TypesAsync("sort=type&order=desc"));
+        Assert.Equal(["Decision"], await TypesAsync("sort=type&limit=1"));
+        // A typo in a link is not an error: the list keeps its default order.
+        Assert.Equal(3, (await TypesAsync("sort=bogus&order=sideways")).Length);
+    }
+
     [Fact]
     public async Task GetProjectMemories_UninitializedRoot_EmptyWithAncestors_Legacy404Without()
     {
