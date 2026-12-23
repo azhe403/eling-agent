@@ -101,7 +101,21 @@ public static class HttpLoop
                 // both without entering RunAsync with an already-cancelled token.
                 ownerCts.Token.ThrowIfCancellationRequested();
 
-                await app.RunAsync(ownerCts.Token);
+                try
+                {
+                    // Only a host shutdown may cancel startup. A heartbeat loss
+                    // that lands while Kestrel is binding would otherwise fault
+                    // the bind as "Hosting failed to start"; it is honoured as
+                    // an orderly stop as soon as startup completes.
+                    await app.StartAsync(cancellationToken);
+                    await app.WaitForShutdownAsync(ownerCts.Token);
+                }
+                finally
+                {
+                    // Free the port before zombie recovery or the lease release.
+                    await app.DisposeAsync();
+                }
+
                 logger.LogInformation("HTTP host shut down cleanly on attempt #{Attempt}", attempt);
                 if (!cancellationToken.IsCancellationRequested)
                 {
