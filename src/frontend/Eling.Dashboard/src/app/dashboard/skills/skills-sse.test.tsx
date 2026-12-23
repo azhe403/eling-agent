@@ -204,6 +204,11 @@ beforeEach(() => {
         return env({ trashed: true })
       }
 
+      // The store panels read bare arrays, not the paged skill list.
+      if (method === "GET" && /\/api\/skills\/store\/(installed|repositories)$/.test(url)) {
+        return env([])
+      }
+
       if (method === "GET" && url.includes("/api/skills")) {
         const parsed = new URL(url, "http://localhost")
         const originParam = parsed.searchParams.get("origin")
