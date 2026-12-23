@@ -10,6 +10,7 @@ import {
   selectAll,
   type WorkspaceSelection,
 } from "@/components/workspaces/selection"
+import { memorySortQuery, type MemorySort } from "./memory-sorting"
 
 const PROJECT_PARAM = "project"
 const GLOBAL_PARAM = "global"
@@ -203,20 +204,23 @@ export function memoryRequests(
   tier: MemoryTier,
   cacheBuster: number,
   filter: MemoryFilter,
+  sort: MemorySort,
 ): readonly MemoryRequest[] {
+  // Always sent: the endpoints do not share one default order.
+  const sortParams = memorySortQuery(sort)
   if (sel.kind === "all") {
-    const params = filterParams(filter).join("&")
+    const params = [...filterParams(filter), sortParams].join("&")
     return [
       {
-        url: `/api/aggregated/memories${params ? `?${params}&` : "?"}_t=${cacheBuster}`,
+        url: `/api/aggregated/memories?${params}&_t=${cacheBuster}`,
       },
     ]
   }
   if (sel.roots.length === 0) {
-    const params = filterParams(filter).join("&")
+    const params = [...filterParams(filter), sortParams].join("&")
     return [
       {
-        url: `/api/global/memories${params ? `?${params}&` : "?"}_t=${cacheBuster}`,
+        url: `/api/global/memories?${params}&_t=${cacheBuster}`,
       },
     ]
   }
@@ -229,6 +233,7 @@ export function memoryRequests(
     tier === "project" ? "" : `tier=${tier}`,
     sel.global ? "global=true" : "",
     ...filterParams(filter),
+    sortParams,
   ]
     .filter(Boolean)
     .join("&")

@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/select"
 import { LoadingBar } from "@/components/ui/loading-bar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SortControl } from "@/components/ui/sort-control"
 import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { utcToLocal } from "@/lib/date-utils"
@@ -67,6 +68,13 @@ import {
 
 import { MemoryCard } from "./MemoryCard"
 import { MemoryEditor } from "./MemoryEditor"
+import {
+  MEMORY_SORT_COPY,
+  MEMORY_SORT_KEYS,
+  memorySortUrlQuery,
+  parseMemorySort,
+  type MemorySort,
+} from "./memory-sorting"
 
 type ProjectScope = {
   root: string
@@ -187,27 +195,39 @@ export function MemoriesList() {
   )
   // Tier only applies to a single-project view: shared (committed), local-only (machine-only), or both.
   const tier = tierFromParams(searchParams, tierApplies(selection))
+  const sortParam = searchParams.get("sort")
+  const orderParam = searchParams.get("order")
+  const sort = useMemo(
+    () => parseMemorySort(sortParam, orderParam),
+    [sortParam, orderParam]
+  )
   // Workspace rows come from the runtime registry — the same list the codebase
   // page's selector shows.
   const { rows, reload } = useWorkspaceRows()
   const allRoots = useMemo(() => rows.map((r) => r.root), [rows])
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  // One writer for the selection and its tier: a scope change keeps the tier
+  // One writer for the selection, its tier and the sort: a scope change keeps the tier
   // while it still applies, and any other change drops it (the URL always
   // describes what the list actually read). Every write is remembered too, so
   // a bare revisit resumes this position.
   const writeUrl = useCallback(
-    (next: MemoryScope, nextTier?: MemoryTier) => {
-      const t = nextTier ?? tier
-      const parts = [selectionQuery(next), tierQuery(next, t)].filter(Boolean)
+    (next: MemoryScope, nextTier?: MemoryTier, nextSort?: MemorySort) => {
+      const parts = [
+        selectionQuery(next),
+        tierQuery(next, nextTier ?? tier),
+        memorySortUrlQuery(nextSort ?? sort),
+      ].filter(Boolean)
+      saveLastSelection(parts.join("&"))
       if (query.trim()) parts.push(`q=${encodeURIComponent(query.trim())}`)
       if (type && type !== "All") parts.push(`type=${encodeURIComponent(type)}`)
       const qs = parts.join("&")
-      saveLastSelection(selectionQuery(next) + (tierQuery(next, t) ? `&${tierQuery(next, t)}` : ""))
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+      // Native history: Next keeps useSearchParams in sync with it, without the
+      // server round-trip a router.replace makes for a page that never reads
+      // the query on the server.
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname)
     },
-    [pathname, router, tier, query, type]
+    [pathname, tier, sort, query, type]
   )
   // A bare visit resumes the last position this browser left off at. Any
   // selection param in the URL wins — shared links, reloads of an explicit
@@ -236,6 +256,13 @@ export function MemoriesList() {
       if (!tierApplies(selection)) return
       setLoading(true)
       writeUrl(selection, value)
+    },
+    [selection, writeUrl]
+  )
+  const handleSortChange = useCallback(
+    (next: MemorySort) => {
+      setLoading(true)
+      writeUrl(selection, undefined, next)
     },
     [selection, writeUrl]
   )
@@ -310,7 +337,7 @@ export function MemoriesList() {
         const requests = memoryRequests(selection, tier, t, {
           type,
           q: debouncedQuery,
-        })
+        }, sort)
         const batches = await Promise.all(requests.map((r) => fetchJson(r.url)))
 
         // One call is the whole view: the backend merges every selected
@@ -336,7 +363,7 @@ export function MemoriesList() {
         setHasLoadedOnce(true)
       }
     },
-    [selection, tier, type, debouncedQuery]
+    [selection, tier, type, debouncedQuery, sort]
   )
 
   // Fetch scopes and memories on mount / scope change
@@ -508,7 +535,7 @@ export function MemoriesList() {
   }
 
   // The list arrives from the backend already filtered (type, query) and
-  // ordered (recency); `matching` counts exactly what is in it.
+  // ordered (by `sort`); `matching` counts exactly what is in it.
 
   return (
     <div className="flex w-full flex-col">
@@ -747,6 +774,23 @@ export function MemoriesList() {
                 </button>
               ))}
             </div>
+
+            <SortControl
+              label="Sort memories"
+              options={MEMORY_SORT_KEYS}
+              value={sort.key}
+              onChange={(key) => handleSortChange({ key, order: "asc" })}
+              getLabel={(key) => MEMORY_SORT_COPY[key].label}
+              getTitle={(key) => MEMORY_SORT_COPY[key].asc}
+              reversed={sort.order === "desc"}
+              onToggleDirection={() =>
+                handleSortChange({
+                  key: sort.key,
+                  order: sort.order === "asc" ? "desc" : "asc",
+                })
+              }
+              directionLabel={`${MEMORY_SORT_COPY[sort.key][sort.order]} — click to reverse`}
+            />
             </div>
           </div>
 
