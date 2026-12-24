@@ -94,7 +94,7 @@ export function MemoryCard({
         </div>
 
         <div className="flex items-center gap-1">
-          {m.scope === "project" && (
+          {m.scope !== "global" && m.project?.root && (
             <Button
               variant="ghost"
               size="sm"

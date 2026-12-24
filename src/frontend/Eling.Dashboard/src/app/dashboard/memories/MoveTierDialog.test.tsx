@@ -66,6 +66,17 @@ describe("MemoryCard copy button", () => {
   })
 })
 
+describe("MemoryCard promote button", () => {
+  it.each([
+    ["global", 0],
+    ["project", 1],
+    ["project-local", 1],
+  ])("on a %s memory appears %i times", (scope, count) => {
+    renderCard(scope)
+    expect(screen.queryAllByRole("button", { name: "Promote to global" })).toHaveLength(count)
+  })
+})
+
 describe("MoveTierDialog", () => {
   it.each([
     ["project", "Make Local", /only on this machine/],

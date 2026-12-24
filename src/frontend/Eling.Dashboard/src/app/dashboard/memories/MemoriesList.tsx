@@ -492,12 +492,12 @@ export function MemoriesList() {
   }
 
   async function promote(m: Memory, move = false) {
-    if (m.scope !== "project" || !m.project?.root) return
+    if (m.scope === "global" || !m.project?.root) return
     try {
       await apiFetch<unknown>("/api/scoped/promote-to-global", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: m.id, sourceProjectRoot: m.project.root, move }),
+        body: JSON.stringify({ id: m.id, sourceScope: m.scope, sourceProjectRoot: m.project.root, move }),
       })
       // reload list so the user sees the new global entry (or the removed source on move)
       await load()
