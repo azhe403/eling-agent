@@ -16,6 +16,7 @@ export type MemoryCardProps = {
   onPromote: (m: Memory) => void
   onCopyToProject: (m: Memory, projectRoot: string) => void
   onMoveTier: (m: Memory, target: "project" | "project-local") => void
+  onMoveWorkspace: (m: Memory) => void
 }
 
 export function MemoryCard({
@@ -27,6 +28,7 @@ export function MemoryCard({
   onPromote,
   onCopyToProject,
   onMoveTier,
+  onMoveWorkspace,
 }: MemoryCardProps) {
   return (
     <div className="group flex flex-col gap-2.5 rounded-xl border bg-card p-4">
@@ -50,9 +52,21 @@ export function MemoryCard({
             </span>
           ) : (
             <>
-              <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600">
-                📁 {m.project ? m.project.id : "Project"}
-              </span>
+              {m.project?.root ? (
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 transition-colors hover:bg-amber-500/20"
+                  onClick={() => onMoveWorkspace(m)}
+                  aria-label={`Move from ${m.project.id} to another workspace`}
+                  title="Move to another workspace"
+                >
+                  📁 {m.project.id}
+                </button>
+              ) : (
+                <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600">
+                  📁 {m.project ? m.project.id : "Project"}
+                </span>
+              )}
               {m.scope === "project-local" && (
                 <span className="rounded-md bg-violet-500/10 px-2 py-0.5 font-medium text-violet-600">
                   💻 Local

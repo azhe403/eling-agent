@@ -68,6 +68,7 @@ import {
 
 import { MemoryCard } from "./MemoryCard"
 import { MemoryEditor } from "./MemoryEditor"
+import { MoveWorkspaceDialog } from "./MoveWorkspaceDialog"
 import {
   MEMORY_SORT_COPY,
   MEMORY_SORT_KEYS,
@@ -272,6 +273,9 @@ export function MemoriesList() {
   const [copyAsMove, setCopyAsMove] = useState(false)
   const [copyProjectRoot, setCopyProjectRoot] = useState<string>("")
   const [deleteTarget, setDeleteTarget] = useState<Memory | null>(null)
+  const [moveTarget, setMoveTarget] = useState<Memory | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [moveFailure, setMoveFailure] = useState<string | null>(null)
   const [scopes, setScopes] = useState<ProjectScope[]>([])
   // All reachable scopes are listed in the copy dropdown (same set as the
   // sidebar selector), but only the writable ones can actually be written to
@@ -479,6 +483,31 @@ export function MemoriesList() {
             ? `Move failed: ${e.message}`
             : "Move failed"
       )
+    }
+  }
+
+  /** Moves a memory to another workspace; its Shared or Local tier stays. */
+  async function moveWorkspace(m: Memory, targetRoot: string) {
+    const url = m.scope === "project-local" ? "/api/scoped/move-to-local" : "/api/scoped/move-to-project"
+    setMoving(true)
+    setMoveFailure(null)
+    try {
+      await apiFetch<unknown>(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: m.id,
+          sourceScope: m.scope,
+          sourceProjectRoot: m.project?.root,
+          targetProjectRoot: targetRoot,
+        }),
+      })
+      setMoveTarget(null)
+      await load()
+    } catch (e) {
+      setMoveFailure(e instanceof Error ? e.message : "Move failed")
+    } finally {
+      setMoving(false)
     }
   }
 
@@ -822,6 +851,10 @@ export function MemoriesList() {
                       onDelete={(target) => setDeleteTarget(target)}
                       onPromote={(target) => setPromoteTarget(target)}
                       onMoveTier={(target, tier) => void moveTier(target, tier)}
+                      onMoveWorkspace={(target) => {
+                        setMoveFailure(null)
+                        setMoveTarget(target)
+                      }}
                       onCopyToProject={(m, root) => {
                         setCopyTarget(m)
                         setCopyAsMove(false)
@@ -840,6 +873,17 @@ export function MemoriesList() {
           </div>
         </div>
       </div>
+
+      {moveTarget && (
+        <MoveWorkspaceDialog
+          memory={moveTarget}
+          workspaces={scopes}
+          busy={moving}
+          failure={moveFailure}
+          onCancel={() => setMoveTarget(null)}
+          onConfirm={(root) => void moveWorkspace(moveTarget, root)}
+        />
+      )}
 
       <AlertDialog
         open={promoteTarget !== null}
