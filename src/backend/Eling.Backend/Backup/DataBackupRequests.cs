@@ -13,6 +13,12 @@ public sealed record DataBackupSettingsRequest(
     bool? ClearToken);
 
 /// <summary>
+/// A manual backup run. <see cref="ConfirmDeletions"/> lets it remove a
+/// suspiciously large part of the backup, which is refused otherwise.
+/// </summary>
+public sealed record DataBackupSyncRequest(bool ConfirmDeletions);
+
+/// <summary>
 /// A restore call. <see cref="Prune"/> deletes local-only items and therefore
 /// also needs <see cref="ConfirmPrune"/>; without them the restore is
 /// import-only and never deletes anything.

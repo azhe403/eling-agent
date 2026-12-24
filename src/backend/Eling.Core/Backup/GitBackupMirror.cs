@@ -138,7 +138,7 @@ public sealed class GitBackupMirror
                         false,
                         false,
                         null,
-                        "The backup remote has changes that conflict with this snapshot. Nothing was pushed; the mirror was left as it was.");
+                        "The backup remote has changes that conflict with this snapshot. Nothing was pushed. Run Restore to take in the remote's items, then back up again.");
                 }
             }
 
@@ -156,6 +156,55 @@ public sealed class GitBackupMirror
         }
 
         return new GitSyncResult(false, false, null, "The backup push did not complete.");
+    }
+
+    /// <summary>
+    /// Makes the working copy exactly what the remote holds now, cloning it
+    /// first when needed. Commits that were never pushed are dropped: they are
+    /// exports of the live stores, which the next sync writes again. Fails
+    /// rather than leaving an older copy to be mistaken for the backup.
+    /// </summary>
+    public async Task<GitSyncResult> PullAsync(CancellationToken cancellationToken = default)
+    {
+        var readinessError = await EnsureRepositoryAsync(cancellationToken);
+        if (readinessError is not null)
+        {
+            return new GitSyncResult(false, false, null, readinessError);
+        }
+
+        var branch = await ReadBranchAsync(cancellationToken);
+        if (branch is null)
+        {
+            return new GitSyncResult(false, false, null, "The backup mirror has no checked-out branch.");
+        }
+
+        // --prune: after the remote URL changed, a branch only the old remote
+        // had must not pass for the new one's.
+        var fetch = await RunAsync(["fetch", "--prune", "origin"], cancellationToken);
+        if (fetch.ExitCode != 0)
+        {
+            return Failure(fetch, "fetch");
+        }
+
+        var upstream = await RunAsync(
+            ["rev-parse", "--verify", $"refs/remotes/origin/{branch}"],
+            cancellationToken);
+        if (upstream.ExitCode != 0)
+        {
+            return new GitSyncResult(false, false, null, $"The backup remote has no backup on branch '{branch}' yet.");
+        }
+
+        var checkout = await RunAsync(["checkout", "-f", "-B", branch, $"origin/{branch}"], cancellationToken);
+        if (checkout.ExitCode != 0)
+        {
+            return Failure(checkout, "checkout");
+        }
+
+        // Files an interrupted export left behind are not part of the backup.
+        var clean = await RunAsync(["clean", "-fd"], cancellationToken);
+        return clean.ExitCode == 0
+            ? new GitSyncResult(true, false, upstream.StandardOutput.Trim(), null)
+            : Failure(clean, "clean");
     }
 
     /// <summary>The mirror's commits, newest first; empty when it is not a repository yet.</summary>
@@ -226,20 +275,10 @@ public sealed class GitBackupMirror
 
             if (clone.ExitCode != 0)
             {
-                // An empty remote has no HEAD to clone; a local repository
-                // attached to it is the same thing and can push its first commit.
-                Directory.CreateDirectory(_directory);
-                var init = await RunAtAsync(_directory, ["init", "-b", "main"], cancellationToken);
-                if (init.ExitCode != 0)
-                {
-                    return Failure(clone, "clone").Error;
-                }
-
-                var remote = await RunAtAsync(_directory, ["remote", "add", "origin", _remoteUrl], cancellationToken);
-                if (remote.ExitCode != 0)
-                {
-                    return Failure(remote, "remote add").Error;
-                }
+                // Cloning an empty remote succeeds, so a failure is a real one
+                // (no access, wrong URL, offline). Starting a repository here
+                // instead would look like a backup that holds nothing.
+                return Failure(clone, "clone").Error;
             }
         }
 

@@ -132,6 +132,64 @@ public sealed class DataBackupEndpointsTests : IAsyncLifetime, IDisposable
         Assert.Contains(tree!, node => node.GetProperty("name").GetString() == "Kept");
     }
 
+    [Fact]
+    public async Task NewMachine_BackupIsHeldBack_AndRestoreFetchesFromTheRemote()
+    {
+        var ids = await CreateDistinctMemoriesAsync(4);
+
+        Assert.True((await BackupAsync()).Ok);
+        await BecomeNewMachineAsync(ids);
+
+        var held = await BackupAsync();
+        Assert.False(held.Ok);
+        var pending = Assert.Single(held.PendingDeletions!);
+        Assert.Equal(("memories", 4, 4), (pending.Kind, pending.Existing, pending.Deleted));
+        Assert.Equal(1, await CommitCountAsync());
+
+        DeleteDirectory(await GetMirrorDirectoryAsync());
+        var restored = await RestoreAsync(prune: false, confirm: false);
+        Assert.True(restored.Ok, restored.Error);
+        Assert.Equal(4, restored.Imported["memories"]);
+
+        var after = await BackupAsync();
+        Assert.True(after.Ok, after.Error);
+        Assert.Equal(4, after.Counts["memories"]);
+    }
+
+    [Fact]
+    public async Task Backup_ConfirmedDeletionsArePushed()
+    {
+        var ids = await CreateDistinctMemoriesAsync(3);
+
+        Assert.True((await BackupAsync()).Ok);
+        foreach (var id in ids)
+        {
+            (await _client!.DeleteAsync($"/api/global/memories/{id}")).EnsureSuccessStatusCode();
+        }
+
+        Assert.False((await BackupAsync()).Ok);
+        var response = await _client!.PostAsJsonAsync("/api/data-backup/backup", new { confirmDeletions = true }, WebJson);
+        var confirmed = (await response.Content.ReadFromJsonAsync<SyncReport>(WebJson))!;
+
+        Assert.True(confirmed.Ok, confirmed.Error);
+        Assert.Equal(3, confirmed.Deleted);
+        Assert.Equal(2, await CommitCountAsync());
+    }
+
+    [Fact]
+    public async Task Restore_UnreachableRemote_FailsInsteadOfReportingSuccess()
+    {
+        await CreateGlobalMemory("Global fact.");
+        Assert.True((await BackupAsync()).Ok);
+        Directory.Move(_remote, _remote + ".gone");
+
+        var report = await RestoreAsync(prune: true, confirm: true);
+
+        Assert.False(report.Ok);
+        Assert.Contains("Nothing was restored", report.Error);
+        Assert.Equal(0, report.Pruned["memories"]);
+    }
+
     public async Task DisposeAsync()
     {
         if (_app is not null)
@@ -159,6 +217,48 @@ public sealed class DataBackupEndpointsTests : IAsyncLifetime, IDisposable
         {
             Console.Error.WriteLine($"test cleanup: could not delete {_workRoot}: {ex.Message}");
         }
+    }
+
+    /// <summary>Unrelated texts: a save folds a near-duplicate into the memory it resembles.</summary>
+    private async Task<List<string>> CreateDistinctMemoriesAsync(int count)
+    {
+        string[] texts =
+        [
+            "Postgres listens on port 5433.",
+            "Deploys happen every Tuesday morning.",
+            "Prefer tabs over spaces in Makefiles.",
+            "The printer is called Gutenberg.",
+        ];
+        var ids = new List<string>();
+        foreach (var text in texts.Take(count))
+        {
+            ids.Add(await CreateGlobalMemory(text));
+        }
+
+        Assert.Equal(count, ids.Distinct().Count());
+        return ids;
+    }
+
+    /// <summary>The state of a machine that has the settings but no data and no mirror yet.</summary>
+    private async Task BecomeNewMachineAsync(IEnumerable<string> memoryIds)
+    {
+        foreach (var id in memoryIds)
+        {
+            (await _client!.DeleteAsync($"/api/global/memories/{id}")).EnsureSuccessStatusCode();
+        }
+
+        DeleteDirectory(await GetMirrorDirectoryAsync());
+    }
+
+    private static void DeleteDirectory(string directory)
+    {
+        // Git marks its objects read-only, which blocks a delete on Windows.
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(directory, recursive: true);
     }
 
     private async Task<string> CreateModule(string name)
@@ -240,7 +340,13 @@ public sealed class DataBackupEndpointsTests : IAsyncLifetime, IDisposable
         int Deleted,
         Dictionary<string, int> Counts,
         string? HeadHash,
-        string? Error);
+        string? Error,
+        List<PendingDeletion>? PendingDeletions);
+
+    private sealed record PendingDeletion(
+        string Kind,
+        int Existing,
+        int Deleted);
 
     private sealed record RestoreReport(
         bool Ok,

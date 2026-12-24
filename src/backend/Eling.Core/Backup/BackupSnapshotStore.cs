@@ -76,6 +76,36 @@ public sealed class BackupSnapshotStore
             deleted);
     }
 
+    /// <summary>
+    /// What <see cref="Write"/> would remove from the mirror for this payload,
+    /// per kind, without touching a file.
+    /// </summary>
+    public IReadOnlyList<BackupDeletion> PreviewDeletions(BackupPayload payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        var kept = BackupExporter.Build(payload).Items
+            .Select(item => Normalize(item.RelativePath))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var deletions = new List<BackupDeletion>();
+        foreach (var managed in BackupSchema.ManagedDirectories)
+        {
+            var directory = FullPath(managed);
+            if (!Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            var files = Directory.GetFiles(directory, "*", SearchOption.AllDirectories);
+            deletions.Add(new BackupDeletion(
+                managed[(managed.LastIndexOf('/') + 1)..],
+                files.Length,
+                files.Count(file => !kept.Contains(Normalize(Path.GetRelativePath(_root, file))))));
+        }
+
+        return deletions;
+    }
+
     public BackupContents Read()
     {
         var errors = new List<string>();

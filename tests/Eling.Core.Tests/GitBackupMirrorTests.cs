@@ -99,6 +99,65 @@ public class GitBackupMirrorTests
         Assert.Empty(await mirror.LogAsync(10));
     }
 
+    [Fact]
+    public async Task Ensure_UnreachableRemote_FailsWithoutLeavingARepository()
+    {
+        using var workspace = new TempWorkspace();
+        var mirror = new GitBackupMirror(
+            Path.Combine(workspace.Root, "mirror"),
+            Path.Combine(workspace.Root, "missing.git"),
+            () => null);
+
+        var result = await mirror.EnsureAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("clone", result.Error);
+        Assert.False(mirror.IsRepository());
+    }
+
+    [Fact]
+    public async Task Pull_ReplacesAnUnrelatedLocalHistoryWithTheRemote()
+    {
+        using var workspace = new TempWorkspace();
+        var remote = await BareRemoteAsync(workspace);
+        var source = new GitBackupMirror(Path.Combine(workspace.Root, "source"), remote, () => null);
+        Assert.True((await source.EnsureAsync()).Success);
+        await File.WriteAllTextAsync(Path.Combine(source.DirectoryPath, "MANIFEST.json"), "real");
+        Assert.True((await source.SyncAsync("real")).Success);
+
+        // What a refused clone used to leave behind: a repository of its own.
+        var stale = Path.Combine(workspace.Root, "stale");
+        Directory.CreateDirectory(stale);
+        var branch = (await Cli.Wrap("git").WithArguments(["symbolic-ref", "--short", "HEAD"])
+            .WithWorkingDirectory(source.DirectoryPath).ExecuteBufferedAsync()).StandardOutput.Trim();
+        await GitAsync(stale, "init", "-b", branch);
+        await File.WriteAllTextAsync(Path.Combine(stale, "MANIFEST.json"), "stale");
+        await GitAsync(stale, "add", "-A");
+        await GitAsync(stale, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--no-gpg-sign", "-m", "stale");
+        await File.WriteAllTextAsync(Path.Combine(stale, "leftover.txt"), "x");
+
+        var mirror = new GitBackupMirror(stale, remote, () => null);
+        var pulled = await mirror.PullAsync();
+
+        Assert.True(pulled.Success, pulled.Error);
+        Assert.Equal("real", await File.ReadAllTextAsync(Path.Combine(stale, "MANIFEST.json")));
+        Assert.False(File.Exists(Path.Combine(stale, "leftover.txt")));
+        Assert.Equal("real", Assert.Single(await mirror.LogAsync(10)).Subject);
+    }
+
+    [Fact]
+    public async Task Pull_EmptyRemote_SaysThereIsNoBackup()
+    {
+        using var workspace = new TempWorkspace();
+        var remote = await BareRemoteAsync(workspace);
+        var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror"), remote, () => null);
+
+        var result = await mirror.PullAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("no backup", result.Error);
+    }
+
     private static async Task<string> BareRemoteAsync(TempWorkspace workspace)
     {
         var remote = Path.Combine(workspace.Root, "remote.git");

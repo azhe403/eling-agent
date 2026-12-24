@@ -30,8 +30,11 @@ public static class DataBackupEndpoints
         group.MapGet("/status", async (DataBackupService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.GetStatusAsync(cancellationToken)));
 
-        group.MapPost("/backup", async (DataBackupService service, CancellationToken cancellationToken) =>
-            Results.Ok(await service.SyncNowAsync(cancellationToken)));
+        group.MapPost("/backup", async (
+            DataBackupSyncRequest? request,
+            DataBackupService service,
+            CancellationToken cancellationToken) =>
+            Results.Ok(await service.SyncNowAsync(request?.ConfirmDeletions ?? false, cancellationToken)));
 
         group.MapPost("/restore", async (
             DataBackupRestoreRequest request,

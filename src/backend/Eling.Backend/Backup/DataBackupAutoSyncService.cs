@@ -110,7 +110,7 @@ public sealed class DataBackupAutoSyncService : IHostedService, IDisposable
             pendingSince = null;
             try
             {
-                var report = await _dataService.SyncNowAsync(cancellationToken);
+                var report = await _dataService.SyncNowAsync(confirmDeletions: false, cancellationToken);
                 if (!report.Ok)
                 {
                     _logger.LogWarning("Automatic data backup did not complete: {Error}", report.Error);

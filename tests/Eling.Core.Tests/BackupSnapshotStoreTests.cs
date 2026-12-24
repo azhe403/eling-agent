@@ -70,6 +70,53 @@ public class BackupSnapshotStoreTests
     }
 
     [Fact]
+    public void Build_UsesLfOnEveryPlatform()
+    {
+        var payload = Payload();
+        var windows = payload with
+        {
+            Memories = [new MemoryRecord(MemoryType.Fact, "one\r\ntwo", id: MemoryId.Parse(MemoryIdText), createdAt: Stamp, updatedAt: Stamp)],
+        };
+        var unix = payload with
+        {
+            Memories = [new MemoryRecord(MemoryType.Fact, "one\ntwo", id: MemoryId.Parse(MemoryIdText), createdAt: Stamp, updatedAt: Stamp)],
+        };
+
+        Assert.All(BackupExporter.Build(windows).Items, item => Assert.DoesNotContain("\r", item.Content));
+        Assert.Equal(BackupExporter.Build(unix).ContentHash, BackupExporter.Build(windows).ContentHash);
+    }
+
+    [Fact]
+    public void PreviewDeletions_CountsPerKindWithoutTouchingFiles()
+    {
+        using var workspace = new TempWorkspace();
+        var store = new BackupSnapshotStore(workspace.Folder("mirror"));
+        store.Write(Payload(), FirstExport);
+
+        var preview = store.PreviewDeletions(Payload() with { Memories = [] });
+
+        Assert.Contains(new BackupDeletion(BackupExporter.MemoriesCountKey, 1, 1), preview);
+        Assert.Contains(new BackupDeletion(BackupExporter.PresetsCountKey, 1, 0), preview);
+        Assert.Single(store.Read().Memories);
+    }
+
+    [Theory]
+    [InlineData(434, 432, true)]
+    [InlineData(434, 434, true)]
+    [InlineData(3, 3, true)]
+    [InlineData(434, 2, false)]
+    [InlineData(434, 40, false)]
+    [InlineData(20, 4, false)]
+    [InlineData(1, 1, false)]
+    [InlineData(0, 0, false)]
+    public void DeletionGuard_FlagsLossesNotCleanUps(int existing, int deleted, bool suspicious)
+    {
+        var flagged = BackupDeletionGuard.Suspicious([new BackupDeletion("memories", existing, deleted)]);
+
+        Assert.Equal(suspicious, flagged.Count == 1);
+    }
+
+    [Fact]
     public void Write_OrderOfSourceListsDoesNotChangeContent()
     {
         using var workspace = new TempWorkspace();

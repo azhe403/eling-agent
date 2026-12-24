@@ -67,8 +67,14 @@ public static class BackupExporter
             kind,
             safeId,
             $"{BackupSchema.DirectoryForKind(kind)}/{safeId}{extension}",
-            content);
+            ToLf(content));
     }
+
+    /// <summary>
+    /// Serializers use the platform's line ending, so without this the same
+    /// item would be a different file, and a git change, on every other OS.
+    /// </summary>
+    private static string ToLf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     /// <summary>
     /// SHA-256 over kind, id and content of every item in export order. Length

@@ -96,7 +96,14 @@ public sealed class DataBackupService
         }
     }
 
-    public async Task<DataBackupSyncReport> SyncNowAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Exports, commits and pushes. A run that would remove a large part of the
+    /// backup is held back unless <paramref name="confirmDeletions"/> is set;
+    /// the automatic loop never sets it.
+    /// </summary>
+    public async Task<DataBackupSyncReport> SyncNowAsync(
+        bool confirmDeletions,
+        CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
@@ -152,6 +159,23 @@ public sealed class DataBackupService
             }
 
             var snapshotStore = new BackupSnapshotStore(_dataSettings.MirrorDirectory);
+            var suspicious = confirmDeletions
+                ? []
+                : BackupDeletionGuard.Suspicious(snapshotStore.PreviewDeletions(payload));
+            if (suspicious.Count > 0)
+            {
+                var losses = string.Join(", ", suspicious.Select(item => $"{item.Deleted} of {item.Existing} {item.Kind}"));
+                return Record(new DataBackupSyncReport(
+                    false,
+                    false,
+                    0,
+                    0,
+                    EmptyCounts(),
+                    null,
+                    $"Backup held back: this machine is missing {losses} that the backup has. Run Restore to bring them in, or use Backup now to confirm the deletion.",
+                    suspicious));
+            }
+
             var write = snapshotStore.Write(payload, DateTimeOffset.UtcNow);
 
             var now = DateTimeOffset.UtcNow;
@@ -187,12 +211,13 @@ public sealed class DataBackupService
                 return RestoreFailure("Pruning deletes local items the backup does not have; it needs an explicit confirmation.");
             }
 
-            var mirrorDirectory = _dataSettings.MirrorDirectory;
-            if (!Directory.Exists(Path.Combine(mirrorDirectory, ".git")))
+            var settings = _dataSettings.Get();
+            if (!settings.IsConfigured)
             {
-                return RestoreFailure("The backup mirror is empty; run Backup now first.");
+                return RestoreFailure("Set the backup remote URL first.");
             }
 
+            var mirrorDirectory = _dataSettings.MirrorDirectory;
             await using var mirrorLock = await BackupFileLock.AcquireAsync(
                 mirrorDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + ".lock",
                 TimeSpan.FromSeconds(30),
@@ -201,6 +226,16 @@ public sealed class DataBackupService
             if (mirrorLock is null)
             {
                 return RestoreFailure("Another Eling process is using the backup mirror; try again in a moment.");
+            }
+
+            ClearStaleGitLock();
+
+            // The remote is the backup; the mirror may be older or, on a new
+            // machine, not there yet.
+            var pull = await CreateMirror(settings).PullAsync(cancellationToken);
+            if (!pull.Success)
+            {
+                return RestoreFailure("Nothing was restored. " + pull.Error);
             }
 
             var contents = new BackupSnapshotStore(mirrorDirectory).Read();
