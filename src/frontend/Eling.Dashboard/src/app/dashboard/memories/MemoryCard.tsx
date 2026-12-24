@@ -15,7 +15,7 @@ export type MemoryCardProps = {
   onDelete: (m: Memory) => void
   onPromote: (m: Memory) => void
   onCopyToProject: (m: Memory, projectRoot: string) => void
-  onMoveTier: (m: Memory, target: "project" | "project-local") => void
+  onMoveTier: (m: Memory) => void
   onMoveWorkspace: (m: Memory) => void
 }
 
@@ -30,6 +30,8 @@ export function MemoryCard({
   onMoveTier,
   onMoveWorkspace,
 }: MemoryCardProps) {
+  const isLocal = m.scope === "project-local"
+
   return (
     <div className="group flex flex-col gap-2.5 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -67,10 +69,25 @@ export function MemoryCard({
                   📁 {m.project ? m.project.id : "Project"}
                 </span>
               )}
-              {m.scope === "project-local" && (
-                <span className="rounded-md bg-violet-500/10 px-2 py-0.5 font-medium text-violet-600">
-                  💻 Local
-                </span>
+              {m.project?.root ? (
+                <button
+                  type="button"
+                  className={`cursor-pointer rounded-md px-2 py-0.5 font-medium transition-colors ${
+                    isLocal
+                      ? "bg-violet-500/10 text-violet-600 hover:bg-violet-500/20"
+                      : "bg-teal-500/10 text-teal-600 hover:bg-teal-500/20"
+                  }`}
+                  onClick={() => onMoveTier(m)}
+                  title={isLocal ? "Only on this machine. Click to make it Shared" : "In the project's .eling folder. Click to make it Local"}
+                >
+                  {isLocal ? "💻 Local" : "👥 Shared"}
+                </button>
+              ) : (
+                isLocal && (
+                  <span className="rounded-md bg-violet-500/10 px-2 py-0.5 font-medium text-violet-600">
+                    💻 Local
+                  </span>
+                )
               )}
             </>
           )}
@@ -87,30 +104,6 @@ export function MemoryCard({
               title="Promote to Global (copy, original stays)"
             >
               ↑ Global
-            </Button>
-          )}
-          {m.scope === "project" && m.project?.root && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-foreground text-xs h-7 px-2"
-              onClick={() => onMoveTier(m, "project-local")}
-              aria-label="Move to local-only"
-              title="Move to Local (machine-only, leaves shared)"
-            >
-              💻 Local
-            </Button>
-          )}
-          {m.scope === "project-local" && m.project?.root && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-foreground text-xs h-7 px-2"
-              onClick={() => onMoveTier(m, "project")}
-              aria-label="Move to shared"
-              title="Move to Shared (committed with the repo)"
-            >
-              📁 Shared
             </Button>
           )}
           {(m.scope === "global" || (m.scope === "project" && m.project?.root)) && (

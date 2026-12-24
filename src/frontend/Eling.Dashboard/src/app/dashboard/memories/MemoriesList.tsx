@@ -68,6 +68,7 @@ import {
 
 import { MemoryCard } from "./MemoryCard"
 import { MemoryEditor } from "./MemoryEditor"
+import { MoveTierDialog } from "./MoveTierDialog"
 import { MoveWorkspaceDialog } from "./MoveWorkspaceDialog"
 import {
   MEMORY_SORT_COPY,
@@ -274,6 +275,7 @@ export function MemoriesList() {
   const [copyProjectRoot, setCopyProjectRoot] = useState<string>("")
   const [deleteTarget, setDeleteTarget] = useState<Memory | null>(null)
   const [moveTarget, setMoveTarget] = useState<Memory | null>(null)
+  const [tierTarget, setTierTarget] = useState<Memory | null>(null)
   const [moving, setMoving] = useState(false)
   const [moveFailure, setMoveFailure] = useState<string | null>(null)
   const [scopes, setScopes] = useState<ProjectScope[]>([])
@@ -463,32 +465,9 @@ export function MemoriesList() {
     }
   }
 
-  async function moveTier(m: Memory, target: "project" | "project-local") {
-    if (m.scope === target || !m.project?.root) return
-    const root = m.project.root
-    const url = target === "project-local" ? "/api/scoped/move-to-local" : "/api/scoped/move-to-project"
-    try {
-      await apiFetch<unknown>(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: m.id, sourceScope: m.scope, sourceProjectRoot: root, targetProjectRoot: root }),
-      })
-      await load()
-      scrollToTop()
-    } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? `Move failed: ${e.status}`
-          : e instanceof Error
-            ? `Move failed: ${e.message}`
-            : "Move failed"
-      )
-    }
-  }
-
-  /** Moves a memory to another workspace; its Shared or Local tier stays. */
-  async function moveWorkspace(m: Memory, targetRoot: string) {
-    const url = m.scope === "project-local" ? "/api/scoped/move-to-local" : "/api/scoped/move-to-project"
+  /** Moves a memory to a workspace and tier; the dialog that asked shows a refusal. */
+  async function moveMemory(m: Memory, targetRoot: string, targetScope: string | undefined) {
+    const url = targetScope === "project-local" ? "/api/scoped/move-to-local" : "/api/scoped/move-to-project"
     setMoving(true)
     setMoveFailure(null)
     try {
@@ -503,6 +482,7 @@ export function MemoriesList() {
         }),
       })
       setMoveTarget(null)
+      setTierTarget(null)
       await load()
     } catch (e) {
       setMoveFailure(e instanceof Error ? e.message : "Move failed")
@@ -774,7 +754,7 @@ export function MemoriesList() {
                       " whitespace-nowrap"
                     }
                   >
-                    {t === "project-local" ? "💻 Local" : t === "all" ? "🗂 All" : "📁 Shared"}
+                    {t === "project-local" ? "💻 Local" : t === "all" ? "🗂 All" : "👥 Shared"}
                   </button>
                 ))}
               </div>
@@ -850,7 +830,10 @@ export function MemoriesList() {
                       onEdit={(id) => setEditingId(id)}
                       onDelete={(target) => setDeleteTarget(target)}
                       onPromote={(target) => setPromoteTarget(target)}
-                      onMoveTier={(target, tier) => void moveTier(target, tier)}
+                      onMoveTier={(target) => {
+                        setMoveFailure(null)
+                        setTierTarget(target)
+                      }}
                       onMoveWorkspace={(target) => {
                         setMoveFailure(null)
                         setMoveTarget(target)
@@ -881,7 +864,23 @@ export function MemoriesList() {
           busy={moving}
           failure={moveFailure}
           onCancel={() => setMoveTarget(null)}
-          onConfirm={(root) => void moveWorkspace(moveTarget, root)}
+          onConfirm={(root) => void moveMemory(moveTarget, root, moveTarget.scope)}
+        />
+      )}
+
+      {tierTarget && (
+        <MoveTierDialog
+          memory={tierTarget}
+          busy={moving}
+          failure={moveFailure}
+          onCancel={() => setTierTarget(null)}
+          onConfirm={() =>
+            void moveMemory(
+              tierTarget,
+              tierTarget.project?.root ?? "",
+              tierTarget.scope === "project-local" ? "project" : "project-local"
+            )
+          }
         />
       )}
 
