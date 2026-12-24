@@ -89,9 +89,27 @@ public sealed class ToolApprovalChangeWatcherTests : IDisposable
         {
             Requests = [Request(status: "approved", decidedAt: DateTimeOffset.UtcNow, approval: "auto")],
         });
-        var finished = await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(5), cts.Token));
-        Assert.Same(pending, finished);
+        // Awaited directly: the token ends a wait that never comes, and disposing
+        // the enumerator mid-wait would hide the real failure.
         Assert.True(await pending);
+    }
+
+    [Fact]
+    public void AFailedReadStaysPendingSoTheChangeIsNotLost()
+    {
+        var path = Path.Combine(_directory, ToolApprovalChangeWatcher.StoreFileName);
+        Write(path, new ToolApprovalDocument { Requests = [Request()] });
+        using var watcher = new ToolApprovalChangeWatcher(new ToolApprovalBroadcaster(), _directory);
+        Assert.True(watcher.HasMeaningfullyChanged());
+        Write(path, new ToolApprovalDocument { Requests = [Request(status: "expired")] });
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(watcher.HasMeaningfullyChanged());
+        }
+
+        Assert.True(watcher.IsDirtyPending);
+        Assert.True(watcher.HasMeaningfullyChanged());
     }
 
     private static void Write(string path, ToolApprovalDocument document)

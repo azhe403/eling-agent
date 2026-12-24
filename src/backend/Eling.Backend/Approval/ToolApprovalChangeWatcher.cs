@@ -97,6 +97,7 @@ public sealed class ToolApprovalChangeWatcher : IDisposable
             // The current state is what a new subscriber loads over REST; only
             // changes after this point are worth a frame.
             _lastSignature = CurrentSignature();
+            if (_lastSignature is null) Interlocked.Exchange(ref _dirty, 1);
 
             var cts = new CancellationTokenSource();
             _cts = cts;
@@ -133,18 +134,26 @@ public sealed class ToolApprovalChangeWatcher : IDisposable
 
     /// <summary>
     /// Reads the file and says whether it means something new since the last
-    /// look. A heartbeat-only rewrite reads as unchanged. Exposed for the test
-    /// that pins the heartbeat rule.
+    /// look. A heartbeat-only rewrite reads as unchanged; a failed read does too,
+    /// but leaves the store dirty so the next tick looks again. Exposed for the
+    /// tests that pin both rules.
     /// </summary>
     internal bool HasMeaningfullyChanged()
     {
         var signature = CurrentSignature();
+        if (signature is null)
+        {
+            Interlocked.Exchange(ref _dirty, 1);
+            return false;
+        }
+
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal)) return false;
         _lastSignature = signature;
         return true;
     }
 
-    private string CurrentSignature()
+    /// <summary>What the file says now, or null when it could not be read.</summary>
+    private string? CurrentSignature()
     {
         var path = Path.Combine(_directory, StoreFileName);
         string json;
@@ -154,8 +163,8 @@ public sealed class ToolApprovalChangeWatcher : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A read that races the atomic replace retries on the next tick.
-            return _lastSignature ?? "";
+            _logger.LogDebug(ex, "Could not read the approval store; it will be read again.");
+            return null;
         }
 
         try
