@@ -40,11 +40,18 @@ public static class ApikerManualRequestRules
             return "path is required";
         }
 
+        // Checked before Uri: on Unix it reads a rooted path as a file:// URL.
+        // "//host" stays with Uri, being another host rather than a path.
+        if (value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
         {
             return uri.Scheme is "http" or "https" ? null : "an absolute path must be http or https";
         }
 
-        return value.StartsWith('/') ? null : "path must start with / or be an absolute http(s) URL";
+        return "path must start with / or be an absolute http(s) URL";
     }
 }

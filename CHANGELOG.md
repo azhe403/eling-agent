@@ -87,6 +87,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 - **Apiker presets and duplicate requests**: every request can keep named presets - saved sets of its own inputs (path/query values and toggles, body), stored in `<apiker>/presets.json`, saved/applied/deleted from a Presets bar; plus a Duplicate button that saves a copy as a separate request (scratchpad or module) with spec links dropped so reimports cannot collide.
 
 ### Fixed
+- **Apiker accepts a path like `/v1/ping` on Linux and macOS**: creating a manual request refused every rooted path there, because .NET reads one as a `file://` URL on Unix. Tests: `ApikerManualRequestRulesTests`.
 - **A new machine can no longer wipe the data backup**: a backup that would remove a large part of what the remote holds (a whole kind, or more than 10% of one) is held back, automatic runs included. Backup now then shows what is missing and offers Restore first or an explicit confirmation. Tests: `BackupSnapshotStoreTests`, `DataBackupEndpointsTests`.
 - **Restore fetches the backup from the remote**: it read only the local mirror, so on a new machine it reported success with nothing imported. It now pulls first and fails with the git error when it cannot, and a refused clone no longer leaves an empty repository posing as the mirror. Tests: `GitBackupMirrorTests`, `DataBackupEndpointsTests`.
 - **Backup files use LF on every OS**: memories exported on Windows had CRLF front matter, so switching machines rewrote every file. Tests: `BackupSnapshotStoreTests`.
