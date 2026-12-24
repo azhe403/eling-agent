@@ -14,7 +14,7 @@ namespace Eling.Backend.Tests;
 /// </summary>
 public sealed class MemoryProvenanceDtoTests
 {
-    private const string RootPath = @"C:\work\acme\integrations\payments";
+    private static readonly string RootPath = OperatingSystem.IsWindows() ? @"C:\work\acme\integrations\payments" : "/work/acme/integrations/payments";
     private const string RootName = "payments";
 
     private static string? NameOf(string? root)

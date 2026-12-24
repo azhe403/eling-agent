@@ -23,6 +23,9 @@ public sealed class ShellAgentToolTests : IDisposable
 {
     private const string ToolName = "shell";
 
+    // A bare cd prints the directory in cmd, but goes home in a Unix shell.
+    private static readonly string PrintDirectoryCommand = OperatingSystem.IsWindows() ? "cd" : "pwd";
+
     private readonly string _tempDir;
     private readonly ServiceProvider _provider;
 
@@ -114,7 +117,7 @@ public sealed class ShellAgentToolTests : IDisposable
     [Fact]
     public async Task Execute_DefaultsWorkingDirectoryToTheWorkspaceRoot()
     {
-        var result = await RunAsync(ResolveTool(), Args("cd"));
+        var result = await RunAsync(ResolveTool(), Args(PrintDirectoryCommand));
 
         Assert.Equal(
             WorkspaceRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
@@ -129,7 +132,7 @@ public sealed class ShellAgentToolTests : IDisposable
         Directory.CreateDirectory(sub);
 
         var result = await RunAsync(ResolveTool(),
-            JsonSerializer.Serialize(new { command = "cd", workingDirectory = sub }));
+            JsonSerializer.Serialize(new { command = PrintDirectoryCommand, workingDirectory = sub }));
 
         Assert.Equal(0, result.GetProperty("exitCode").GetInt32());
         Assert.Contains("nested", result.GetProperty("stdout").GetString());

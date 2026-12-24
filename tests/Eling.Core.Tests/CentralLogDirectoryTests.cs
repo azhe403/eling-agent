@@ -37,7 +37,7 @@ public sealed class CentralLogDirectoryTests
     public void XDG_override_is_honoured_on_all_platforms()
     {
         // Arrange
-        var xdgDataHome = "/custom/data";
+        var xdgDataHome = Path.Combine(Path.GetTempPath(), $"test-{Guid.NewGuid()}", "custom-data");
         var userHome = Path.Combine(Path.GetTempPath(), "fake-home");
         var expected = Path.Combine(xdgDataHome, "eling", "logs");
 

@@ -57,7 +57,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
     {
     }
 
-    private SkillCatalogScanner(
+    internal SkillCatalogScanner(
         ISkillIndex index,
         ISkillSourceProvider? sourceProvider,
         string? catalogRoot,

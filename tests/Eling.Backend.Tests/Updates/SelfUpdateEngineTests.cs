@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -82,7 +83,7 @@ public sealed class SelfUpdateEngineTests : IDisposable
     [Fact]
     public async Task Apply_Newer_InstallsUiAndBinary_AndRecordsMarker()
     {
-        var payload = BuildZip("new-binary", "<html>new</html>");
+        var payload = BuildArchive("new-binary", "<html>new</html>");
         var handler = new FakeHandler
         {
             ReleasesJson = ReleasesJson("v0.1.0-pre.32", payload),
@@ -112,7 +113,7 @@ public sealed class SelfUpdateEngineTests : IDisposable
     [Fact]
     public async Task Apply_DigestMismatch_FailsAndLeavesInstallUntouched()
     {
-        var payload = BuildZip("new-binary", "<html>new</html>");
+        var payload = BuildArchive("new-binary", "<html>new</html>");
         var handler = new FakeHandler
         {
             ReleasesJson = ReleasesJson(
@@ -133,7 +134,7 @@ public sealed class SelfUpdateEngineTests : IDisposable
     [Fact]
     public async Task Apply_PayloadWithoutDashboardUi_Fails()
     {
-        var payload = BuildZip("new-binary", "<html>new</html>", includeUi: false);
+        var payload = BuildArchive("new-binary", "<html>new</html>", includeUi: false);
         var handler = new FakeHandler
         {
             ReleasesJson = ReleasesJson("v0.1.0-pre.32", payload),
@@ -150,7 +151,7 @@ public sealed class SelfUpdateEngineTests : IDisposable
     [Fact]
     public async Task Apply_DryRun_ReportsPlanWithoutDownloadOrWrite()
     {
-        var payload = BuildZip("new-binary", "<html>new</html>");
+        var payload = BuildArchive("new-binary", "<html>new</html>");
         var handler = new FakeHandler
         {
             ReleasesJson = ReleasesJson("v0.1.0-pre.32", payload),
@@ -266,7 +267,7 @@ public sealed class SelfUpdateEngineTests : IDisposable
         File.Delete(binary);
         Directory.CreateDirectory(binary);
 
-        var payload = BuildZip("new-binary", "<html>new</html>");
+        var payload = BuildArchive("new-binary", "<html>new</html>");
         var handler = new FakeHandler
         {
             ReleasesJson = ReleasesJson("v0.1.0-pre.32", payload),
@@ -322,26 +323,50 @@ public sealed class SelfUpdateEngineTests : IDisposable
             """;
     }
 
-    private static byte[] BuildZip(
+    /// <summary>A release archive in the format this platform downloads.</summary>
+    private static byte[] BuildArchive(
         string binaryContent,
         string uiContent,
         bool includeUi = true)
     {
+        var files = new List<(string Name, string Content)> { (SelfUpdateEngine.BinaryFileName, binaryContent) };
+        if (includeUi)
+        {
+            files.Add((
+                $"{SelfUpdateEngine.DashboardUiDirectoryName}/{SelfUpdateEngine.DashboardIndexFileName}",
+                uiContent));
+        }
+
+        return OperatingSystem.IsWindows() ? BuildZip(files) : BuildTarGz(files);
+    }
+
+    private static byte[] BuildZip(IEnumerable<(string Name, string Content)> files)
+    {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            var binary = archive.CreateEntry(SelfUpdateEngine.BinaryFileName);
-            using (var entry = binary.Open())
+            foreach (var (name, content) in files)
             {
-                entry.Write(Encoding.UTF8.GetBytes(binaryContent));
+                using var entry = archive.CreateEntry(name).Open();
+                entry.Write(Encoding.UTF8.GetBytes(content));
             }
+        }
 
-            if (includeUi)
+        return stream.ToArray();
+    }
+
+    private static byte[] BuildTarGz(IEnumerable<(string Name, string Content)> files)
+    {
+        using var stream = new MemoryStream();
+        using (var gzip = new GZipStream(stream, CompressionMode.Compress, leaveOpen: true))
+        using (var writer = new TarWriter(gzip))
+        {
+            foreach (var (name, content) in files)
             {
-                var ui = archive.CreateEntry(
-                    $"{SelfUpdateEngine.DashboardUiDirectoryName}/{SelfUpdateEngine.DashboardIndexFileName}");
-                using var uiEntry = ui.Open();
-                uiEntry.Write(Encoding.UTF8.GetBytes(uiContent));
+                writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)),
+                });
             }
         }
 

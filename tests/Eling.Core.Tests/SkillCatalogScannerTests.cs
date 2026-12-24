@@ -408,12 +408,14 @@ public sealed class SkillCatalogScannerTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(agentRoot, "unique-helper", "SKILL.md"), ExternalDoc("unique-helper"));
 
         var index = NewIndex();
-        var scanner = new SkillCatalogScanner(index, new FixedSources(new SkillSourceDescriptor("opencode", agentRoot)));
+        var scanner = new SkillCatalogScanner(
+            index,
+            new FixedSources(new SkillSourceDescriptor("opencode", agentRoot)),
+            catalogRoot: _root,
+            logger: null);
         await scanner.ScanAsync();
 
         Assert.NotNull(await index.GetByNameAsync("code-review"));          // catalog copy untouched
-        // Names are namespaced against whatever the ambient catalog already
-        // claims, so assert on the sourced row itself, not an exact name.
         var sourcedRows = (await index.ListAsync(includeTrashed: false, origin: null))
             .Where(s => s.Source?.Upstream == "opencode" && s.Name.StartsWith("code-review"))
             .ToList();

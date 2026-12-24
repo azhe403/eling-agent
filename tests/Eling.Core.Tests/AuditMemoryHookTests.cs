@@ -19,8 +19,8 @@ namespace Eling.Core.Tests;
 [Collection(AuditTrailCollection.Name)]
 public sealed class AuditMemoryHookTests : IAsyncLifetime
 {
-    private const string ProjectRoot = @"C:\work\acme";
-    private const string CanonicalRoot = @"C:\work\acme";
+    private static readonly string ProjectRoot = OperatingSystem.IsWindows() ? @"C:\work\acme" : "/work/acme";
+    private static readonly string CanonicalRoot = ProjectRoot;
 
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), "eling-audit-hook-" + Guid.NewGuid().ToString("N"));

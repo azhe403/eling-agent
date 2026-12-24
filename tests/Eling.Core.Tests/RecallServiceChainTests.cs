@@ -11,8 +11,8 @@ namespace Eling.Core.Tests;
 /// </summary>
 public sealed class RecallServiceChainTests
 {
-    private const string ChildRoot = @"C:\work\acme\integrations\payments";
-    private const string ParentRoot = @"C:\work\acme\integrations";
+    private static readonly string ChildRoot = OperatingSystem.IsWindows() ? @"C:\work\acme\integrations\payments" : "/work/acme/integrations/payments";
+    private static readonly string ParentRoot = OperatingSystem.IsWindows() ? @"C:\work\acme\integrations" : "/work/acme/integrations";
 
     private sealed class FakeRecallMemoryService : IMemoryService
     {

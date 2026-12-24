@@ -594,8 +594,8 @@ public class MemoryToolsTests
 
     // ---------- Ancestor targeting (project parameter) ----------
 
-    private const string ChildRoot = @"C:\work\acme\integrations\payments";
-    private const string ParentRoot = @"C:\work\acme\integrations";
+    private static readonly string ChildRoot = OperatingSystem.IsWindows() ? @"C:\work\acme\integrations\payments" : "/work/acme/integrations/payments";
+    private static readonly string ParentRoot = OperatingSystem.IsWindows() ? @"C:\work\acme\integrations" : "/work/acme/integrations";
 
     private static (MemoryWriteTool Write, MemoryReadTool Read, MemoryPromoteTool Promote, FakeMemoryService Child, FakeMemoryService Parent, FakeMemoryService Global) BuildScopedTools()
     {

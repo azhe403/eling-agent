@@ -52,16 +52,25 @@ public sealed class CodebaseFileReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadAsync_WithAbsolutePathOutsideRoot_Throws()
+    public async Task ReadAsync_WithAbsolutePathOutsideRoot_NeverReadsIt()
     {
         // Path.Combine discards the root when the second part is rooted, so an
         // absolute "relative path" would escape the combine entirely.
         var outside = Path.Combine(Path.GetTempPath(), "eling-filereader-outside.cs");
         File.WriteAllText(outside, "secret");
 
-        var act = () => _sut.ReadAsync(_root, outside);
+        if (OperatingSystem.IsWindows())
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => _sut.ReadAsync(_root, outside));
+            return;
+        }
 
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        // A Unix path has no drive to refuse: its leading slash is dropped, so
+        // it names a file under the root, and there is none.
+        var read = await _sut.ReadAsync(_root, outside);
+
+        Assert.Equal(CodebaseFileReadStatus.NotFound, read.Status);
+        Assert.Null(read.Content);
     }
 
     [Fact]
