@@ -2,6 +2,7 @@ using Eling.Backend.Dtos;
 using Eling.Core;
 using Eling.Core.Database;
 using Eling.Core.Memory;
+using Eling.Core.Projects;
 using Eling.Core.Scope;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -567,11 +568,37 @@ public static class ScopedMemoryEndpoints
     private static bool IsLocalScope(string? scope)
         => string.Equals(scope?.Trim(), "project-local", StringComparison.OrdinalIgnoreCase);
 
+    private const string SameStoreMessage = "The memory is already stored there; nothing was moved.";
+
+    private static bool IsGlobalScope(string? scope)
+        => string.Equals(scope?.Trim(), "global", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a move would write a shared memory back to the project it is in.
+    /// A move saves and then deletes the source, so within one store it would
+    /// delete the memory itself.
+    /// </summary>
+    private static bool IsSameSharedStore(CopyRequest request)
+    {
+        if (IsGlobalScope(request.SourceScope) || IsLocalScope(request.SourceScope)) return false;
+        if (string.IsNullOrWhiteSpace(request.SourceProjectRoot)) return false;
+        return RootKeys.Same(ProjectRootOf(request.SourceProjectRoot), ProjectRootOf(request.TargetProjectRoot));
+    }
+
+    /// <summary>A copy target may name the <c>.eling</c> folder instead of the project that holds it.</summary>
+    private static string ProjectRootOf(string root)
+    {
+        var trimmed = Path.TrimEndingDirectorySeparator(root);
+        return string.Equals(Path.GetFileName(trimmed), ProjectScope.DataDirectoryName, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(trimmed) ?? trimmed
+            : trimmed;
+    }
+
     private static IMemoryService? ResolveCopySource(
         RuntimeRegistry registry, string? sourceScope, string? sourceProjectRoot, out string? sourceCanonicalRoot)
     {
         sourceCanonicalRoot = null;
-        if (string.Equals(sourceScope?.Trim(), "global", StringComparison.OrdinalIgnoreCase))
+        if (IsGlobalScope(sourceScope))
         {
             return registry.GetGlobalMemoryService();
         }
@@ -593,6 +620,7 @@ public static class ScopedMemoryEndpoints
         if (srcService is null) return TypedResults.NotFound();
         var sourceMemory = await srcService.GetByIdAsync(memoryId);
         if (sourceMemory is null) return TypedResults.NotFound();
+        if (request.Move && IsSameSharedStore(request)) return TypedResults.BadRequest(SameStoreMessage);
 
         var targetService = registry.TryResolveMemoryServiceByScopeRoot(request.TargetProjectRoot);
         if (targetService is null)
@@ -658,13 +686,20 @@ public static class ScopedMemoryEndpoints
         if (string.IsNullOrWhiteSpace(request.Id)) return TypedResults.BadRequest("Id is required");
         if (string.IsNullOrWhiteSpace(request.TargetProjectRoot)) return TypedResults.BadRequest("TargetProjectRoot is required");
         if (!TryParseMemoryId(request.Id, out var memoryId)) return TypedResults.NotFound();
-        var srcService = ResolveCopySource(registry, request.SourceScope, request.SourceProjectRoot, out _);
+        var srcService = ResolveCopySource(registry, request.SourceScope, request.SourceProjectRoot, out var sourceCanonicalRoot);
         if (srcService is null) return TypedResults.NotFound();
         var sourceMemory = await srcService.GetByIdAsync(memoryId);
         if (sourceMemory is null) return TypedResults.NotFound();
 
         var targetLocal = registry.TryResolveLocalServiceByScopeRoot(request.TargetProjectRoot, out var canonicalRoot, createIfMissing: true);
         if (targetLocal is null) return TypedResults.BadRequest($"Target project '{request.TargetProjectRoot}' not alive");
+        // Worktrees of one repository share a local store, so two different
+        // targets can be the same place; see IsSameSharedStore for the risk.
+        if (request.Move && sourceCanonicalRoot is not null && canonicalRoot is not null && RootKeys.Same(sourceCanonicalRoot, canonicalRoot))
+        {
+            return TypedResults.BadRequest(SameStoreMessage);
+        }
+
         var localCopy = request.Move
             ? new Memory(sourceMemory.Type, sourceMemory.Content, sourceMemory.Tags, sourceMemory.Source, sourceMemory.Status, sourceMemory.Id, sourceMemory.CreatedAt, DateTimeOffset.UtcNow)
             : new Memory(sourceMemory.Type, sourceMemory.Content, sourceMemory.Tags, sourceMemory.Source, sourceMemory.Status);

@@ -441,4 +441,64 @@ public class ProjectMemoryChainEndpointTests : IAsyncLifetime, IDisposable
             $"/api/project/memories?projectRoot={Uri.EscapeDataString(nowhere)}");
         Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
     }
+
+    private Task<HttpResponseMessage> MoveAsync(string route, string id, string scope, string from, string to) =>
+        EnsureClient().PostAsJsonAsync($"/api/scoped/{route}", new
+        {
+            id,
+            sourceScope = scope,
+            sourceProjectRoot = from,
+            targetProjectRoot = to
+        });
+
+    [Theory]
+    [InlineData("move-to-project", "project")]
+    [InlineData("move-to-local", "project-local")]
+    public async Task MoveMemory_ToAnotherProject_KeepsIdAndTier(string route, string tier)
+    {
+        var id = await CreateMemoryAsync(_childARoot, "travels", tier);
+
+        var response = await MoveAsync(route, id, tier, _childARoot, _childBRoot);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var source = await ListAsync($"?projectRoot={Uri.EscapeDataString(_childARoot)}&tier=all");
+        var target = await ListAsync($"?projectRoot={Uri.EscapeDataString(_childBRoot)}&tier=all");
+        Assert.Empty(source.Items);
+        var moved = Assert.Single(target.Items);
+        Assert.Equal(id, IdOf(moved));
+        Assert.Equal(tier, ScopeOf(moved));
+    }
+
+    [Fact]
+    public async Task MoveToProject_ToItsOwnProject_IsRefusedAndKeepsTheMemory()
+    {
+        var id = await CreateMemoryAsync(_childARoot, "stays");
+
+        foreach (var target in new[] { _childARoot, Path.Combine(_childARoot, ".eling") })
+        {
+            var response = await MoveAsync("move-to-project", id, "project", _childARoot, target);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        var list = await ListAsync($"?projectRoot={Uri.EscapeDataString(_childARoot)}");
+        Assert.Equal(id, IdOf(Assert.Single(list.Items)));
+    }
+
+    [Fact]
+    public async Task MoveToLocal_BetweenFoldersOfOneRepository_IsRefusedAndKeepsTheMemory()
+    {
+        // The smallest layout git accepts as a repository: both children now
+        // share one local store, as the worktrees of a repository do.
+        var gitDir = Path.Combine(_parentRoot, ".git");
+        Directory.CreateDirectory(Path.Combine(gitDir, "objects"));
+        Directory.CreateDirectory(Path.Combine(gitDir, "refs"));
+        await File.WriteAllTextAsync(Path.Combine(gitDir, "HEAD"), "ref: refs/heads/main\n");
+        var id = await CreateMemoryAsync(_childARoot, "stays", "project-local");
+
+        var response = await MoveAsync("move-to-local", id, "project-local", _childARoot, _childBRoot);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var list = await ListAsync($"?projectRoot={Uri.EscapeDataString(_childARoot)}&tier=project-local");
+        Assert.Equal(id, IdOf(Assert.Single(list.Items)));
+    }
 }
