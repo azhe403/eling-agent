@@ -66,6 +66,12 @@ interface DataBackupStatus {
   commits: GitCommitInfo[]
 }
 
+interface BackupDeletion {
+  kind: string
+  existing: number
+  deleted: number
+}
+
 interface DataBackupSyncReport {
   ok: boolean
   changed: boolean
@@ -74,6 +80,7 @@ interface DataBackupSyncReport {
   counts: Record<string, number>
   headHash: string | null
   error: string | null
+  pendingDeletions: BackupDeletion[] | null
 }
 
 interface RestoreConflict {
@@ -122,6 +129,7 @@ export function DataBackupCard() {
   const [logOpen, setLogOpen] = useState(false)
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [prune, setPrune] = useState(false)
+  const [pendingDeletions, setPendingDeletions] = useState<BackupDeletion[]>([])
   const [restoreReport, setRestoreReport] = useState<DataBackupRestoreReport | null>(null)
   const [mirrorCopied, setMirrorCopied] = useState(false)
 
@@ -187,13 +195,16 @@ export function DataBackupCard() {
     }
   }, [remoteUrl, token, enabled, debounceSeconds, load])
 
-  const backupNow = useCallback(async () => {
+  const backupNow = useCallback(async (confirmDeletions = false) => {
     setSyncing(true)
     setMessage(null)
     try {
       const report = await apiFetch<DataBackupSyncReport>("/api/data-backup/backup", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmDeletions }),
       })
+      setPendingDeletions(report.pendingDeletions ?? [])
       if (report.ok) {
         setMessage({
           type: "success",
@@ -460,12 +471,48 @@ export function DataBackupCard() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={pendingDeletions.length > 0} onOpenChange={(open) => !open && setPendingDeletions([])}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>This backup would delete data</DialogTitle>
+            <DialogDescription>
+              The backup has items this machine does not. On a new machine, restore first. Nothing has been
+              pushed.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col gap-1 rounded-lg border p-3 text-sm">
+            {pendingDeletions.map((item) => (
+              <li key={item.kind}>
+                {item.deleted} of {item.existing} {item.kind} would be deleted
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button size="sm" variant="destructive" onClick={() => void backupNow(true)} disabled={syncing}>
+              {syncing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+              Delete them from the backup
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setPendingDeletions([])
+                openRestore()
+              }}
+              disabled={syncing}
+            >
+              <Download className="size-4" />
+              Restore first
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={restoreOpen} onOpenChange={setRestoreOpen}>
         <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Restore from backup</DialogTitle>
             <DialogDescription>
-              Imports items the local store does not have, by id. Same-id items with different content are
+              Fetches the latest backup from the remote and imports items the local store does not have, by id. Same-id items with different content are
               reported and the local value is kept.
             </DialogDescription>
           </DialogHeader>
@@ -475,7 +522,7 @@ export function DataBackupCard() {
             <span className="flex flex-col gap-1">
               <span className="text-sm font-medium">Also delete local items missing from the backup (prune)</span>
               <span className="text-xs text-muted-foreground">
-                Destructive: anything created after the last backup and not in the mirror is removed.
+                Destructive: anything created after the last backup and not in the remote is removed.
               </span>
             </span>
           </label>
