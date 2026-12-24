@@ -7,6 +7,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 > Note: the Apiker mutation guard, source names and module descriptions, and the single shared reimport schedule were added outside the original Apiker spec at the user's request in another session, and are kept deliberately.
 
 ### Added
+- **Copy to Project only on global memories**: a project memory's card no longer has the button, since its workspace badge moves it. Tests: `MoveTierDialog.test.tsx`.
 - **One badge for a memory's tier**: a memory card shows its tier as a Shared or Local badge, and clicking it asks before switching. It replaces the separate button that was named after the other tier and moved the memory at once. Tests: `MoveTierDialog.test.tsx`.
 - **Move a memory to another workspace**: clicking the workspace badge on a memory card opens a dialog with a filterable list of workspaces. The memory keeps its id and its Shared or Local tier. Tests: `MoveWorkspaceDialog.test.tsx`.
 - **Sorting on the Memories page**: the list sorts by last update (default), creation or type, in either direction, with the shared `SortControl`. The choice lives in the URL and is remembered for the next visit. Tests: `memory-sorting.test.ts`.

@@ -513,17 +513,9 @@ export function MemoriesList() {
     }
   }
 
+  /** Copies or moves a global memory into a project. */
   async function copyToProject(m: Memory, targetRoot: string, move = false) {
-    const isGlobal = m.scope === "global"
-    const body = isGlobal
-      ? { id: m.id, sourceScope: "global", targetProjectRoot: targetRoot, move }
-      : {
-          id: m.id,
-          sourceScope: "project",
-          sourceProjectRoot: m.project?.root,
-          targetProjectRoot: targetRoot,
-          move,
-        }
+    const body = { id: m.id, sourceScope: "global", targetProjectRoot: targetRoot, move }
     try {
       await apiFetch<unknown>("/api/scoped/copy-to-project", {
         method: "POST",
@@ -838,15 +830,14 @@ export function MemoriesList() {
                         setMoveFailure(null)
                         setMoveTarget(target)
                       }}
-                      onCopyToProject={(m, root) => {
+                      onCopyToProject={(m) => {
                         setCopyTarget(m)
                         setCopyAsMove(false)
-                        const currentRoot =
-                          root ||
-                          (selection.kind === "selection" && selection.roots.length > 0
+                        setCopyProjectRoot(
+                          selection.kind === "selection" && selection.roots.length > 0
                             ? selection.roots[0]
-                            : "")
-                        setCopyProjectRoot(currentRoot)
+                            : ""
+                        )
                       }}
                     />
                   )
@@ -1016,26 +1007,12 @@ export function MemoriesList() {
                 <SelectValue placeholder="Select a project..." />
               </SelectTrigger>
               <SelectContent>
-                {copyTargets.map((s) => {
-                  const isSource =
-                    copyTarget?.scope === "project" &&
-                    !!copyTarget.project?.root &&
-                    s.root.toLowerCase() === copyTarget.project.root.toLowerCase()
-                  return (
-                    <SelectItem
-                      key={s.root.toLowerCase()}
-                      value={s.root}
-                      disabled={isSource}
-                    >
-                      📁 {s.name}
-                      {!s.hasLiveRuntime
-                        ? " (offline)"
-                        : isSource
-                          ? " (source)"
-                          : ""}
-                    </SelectItem>
-                  )
-                })}
+                {copyTargets.map((s) => (
+                  <SelectItem key={s.root.toLowerCase()} value={s.root}>
+                    📁 {s.name}
+                    {!s.hasLiveRuntime && " (offline)"}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -1070,7 +1047,7 @@ export function MemoriesList() {
                   Copy to Project (Recommended)
                 </div>
                 <div className="text-muted-foreground mt-1">
-                  Original memory stays in {copyTarget?.scope === "global" ? "Global" : "this project"}; a new copy is created
+                  Original memory stays in Global; a new copy is created
                   in the target project.
                 </div>
               </div>
@@ -1089,7 +1066,7 @@ export function MemoriesList() {
                   Move to Project
                 </div>
                 <div className="text-muted-foreground mt-1">
-                  Original memory will be deleted from {copyTarget?.scope === "global" ? "Global" : "this project"} and moved permanently to the target project.
+                  Original memory will be deleted from Global and moved permanently to the target project.
                 </div>
               </div>
             </label>

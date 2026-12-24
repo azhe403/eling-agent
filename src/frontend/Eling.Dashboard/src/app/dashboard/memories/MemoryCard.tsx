@@ -14,7 +14,7 @@ export type MemoryCardProps = {
   onEdit: (id: string) => void
   onDelete: (m: Memory) => void
   onPromote: (m: Memory) => void
-  onCopyToProject: (m: Memory, projectRoot: string) => void
+  onCopyToProject: (m: Memory) => void
   onMoveTier: (m: Memory) => void
   onMoveWorkspace: (m: Memory) => void
 }
@@ -106,12 +106,12 @@ export function MemoryCard({
               ↑ Global
             </Button>
           )}
-          {(m.scope === "global" || (m.scope === "project" && m.project?.root)) && (
+          {m.scope === "global" && (
             <Button
               variant="ghost"
               size="sm"
               className="text-muted-foreground hover:text-foreground text-xs h-7 px-2"
-              onClick={() => onCopyToProject(m, "")}
+              onClick={() => onCopyToProject(m)}
               aria-label="Copy to project"
               title="Copy to Project"
             >

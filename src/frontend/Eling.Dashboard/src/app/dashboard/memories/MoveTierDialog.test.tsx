@@ -55,6 +55,17 @@ describe("MemoryCard tier badge", () => {
   })
 })
 
+describe("MemoryCard copy button", () => {
+  it.each([
+    ["global", 1],
+    ["project", 0],
+    ["project-local", 0],
+  ])("on a %s memory appears %i times", (scope, count) => {
+    renderCard(scope)
+    expect(screen.queryAllByRole("button", { name: "Copy to project" })).toHaveLength(count)
+  })
+})
+
 describe("MoveTierDialog", () => {
   it.each([
     ["project", "Make Local", /only on this machine/],
