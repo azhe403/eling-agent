@@ -324,12 +324,13 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     }
 
     /// <summary>
-    /// Records one lease lifecycle event in the shared feed. Low priority by
-    /// construction - born read and Info - so it never raises the attention
-    /// badge and never reaches web push; the dedupe key is per lease and event,
-    /// so a repeated sweep can never multiply entries, and heartbeats publish
-    /// nothing at all. Best-effort and off the store gate: a broken feed never
-    /// fails the lease mutation.
+    /// Records one lease lifecycle event in the shared feed. An acquired entry
+    /// is born unread, so it reaches toasts and web push; the end of the lease
+    /// marks it read again, so finished commits never pile up as unread. The
+    /// released and expired entries are born read and stay silent. The dedupe
+    /// key is per lease and event, so a repeated sweep can never multiply
+    /// entries, and heartbeats publish nothing at all. Best-effort: a broken
+    /// feed never fails the lease mutation.
     /// </summary>
     private void PublishLeaseEvent(
         CommitLeaseRecord lease,
@@ -352,9 +353,15 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
         try
         {
             var description = string.IsNullOrWhiteSpace(lease.Intent) ? "no description" : lease.Intent.Trim();
-            var message = eventName == NotificationEventAcquired
-                ? $"{lease.CallerId} - {description}"
+            var acquired = eventName == NotificationEventAcquired;
+            var acquiredMessage = $"{lease.CallerId} - {description}";
+            var message = acquired
+                ? acquiredMessage
                 : $"{lease.CallerId} - held {FormatHeld(held)} - {description}" + (detail is null ? "" : $" - {detail}");
+
+            // Before the new entry lands: both carry this lease id as target.
+            if (!acquired)
+                await _notifications!.ResolveAsync(lease.LeaseId, acquiredMessage, CancellationToken.None).ConfigureAwait(false);
 
             await _notifications!.PublishAsync(new NotificationDraft(
                 "commit_lease_" + eventName,
@@ -366,7 +373,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
                 TargetId: lease.LeaseId,
                 DedupeKey: $"commit_lease:{lease.LeaseId}:{eventName}",
                 CreatedAt: now,
-                ReadAt: now), CancellationToken.None).ConfigureAwait(false);
+                ReadAt: acquired ? null : now), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

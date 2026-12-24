@@ -7,8 +7,8 @@ namespace Eling.Core.Tests;
 
 /// <summary>
 /// The lease store is the one place every lifecycle transition happens, so it
-/// is where the feed entries are pinned: one low-priority entry per transition,
-/// none for heartbeats, and a broken feed never fails the lease.
+/// is where the feed entries are pinned: one entry per transition, unread only
+/// while the lease is held, none for heartbeats, and a broken feed never fails the lease.
 /// </summary>
 public sealed class CommitLeaseNotificationTests : IDisposable
 {
@@ -58,7 +58,7 @@ public sealed class CommitLeaseNotificationTests : IDisposable
     }
 
     [Fact]
-    public async Task Acquire_PublishesOneReadInfoEntry()
+    public async Task Acquire_PublishesOneUnreadInfoEntry()
     {
         var store = NewStore();
 
@@ -68,7 +68,8 @@ public sealed class CommitLeaseNotificationTests : IDisposable
         var entry = Assert.Single(_publisher.Entries);
         Assert.Equal("commit_lease_acquired", entry.Kind);
         Assert.Equal(NotificationLevel.Info, entry.Level);
-        Assert.NotNull(entry.ReadAt);
+        // Unread is what makes the web push dispatcher and the toasts pick it up.
+        Assert.Null(entry.ReadAt);
         Assert.Equal("commit-lease", entry.Source);
         Assert.Equal("/dashboard/commit-lease", entry.Link);
         Assert.StartsWith("commit_lease:", entry.DedupeKey);
@@ -92,6 +93,31 @@ public sealed class CommitLeaseNotificationTests : IDisposable
         Assert.Equal("commit_lease_released", entry.Kind);
         Assert.Contains("held", entry.Message);
         Assert.EndsWith(":released", entry.DedupeKey);
+        Assert.NotNull(entry.ReadAt);
+    }
+
+    [Theory]
+    [InlineData("release")]
+    [InlineData("force")]
+    [InlineData("expire")]
+    public async Task EndOfLease_MarksTheAcquiredEntryRead_AndKeepsItsText(string how)
+    {
+        var feed = new JsonNotificationStore(Path.Combine(_root, "notifications.json"));
+        var store = new JsonCommitLeaseStore(StorePath, notifications: feed);
+        var lease = how == "expire"
+            ? Candidate(heartbeat: DateTimeOffset.UtcNow.AddMinutes(-10), ttl: 60)
+            : Candidate();
+        await store.TryLeaseAsync(lease);
+        var acquired = Assert.Single((await feed.ListAsync(unreadOnly: true)).Notifications);
+
+        if (how == "release") await store.ReleaseAsync(lease.CallerId, CommitLeaseKind.Commit, lease.LeaseToken);
+        else if (how == "force") await store.ForceReleaseAsync(lease.LeaseId);
+        else await store.ListActiveAsync(lease.Checkout, lease.Branch);
+
+        var snapshot = await feed.ListAsync();
+        Assert.Equal(0, snapshot.Unread);
+        Assert.Equal(2, snapshot.Notifications.Count);
+        Assert.Equal(acquired.Message, snapshot.Notifications.Single(n => n.Id == acquired.Id).Message);
     }
 
     [Fact]
@@ -124,6 +150,7 @@ public sealed class CommitLeaseNotificationTests : IDisposable
         var entry = _publisher.Entries.Last();
         Assert.Equal("commit_lease_expired", entry.Kind);
         Assert.EndsWith(":expired", entry.DedupeKey);
+        Assert.NotNull(entry.ReadAt);
     }
 
     [Fact]
