@@ -19,53 +19,29 @@ if [ "$SKIP_HOOK" = "1" ]; then
   exit 1
 fi
 
-# Build roots: stable per layer so MSBuild outputs survive between commits
-# (a fresh .bin-hook-<pid> every time forced a full restore/copy each run).
-# A lock keeps two hook runs out of the same roots; a lock whose owner is
-# dead is reclaimed. If the lock stays busy, fall back to per-run roots and
-# clean those up, so a commit is never blocked by another session's hook.
+# Build root: disposable and unique per run, shared by the layers of this run
+# and deleted when the hook ends, whether it passed, failed or was interrupted.
+# A stable root made the next commit faster but left more than 1 GB behind
+# that .gitignore hides from git status. Being unique, it also needs no lock
+# against another session's hook.
 # NOTE: plain `export ELING_OUTPUT_ROOT` does not work here — package.json
-# scripts hardcode it via cross-env — so the dotnet calls below set it inline
-# (same precedent as scripts/ci-check.sh). Already gitignored (.bin*).
-HOOK_ROOT=".bin-hook"
-CORE_ROOT=".bin-hook-core"
-API_ROOT=".bin-hook-api"
-LOCK_DIR=".bin-hook.lock"
+# scripts hardcode it via cross-env — so the dotnet calls below set it inline.
+# Already gitignored (.bin*).
+HOOK_ROOT=".bin-hook-$$"
 
-acquire_hook_lock() {
-  attempt=1
-  # Short wait: when another hook owns the warm roots, going to disposable
-  # ones beats blocking the commit for a minute.
-  while [ "$attempt" -le 10 ]; do
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-      echo $$ > "$LOCK_DIR/pid"
-      # A concurrent reclaim can delete the lock between mkdir and the write;
-      # only claim it when the pid on disk is ours.
-      [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" = "$$" ] && return 0
-    fi
-    if [ -f "$LOCK_DIR/pid" ] && ! kill -0 "$(cat "$LOCK_DIR/pid")" 2>/dev/null; then
-      # Reclaim by move, not rm -rf: two runs reclaiming at once could
-      # otherwise delete a freshly created lock under its owner.
-      stale="$LOCK_DIR.stale.$$"
-      if mv "$LOCK_DIR" "$stale" 2>/dev/null; then
-        rm -rf "$stale"
-      fi
-      continue
-    fi
-    attempt=$((attempt + 1))
+remove_hook_root() {
+  # A test host that is still shutting down can hold a file for a moment.
+  for _ in 1 2 3; do
+    rm -rf "$HOOK_ROOT" 2>/dev/null || true
+    [ -e "$HOOK_ROOT" ] || return 0
     sleep 1
   done
-  return 1
+  echo "→ could not remove $HOOK_ROOT; run: pnpm clean:bin" >&2
+  return 0
 }
-
-if acquire_hook_lock; then
-  trap 'rm -rf "$LOCK_DIR"' EXIT INT TERM
-else
-  echo "→ hook lock busy; using disposable roots for this run" >&2
-  CORE_ROOT=".bin-hook-core-$$"
-  API_ROOT=".bin-hook-api-$$"
-  trap 'rm -rf "$CORE_ROOT" "$API_ROOT"' EXIT INT TERM
-fi
+trap remove_hook_root EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Record that this commit's tree passed the checks, so post-commit can tell
 # a vetted commit from one that bypassed the hook with --no-verify.
@@ -282,12 +258,12 @@ fi
 # `dotnet watch` in another session uses the same obj/, so retries still
 # matter; run_core_tests rebuilds on every attempt for that reason.
 if [ "$NEED_CORE" = "1" ]; then
-  run_core_tests "$CORE_ROOT" "$CORE_TEST_FILTER" || exit 1
+  run_core_tests "$HOOK_ROOT" "$CORE_TEST_FILTER" || exit 1
 fi
 
 if [ "$NEED_API" = "1" ]; then
-  echo "→ api layer: test:backend:api (root $API_ROOT, filter $API_TEST_FILTER)"
-  ELING_OUTPUT_ROOT="$API_ROOT" dotnet test tests/Eling.Backend.Tests/Eling.Backend.Tests.csproj --filter "$API_TEST_FILTER" || exit 1
+  echo "→ api layer: test:backend:api (isolated output $HOOK_ROOT, filter $API_TEST_FILTER)"
+  ELING_OUTPUT_ROOT="$HOOK_ROOT" dotnet test tests/Eling.Backend.Tests/Eling.Backend.Tests.csproj --filter "$API_TEST_FILTER" || exit 1
 fi
 
 if [ "$NEED_DESKTOP" = "1" ]; then

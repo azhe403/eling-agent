@@ -44,18 +44,23 @@ if [ "$HAS_FRONTEND" -eq 0 ] && [ "$HAS_BACKEND" -eq 0 ]; then
 fi
 
 if [ "$HAS_BACKEND" -eq 1 ]; then
+  # One disposable root for the whole gate, deleted however the gate ends.
+  CI_ROOT=".bin-ci-$$"
+  trap 'rm -rf "$CI_ROOT" || true' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   echo "[eling] backend: restore + build (solution)"
-  cross-env ELING_OUTPUT_ROOT=.bin-test dotnet restore Eling.slnx
-  cross-env ELING_OUTPUT_ROOT=.bin-push dotnet build Eling.slnx
+  cross-env ELING_OUTPUT_ROOT="$CI_ROOT" dotnet restore Eling.slnx
+  cross-env ELING_OUTPUT_ROOT="$CI_ROOT" dotnet build Eling.slnx
   echo "[eling] backend: tests (per project, excluding DashboardLifecycleTests)"
   # dotnet test driven through Eling.slnx starts the backend test host and then
   # never reports a result for it, while still exiting 0. Every backend assertion
   # was therefore dropped from this gate and the hook looked green. Verified by
   # A/B: the same project invoked directly reports all 413 tests, with and without
   # ELING_OUTPUT_ROOT set, so the solution file is the trigger and not the env var.
-  cross-env ELING_OUTPUT_ROOT=.bin-test dotnet test tests/Eling.Core.Tests/Eling.Core.Tests.csproj
-  cross-env ELING_OUTPUT_ROOT=.bin-test dotnet test tests/Eling.Backend.Tests/Eling.Backend.Tests.csproj --filter FullyQualifiedName!~DashboardLifecycleTests
-  cross-env ELING_OUTPUT_ROOT=.bin-test dotnet test tests/Eling.Desktop.Tests/Eling.Desktop.Tests.csproj
+  cross-env ELING_OUTPUT_ROOT="$CI_ROOT" dotnet test tests/Eling.Core.Tests/Eling.Core.Tests.csproj
+  cross-env ELING_OUTPUT_ROOT="$CI_ROOT" dotnet test tests/Eling.Backend.Tests/Eling.Backend.Tests.csproj --filter FullyQualifiedName!~DashboardLifecycleTests
+  cross-env ELING_OUTPUT_ROOT="$CI_ROOT" dotnet test tests/Eling.Desktop.Tests/Eling.Desktop.Tests.csproj
 fi
 
 if [ "$HAS_FRONTEND" -eq 1 ]; then

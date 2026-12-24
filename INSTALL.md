@@ -116,7 +116,8 @@ pnpm dev    # concurrently: backend 4417 + frontend 4427 (0.0.0.0)
 
 Build outputs:
 - `dotnet run` → `.bin/` (shared dev root, flat layout)
-- `pnpm test:backend:*` → a disposable `.bin-test-<id>/`, deleted when the run ends
+- `pnpm test:backend:*` and `pnpm build:backend` → a disposable `.bin-test-<id>/`, deleted when the run ends, pass or fail
+- git hooks → a disposable `.bin-hook-<pid>/`, deleted when the hook ends
 - `pwsh scripts/clean-bin.ps1` → reclaims any output root left behind
 
 ## Option C — Publish to staging from source (local install)

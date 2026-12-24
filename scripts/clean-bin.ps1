@@ -33,8 +33,9 @@
                    .bin.bak-20261010 survived every sweep.
 
     Roots that belong to a process that is expected to be running are never
-    touched: .bin (dev build and manual runs), .bin-opencode and .bin-vscode
-    (MCP hosts), .bin-publish (publish-global.ps1) and .bin-push (ci-check.sh).
+    touched: .bin (dev build and manual runs), .bin-dev-a and .bin-dev-b (the
+    slots scripts/DevRelay.cs runs the dev backend from), .bin-relay (DevRelay
+    itself) and .bin-publish (publish-global.ps1).
 
     `.bin-test` used to be on that protected list. It is not any more: it is the
     default root for test projects, so it is exactly the folder that has to

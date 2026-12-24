@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Run Eling's test layers in an output root that disappears when the run ends.
+    Build Eling or run its test layers in an output root that disappears when the run ends.
 
 .DESCRIPTION
     The repo builds every project into a folder named after ELING_OUTPUT_ROOT
@@ -12,12 +12,9 @@
     `git status` never mentions it.
 
     This script is the owner. It runs the requested layer(s) in a disposable
-    root, .bin-test-<pid>-<id>, and removes that root once the run is over:
-
-      - the run passed  -> the root is deleted, and the reclaimed size is
-        reported;
-      - the run failed  -> the root is kept, so the failure can still be
-        inspected, and its path is printed. The next run collects it.
+    root, .bin-test-<pid>-<id>, and removes that root once the run is over,
+    whether it passed or failed. The test output on the console is what a
+    failure is diagnosed from; pass -KeepOutput to keep the binaries as well.
 
     That is the same disposable-root shape the git hooks already use
     (.husky/pre-commit and .husky/pre-push build under .bin-hook-<pid> and
@@ -35,11 +32,11 @@
     scripts/ci-check.sh and any CI job working unchanged.
 
 .PARAMETER Layer
-    Which layer to run: core, api, desktop, all (the three, in order) or full
-    (the whole solution).
+    Which layer to run: core, api, desktop, all (the three, in order), full
+    (the whole solution) or build (compile the solution without testing it).
 
 .PARAMETER KeepOutput
-    Keep the output root even when the run passed.
+    Keep the output root when the run ends.
 
 .PARAMETER IdleMinutes
     How long a leftover output root must sit without a write before the sweep
@@ -52,7 +49,7 @@
     pwsh scripts/test-backend.ps1 -Layer all
 #>
 param(
-    [ValidateSet("core", "api", "desktop", "all", "full")]
+    [ValidateSet("core", "api", "desktop", "all", "full", "build")]
     [string]$Layer = "all",
     [switch]$KeepOutput,
     [int]$IdleMinutes = 60
@@ -157,6 +154,9 @@ function Get-LayerPlan {
         "full" {
             return @(@{ Name = "full"; Arguments = @("test", "Eling.slnx") })
         }
+        "build" {
+            return @(@{ Name = "build"; Arguments = @("build", "Eling.slnx") })
+        }
         default { return @($core, $api, $desktop) }
     }
 }
@@ -215,7 +215,7 @@ finally {
 # --- Reclaim the output root -------------------------------------------------
 $reclaimed = 0L
 $rootRemoved = $false
-if ($ownsOutputRoot -and -not $KeepOutput -and -not $failed) {
+if ($ownsOutputRoot -and -not $KeepOutput) {
     $state = Get-OutputRootState -Root $outputRootPath
     $reclaimed = $state.Bytes
     try {
@@ -235,10 +235,6 @@ if ($ownsOutputRoot -and -not $KeepOutput -and -not $failed) {
         Write-Host ""
         Write-Host "'$outputRoot' is still there; the next run will collect it." -ForegroundColor Yellow
     }
-}
-elseif ($ownsOutputRoot -and $failed) {
-    Write-Host ""
-    Write-Host "'$outputRoot' kept for inspection (the run failed). The next run collects it." -ForegroundColor Yellow
 }
 elseif ($ownsOutputRoot -and $KeepOutput) {
     Write-Host ""

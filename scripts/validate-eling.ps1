@@ -17,6 +17,9 @@
 
     Pass -RuntimeOnly to skip the (slow) build + test phases and only exercise
     the dashboard HTTP API and stdio MCP server against an existing build.
+
+    A full run builds into its own disposable output root and deletes it at
+    the end. A root chosen through ELING_OUTPUT_ROOT is left in place.
 #>
 param(
     [switch]$RuntimeOnly
@@ -32,8 +35,12 @@ $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 # The build and the runtime phases have to agree on ONE output root. Without
 # this the build honours the default (.bin) while the lookup below expects the
 # binary in .bin-test, and the runtime phases end up spawning a path that was
-# never produced. ELING_OUTPUT_ROOT wins when the caller set it.
-$elingOutputRoot = if ($env:ELING_OUTPUT_ROOT) { $env:ELING_OUTPUT_ROOT } else { ".bin-test" }
+# never produced. ELING_OUTPUT_ROOT wins when the caller set it; otherwise a
+# full run owns a disposable root, and -RuntimeOnly looks for an existing build.
+$ownsOutputRoot = -not $env:ELING_OUTPUT_ROOT -and -not $RuntimeOnly
+$elingOutputRoot = if ($env:ELING_OUTPUT_ROOT) { $env:ELING_OUTPUT_ROOT }
+elseif ($RuntimeOnly) { ".bin-test" }
+else { ".bin-test-$PID" }
 $env:ELING_OUTPUT_ROOT = $elingOutputRoot
 $elingOutputRootPath = if ([System.IO.Path]::IsPathRooted($elingOutputRoot)) {
     $elingOutputRoot
@@ -357,6 +364,8 @@ if (-not $RuntimeOnly) {
         dotnet build Eling.slnx 2>&1 | Out-Null
         $LASTEXITCODE -eq 0
     }
+    # The first lookup ran before this build existed and fell back to .bin.
+    $script:exe = Resolve-ElingBackendExe -Root $root -OutputRootPath $elingOutputRootPath
 }
 
 # --- Phase 2: Unit/integration tests (skipped with -RuntimeOnly) ---
@@ -485,6 +494,12 @@ finally {
         try { Remove-Item -LiteralPath $script:validationScope -Recurse -Force -ErrorAction Stop } catch {}
     }
     Remove-OutputRootClaim -Root $elingOutputRootPath
+    if ($ownsOutputRoot -and (Test-Path -LiteralPath $elingOutputRootPath)) {
+        $removal = Remove-OutputRootFolder -Path $elingOutputRootPath
+        if (-not $removal.Removed) {
+            Write-Host "could not remove '$elingOutputRoot': $($removal.Error)" -ForegroundColor Yellow
+        }
+    }
 
     # A folder that could not be removed is worth saying out loud: it is
     # still holding a workspace the next run will not find. Printed here, so

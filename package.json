@@ -10,7 +10,7 @@
     "lint:frontend": "pnpm --prefix src/frontend/Eling.Dashboard lint",
     "typecheck:frontend": "pnpm --prefix src/frontend/Eling.Dashboard exec tsc --noEmit",
     "validate:backend": "cross-env ELING_OUTPUT_ROOT=.bin-test dotnet restore Eling.slnx",
-    "build:backend": "cross-env ELING_OUTPUT_ROOT=.bin-test dotnet build Eling.slnx",
+    "build:backend": "pwsh -NoProfile -File scripts/test-backend.ps1 -Layer build",
     "test:backend": "pwsh -NoProfile -File scripts/test-backend.ps1 -Layer all",
     "test:backend:full": "pwsh -NoProfile -File scripts/test-backend.ps1 -Layer full",
     "test:backend:core": "pwsh -NoProfile -File scripts/test-backend.ps1 -Layer core",

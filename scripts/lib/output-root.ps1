@@ -44,7 +44,7 @@ $script:OutputRootClaimFileName = ".eling-run-claim"
 # Roots that belong to a process that is expected to be running. They are never
 # reclaimed: deleting one out from under a live dev server or MCP host breaks
 # the process using it, not just the build.
-$script:OutputRootLiveNames = @(".bin", ".bin-opencode", ".bin-vscode", ".bin-publish", ".bin-push")
+$script:OutputRootLiveNames = @(".bin", ".bin-dev-a", ".bin-dev-b", ".bin-relay", ".bin-publish")
 
 function Get-OutputRootClaimPath {
     <#
