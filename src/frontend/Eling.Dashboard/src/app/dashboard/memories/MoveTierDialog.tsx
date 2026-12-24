@@ -38,9 +38,12 @@ export function MoveTierDialog({ memory, busy, failure, onCancel, onConfirm }: P
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <p className="line-clamp-4 break-words rounded-lg border bg-muted/40 p-3 text-sm">
-          {memory.content}
-        </p>
+        {/* The clamp sits inside the padded box: on the box itself, the next line shows in its bottom padding. */}
+        <div className="min-w-0 rounded-lg border bg-muted/40 px-3.5 py-3">
+          <p className="line-clamp-4 text-[13px] leading-relaxed wrap-anywhere text-muted-foreground">
+            {memory.content}
+          </p>
+        </div>
 
         {failure && (
           <p role="alert" className="text-sm text-destructive">
@@ -48,7 +51,7 @@ export function MoveTierDialog({ memory, busy, failure, onCancel, onConfirm }: P
           </p>
         )}
 
-        <AlertDialogFooter>
+        <AlertDialogFooter className="-mx-6 -mb-6 px-6">
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <AlertDialogAction disabled={busy} onClick={onConfirm}>
             {busy ? "Moving..." : toShared ? "Make Shared" : "Make Local"}
