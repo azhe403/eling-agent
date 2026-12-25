@@ -25,8 +25,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
     private readonly object _syncRoot = new();
 
     private DateTime _currentDate;
-    private FileStream? _fileStream;
-    private StreamWriter? _writer;
+    private AppendOnlyLogFile? _appendFile;
     private bool _disposed;
 
     private static readonly Regex TextDateRegex = new(@"^\d{4}-\d{2}-\d{2}", RegexOptions.Compiled);
@@ -75,15 +74,18 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
                 Rollover(eventDate);
             }
 
-            if (_writer == null)
+            if (_appendFile == null)
             {
                 EnsureActiveStreamOpen();
             }
 
-            if (_writer != null)
+            if (_appendFile != null)
             {
-                _formatter.Format(logEvent, _writer);
-                _writer.Flush();
+                // One write per event: other processes append to the same file,
+                // and a line written in pieces could be split by theirs.
+                using var line = new StringWriter();
+                _formatter.Format(logEvent, line);
+                _appendFile.Append(Encoding.UTF8.GetBytes(line.ToString()));
             }
         }
     }
@@ -113,22 +115,12 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
 
     private void EnsureActiveStreamOpen()
     {
-        if (_writer != null || _disposed) return;
+        if (_appendFile != null || _disposed) return;
 
         var activePath = Path.Combine(_logsDirectory, _activeFileName);
         try
         {
-            // FileShare.Delete is what lets another Eling process archive or
-            // rotate this file while it is still open here. Without it the
-            // handle blocks Move and Delete outright on Windows, which is how
-            // a format switch (or a rollover) leaves a large active file that
-            // belongs to no archive and is therefore never pruned.
-            _fileStream = new FileStream(
-                activePath,
-                FileMode.Append,
-                FileAccess.Write,
-                FileShare.ReadWrite | FileShare.Delete);
-            _writer = new StreamWriter(_fileStream, Encoding.UTF8) { AutoFlush = true };
+            _appendFile = new AppendOnlyLogFile(activePath);
         }
         catch (Exception ex)
         {
@@ -140,29 +132,15 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
     {
         try
         {
-            _writer?.Flush();
-            _writer?.Dispose();
+            _appendFile?.Dispose();
         }
         catch (Exception ex)
         {
-            SelfLog.WriteLine("Failed to close log writer: {0}", ex.Message);
+            SelfLog.WriteLine("Failed to close the active log file: {0}", ex.Message);
         }
         finally
         {
-            _writer = null;
-        }
-
-        try
-        {
-            _fileStream?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            SelfLog.WriteLine("Failed to dispose log stream: {0}", ex.Message);
-        }
-        finally
-        {
-            _fileStream = null;
+            _appendFile = null;
         }
     }
 
