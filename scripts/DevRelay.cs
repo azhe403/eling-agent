@@ -1,4 +1,6 @@
 #:include lib/DevSlotSelection.cs
+#:include lib/McpSubscription.cs
+#:include lib/McpClientSession.cs
 
 using DevRelay;
 using System;
@@ -25,12 +27,9 @@ var logPath = Path.Combine(repoRoot, ".bin-dev-relay.log");
 string currentSlot = "a";
 Process? currentChild = null;
 StreamWriter? activeChildIn = null;
-string? cachedInitialize = null;
 bool isRestarting = false;
 bool isBuilding = false;
-// True once the client got its initialize reply. Until then a restarted backend's
-// reply must be forwarded, not swallowed as a replay.
-var initializeAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+var session = new McpClientSession();
 bool rebuildAfterStart = false;
 
 // Every backend generation (and the pnpm/next tree it spawns for 4427) joins this
@@ -144,7 +143,7 @@ if (rebuildAfterStart)
     var firstChild = currentChild!;
     _ = Task.Run(async () =>
     {
-        await Task.WhenAny(initializeAnswered.Task, firstChild.WaitForExitAsync());
+        await Task.WhenAny(session.Connected, firstChild.WaitForExitAsync());
         await TriggerRebuildAsync();
     });
 }
@@ -155,15 +154,11 @@ while (await clientIn.ReadLineAsync() is { } line)
 {
     if (string.IsNullOrWhiteSpace(line)) continue;
 
-    if (cachedInitialize == null && line.Contains("\"method\"") && line.Contains("\"initialize\""))
-    {
-        cachedInitialize = line;
-        Log("[DevRelay] Captured MCP initialize handshake from client.");
-    }
-
     await relayLock.WaitAsync();
     try
     {
+        // Under the lock: a restart must either replay this line or see it arrive.
+        session.OnClientLine(line);
         if (activeChildIn != null && !isRestarting)
         {
             await activeChildIn.WriteLineAsync(line);
@@ -263,11 +258,11 @@ async Task TriggerRebuildAsync()
         MarkBuilt(nextDir, buildStartedUtc);
         Log($"[DevRelay] Build SUCCEEDED. Auto-applying changes to slot {nextSlot.ToUpper()}...");
 
-        // Replacing the backend before it answered initialize would restart the
+        // Replacing the backend before it answered the client would restart the
         // client's connect timeout; one that already died has nothing to wait for.
         if (currentChild is { HasExited: false } starting)
         {
-            await Task.WhenAny(initializeAnswered.Task, starting.WaitForExitAsync());
+            await Task.WhenAny(session.Connected, starting.WaitForExitAsync());
         }
         await RestartChildAsync(nextSlot, nextDir);
     }
@@ -295,9 +290,9 @@ async Task StartChildAsync(string slot, string slotDir, bool isReplay)
         Log($"[DevRelay] Spawned backend on slot {slot.ToUpper()} (PID {currentChild.Id})");
         AttachChildPipes(currentChild, isReplay);
 
-        if (isReplay && !string.IsNullOrEmpty(cachedInitialize))
+        if (isReplay && session.InitializeLine is { } initialize)
         {
-            await activeChildIn.WriteLineAsync(cachedInitialize);
+            await activeChildIn.WriteLineAsync(initialize);
             await activeChildIn.FlushAsync();
         }
     }
@@ -338,15 +333,24 @@ async Task RestartChildAsync(string nextSlot, string nextDir)
 
         Log($"[DevRelay] Restarted backend on slot {nextSlot.ToUpper()} (PID {currentChild.Id})");
 
-        if (!string.IsNullOrEmpty(cachedInitialize))
+        if (session.InitializeLine is { } initialize)
         {
-            AttachChildPipes(currentChild, isReplay: initializeAnswered.Task.IsCompleted);
-            await activeChildIn.WriteLineAsync(cachedInitialize);
+            AttachChildPipes(currentChild, isReplay: session.InitializeAnswered);
+            await activeChildIn.WriteLineAsync(initialize);
             await activeChildIn.FlushAsync();
         }
         else
         {
+            // No handshake to replay (MCP 2026-07-28), but the subscriptions died
+            // with the old backend.
             AttachChildPipes(currentChild, isReplay: false);
+            var subscriptions = session.ReopenSubscriptions();
+            foreach (var subscription in subscriptions)
+            {
+                await activeChildIn.WriteLineAsync(subscription);
+            }
+            await activeChildIn.FlushAsync();
+            Log($"[DevRelay] Client uses no initialize handshake; reopened {subscriptions.Count} subscription(s).");
         }
     }
     finally
@@ -358,6 +362,8 @@ async Task RestartChildAsync(string nextSlot, string nextDir)
 
 void AttachChildPipes(Process child, bool isReplay)
 {
+    var generation = session.BeginBackend();
+
     // Stderr forwarding
     _ = Task.Run(async () =>
     {
@@ -415,8 +421,7 @@ void AttachChildPipes(Process child, bool isReplay)
                     continue;
                 }
 
-                outbox.Writer.TryWrite(line);
-                if (cachedInitialize != null) initializeAnswered.TrySetResult();
+                if (session.OnBackendLine(line, generation) is { } reply) outbox.Writer.TryWrite(reply);
             }
         }
         catch { }
