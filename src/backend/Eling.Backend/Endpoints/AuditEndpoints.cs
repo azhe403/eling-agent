@@ -8,9 +8,9 @@ using Microsoft.AspNetCore.Http;
 namespace Eling.Backend.Endpoints;
 
 /// <summary>
-/// The audit trail's read API (design §9). Two endpoints, one per trail, over
-/// the same machine-global index the writer batches into — there is no write
-/// endpoint. Everything here is a read: nothing an endpoint does is itself
+/// The audit trail's read API (design §9). Two endpoints, one per trail, plus
+/// the filter values both offer, over the same machine-global index the writer
+/// batches into — there is no write endpoint. Everything here is a read: nothing an endpoint does is itself
 /// audited, which is why these handlers never record (design §12).
 /// </summary>
 public static class AuditEndpoints
@@ -38,11 +38,16 @@ public static class AuditEndpoints
     /// </summary>
     private const int MaxGathered = MaxLimit * FetchFactor;
 
+    private const string WindowRequired =
+        "Query parameters 'from' and 'to' are required: a request must be bounded by a time window "
+        + "(ISO-8601 UTC, e.g. 2026-10-16T00:00:00Z).";
+
     public static WebApplication MapAuditRoutes(this WebApplication app)
     {
         var audit = app.MapGroup("/api/audit");
         audit.MapGet("/changes", ListChangesAsync);
         audit.MapGet("/access", ListAccessAsync);
+        audit.MapGet("/filters", ListFilterValuesAsync);
         return app;
     }
 
@@ -81,6 +86,42 @@ public static class AuditEndpoints
             cancellationToken);
 
     /// <summary>
+    /// The actor and action names the filters can match in a time window. The
+    /// trail is named like its endpoint; without one, both trails count.
+    /// </summary>
+    private static async Task<IResult> ListFilterValuesAsync(
+        IAuditIndex index,
+        string? trail,
+        string? from,
+        string? to,
+        CancellationToken cancellationToken)
+    {
+        var window = TryBuildWindow(from, to, cursor: null);
+        if (window is null)
+        {
+            return TypedResults.BadRequest(WindowRequired);
+        }
+
+        AuditTrail? trailFilter;
+        switch (trail?.Trim().ToLowerInvariant())
+        {
+            case null or "" or "all":
+                trailFilter = null;
+                break;
+            case "changes":
+                trailFilter = AuditTrail.Change;
+                break;
+            case "access":
+                trailFilter = AuditTrail.Access;
+                break;
+            default:
+                return TypedResults.BadRequest($"Invalid trail '{trail}'. Valid: all, changes, access.");
+        }
+
+        return TypedResults.Ok(await index.ListFilterValuesAsync(trailFilter, window.From, window.To, cancellationToken));
+    }
+
+    /// <summary>
     /// One bounded read of one trail. The request must carry a time window: an
     /// unbounded scan of a machine-global store holding hundreds of MB is
     /// exactly what design §9 forbids, so a missing <c>from</c>/<c>to</c> pair
@@ -102,9 +143,7 @@ public static class AuditEndpoints
         var window = TryBuildWindow(from, to, cursor);
         if (window is null)
         {
-            return TypedResults.BadRequest(
-                "Query parameters 'from' and 'to' are required: a request must be bounded by a time window "
-                + "(ISO-8601 UTC, e.g. 2026-10-16T00:00:00Z).");
+            return TypedResults.BadRequest(WindowRequired);
         }
 
         if (!TryParseScope(scope, out var scopeFilter))

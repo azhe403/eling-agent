@@ -126,6 +126,42 @@ public sealed class AuditEndpointTests : IAsyncLifetime
         Assert.Equal(2, entry.GetProperty("resultCount").GetInt32());
     }
 
+    [Theory]
+    [InlineData("", "dashboard,mcp:eling_dev", "memory_delete,memory_save,memory_search")]
+    [InlineData("&trail=changes", "mcp:eling_dev", "memory_delete,memory_save")]
+    [InlineData("&trail=access", "dashboard", "memory_search")]
+    public async Task Filters_ListsTheNamesOfTheRequestedTrail(string trail, string actors, string actions)
+    {
+        var res = await _client.GetAsync($"/api/audit/filters?from=2026-09-30T00:00:00Z&to=2026-10-02T00:00:00Z{trail}");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        Assert.Equal(actors, Names(doc, "actors"));
+        Assert.Equal(actions, Names(doc, "actions"));
+    }
+
+    [Fact]
+    public async Task Filters_LeavesOutNamesOutsideTheWindow()
+    {
+        var res = await _client.GetAsync("/api/audit/filters?from=2026-10-01T08:04:00Z&to=2026-10-01T08:06:00Z");
+
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        Assert.Equal("memory_delete", Names(doc, "actions"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?from=2026-09-30T00:00:00Z&to=2026-10-02T00:00:00Z&trail=other")]
+    public async Task Filters_RejectsAMissingWindowOrUnknownTrail(string query)
+    {
+        var res = await _client.GetAsync("/api/audit/filters" + query);
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    private static string Names(JsonDocument doc, string property)
+        => string.Join(',', doc.RootElement.GetProperty(property).EnumerateArray().Select(name => name.GetString()));
+
     [Fact]
     public async Task MissingTimeWindow_IsRejected()
     {

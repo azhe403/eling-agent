@@ -552,6 +552,37 @@ public sealed class SqliteAuditIndex(string indexRoot, AuditFileStore store, ILo
         return results;
     }
 
+    public async Task<AuditFilterValues> ListFilterValuesAsync(
+        AuditTrail? trail,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT DISTINCT actor, action
+            FROM audit_events
+            WHERE ($trail IS NULL OR trail = $trail COLLATE NOCASE)
+              AND timestamp >= $from
+              AND timestamp <= $to
+            """;
+        command.Parameters.AddWithValue("$trail", trail is null ? DBNull.Value : AuditLabels.ToWireString(trail.Value));
+        command.Parameters.AddWithValue("$from", from.ToString("O"));
+        command.Parameters.AddWithValue("$to", to.ToString("O"));
+
+        var actors = new SortedSet<string>(StringComparer.Ordinal);
+        var actions = new SortedSet<string>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            actors.Add(reader.GetString(0));
+            actions.Add(reader.GetString(1));
+        }
+
+        return new AuditFilterValues([.. actors], [.. actions]);
+    }
+
     private async Task<Dictionary<long, AuditStatePair>> LoadStatesAsync(
         long[] eventIds, CancellationToken cancellationToken)
     {

@@ -238,6 +238,9 @@ public class BufferedAuditLoggerTests : IDisposable
 
         public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task<AuditFilterValues> ListFilterValuesAsync(AuditTrail? trail, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+            => Task.FromResult(new AuditFilterValues([], []));
+
         public async Task IndexAsync(IReadOnlyList<AuditRecord> records, CancellationToken cancellationToken)
         {
             _entered.TrySetResult();
