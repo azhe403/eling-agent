@@ -44,6 +44,16 @@ public sealed class LogsConfigEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Tail_ForbidsProxyCompression()
+    {
+        // A compressing proxy buffers the stream, so a quiet one never arrives.
+        using var res = await _client!.GetAsync("/api/logs/tail?tail=1", HttpCompletionOption.ResponseHeadersRead);
+
+        res.EnsureSuccessStatusCode();
+        Assert.True(res.Headers.CacheControl!.NoTransform);
+    }
+
+    [Fact]
     public async Task GetConfig_ReturnsCurrentFormat()
     {
         var res = await _client!.GetAsync("/api/logs/config");

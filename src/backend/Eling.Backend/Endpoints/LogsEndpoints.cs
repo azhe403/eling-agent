@@ -30,7 +30,7 @@ public static class LogsEndpoints
             return TypedResults.Ok(new { directory = dir, count = files.Count, files });
         });
 
-        group.MapGet("/read", (string? stream, string? date, string? level, string? contains, int? tail, LogConfigStore store) =>
+        group.MapGet("/read", (string? stream, string? date, string? level, string? contains, string? environment, int? tail, LogConfigStore store) =>
         {
             var s = string.IsNullOrWhiteSpace(stream) ? "backend" : stream.Trim();
             if (!LogReader.IsValidStream(s))
@@ -46,7 +46,7 @@ public static class LogsEndpoints
             // Reads resolve the extension from the CURRENT format setting, so the
             // page follows a format switch without any client-side state to migrate.
             var format = store.GetFormat();
-            var result = LogReader.Read(dir, s, date, level, contains, tail ?? 500, format);
+            var result = LogReader.Read(dir, s, date, level, contains, tail ?? 500, format, environment);
             if (!result.Exists)
             {
                 return Results.NotFound(new { ok = false, error = $"Log file not found: {result.File}", code = "not_found", directory = dir });
@@ -62,7 +62,7 @@ public static class LogsEndpoints
             });
         });
 
-        group.MapGet("/tail", async (HttpContext ctx, string? stream, string? level, string? contains, int? tail, LogConfigStore store) =>
+        group.MapGet("/tail", async (HttpContext ctx, string? stream, string? level, string? contains, string? environment, int? tail, LogConfigStore store) =>
         {
             var s = string.IsNullOrWhiteSpace(stream) ? "backend" : stream.Trim();
             if (!LogReader.IsValidStream(s))
@@ -77,7 +77,9 @@ public static class LogsEndpoints
             var initialTail = Math.Clamp(tail ?? 50, 1, 5000);
 
             ctx.Response.Headers.ContentType = "text/event-stream";
-            ctx.Response.Headers.CacheControl = "no-cache";
+            // no-transform: the dashboard proxy would otherwise gzip the stream and
+            // hold a quiet one (a narrow filter) back until its buffer fills.
+            ctx.Response.Headers.CacheControl = "no-cache, no-transform";
             ctx.Response.Headers["X-Accel-Buffering"] = "no";
 
             var ct = ctx.RequestAborted;
@@ -86,7 +88,7 @@ public static class LogsEndpoints
             // Initial backlog: last N matching lines from current file.
             if (File.Exists(path))
             {
-                var backlog = LogReader.ReadTailChunk(path, level, contains, initialTail);
+                var backlog = LogReader.ReadTailChunk(path, level, contains, initialTail, environment: environment);
                 foreach (var line in backlog)
                 {
                     await WriteEvent(ctx, line, ct);
@@ -105,7 +107,7 @@ public static class LogsEndpoints
                     continue;
                 }
 
-                var newLines = LogReader.ReadNewLines(path, ref position, level, contains);
+                var newLines = LogReader.ReadNewLines(path, ref position, level, contains, environment);
                 foreach (var line in newLines)
                 {
                     await WriteEvent(ctx, line, ct);

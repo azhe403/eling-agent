@@ -149,7 +149,8 @@ public static class LogReader
         string? level,
         string? contains,
         int tail,
-        LogFormat format)
+        LogFormat format,
+        string? environment = null)
     {
         tail = Math.Clamp(tail, 1, 5000);
         var segments = Segments(logsDirectory, stream, date, format);
@@ -161,7 +162,7 @@ public static class LogReader
 
         // Per segment: totals are summed, and at most `tail` lines are kept.
         var parts = segments
-            .Select(p => new SegmentRead(p, ReadFilteredTail(p, level, contains, tail)))
+            .Select(p => new SegmentRead(p, ReadFilteredTail(p, level, contains, tail, environment)))
             .ToList();
 
         var keyed = new List<KeyedLine>();
@@ -294,8 +295,8 @@ public static class LogReader
     /// Read lines appended since <paramref name="position"/>. Returns new lines and updates position.
     /// Handles file shrink (rotation) by resetting position to 0.
     /// </summary>
-    public static IReadOnlyList<string> ReadNewLines(string path, ref long position, string? level, string? contains)
-        => ReadNewLines(path, ref position, level, contains, DefaultReadChunkBytes, DefaultLineCarryCapBytes);
+    public static IReadOnlyList<string> ReadNewLines(string path, ref long position, string? level, string? contains, string? environment = null)
+        => ReadNewLines(path, ref position, level, contains, DefaultReadChunkBytes, DefaultLineCarryCapBytes, environment);
 
     /// <summary>
     /// The most bytes one poll reads before returning. A tailing stream runs
@@ -317,7 +318,8 @@ public static class LogReader
         string? level,
         string? contains,
         int chunkBytes,
-        int carryCapBytes)
+        int carryCapBytes,
+        string? environment = null)
     {
         var result = new List<string>();
         if (!File.Exists(path)) { position = 0; return result; }
@@ -364,7 +366,7 @@ public static class LogReader
                     read += r;
                 }
 
-                return Consume(buffer, read, midLine, ref position, level, contains, carryCapBytes, result);
+                return Consume(buffer, read, midLine, ref position, level, contains, environment, carryCapBytes, result);
             }
         }
         finally
@@ -380,6 +382,7 @@ public static class LogReader
         ref long position,
         string? level,
         string? contains,
+        string? environment,
         int carryCapBytes,
         List<string> result)
     {
@@ -411,7 +414,7 @@ public static class LogReader
             if (IsNoise(line)) continue;
             line = Sanitize(line);
 
-            if (Matches(line, level, contains)) result.Add(line);
+            if (Matches(line, level, contains, environment)) result.Add(line);
         }
 
         position += consumeLen;
@@ -446,7 +449,7 @@ public static class LogReader
     /// from the end of the file, splits, filters, and returns the last <paramref name="tail"/>
     /// matching lines. Does not compute totals. Safe for large files.
     /// </summary>
-    public static IReadOnlyList<string> ReadTailChunk(string path, string? level, string? contains, int tail, int maxBytes = 262144)
+    public static IReadOnlyList<string> ReadTailChunk(string path, string? level, string? contains, int tail, int maxBytes = 262144, string? environment = null)
     {
         var result = new List<string>();
         if (!File.Exists(path)) return result;
@@ -491,14 +494,14 @@ public static class LogReader
             var line = raw.EndsWith("\r") ? raw.Substring(0, raw.Length - 1) : raw;
             if (IsNoise(line)) continue;
             line = Sanitize(line);
-            if (!Matches(line, level, contains)) continue;
+            if (!Matches(line, level, contains, environment)) continue;
             tailBuffer.Enqueue(line);
             if (tailBuffer.Count > tail) tailBuffer.Dequeue();
         }
         return tailBuffer.ToList();
     }
 
-    private static FilteredTailResult ReadFilteredTail(string path, string? level, string? contains, int tail)
+    private static FilteredTailResult ReadFilteredTail(string path, string? level, string? contains, int tail, string? environment)
     {
         var tailBuffer = new Queue<string>(tail + 1);
         int total = 0;
@@ -519,7 +522,7 @@ public static class LogReader
                 if (IsNoise(line)) continue;
 
                 line = Sanitize(line);
-                if (!Matches(line, level, contains)) continue;
+                if (!Matches(line, level, contains, environment)) continue;
                 filteredCount++;
 
                 // The budget applies to the window of kept lines only, never
@@ -574,8 +577,22 @@ public static class LogReader
         ["CRT"] = new[] { "[FTL]", "[FATAL]", "[CRT]", "[CRITICAL]", "\"Level\":\"Fatal\"" },
     };
 
-    public static bool Matches(string line, string? level, string? contains)
+    /// <summary>
+    /// Whether a line passes every given filter; a blank filter passes all.
+    /// <paramref name="environment"/> is matched on the environment stamped by
+    /// <see cref="AspNetEnvironmentEnricher"/>, in its text or JSONL spelling.
+    /// </summary>
+    public static bool Matches(string line, string? level, string? contains, string? environment = null)
     {
+        if (!string.IsNullOrWhiteSpace(environment))
+        {
+            var name = environment.Trim();
+            if (!line.Contains($"[env:{name}]", StringComparison.OrdinalIgnoreCase)
+                && !line.Contains($"\"{AspNetEnvironmentEnricher.PropertyName}\":\"{name}\"", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
         if (!string.IsNullOrWhiteSpace(level))
         {
             var lvl = level.Trim().ToUpperInvariant();
