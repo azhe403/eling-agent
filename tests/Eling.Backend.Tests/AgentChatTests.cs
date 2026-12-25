@@ -4,7 +4,6 @@ using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Bootstrap;
 using Eling.Backend.FileSystem;
-using Eling.Core.Codebase;
 using Eling.Core.FileSystem;
 using Eling.Core.Memory;
 using Eling.Core.Scope;
@@ -58,19 +57,20 @@ public class AgentChatTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task HopCap_StopsAfterTwentyFiveExecutions()
+    public async Task CallLimit_StopsAfterOneHundredCalls_AndAnswers()
     {
         var harness = CreateHarness();
         Attach(harness.Registry, _workspace);
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < AgentTurnService.MaxToolCalls; i++)
         {
             harness.Gateway.Enqueue(new SingleShotResult(null, [new ToolCallRequest($"t{i}", "directory_list", """{"path":""}""")]));
         }
 
+        harness.Gateway.Enqueue(new SingleShotResult("here is what I found", []));
+
         var turn = await harness.Turns.SendAsync(_workspace, null, "list", CancellationToken.None);
-        Assert.Equal(25, turn.ToolCalls.Count);
-        Assert.Contains("Safety limit 25", turn.Assistant);
-        Assert.Contains("[done]", turn.Assistant);
+        Assert.Equal(100, turn.ToolCalls.Count);
+        Assert.Equal("here is what I found", turn.Assistant);
     }
 
     [Fact]
@@ -134,10 +134,17 @@ public class AgentChatTests : IAsyncLifetime, IDisposable
         var sp = services.BuildServiceProvider();
 
         var recall = sp.GetRequiredService<IRecallService>();
-        var codebase = new CodebaseIndexService(_workspace, new SqliteCodebaseIndex(Eling.Core.Scope.ElingPaths.ResolveCodebaseDbPath(_workspace)));
 
         var tools = Array.Empty<IAgentTool>();
-        var turns = new AgentTurnService(gateway, tools, chats, provider, recall, codebase, NullLogger<AgentTurnService>.Instance);
+        var turns = new AgentTurnService(
+            gateway,
+            tools,
+            chats,
+            provider,
+            new AgentStubWorkspaceFactory(recall, memory),
+            new AgentApprovalBroker(),
+            new AgentTurnGate(),
+            NullLogger<AgentTurnService>.Instance);
         return new Harness(registry, chats, gateway, turns);
     }
 

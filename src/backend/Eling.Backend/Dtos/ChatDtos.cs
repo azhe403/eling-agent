@@ -9,14 +9,25 @@ public record ChatSummary(
 public record ChatMessageDto(
     string Role,
     string Text,
-    string? ToolName);
+    string? ToolName,
+    string? ToolCallId,
+    List<ToolCallDto>? ToolCalls,
+    bool IsError,
+    string? Outcome);
 
 public record SendMessageRequest(
     string Workspace,
     string Message,
-    string? ChatId);
+    string? ChatId,
+    string? ApprovalMode = null,
+    bool Retry = false);
+
+public record ApprovalDecisionRequest(
+    string? Decision,
+    string? Note = null);
 
 public record ToolCallDto(
+    string Id,
     string Name,
     string Arguments);
 

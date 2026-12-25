@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Eling.Backend.Dtos;
 using Eling.Core.Audit;
 using Eling.Core.Codebase;
+using Eling.Core.FileSystem;
 using Eling.Core.Memory;
 using Eling.Core.Projects;
 using Eling.Core.Scope;
@@ -50,6 +51,18 @@ public sealed class CodebaseIndexTool
         [Description("Optional scope, e.g. [\"src/backend\"]. Null = whole workspace.")] string[]? paths = null,
         [Description("Optional absolute directory path to index as an external workspace root. Null = current workspace.")] string? root = null,
         CancellationToken cancellationToken = default)
+        => await IndexWorkspaceAsync(full, paths, root, confineLinks: false, cancellationToken);
+
+    /// <summary>
+    /// The same pass for a caller that must not follow links out of the workspace, as the built-in
+    /// chat. Not a tool parameter, so MCP clients see no change.
+    /// </summary>
+    public async Task<CodebaseIndexResponse> IndexWorkspaceAsync(
+        bool full,
+        string[]? paths,
+        string? root,
+        bool confineLinks,
+        CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -66,12 +79,12 @@ public sealed class CodebaseIndexTool
                 if (!Directory.Exists(normalized))
                     throw new DirectoryNotFoundException($"Directory not found: '{normalized}'.");
 
-                if (!string.Equals(normalized, _svc.ProjectRoot, StringComparison.OrdinalIgnoreCase))
+                if (!WorkspacePath.AreSame(normalized, _svc.ProjectRoot))
                 {
                     var dbPath = ElingPaths.ResolveCodebaseDbPath(normalized);
                     using var index = new SqliteCodebaseIndex(dbPath);
                     var svc = new CodebaseIndexService(normalized, index, _loggerFactory?.CreateLogger<CodebaseIndexService>());
-                    var result = await svc.IndexAsync(full, paths, cancellationToken);
+                    var result = await svc.IndexAsync(full, paths, cancellationToken, confineLinks);
                     sw.Stop();
 
                     if (result.Status is not null)
@@ -106,7 +119,7 @@ public sealed class CodebaseIndexTool
                 root = null;
             }
 
-            var localResult = await _svc.IndexAsync(full, paths, cancellationToken);
+            var localResult = await _svc.IndexAsync(full, paths, cancellationToken, confineLinks);
             sw.Stop();
 
             if (localResult.Status is not null)

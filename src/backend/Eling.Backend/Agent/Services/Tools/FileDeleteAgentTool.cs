@@ -4,11 +4,16 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class FileDeleteAgentTool(FileSystemTools tool) : IAgentTool
+public sealed class FileDeleteAgentTool(FileSystemTools tool, string? workspaceRoot = null) : IAgentTool
 {
     public string Name => "file_delete";
 
     public string Description => "Permanently delete a file under the project root. The sandbox root itself can never be deleted.";
+
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        FileToolApproval.For(Name, "Permanently deletes", workspaceRoot, argumentsJson);
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileDeleteAgentTool(workspace.FileTools, workspace.Root);
 
     public string ParametersJsonSchema => """
     {

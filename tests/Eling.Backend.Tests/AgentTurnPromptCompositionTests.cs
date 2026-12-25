@@ -2,7 +2,6 @@ using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Bootstrap;
 using Eling.Backend.Mcp;
-using Eling.Core.Codebase;
 using Eling.Core.Recall;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -37,21 +36,19 @@ public sealed class AgentTurnPromptCompositionTests
             var chats = new BackendChatStore(Path.Combine(tempDir, "chats"), NullLogger<BackendChatStore>.Instance);
             var provider = new ProviderStore(tempDir, NullLogger<ProviderStore>.Instance);
             var recall = new StubRecallService();
-            var codebase = new CodebaseIndexService(
-                tempDir,
-                new SqliteCodebaseIndex(Path.Combine(tempDir, "test-cb.db")));
 
             var svc = new AgentTurnService(
                 gateway,
                 [],
                 chats,
                 provider,
-                recall,
-                codebase,
+                new AgentStubWorkspaceFactory(recall, new AgentStubMemoryService()),
+                new AgentApprovalBroker(),
+                new AgentTurnGate(),
                 NullLogger<AgentTurnService>.Instance);
 
             await svc.RunTurnAsync(
-                "C:/Test/Workspace",
+                tempDir,
                 "chat-1",
                 "hello",
                 CancellationToken.None,
@@ -62,7 +59,7 @@ public sealed class AgentTurnPromptCompositionTests
 
             // Has agent identity and workspace path
             Assert.Contains("You are Eling", sys);
-            Assert.Contains("C:/Test/Workspace", sys);
+            Assert.Contains(tempDir, sys);
 
             // Has server instructions content directly
             Assert.Contains("Eling is a durable markdown-backed memory system", sys);

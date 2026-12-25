@@ -198,6 +198,11 @@ using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 {
                     yield return new ChatFinishReasonEvent(streamFinish.ToLowerInvariant());
                 }
+                if (ReadReasoning(update) is { Length: > 0 } reasoning)
+                {
+                    yield return new ChatReasoningDelta(reasoning);
+                }
+
                 foreach (var part in update.ContentUpdate)
                 {
                     if (part.Kind == ChatMessageContentPartKind.Text && !string.IsNullOrEmpty(part.Text))
@@ -249,5 +254,22 @@ using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         {
             yield return new ChatToolRequest(new ToolCallRequest(pair.Key, pair.Value.Name, pair.Value.Args.ToString()));
         }
+    }
+
+    /// <summary>
+    /// The reasoning text of a chunk. It is not part of the OpenAI format, so the SDK has no property for
+    /// it: compatible providers add <c>reasoning_content</c> or <c>reasoning</c> to the delta, and the SDK
+    /// keeps such unknown fields in the chunk's patch.
+    /// </summary>
+    private static string? ReadReasoning(StreamingChatCompletionUpdate update)
+    {
+#pragma warning disable SCME0001 // The patch is marked experimental and is the only access to unknown fields.
+        if (update.Patch.TryGetValue("$.choices[0].delta.reasoning_content"u8, out string? content) && !string.IsNullOrEmpty(content))
+        {
+            return content;
+        }
+
+        return update.Patch.TryGetValue("$.choices[0].delta.reasoning"u8, out string? reasoning) ? reasoning : null;
+#pragma warning restore SCME0001
     }
 }

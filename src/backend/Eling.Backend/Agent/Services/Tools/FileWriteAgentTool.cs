@@ -4,11 +4,16 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class FileWriteAgentTool(FileSystemTools tool) : IAgentTool
+public sealed class FileWriteAgentTool(FileSystemTools tool, string? workspaceRoot = null) : IAgentTool
 {
     public string Name => "file_write";
 
     public string Description => "Write a UTF-8 text file under the project root, creating parent directories on demand. Preferred for new files; overwriting an existing file is allowed only when truly necessary, otherwise modify with file_edit (surgical).";
+
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        FileToolApproval.For(Name, "Creates or overwrites", workspaceRoot, argumentsJson);
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileWriteAgentTool(workspace.FileTools, workspace.Root);
 
     public string ParametersJsonSchema => """
     {

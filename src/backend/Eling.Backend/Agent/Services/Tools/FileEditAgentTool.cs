@@ -4,11 +4,16 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class FileEditAgentTool(FileSystemTools tool) : IAgentTool
+public sealed class FileEditAgentTool(FileSystemTools tool, string? workspaceRoot = null) : IAgentTool
 {
     public string Name => "file_edit";
 
     public string Description => "Surgically replace text in a file under the project root. oldString must match exactly once unless replaceAll=true. CRLF/LF differences are tolerated. Returns replacement count.";
+
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        FileToolApproval.For(Name, "Changes", workspaceRoot, argumentsJson);
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileEditAgentTool(workspace.FileTools, workspace.Root);
 
     public string ParametersJsonSchema => """
     {

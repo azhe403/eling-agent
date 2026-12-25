@@ -18,6 +18,10 @@ public sealed class RecallAgentTool(RecallTool tool) : IAgentTool
     public string Description =>
         "Hydrate context on demand at any point in a conversation. On the first user turn of a session and on every topic/step transition, call this with a BROAD topic set — the current message's topics plus standing rules, preferences, decisions, lessons and known gotchas, workflow facts, and recently touched work — passed as the top-level topics array (the legacy context: { topics: [...] } wrapper is still accepted). Every response also carries standingMemories, a topic-independent baseline of standing rules/preferences, standing decisions, and lessons; read it even when your topic call was narrow. A memory appears once across recallMemories, standingMemories and recentMemories, in that order. When topic recall exceeds the limit, the response also carries recallSummary — an index of the overflowing items grouped per memory type, one '<id> <excerpt>' line each (pass summarizeOverflow: false to skip). If stats.recallCount comes back 0, the call was mis-shaped or matched nothing: re-issue before answering. Returns topic-relevant full memories (search-based recall), the most recently updated active memories, the standing baseline, the overflow digest, outstanding intentions, project-scope posture, codebase status, and lightweight stats. When present, `projectDigest` carries the full per-project Markdown digest from the canonical local shard; read it at session start as the human-readable state of the project.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new RecallAgentTool(workspace.RecallTool);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

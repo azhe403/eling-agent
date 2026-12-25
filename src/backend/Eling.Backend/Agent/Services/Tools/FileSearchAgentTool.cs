@@ -10,6 +10,10 @@ public sealed class FileSearchAgentTool(FileSystemTools tool) : IAgentTool
 
     public string Description => "Search file contents under a base path for literal text or regular expressions.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileSearchAgentTool(workspace.FileTools);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",
@@ -21,8 +25,7 @@ public sealed class FileSearchAgentTool(FileSystemTools tool) : IAgentTool
         "caseSensitive": { "type": "boolean", "description": "Case-sensitive matching." },
         "filePattern": { "type": "string", "description": "Optional name filter like *.cs." },
         "maxDepth": { "type": "integer", "description": "Recursion depth cap." },
-        "maxResults": { "type": "integer", "description": "Max hits returned." },
-        "allowExternal": { "type": "boolean", "description": "Allow paths outside root." }
+        "maxResults": { "type": "integer", "description": "Max hits returned." }
       }
     }
     """;
@@ -39,8 +42,7 @@ public sealed class FileSearchAgentTool(FileSystemTools tool) : IAgentTool
         var filePattern = root.TryGetProperty("filePattern", out var fpElem) ? fpElem.GetString() : null;
         var maxDepth = root.TryGetProperty("maxDepth", out var mdElem) && mdElem.TryGetInt32(out var md) ? md : 5;
         var maxResults = root.TryGetProperty("maxResults", out var mrElem) && mrElem.TryGetInt32(out var mr) ? mr : 100;
-        var allowExternal = root.TryGetProperty("allowExternal", out var aeElem) && aeElem.GetBoolean();
 
-        return Task.FromResult(tool.SearchFiles(basePath, pattern, useRegex, caseSensitive, filePattern, maxDepth, maxResults, 1048576, allowExternal));
+        return Task.FromResult(tool.SearchFiles(basePath, pattern, useRegex, caseSensitive, filePattern, maxDepth, maxResults, 1048576, allowExternal: false));
     }
 }

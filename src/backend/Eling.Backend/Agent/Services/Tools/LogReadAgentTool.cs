@@ -10,6 +10,8 @@ public sealed class LogReadAgentTool(LogTools tool) : IAgentTool
 
     public string Description => "Read diagnostic log entries from a stream ('backend' or 'desktop'). Reads the format configured in log.json unless 'format' is given; dated reads span both .log and .jsonl. An undated read also merges today's archives (.log and .jsonl) with the active file. JSONL lines are raw JSON object strings.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

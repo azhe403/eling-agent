@@ -16,6 +16,8 @@ public sealed class DatabaseListConnectionsAgentTool(DatabaseListConnectionsTool
 
     public string Description => "List registered database connections PLUS unimported connections found in appsettings*.json.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

@@ -16,6 +16,8 @@ public sealed class DatabaseGetSchemaAgentTool(DatabaseGetSchemaTool tool) : IAg
 
     public string Description => "Get schema (tables/columns/FKs/indexes) for a registered database connection.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

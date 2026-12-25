@@ -10,6 +10,10 @@ public sealed class FileReadAgentTool(FileSystemTools tool) : IAgentTool
 
     public string Description => "Read a text file within the workspace. Returns line-numbered text or JSON envelope if offset/limit specified.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileReadAgentTool(workspace.FileTools);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",
@@ -18,8 +22,7 @@ public sealed class FileReadAgentTool(FileSystemTools tool) : IAgentTool
         "path": { "type": "string", "description": "Absolute or project-relative file path." },
         "offset": { "type": "integer", "description": "First line to return (1-based)." },
         "limit": { "type": "integer", "description": "Max lines to return (0 = to end of file)." },
-        "lineNumbers": { "type": "boolean", "description": "Prefix each returned line with its line number." },
-        "allowExternal": { "type": "boolean", "description": "Allow paths outside the project root." }
+        "lineNumbers": { "type": "boolean", "description": "Prefix each returned line with its line number." }
       }
     }
     """;
@@ -33,8 +36,7 @@ public sealed class FileReadAgentTool(FileSystemTools tool) : IAgentTool
         var offset = root.TryGetProperty("offset", out var oElem) && oElem.TryGetInt32(out var o) ? o : 1;
         var limit = root.TryGetProperty("limit", out var lElem) && lElem.TryGetInt32(out var l) ? l : 0;
         var lineNumbers = root.TryGetProperty("lineNumbers", out var lnElem) && lnElem.GetBoolean();
-        var allowExternal = root.TryGetProperty("allowExternal", out var aeElem) && aeElem.GetBoolean();
 
-        return Task.FromResult(tool.ReadFile(path, 1048576, offset, limit, allowExternal, lineNumbers));
+        return Task.FromResult(tool.ReadFile(path, 1048576, offset, limit, allowExternal: false, lineNumbers: lineNumbers));
     }
 }

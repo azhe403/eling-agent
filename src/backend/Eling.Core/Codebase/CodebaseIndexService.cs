@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Eling.Core.FileSystem;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -230,10 +231,18 @@ public sealed class CodebaseIndexService
         return new CodebaseScopedStats(files, chunks, newest, counted);
     }
 
+    /// <param name="full">Rebuild every file instead of the changed ones.</param>
+    /// <param name="pathPrefixes">Folders to index; null means the whole workspace.</param>
+    /// <param name="ct">Stops the pass.</param>
+    /// <param name="confineLinks">
+    /// Leaves out, and removes from the index, everything reached through a link that leads out of
+    /// the workspace. A folder link that stays inside is not walked: its files are indexed where they are.
+    /// </param>
     public async Task<CodebaseIndexResult> IndexAsync(
         bool full = false,
         IReadOnlyList<string>? pathPrefixes = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool confineLinks = false)
     {
         // Single-flight, non-blocking. WaitAsync(ct) here would park a second
         // caller for as long as the first pass runs — on a large workspace that
@@ -255,7 +264,8 @@ public sealed class CodebaseIndexService
             var scopes = NormalizeScopes(pathPrefixes);
             var ignores = GitignoreFilter.Load(_projectRoot, _logger);
             _enumerationIncomplete = false;
-            var files = EnumerateFiles(scopes, ignores);
+            var links = confineLinks ? new WorkspaceLinkGuard(_projectRoot, _logger) : null;
+            var files = EnumerateFiles(scopes, ignores, links);
             int fc = 0, cc = 0, skipped = 0, deleted = 0;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var fullPath in files)
@@ -330,8 +340,15 @@ public sealed class CodebaseIndexService
                 // Files still present in this pass are kept (hash-skip handles
                 // unchanged content); `seen` is the proof of presence.
                 if (seen.Contains(dbPath)) continue;
-                if (scopes is not null && !InScope(dbPath, scopes)) continue;
                 var absolute = Path.GetFullPath(Path.Combine(_projectRoot, dbPath.Replace('/', Path.DirectorySeparatorChar)));
+                if (links is not null && !links.Allows(absolute))
+                {
+                    _logger.LogDebug("Purging {Path} from codebase index: it leads out of the workspace.", dbPath);
+                    await _index.DeleteFileAsync(dbPath, ct);
+                    deleted++;
+                    continue;
+                }
+                if (scopes is not null && !InScope(dbPath, scopes)) continue;
                 // Deleting a row is only safe once the file is proven gone.
                 // Being in the index but absent from this pass is not proof:
                 // a directory that failed to enumerate leaves its files out of
@@ -753,7 +770,7 @@ public sealed class CodebaseIndexService
         return byKey.Values.OrderByDescending(h => h.Score).ToList();
     }
 
-    private IEnumerable<string> EnumerateFiles(IReadOnlyList<string>? scopes, GitignoreFilter ignores)
+    private IEnumerable<string> EnumerateFiles(IReadOnlyList<string>? scopes, GitignoreFilter ignores, WorkspaceLinkGuard? links)
     {
         var roots = new List<string>();
         if (scopes is null || scopes.Count == 0)
@@ -769,6 +786,7 @@ public sealed class CodebaseIndexService
                 // Defense in depth: a scope must never resolve outside the
                 // workspace root, even if normalization missed something.
                 if (scopeRel.StartsWith("..", StringComparison.Ordinal)) continue;
+                if (links is not null && !links.Allows(absolute)) continue;
                 if (File.Exists(absolute))
                 {
                     if (!ignores.IsIgnored(scopeRel)) yield return absolute;
@@ -801,18 +819,22 @@ public sealed class CodebaseIndexService
                 // it. Git's own metadata is not code and never belongs in the
                 // index.
                 if (IsGitMetadataFile(f)) continue;
+                if (links is not null && IsLink(f) && !links.Allows(f)) continue;
                 var rel = Path.GetRelativePath(_projectRoot, f).Replace('\\', '/');
                 if (!ignores.IsIgnored(rel)) yield return f;
             }
             foreach (var s in subs)
             {
                 if (SkipDirs.Contains(Path.GetFileName(s))) continue;
+                if (links is not null && IsLink(s)) continue;
                 var rel = Path.GetRelativePath(_projectRoot, s).Replace('\\', '/');
                 if (ignores.IsIgnored(rel)) continue;
                 q.Enqueue(s);
             }
         }
     }
+
+    private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
 
     /// <summary>
     /// True for git's own metadata file: the <c>.git</c> pointer of a linked

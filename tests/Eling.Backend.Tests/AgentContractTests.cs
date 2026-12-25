@@ -24,7 +24,7 @@ public class AgentContractTests
     [Fact]
     public void TurnResponse_RoundTrips()
     {
-        var original = new TurnResponse("c1", "hello", [new ToolCallDto("read_file", "{}")]);
+        var original = new TurnResponse("c1", "hello", [new ToolCallDto("t1", "read_file", "{}")]);
         var back = JsonSerializer.Deserialize<TurnResponse>(JsonSerializer.Serialize(original, JsonOptions), JsonOptions);
         Assert.NotNull(back);
         Assert.Equal("c1", back.ChatId);

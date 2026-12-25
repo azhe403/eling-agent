@@ -10,13 +10,16 @@ public sealed class PathTestAgentTool(FileSystemTools tool) : IAgentTool
 
     public string Description => "Check whether a path exists and report its kind (file / directory / symlink) and size. Read-only; never throws for not-found.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new PathTestAgentTool(workspace.FileTools);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",
       "required": ["path"],
       "properties": {
-        "path": { "type": "string", "description": "Absolute or project-relative path." },
-        "allowExternal": { "type": "boolean", "description": "Allow paths outside project root (default true)." }
+        "path": { "type": "string", "description": "Absolute or project-relative path." }
       }
     }
     """;
@@ -27,8 +30,7 @@ public sealed class PathTestAgentTool(FileSystemTools tool) : IAgentTool
         var root = doc.RootElement;
 
         var path = root.TryGetProperty("path", out var pElem) ? pElem.GetString() ?? "" : "";
-        var allowExternal = !root.TryGetProperty("allowExternal", out var aElem) || aElem.GetBoolean();
 
-        return Task.FromResult(tool.PathTest(path, allowExternal));
+        return Task.FromResult(tool.PathTest(path, allowExternal: false));
     }
 }

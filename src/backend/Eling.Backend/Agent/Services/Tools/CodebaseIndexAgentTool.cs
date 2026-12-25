@@ -4,7 +4,7 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class CodebaseIndexAgentTool(CodebaseIndexTool tool) : IAgentTool
+public sealed class CodebaseIndexAgentTool(CodebaseIndexTool tool, AgentWorkspace? workspace = null) : IAgentTool
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -15,6 +15,15 @@ public sealed class CodebaseIndexAgentTool(CodebaseIndexTool tool) : IAgentTool
     public string Name => "codebase_index";
 
     public string Description => "Build or refresh the codebase FTS index (incremental by default, cache in the global codebase store).";
+
+    /// <summary>The first index of a workspace adds a database and registers the folder, so it asks; a refresh does not.</summary>
+    public async ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        workspace is not null && await workspace.CodebaseIndex.IsIndexInitializedAsync(ct)
+            ? null
+            : new ToolApproval("Creates a search index of this workspace and registers the folder in Eling.", Name);
+
+    // The tool indexes any root it is given, and registers it so that search finds it.
+    public IAgentTool BindTo(AgentWorkspace chatWorkspace) => new CodebaseIndexAgentTool(tool, chatWorkspace);
 
     public string ParametersJsonSchema => """
     {
@@ -38,7 +47,7 @@ public sealed class CodebaseIndexAgentTool(CodebaseIndexTool tool) : IAgentTool
             paths = JsonSerializer.Deserialize<string[]>(pElem.GetRawText(), JsonOptions);
         }
 
-        var response = await tool.IndexAsync(full, paths, cancellationToken: ct);
+        var response = await tool.IndexWorkspaceAsync(full, paths, workspace?.Root, confineLinks: true, ct);
         return JsonSerializer.Serialize(response, JsonOptions);
     }
 }

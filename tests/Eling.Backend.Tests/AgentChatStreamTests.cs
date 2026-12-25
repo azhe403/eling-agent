@@ -1,7 +1,6 @@
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.FileSystem;
-using Eling.Core.Codebase;
 using Eling.Core.FileSystem;
 using Eling.Core.Scope;
 using Eling.Core.Memory;
@@ -61,14 +60,16 @@ public class AgentChatStreamTests : IDisposable
     }
 
     [Fact]
-    public async Task StreamedTurn_StopsAfterTwentyFiveHops()
+    public async Task StreamedTurn_StopsAfterOneHundredCalls_AndAnswers()
     {
         var harness = CreateHarness();
         Attach(harness.Registry, _workspace);
-        for (var i = 0; i < 30; i++)
+        for (var i = 0; i < AgentTurnService.MaxToolCalls; i++)
         {
             harness.Gateway.Enqueue([new ChatToolRequest(new ToolCallRequest($"t{i}", "directory_list", """{"path":""}"""))]);
         }
+
+        harness.Gateway.Enqueue([new ChatTextDelta("here is what I found")]);
 
         var toolEvents = 0;
         var response = await harness.Turns.RunTurnAsync(_workspace, null, "list", CancellationToken.None, ev =>
@@ -77,10 +78,9 @@ public class AgentChatStreamTests : IDisposable
             return Task.CompletedTask;
         });
 
-        Assert.Equal(25, toolEvents);
-        Assert.Equal(25, response.ToolCalls.Count);
-        Assert.Contains("Safety limit 25", response.Assistant);
-        Assert.Contains("[done]", response.Assistant);
+        Assert.Equal(100, toolEvents);
+        Assert.Equal(100, response.ToolCalls.Count);
+        Assert.Equal("here is what I found", response.Assistant);
     }
 
     [Fact]
@@ -124,10 +124,17 @@ public class AgentChatStreamTests : IDisposable
         var sp = services.BuildServiceProvider();
 
         var recall = sp.GetRequiredService<IRecallService>();
-        var codebase = new CodebaseIndexService(_workspace, new SqliteCodebaseIndex(Eling.Core.Scope.ElingPaths.ResolveCodebaseDbPath(_workspace)));
 
         var tools = Array.Empty<IAgentTool>();
-        var turns = new AgentTurnService(gateway, tools, chats, provider, recall, codebase, NullLogger<AgentTurnService>.Instance);
+        var turns = new AgentTurnService(
+            gateway,
+            tools,
+            chats,
+            provider,
+            new AgentStubWorkspaceFactory(recall, memory),
+            new AgentApprovalBroker(),
+            new AgentTurnGate(),
+            NullLogger<AgentTurnService>.Instance);
         return new Harness(registry, turns, gateway);
     }
 

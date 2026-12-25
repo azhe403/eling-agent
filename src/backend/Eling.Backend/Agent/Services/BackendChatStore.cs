@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Dtos;
+using Eling.Core.FileSystem;
 using Eling.Core.Serialization;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +34,7 @@ public sealed class BackendChatStore
             if (!string.IsNullOrEmpty(chatId))
             {
                 var existing = Load(chatId);
-                if (existing is not null && string.Equals(existing.Workspace, workspace, StringComparison.OrdinalIgnoreCase))
+                if (existing is not null && WorkspacePath.AreSame(existing.Workspace, workspace))
                 {
                     return existing;
                 }
@@ -160,8 +161,20 @@ public sealed class BackendChatStore
     {
         try
         {
+            // A chat that was saved before and has no file now was deleted while its turn was running.
+            if (chat.StoredPath is not null && !File.Exists(chat.StoredPath))
+            {
+                _logger.LogInformation("Chat {Id} was deleted; its last messages are not saved", chat.Id);
+                return;
+            }
+
             Directory.CreateDirectory(_dir);
-            File.WriteAllText(Path.Combine(_dir, Slug(chat.Workspace) + "-" + chat.Id + ".json"), JsonSerializer.Serialize(chat, JsonOptions));
+            var path = chat.StoredPath ?? Path.Combine(_dir, Slug(chat.Workspace) + "-" + chat.Id + ".json");
+            // Replaced in one step, so a crash while writing cannot leave half a chat behind.
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(chat, JsonOptions));
+            File.Move(temp, path, overwrite: true);
+            chat.StoredPath = path;
         }
         catch (Exception ex)
         {
@@ -184,13 +197,33 @@ public sealed class BackendChatStore
                 return null;
             }
 
-            return JsonSerializer.Deserialize<ChatRecord>(File.ReadAllText(match), JsonOptions);
+            var chat = JsonSerializer.Deserialize<ChatRecord>(File.ReadAllText(match), JsonOptions);
+            if (chat is not null)
+            {
+                chat.StoredPath = match;
+                DropNullEntries(chat);
+            }
+
+            return chat;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to load chat {Id}", id);
             return null;
         }
+    }
+
+    /// <summary>A damaged file can hold nulls where the types promise values.</summary>
+    private static void DropNullEntries(ChatRecord chat)
+    {
+        chat.Workspace ??= string.Empty;
+        chat.Title ??= string.Empty;
+        chat.Messages = (chat.Messages ?? [])
+            .Where(message => message is not null)
+            .Select(message => message.ToolCalls is { } calls && calls.Any(call => call is null)
+                ? message with { ToolCalls = calls.Where(call => call is not null).ToList() }
+                : message)
+            .ToList();
     }
 
     internal static string Slug(string workspace)

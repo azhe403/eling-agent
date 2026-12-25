@@ -52,6 +52,8 @@ public static class AgentToolServiceExtensions
         });
 
         // Agent-facing adapters expose the MCP tools to the LLM agent loop.
+        // Each turn rebinds them to the workspace of its chat.
+        services.AddScoped<IAgentWorkspaceFactory, AgentWorkspaceFactory>();
         services.AddScoped<IAgentTool, RecallAgentTool>();
         services.AddScoped<IAgentTool, MemorySaveAgentTool>();
         services.AddScoped<IAgentTool, MemorySearchAgentTool>();

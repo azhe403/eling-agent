@@ -16,6 +16,10 @@ public sealed class CodebaseSearchAgentTool(CodebaseSearchTool tool) : IAgentToo
 
     public string Description => "FIRST move for locating code - call this before grep/glob/shell search. Ranks the FTS index (Porter+trigram, BM25) and returns path + line range + snippet ready to inject. Pass match='file' or 'path' to find files by name/path; matchPath narrows content hits to a path substring.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new CodebaseSearchAgentTool(workspace.CodebaseSearch);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

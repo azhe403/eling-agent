@@ -4,11 +4,16 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class DirectoryCreateAgentTool(FileSystemTools tool) : IAgentTool
+public sealed class DirectoryCreateAgentTool(FileSystemTools tool, string? workspaceRoot = null) : IAgentTool
 {
     public string Name => "directory_create";
 
     public string Description => "Create a directory under the project root (and any missing parents), idempotent like mkdir -p.";
+
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        FileToolApproval.For(Name, "Creates the folder", workspaceRoot, argumentsJson);
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new DirectoryCreateAgentTool(workspace.FileTools, workspace.Root);
 
     public string ParametersJsonSchema => """
     {

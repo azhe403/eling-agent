@@ -1,10 +1,14 @@
 using System.Text.Json;
+using CliWrap;
+using CliWrap.Buffered;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services.Tools;
 using Eling.Backend.Mcp;
+using Eling.Backend.Shell;
 using Eling.Core.FileSystem;
 using Eling.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Eling.Backend.Tests;
@@ -179,6 +183,62 @@ public sealed class ShellAgentToolTests : IDisposable
         var result = await RunAsync(ResolveTool(), Args(sleeper, timeoutSeconds: 1));
 
         Assert.True(result.GetProperty("timedOut").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Execute_Timeout_AlsoEndsBackgroundChildren()
+    {
+        var command = OperatingSystem.IsWindows()
+            ? "start /b cmd /c \"ping -n 4 127.0.0.1 > nul & echo late > late.txt\" & echo started"
+            : "(sleep 3; echo late > late.txt) & echo started";
+
+        var result = await RunAsync(ResolveTool(), Args(command, timeoutSeconds: 1));
+
+        Assert.True(result.GetProperty("timedOut").GetBoolean());
+        Assert.Contains("started", result.GetProperty("stdout").GetString());
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        Assert.False(File.Exists(Path.Combine(_tempDir, "late.txt")));
+    }
+
+    [Fact]
+    public async Task Execute_OutputWithoutLineBreaks_IsCappedWhileItIsRead()
+    {
+        // Endless and without a line break: a reader that waits for the end of the line keeps all of it.
+        var endless = OperatingSystem.IsWindows()
+            ? "for /L %i in (0,0,1) do @<nul set /p =xxxxxxxxxxxxxxxx"
+            : "yes x | tr -d '\\n'";
+
+        var result = await RunAsync(ResolveTool(), Args(endless, timeoutSeconds: 1, maxOutputChars: 256));
+
+        Assert.True(result.GetProperty("timedOut").GetBoolean());
+        Assert.True(result.GetProperty("truncated").GetBoolean());
+        Assert.Equal(new string('x', 256), result.GetProperty("stdout").GetString());
+    }
+
+    [Fact]
+    public async Task ProcessGroup_WorksWithoutSetsid_AsOnMacOs()
+    {
+        const string perl = "/usr/bin/perl";
+        if (OperatingSystem.IsWindows() || !File.Exists(perl))
+        {
+            return;
+        }
+
+        var late = Path.Combine(_tempDir, "late.txt");
+        using var group = new ShellProcessGroup(NullLogger.Instance);
+        var running = ShellProcessGroup.Wrap("/bin/sh", ["-c", "(sleep 2; echo late > late.txt) & echo 'a b'; exit 3"], setsid: null, perl)
+            .WithWorkingDirectory(_tempDir)
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync();
+        group.Attach(running.ProcessId);
+        await Task.Delay(700);
+        group.Kill();
+
+        var result = await running;
+        Assert.Equal(3, result.ExitCode);
+        Assert.Equal("a b", result.StandardOutput.Trim());
+        await Task.Delay(2500);
+        Assert.False(File.Exists(late));
     }
 
     public void Dispose()

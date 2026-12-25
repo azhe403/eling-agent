@@ -275,6 +275,9 @@ public static class DashboardServices
         services.AddScoped<IProviderClient, HttpProviderClient>();
         services.AddScoped<IChatGateway, MeaiChatGateway>();
         services.AddElingAgentTools();
+        // Process-wide: the request that answers an approval is not the one that waits for it.
+        services.AddSingleton<AgentApprovalBroker>();
+        services.AddSingleton<AgentTurnGate>();
         services.AddScoped<AgentTurnService>();
 
         if (isOwnerMode)

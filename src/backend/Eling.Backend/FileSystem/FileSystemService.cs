@@ -24,8 +24,22 @@ public sealed class FileSystemService : IFileSystemService
     private readonly int _defaultReadMaxBytes;
     private readonly int _defaultMaxDepth;
     private readonly ILogger<FileSystemService>? _logger;
+    private readonly WorkspaceLinkGuard? _workspaceGuard;
 
-    public FileSystemService(string rootPath, int defaultReadMaxBytes = 1048576, int defaultMaxDepth = 3, ILogger<FileSystemService>? logger = null)
+    /// <param name="rootPath">The sandbox root.</param>
+    /// <param name="defaultReadMaxBytes">Size limit of a read that names none.</param>
+    /// <param name="defaultMaxDepth">Depth of a listing that names none.</param>
+    /// <param name="logger">Receives the failures.</param>
+    /// <param name="strict">
+    /// Nothing outside the root is reachable, neither through a link nor with <c>allowExternal</c>.
+    /// The built-in chat uses this; MCP clients keep the text-only check.
+    /// </param>
+    public FileSystemService(
+        string rootPath,
+        int defaultReadMaxBytes = 1048576,
+        int defaultMaxDepth = 3,
+        ILogger<FileSystemService>? logger = null,
+        bool strict = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
         _rootPath = Path.GetFullPath(rootPath);
@@ -37,6 +51,7 @@ public sealed class FileSystemService : IFileSystemService
         _defaultReadMaxBytes = defaultReadMaxBytes;
         _defaultMaxDepth = defaultMaxDepth;
         _logger = logger;
+        _workspaceGuard = strict ? new WorkspaceLinkGuard(_rootPath, logger) : null;
     }
 
     public string WorkspaceRoot => _rootPath;
@@ -211,7 +226,7 @@ public sealed class FileSystemService : IFileSystemService
             throw new ArgumentException("Path cannot be empty.", nameof(path));
         }
 
-        var full = Path.GetFullPath(path);
+        var full = _workspaceGuard is null ? Path.GetFullPath(path) : ResolvePath(path);
         if (!File.Exists(full) || Directory.Exists(full))
         {
             throw new FileNotFoundException($"File '{full}' does not exist.", full);
@@ -997,13 +1012,15 @@ public sealed class FileSystemService : IFileSystemService
         }
 
         var full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(_rootPath, path));
-        if (!allowExternal &&
+        if ((!allowExternal || _workspaceGuard is not null) &&
             !full.StartsWith(_rootWithSeparator, _rootComparison) &&
             !string.Equals(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), _rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), _rootComparison))
         {
             throw new PathSandboxException(full, _rootPath);
         }
 
+        // Only a check: results keep the path the caller knows, also when the root itself is a link.
+        _workspaceGuard?.Resolve(full);
         return full;
     }
 

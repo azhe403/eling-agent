@@ -8,15 +8,29 @@ namespace Eling.Backend.Endpoints;
 
 public static class AgentChatEndpoints
 {
-    private static JsonSerializerOptions StreamJsonOptions => JsonDefaults.Shared;
+    // One line per frame: an SSE data field ends at the line break.
+    private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonDefaults.Shared)
+    {
+        WriteIndented = false
+    };
 
     public static WebApplication MapAgentChatEndpoints(this WebApplication app)
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Agent.Chat");
 
         var chats = app.MapGroup("/api/agent/chats");
-        chats.MapDelete("/{id}", (BackendChatStore store, string id) =>
-            store.Delete(id) ? Results.NoContent() : Results.NotFound());
+        chats.MapDelete("/{id}", async (BackendChatStore store, AgentApprovalBroker approvals, AgentTurnGate gate, string id) =>
+        {
+            // Held until the file is gone, so no turn can start in between.
+            using var stopped = await gate.StopAsync(id);
+            if (stopped is null)
+            {
+                logger.LogWarning("The turn of deleted chat {Id} is still running; it can no longer save", id);
+            }
+
+            approvals.ForgetChat(id);
+            return store.Delete(id) ? Results.NoContent() : Results.NotFound();
+        });
         chats.MapGet("/", (BackendChatStore store, string workspace) =>
             TypedResults.Ok(store.List(workspace)));
         chats.MapGet("/{id}", (BackendChatStore store, string id) =>
@@ -27,43 +41,29 @@ public static class AgentChatEndpoints
                 return Results.NotFound("Chat not found.");
             }
 
-            return Results.Ok(chat.Messages.Select(m => new ChatMessageDto(m.Role.ToString(), m.Text, m.ToolName)).ToList());
+            return Results.Ok(chat.Messages.Select(m => new ChatMessageDto(
+                m.Role.ToString(),
+                m.Text,
+                m.ToolName,
+                m.ToolCallId,
+                m.ToolCalls?.Select(c => new ToolCallDto(c.Id, c.Name, c.ArgumentsJson)).ToList(),
+                ToolOutcome.Of(m) is not (null or ToolOutcome.Ok),
+                ToolOutcome.Of(m))).ToList());
         });
-        chats.MapPost("/", async (AgentTurnService turns, SendMessageRequest req, CancellationToken ct) =>
+        chats.MapPost("/", (AgentTurnService turns, SendMessageRequest req, CancellationToken ct) =>
+            SendAsync(turns, req, req.ChatId, logger, ct));
+        chats.MapPost("/{id}/messages", (AgentTurnService turns, string id, SendMessageRequest req, CancellationToken ct) =>
+            SendAsync(turns, req, id, logger, ct));
+        chats.MapPost("/{chatId}/approvals/{approvalId}", (AgentApprovalBroker approvals, string chatId, string approvalId, ApprovalDecisionRequest req) =>
         {
-            try
+            if (ApprovalWire.ParseDecision(req.Decision) is not { } decision)
             {
-                var turn = await turns.SendAsync(req.Workspace, req.ChatId, req.Message, ct);
-                return Results.Ok(turn);
+                return Results.BadRequest("Unknown decision. Use allow, allow_session or deny.");
             }
-            catch (InvalidOperationException ex)
-            {
-                logger.LogWarning(ex, "Agent chat rejected");
-                return Results.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Agent chat turn failed");
-                return Results.Problem(statusCode: 500, title: "Agent chat turn failed", detail: ex.Message);
-            }
-        });
-        chats.MapPost("/{id}/messages", async (AgentTurnService turns, string id, SendMessageRequest req, CancellationToken ct) =>
-        {
-            try
-            {
-                var turn = await turns.SendAsync(req.Workspace, id, req.Message, ct);
-                return Results.Ok(turn);
-            }
-            catch (InvalidOperationException ex)
-            {
-                logger.LogWarning(ex, "Agent chat rejected");
-                return Results.BadRequest(ex.Message);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Agent chat turn failed");
-                return Results.Problem(statusCode: 500, title: "Agent chat turn failed", detail: ex.Message);
-            }
+
+            return approvals.TryResolve(chatId, approvalId, new ApprovalAnswer(decision, req.Note))
+                ? Results.NoContent()
+                : Results.NotFound("This approval is unknown or already answered.");
         });
         chats.MapPost("/stream", async (HttpContext ctx, AgentTurnService turns, SendMessageRequest req, CancellationToken ct) =>
         {
@@ -72,17 +72,7 @@ public static class AgentChatEndpoints
 
             async Task Write(TurnStreamEvent ev)
             {
-                var frame = ev switch
-                {
-                    TurnStarted started => new SSEEventFrame("started", (object)new { chatId = started.ChatId }),
-                    TurnTextDelta delta => new SSEEventFrame("delta", (object)new { delta = delta.Delta }),
-                    TurnToolCall tool => new SSEEventFrame("tool", (object)new { name = tool.Call.Name, arguments = tool.Call.Arguments }),
-                    TurnToolResult result => new SSEEventFrame("tool_result", (object)new { name = result.ToolName, output = result.Output }),
-                    TurnDone done => new SSEEventFrame("done", (object)done.Response),
-                    TurnFailed failed => new SSEEventFrame("failed", (object)new { message = failed.Message }),
-                    _ => new SSEEventFrame("message", (object)new { })
-                };
-
+                var frame = ToFrame(ev);
                 if (ev is TurnStarted || ev is TurnDone || ev is TurnFailed)
                 {
                     logger.LogInformation("Stream emit {Kind}", frame.Kind);
@@ -96,7 +86,12 @@ public static class AgentChatEndpoints
             try
             {
                 logger.LogInformation("Stream turn begin workspace={Workspace}", req.Workspace);
-                await turns.RunTurnAsync(req.Workspace, req.ChatId, req.Message, ct, Write);
+                await turns.RunTurnAsync(req.Workspace, req.ChatId, req.Message, ct, Write, ApprovalWire.ParseMode(req.ApprovalMode), req.Retry);
+            }
+            catch (Exception ex) when (ct.IsCancellationRequested)
+            {
+                // Closing the request is how the client stops a turn; nobody is left to write to.
+                logger.LogInformation("Agent chat stream closed by the client ({Reason})", ex.GetType().Name);
             }
             catch (InvalidOperationException ex)
             {
@@ -112,4 +107,67 @@ public static class AgentChatEndpoints
 
         return app;
     }
+
+    private static async Task<IResult> SendAsync(
+        AgentTurnService turns,
+        SendMessageRequest req,
+        string? chatId,
+        ILogger logger,
+        CancellationToken ct)
+    {
+        try
+        {
+            var turn = await turns.SendAsync(req.Workspace, chatId, req.Message, ct, ApprovalWire.ParseMode(req.ApprovalMode));
+            return Results.Ok(turn);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested)
+        {
+            logger.LogInformation("Agent chat request closed by the client ({Reason})", ex.GetType().Name);
+            return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger.LogWarning(ex, "Agent chat rejected");
+            return Results.BadRequest(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Agent chat turn failed");
+            return Results.Problem(statusCode: 500, title: "Agent chat turn failed", detail: ex.Message);
+        }
+    }
+
+    private static SSEEventFrame ToFrame(TurnStreamEvent ev) => ev switch
+    {
+        TurnStarted started => new SSEEventFrame("started", new { chatId = started.ChatId }),
+        TurnReasoningDelta reasoning => new SSEEventFrame("reasoning", new { delta = reasoning.Delta }),
+        TurnTextDelta delta => new SSEEventFrame("delta", new { delta = delta.Delta }),
+        TurnToolCall tool => new SSEEventFrame("tool", tool.Call),
+        TurnApprovalRequested approval => new SSEEventFrame("approval", new
+        {
+            approvalId = approval.ApprovalId,
+            callId = approval.Call.Id,
+            name = approval.Call.Name,
+            arguments = approval.Call.Arguments,
+            reason = approval.Reason
+        }),
+        TurnApprovalResolved resolved => new SSEEventFrame("approval_resolved", new
+        {
+            approvalId = resolved.ApprovalId,
+            callId = resolved.CallId,
+            decision = resolved.Decision
+        }),
+        TurnToolResult result => new SSEEventFrame("tool_result", new
+        {
+            id = result.CallId,
+            name = result.ToolName,
+            output = result.Output,
+            isError = result.IsError,
+            outcome = result.Outcome,
+            durationMs = result.DurationMs
+        }),
+        TurnDone done => new SSEEventFrame("done", done.Response),
+        TurnFailed failed => new SSEEventFrame("failed", new { message = failed.Message }),
+        _ => new SSEEventFrame("message", new { })
+    };
 }

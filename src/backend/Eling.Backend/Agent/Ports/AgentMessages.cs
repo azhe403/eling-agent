@@ -13,13 +13,17 @@ public enum AgentRole
 /// message that called tools and MUST be replayed verbatim with it: a `tool`
 /// message is only valid as the answer to a declared tool_call, so dropping these
 /// orphans the tool message and providers reject the whole request.
+/// <paramref name="IsPartial"/> marks the text of a turn that failed or was stopped, so it is no answer.
 /// </summary>
 public record AgentMessage(
     AgentRole Role,
     string Text,
     string? ToolCallId = null,
     string? ToolName = null,
-    IReadOnlyList<ToolCallRequest>? ToolCalls = null);
+    IReadOnlyList<ToolCallRequest>? ToolCalls = null,
+    bool IsError = false,
+    string? Outcome = null,
+    bool IsPartial = false);
 
 public record ToolDefinition(
     string Name,
@@ -50,6 +54,9 @@ public record SingleShotResult(
 public abstract record ChatStreamEvent;
 
 public record ChatTextDelta(string Delta) : ChatStreamEvent;
+
+/// <summary>Provider reasoning. Shown while streaming, never stored or sent back.</summary>
+public record ChatReasoningDelta(string Delta) : ChatStreamEvent;
 
 public record ChatToolRequest(ToolCallRequest Call) : ChatStreamEvent;
 

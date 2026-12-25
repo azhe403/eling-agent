@@ -16,6 +16,10 @@ public sealed class MemorySearchAgentTool(MemoryReadTool tool) : IAgentTool
 
     public string Description => "Search memories by keyword query.";
 
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) => ToolApproval.NotNeeded;
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new MemorySearchAgentTool(workspace.MemoryRead);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",

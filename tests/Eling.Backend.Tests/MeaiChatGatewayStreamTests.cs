@@ -2,7 +2,6 @@ using Eling.Backend.Agent.Infrastructure.Ai;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.FileSystem;
-using Eling.Core.Codebase;
 using Eling.Core.FileSystem;
 using Eling.Core.Scope;
 using Eling.Core.Memory;
@@ -62,14 +61,21 @@ public class MeaiChatGatewayStreamTests : IDisposable
         services.AddScoped<IRecallService, RecallService>();
         using var sp = services.BuildServiceProvider();
         var recall = sp.GetRequiredService<IRecallService>();
-        var codebase = new CodebaseIndexService(_workspace, new SqliteCodebaseIndex(Eling.Core.Scope.ElingPaths.ResolveCodebaseDbPath(_workspace)));
 
         var gateway = new MeaiChatGateway(provider, NullLogger<MeaiChatGateway>.Instance)
         {
             // Short budget so the stalled first streaming call times out fast.
             StreamFirstByteTimeout = TimeSpan.FromMilliseconds(1500)
         };
-        var turns = new AgentTurnService(gateway, Array.Empty<IAgentTool>(), chats, provider, recall, codebase, NullLogger<AgentTurnService>.Instance);
+        var turns = new AgentTurnService(
+            gateway,
+            Array.Empty<IAgentTool>(),
+            chats,
+            provider,
+            new AgentStubWorkspaceFactory(recall, memory),
+            new AgentApprovalBroker(),
+            new AgentTurnGate(),
+            NullLogger<AgentTurnService>.Instance);
 
         // Turn 1: the stub stalls the first streaming call, the gateway times out,
         // and the turn must complete through the single-shot fallback.

@@ -16,6 +16,21 @@ public sealed class DatabaseQueryAgentTool(DatabaseQueryTool tool) : IAgentTool
 
     public string Description => "Run a read-only SQL query (SELECT, EXPLAIN, PRAGMA, SHOW, DESCRIBE/DESC, and WITH CTEs) against a registered database connection.";
 
+    /// <summary>
+    /// Asks because a query can still have effects that its text does not show. An "allow for this
+    /// session" covers exactly this SQL on this connection and database.
+    /// </summary>
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct)
+    {
+        using var doc = JsonDocument.Parse(argumentsJson);
+        var connectionId = ReadText(doc.RootElement, "connectionId");
+        var database = ReadText(doc.RootElement, "database");
+        var target = string.IsNullOrWhiteSpace(database) ? connectionId : $"{connectionId}, database {database}";
+        return new(new ToolApproval(
+            $"Runs this SQL on connection {FileToolApproval.ToVisible(target ?? "(none)")}",
+            JsonSerializer.Serialize(new[] { Name, connectionId, database, ReadText(doc.RootElement, "sql") })));
+    }
+
     public string ParametersJsonSchema => """
     {
       "type": "object",
@@ -42,4 +57,7 @@ public sealed class DatabaseQueryAgentTool(DatabaseQueryTool tool) : IAgentTool
         var result = await tool.QueryAsync(connectionId, sql, maxRows, database, ct);
         return JsonSerializer.Serialize(result, JsonOptions);
     }
+
+    private static string? ReadText(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) ? value.GetString() : null;
 }

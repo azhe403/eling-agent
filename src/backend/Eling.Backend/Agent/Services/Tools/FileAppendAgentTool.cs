@@ -4,11 +4,16 @@ using Eling.Backend.Mcp.Tools;
 
 namespace Eling.Backend.Agent.Services.Tools;
 
-public sealed class FileAppendAgentTool(FileSystemTools tool) : IAgentTool
+public sealed class FileAppendAgentTool(FileSystemTools tool, string? workspaceRoot = null) : IAgentTool
 {
     public string Name => "file_append";
 
     public string Description => "Append text to the end of a file under the project root, creating the file and parents when missing. Refuses binary files. Returns new size.";
+
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct) =>
+        FileToolApproval.For(Name, "Adds text to", workspaceRoot, argumentsJson);
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new FileAppendAgentTool(workspace.FileTools, workspace.Root);
 
     public string ParametersJsonSchema => """
     {

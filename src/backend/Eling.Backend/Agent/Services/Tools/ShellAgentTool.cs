@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using CliWrap;
 using Eling.Backend.Agent.Ports;
+using Eling.Backend.Shell;
+using Eling.Core.Exceptions;
 using Eling.Core.FileSystem;
 using Microsoft.Extensions.Logging;
 
@@ -17,10 +19,10 @@ namespace Eling.Backend.Agent.Services.Tools;
 /// <em>result</em>, not an exception — <c>git diff --quiet</c> failing is
 /// information the model needs, not a reason to abort the turn.
 ///
-/// Two bounds protect the turn: the command is killed at a timeout, and
+/// Two bounds protect the turn: the command and its children are killed at a timeout, and
 /// captured output is capped while it is read, so a runaway process cannot hang
 /// the agent or exhaust memory. The working directory defaults to the
-/// workspace root and is sandboxed to it unless the caller opts out.
+/// workspace root and has to be inside it.
 /// </summary>
 public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool> logger) : IAgentTool
 {
@@ -64,16 +66,40 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
         + "than for reading or writing files, which have dedicated tools. Pipes and redirection work. "
         + "A non-zero exit is reported in the result, not raised as an error.";
 
+    /// <summary>
+    /// An "allow for this session" covers the exact command. The directory is part of it: the same
+    /// command elsewhere has other effects. A directory outside the workspace is refused without asking.
+    /// </summary>
+    /// <exception cref="PathSandboxException">The directory is outside the workspace.</exception>
+    public ValueTask<ToolApproval?> GetApprovalAsync(string argumentsJson, CancellationToken ct)
+    {
+        using var doc = JsonDocument.Parse(argumentsJson);
+        var directory = ReadString(doc.RootElement, "workingDirectory").Trim();
+        if (directory.Length > 0)
+        {
+            fs.TestPath(directory);
+        }
+
+        var grant = JsonSerializer.Serialize(new[]
+        {
+            Name,
+            ReadString(doc.RootElement, "command").Trim(),
+            directory
+        });
+        return new(new ToolApproval("Runs a command with your user account.", grant));
+    }
+
+    public IAgentTool BindTo(AgentWorkspace workspace) => new ShellAgentTool(workspace.FileSystem, logger);
+
     public string ParametersJsonSchema => """
     {
       "type": "object",
       "required": ["command"],
       "properties": {
         "command": { "type": "string", "description": "Command line to run, e.g. 'git status' or 'git log --oneline -20'." },
-        "workingDirectory": { "type": "string", "description": "Directory to run in. Defaults to the workspace root." },
+        "workingDirectory": { "type": "string", "description": "Directory to run in, absolute or relative to the workspace root, and inside it. Defaults to the workspace root." },
         "timeoutSeconds": { "type": "integer", "description": "Kill the command after this many seconds (1-600). Default 120." },
-        "maxOutputChars": { "type": "integer", "description": "Cap on captured stdout/stderr, 256-200000. Default 30000." },
-        "allowExternal": { "type": "boolean", "description": "Allow a workingDirectory outside the workspace root. Default false." }
+        "maxOutputChars": { "type": "integer", "description": "Cap on captured stdout/stderr, 256-200000. Default 30000." }
       }
     }
     """;
@@ -95,10 +121,15 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
 
         if (requestedDirectory.Length > 0)
         {
-            var candidate = Path.GetFullPath(requestedDirectory);
-            if (!ReadBool(root, "allowExternal") && !IsUnderRoot(candidate, workspaceRoot))
+            string candidate;
+            try
             {
-                return Error($"workingDirectory must be inside the workspace root ({workspaceRoot}) unless allowExternal is true.");
+                candidate = fs.TestPath(requestedDirectory).ResolvedPath;
+            }
+            catch (PathSandboxException ex)
+            {
+                logger.LogInformation(ex, "Shell command refused: its directory is outside the workspace");
+                return Error($"workingDirectory must be inside the workspace root ({workspaceRoot}).");
             }
 
             if (!Directory.Exists(candidate))
@@ -121,23 +152,25 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
         var timedOut = false;
         try
         {
-            // CliWrap kills the whole process tree when the token fires, so a
-            // command that spawns children does not outlive its timeout.
-            var result = await Cli.Wrap(ShellExecutable)
-                .WithArguments([ShellSwitch, command])
+            // CliWrap ends the process tree, which misses a background child whose parent has exited.
+            using var group = new ShellProcessGroup(logger);
+            var running = ShellProcessGroup.Wrap(ShellExecutable, [ShellSwitch, command])
                 .WithWorkingDirectory(workingDirectory)
-                .WithStandardOutputPipe(PipeTarget.ToDelegate(outBuffer.AppendLine))
-                .WithStandardErrorPipe(PipeTarget.ToDelegate(errBuffer.AppendLine))
+                .WithStandardOutputPipe(PipeTarget.Create(outBuffer.ReadAsync))
+                .WithStandardErrorPipe(PipeTarget.Create(errBuffer.ReadAsync))
                 .WithValidation(CommandResultValidation.None)
                 .ExecuteAsync(timeoutCts.Token);
+            group.Attach(running.ProcessId);
+            await using var stop = timeoutCts.Token.Register(group.Kill);
 
-            exitCode = result.ExitCode;
+            exitCode = (await running).ExitCode;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
+            logger.LogInformation(ex, "Shell command timed out after {Seconds}s", timeoutSeconds);
             timedOut = true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Shell command could not be started: {Command}", command);
             return Error($"could not run command: {ex.Message}");
@@ -165,9 +198,6 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
             ? element.GetString() ?? string.Empty
             : string.Empty;
 
-    private static bool ReadBool(JsonElement root, string name)
-        => root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.True;
-
     private static int ReadInt(JsonElement root, string name, int fallback)
         => root.TryGetProperty(name, out var element) && element.TryGetInt32(out var value) ? value : fallback;
 
@@ -179,14 +209,6 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
         }
 
         return value > max ? max : value;
-    }
-
-    private static bool IsUnderRoot(string candidate, string root)
-    {
-        var separator = Path.DirectorySeparatorChar;
-        var normalizedRoot = root.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator;
-        var normalizedCandidate = candidate.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator;
-        return normalizedCandidate.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -212,31 +234,25 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
             }
         }
 
-        public void AppendLine(string line)
+        /// <summary>Reads to the end in fixed blocks, so a line that never ends takes no more memory than any other.</summary>
+        public async Task ReadAsync(Stream stream, CancellationToken ct)
+        {
+            using var reader = new StreamReader(stream, Encoding.Default, leaveOpen: true);
+            var block = new char[4096];
+            int count;
+            while ((count = await reader.ReadAsync(block, ct)) > 0)
+            {
+                Append(block.AsSpan(0, count));
+            }
+        }
+
+        private void Append(ReadOnlySpan<char> text)
         {
             lock (_gate)
             {
-                var newLineLength = Environment.NewLine.Length;
-                if (_builder.Length >= cap)
-                {
-                    Truncated = true;
-                    return;
-                }
-
-                var remaining = cap - _builder.Length;
-                if (remaining >= line.Length + newLineLength)
-                {
-                    _builder.Append(line).Append(Environment.NewLine);
-                    return;
-                }
-
-                var room = Math.Max(0, Math.Min(line.Length, remaining - newLineLength));
-                if (room > 0)
-                {
-                    _builder.Append(line.AsSpan(0, room));
-                }
-
-                Truncated = true;
+                var room = Math.Min(text.Length, cap - _builder.Length);
+                _builder.Append(text[..room]);
+                Truncated |= room < text.Length;
             }
         }
     }
