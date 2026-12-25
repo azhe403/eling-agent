@@ -55,6 +55,9 @@ public sealed class MemorySaveAgentTool(MemoryWriteTool tool) : IAgentTool
         var project = root.TryGetProperty("project", out var pElem) ? pElem.GetString() : null;
 
         var memory = await tool.SaveAsync(content, type, tags, source, scope, project);
+        // The built-in agent has no memory_maintenance tool, so it could not act on them.
+        memory.ReviewCandidates = null;
+        memory.ReviewHint = null;
         return JsonSerializer.Serialize(memory, JsonOptions);
     }
 }

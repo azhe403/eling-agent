@@ -24,6 +24,8 @@ public sealed class ScopedMemoryServiceChainTests
     {
         private readonly Dictionary<MemoryId, Memory.Memory> _items = new();
 
+        public IReadOnlyCollection<Memory.Memory> Candidates { get; set; } = [];
+
         public Task<MemorySaveResult> SaveAsync(Memory.Memory memory)
         {
             var match = _items.Values.FirstOrDefault(m =>
@@ -44,11 +46,11 @@ public sealed class ScopedMemoryServiceChainTests
                     match.CreatedAt,
                     DateTimeOffset.UtcNow);
                 _items[match.Id] = merged;
-                return Task.FromResult(new MemorySaveResult(merged, SaveAction.Updated, match));
+                return Task.FromResult(new MemorySaveResult(merged, SaveAction.Updated, match, ReviewCandidates: Candidates));
             }
 
             _items[memory.Id] = memory;
-            return Task.FromResult(new MemorySaveResult(memory, SaveAction.Created));
+            return Task.FromResult(new MemorySaveResult(memory, SaveAction.Created, ReviewCandidates: Candidates));
         }
 
         public Task<Memory.Memory?> FindActiveSimilarAsync(Memory.Memory memory, double? threshold = null)
@@ -105,6 +107,32 @@ public sealed class ScopedMemoryServiceChainTests
             new MemoryMerger(),
             ChildRoot);
         return (service, child, parent, global);
+    }
+
+    [Fact]
+    public async Task Save_OwnProject_PassesReviewCandidatesOn()
+    {
+        var (service, child, _, _) = Build();
+        child.Candidates = [NewMemory("related")];
+
+        var result = await service.SaveAsync(NewMemory("new rule"), "project");
+
+        Assert.Single(result.ReviewCandidates);
+    }
+
+    [Fact]
+    public async Task Save_AncestorProject_OffersNoReviewCandidates()
+    {
+        var (service, _, parent, _) = Build();
+        parent.Candidates = [NewMemory("related")];
+        await parent.SaveAsync(NewMemory("shared rule"));
+
+        var targeted = await service.SaveToProjectAsync(NewMemory("another rule"), ParentRoot);
+        var rerouted = await service.SaveAsync(NewMemory("shared rule"), "project");
+
+        Assert.Empty(targeted.ReviewCandidates);
+        Assert.Equal(ParentRoot, rerouted.ProjectRoot);
+        Assert.Empty(rerouted.ReviewCandidates);
     }
 
     [Fact]

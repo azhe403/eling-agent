@@ -6,7 +6,8 @@ public readonly record struct MemorySaveResult(
     Memory? Previous = null,
     IReadOnlyCollection<MemoryNearMatch>? NearMatches = null,
     string? Reason = null,
-    double? MatchScore = null)
+    double? MatchScore = null,
+    IReadOnlyCollection<Memory>? ReviewCandidates = null)
 {
     public MemoryId Id => Memory.Id;
     public MemoryType Type => Memory.Type;
@@ -17,6 +18,9 @@ public readonly record struct MemorySaveResult(
     public DateTimeOffset UpdatedAt => Memory.UpdatedAt;
     public string? Source => Memory.Source;
     public IReadOnlyCollection<MemoryNearMatch> NearMatches { get; init; } = NearMatches ?? [];
+
+    /// <summary>Related active memories no semantic judge ruled on; the calling agent has to compare them itself.</summary>
+    public IReadOnlyCollection<Memory> ReviewCandidates { get; init; } = ReviewCandidates ?? [];
 
     public static implicit operator Memory(MemorySaveResult result) => result.Memory;
 }

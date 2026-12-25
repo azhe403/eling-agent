@@ -121,6 +121,15 @@ If Polly retries are exhausted or the provider is unreachable:
   `"judge-failed: timed out after 20s; fell back to the heuristic decision"` or
   `"judge-failed: BrokenCircuitException: ...; fell back to the heuristic decision"`.
 
+### Stage 7: Agent Review (no verdict available)
+When no judge ruled on the save - none is configured, it failed or timed out, or it had no candidate of the same type - the response carries `reviewCandidates`, so the calling agent, itself an LLM, takes the judge's place:
+- Up to 5 related active memories from the same FTS retrieval and the same scope, of **every** type, without the memory just saved. Each has `id`, `type`, `updatedAt` and `content` (cut at 1000 characters, then `contentTruncated: true`).
+- `reviewHint` states the next step: ignore unrelated candidates, and merge a duplicate or conflicting one with `memory_maintenance` `consolidate`, where the newer guidance wins. The absorbed memories become `Superseded` and leave recall.
+- The save itself never waits for the review. An agent that ignores the candidates loses no data; the overlap just stays.
+- An exact match and a judge verdict carry no candidates. The built-in agent gets none either, because it has no `memory_maintenance` tool.
+
+Candidates are matched by words, so the same rule written in two languages can still be missed.
+
 ---
 
 ## 4. Configuration & Credential Isolation
@@ -153,6 +162,7 @@ Check the `reason` property in the response:
 - `judge: <relation> into '<id>' (confidence <score>) - <reason>`: Judge successfully evaluated and resolved the relationship.
 - `judge-failed: <error detail>; fell back to the heuristic decision`: Judge timed out or encountered an error; fallback heuristic was applied.
 - `new-memory: judge enabled, no candidate to judge`: FTS recall found no candidates; memory was created without calling the LLM.
+- `reviewCandidates` / `reviewHint` present: no judge ruled on these memories, so the calling agent should (Stage 7).
 
 ### Reading Runtime Logs:
 Backend logs are streamed to the central log directory:

@@ -5,6 +5,8 @@ namespace Eling.Core.Memory;
 
 public class MemoryService : IMemoryService
 {
+    private const int MaxRecallCandidates = 5;
+
     private readonly IMemoryStorage _storage;
     private readonly IMemoryIndex _index;
     private readonly SmartSaveOptions _smartSave;
@@ -52,11 +54,15 @@ public class MemoryService : IMemoryService
         if (retrieval.BestMatch is not null)
         {
             var merged = await MergeIntoAsync(retrieval.BestMatch, memory);
-            return new MemorySaveResult(merged, SaveAction.Updated, retrieval.BestMatch, retrieval.NearMatches, retrieval.Reason, retrieval.MatchScore);
+            return await WithReviewCandidatesAsync(
+                memory,
+                new MemorySaveResult(merged, SaveAction.Updated, retrieval.BestMatch, retrieval.NearMatches, retrieval.Reason, retrieval.MatchScore));
         }
 
         await CreateAsync(memory);
-        return new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, retrieval.Reason, retrieval.MatchScore);
+        return await WithReviewCandidatesAsync(
+            memory,
+            new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, retrieval.Reason, retrieval.MatchScore));
     }
 
     private async Task<MemorySaveResult> SaveJudgedAsync(Memory memory, Retrieval retrieval)
@@ -66,12 +72,15 @@ public class MemoryService : IMemoryService
         // near-match band so the judge weighs memories that actually live in the store,
         // ranked by relevance, instead of memories that happened to cross the 0.35
         // vocabulary threshold.
-        var candidates = await RecallJudgeCandidatesAsync(memory);
+        var candidates = await RecallCandidatesAsync(memory, sameTypeOnly: true);
         if (candidates.Count == 0)
         {
             // Nothing recall surfaced, so there is nothing to judge and no call to spend.
             await CreateAsync(memory);
-            return new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, "new-memory: judge enabled, no candidate to judge", null);
+            // Memories of another type were never offered to the judge, so the agent sees them.
+            return await WithReviewCandidatesAsync(
+                memory,
+                new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, "new-memory: judge enabled, no candidate to judge", null));
         }
 
         SemanticJudgement verdict;
@@ -145,11 +154,35 @@ public class MemoryService : IMemoryService
         if (retrieval.BestMatch is not null)
         {
             var merged = await MergeIntoAsync(retrieval.BestMatch, memory);
-            return new MemorySaveResult(merged, SaveAction.Updated, retrieval.BestMatch, retrieval.NearMatches, note, retrieval.MatchScore);
+            return await WithReviewCandidatesAsync(
+                memory,
+                new MemorySaveResult(merged, SaveAction.Updated, retrieval.BestMatch, retrieval.NearMatches, note, retrieval.MatchScore));
         }
 
         await CreateAsync(memory);
-        return new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, note, null);
+        return await WithReviewCandidatesAsync(
+            memory,
+            new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, note, null));
+    }
+
+    /// <summary>
+    /// Attaches the related memories no judge ruled on, so the calling agent can take the
+    /// judge's place. Every type is included: the same rule is often stored once as a
+    /// preference and once as a lesson.
+    /// </summary>
+    private async Task<MemorySaveResult> WithReviewCandidatesAsync(Memory incoming, MemorySaveResult result)
+    {
+        try
+        {
+            var candidates = await RecallCandidatesAsync(incoming, sameTypeOnly: false, excludedId: result.Id);
+            return result with { ReviewCandidates = candidates };
+        }
+        catch (Exception ex)
+        {
+            // The memory is already stored: a failed lookup must not report a failed save.
+            _logger?.LogWarning(ex, "Could not look up review candidates for {MemoryId}", result.Id);
+            return result;
+        }
     }
 
     /// <summary>
@@ -157,9 +190,13 @@ public class MemoryService : IMemoryService
     /// an FTS porter+trigram scope of the incoming content. This replaces the older
     /// heuristic near-match band so the judge weighs memories that actually live in the
     /// store, ranked by relevance, instead of memories that happened to cross the 0.35
-    /// vocabulary threshold.
+    /// vocabulary threshold. Also serves the agent review set, which spans every type and
+    /// leaves out the memory that was just written (<paramref name="excludedId"/>).
     /// </summary>
-    private async Task<IReadOnlyCollection<Memory>> RecallJudgeCandidatesAsync(Memory incoming)
+    private async Task<IReadOnlyCollection<Memory>> RecallCandidatesAsync(
+        Memory incoming,
+        bool sameTypeOnly,
+        MemoryId? excludedId = null)
     {
         IReadOnlyCollection<MemorySearchResult> hits;
         try
@@ -176,6 +213,11 @@ public class MemoryService : IMemoryService
         var candidates = new List<Memory>(hits.Count);
         foreach (var hit in hits)
         {
+            if (hit.Id == excludedId)
+            {
+                continue;
+            }
+
             var memory = await _storage.GetByIdAsync(hit.Id);
             if (memory is null)
             {
@@ -187,13 +229,13 @@ public class MemoryService : IMemoryService
                 continue;
             }
 
-            if (memory.Type != incoming.Type)
+            if (sameTypeOnly && memory.Type != incoming.Type)
             {
                 continue;
             }
 
             candidates.Add(memory);
-            if (candidates.Count >= 5)
+            if (candidates.Count >= MaxRecallCandidates)
             {
                 break;
             }

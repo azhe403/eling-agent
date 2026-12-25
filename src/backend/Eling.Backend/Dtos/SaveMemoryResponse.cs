@@ -6,6 +6,9 @@ namespace Eling.Backend.Dtos;
 
 public sealed class SaveMemoryResponse
 {
+    private const string ReviewInstruction =
+        "No semantic judge compared this memory with reviewCandidates, so compare them yourself now. Ignore unrelated ones. If a candidate says the same thing or conflicts with this memory, call memory_maintenance with operations ['consolidate'], dryRun=false, this response's scope, consolidateMemoryIds = this id plus the candidate ids, and consolidateContent = the merged text: the newer guidance wins, still-valid details from the older one are kept. Read a candidate marked contentTruncated with memory_get first.";
+
     [JsonPropertyName("action")]
     public string Action { get; set; } = "";
 
@@ -43,6 +46,16 @@ public sealed class SaveMemoryResponse
     [JsonPropertyName("nearMatches")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyCollection<NearMatchDto>? NearMatches { get; set; }
+    /// <summary>Related memories the calling agent has to compare itself, present only when no semantic judge ruled on them.</summary>
+    [JsonPropertyName("reviewCandidates")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyCollection<ReviewCandidateDto>? ReviewCandidates { get; set; }
+
+    /// <summary>What to do with <see cref="ReviewCandidates"/>; travels with the response because clients may truncate server instructions.</summary>
+    [JsonPropertyName("reviewHint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewHint { get; set; }
+
     [JsonPropertyName("reason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; set; }
@@ -94,6 +107,8 @@ public sealed class SaveMemoryResponse
         PreviousContent = result.Previous?.Content,
         PreviousTags = result.Previous?.Tags.ToList(),
         NearMatches = result.NearMatches.Count > 0 ? result.NearMatches.Select(NearMatchDto.From).ToList() : null,
+        ReviewCandidates = result.ReviewCandidates.Count > 0 ? result.ReviewCandidates.Select(ReviewCandidateDto.From).ToList() : null,
+        ReviewHint = result.ReviewCandidates.Count > 0 ? ReviewInstruction : null,
         Reason = result.Reason,
         MatchScore = result.MatchScore
     };
@@ -113,6 +128,8 @@ public sealed class SaveMemoryResponse
         PreviousContent = result.Previous?.Memory.Content,
         PreviousTags = result.Previous?.Memory.Tags.ToList(),
         NearMatches = result.NearMatches.Count > 0 ? result.NearMatches.Select(NearMatchDto.From).ToList() : null,
+        ReviewCandidates = result.ReviewCandidates.Count > 0 ? result.ReviewCandidates.Select(ReviewCandidateDto.From).ToList() : null,
+        ReviewHint = result.ReviewCandidates.Count > 0 ? ReviewInstruction : null,
         Reason = result.Reason,
         MatchScore = result.MatchScore,
         ProjectName = result.ProjectName,

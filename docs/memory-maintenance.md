@@ -94,6 +94,7 @@ Identical for both:
 - **Survivor:** the memory with the smallest `MemoryId` (ULID sorts by creation time → **oldest wins**). Its content is kept unchanged; the value of the merge is tag/source consolidation.
 - **Tags:** union of all group members (distinct, case-insensitive).
 - **Source:** most recent non-empty `source` among members.
+- **Survivor type:** kept, unless the survivor is a fact or note and a preference, decision or lesson is merged into it: it then takes the type of the most recently updated of those, so a rule stays in the standing baseline.
 - **Survivor status:** stays `Active`.
 - **Absorbed memories:** status → `Superseded`, `updatedAt` = now. Files remain on disk (non-destructive; excluded from recall).
 

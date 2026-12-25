@@ -110,6 +110,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 _levels.Select(l => ProjectNameOf(l.Scope.Root)).ToList().AsReadOnly());
 
         var targetResult = await level.Service.SaveAsync(memory);
+        targetResult = targetResult with { ReviewCandidates = MergeableCandidates(targetResult, level) };
         var targetScoped = new ScopedMemory(targetResult.Memory, MemoryScopeKind.Project, level.Scope.Root);
         ScopedMemory? targetPrevious = targetResult.Previous is null
             ? null
@@ -135,7 +136,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         if (duplicateHints.Count > 0)
             combinedReason = $"{combinedReason}; similar active memory also exists in {string.Join(", ", duplicateHints)} — consider promote/move to consolidate";
 
-        return new ScopedMemorySaveResult(targetScoped, targetResult.Action, targetPrevious, targetResult.NearMatches, combinedReason, targetResult.MatchScore);
+        return new ScopedMemorySaveResult(targetScoped, targetResult.Action, targetPrevious, targetResult.NearMatches, combinedReason, targetResult.MatchScore, targetResult.ReviewCandidates);
     }
 
     /// <summary>Rebuilds the search index of a single project level of the chain.</summary>
@@ -308,7 +309,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
             var saveResult = await primaryService.SaveAsync(memory);
             var scoped = new ScopedMemory(saveResult.Memory, kind, primaryRoot);
             ScopedMemory? previous = saveResult.Previous is null ? null : new ScopedMemory(saveResult.Previous, kind, primaryRoot);
-            return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, saveResult.Reason, saveResult.MatchScore);
+            return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, saveResult.Reason, saveResult.MatchScore, saveResult.ReviewCandidates);
         }
 
         if (kind == MemoryScopeKind.Project)
@@ -323,7 +324,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                     var scoped = new ScopedMemory(saveResult.Memory, MemoryScopeKind.Project, ancestor.Scope.Root);
                     ScopedMemory? previous = saveResult.Previous is null ? null : new ScopedMemory(saveResult.Previous, MemoryScopeKind.Project, ancestor.Scope.Root);
                     var reason = $"cross-scope-match: updated existing active memory '{ancestorMatch.Id}' in ancestor project '{ProjectNameOf(ancestor.Scope.Root)}'";
-                    return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore);
+                    return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore, MergeableCandidates(saveResult, ancestor));
                 }
             }
 
@@ -334,7 +335,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 var scoped = new ScopedMemory(saveResult.Memory, MemoryScopeKind.Global, null);
                 ScopedMemory? previous = saveResult.Previous is null ? null : new ScopedMemory(saveResult.Previous, MemoryScopeKind.Global, null);
                 var reason = $"cross-scope-match: updated existing active memory '{globalMatch.Id}' in global scope";
-                return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore);
+                return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore, saveResult.ReviewCandidates);
             }
         }
         else if (kind == MemoryScopeKind.Global)
@@ -346,10 +347,11 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 if (projectMatch is not null)
                 {
                     var saveResult = await level.Service.SaveAsync(memory);
+                    saveResult = saveResult with { ReviewCandidates = MergeableCandidates(saveResult, level) };
                     var scoped = new ScopedMemory(saveResult.Memory, MemoryScopeKind.Project, level.Scope.Root);
                     ScopedMemory? previous = saveResult.Previous is null ? null : new ScopedMemory(saveResult.Previous, MemoryScopeKind.Project, level.Scope.Root);
                     var reason = $"cross-scope-match: updated existing active memory '{projectMatch.Id}' in project scope '{ProjectNameOf(level.Scope.Root)}'";
-                    return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore);
+                    return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, reason, saveResult.MatchScore, saveResult.ReviewCandidates);
                 }
             }
         }
@@ -357,8 +359,15 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var createdResult = await primaryService.SaveAsync(memory);
         var createdScoped = new ScopedMemory(createdResult.Memory, kind, primaryRoot);
         ScopedMemory? createdPrevious = createdResult.Previous is null ? null : new ScopedMemory(createdResult.Previous, kind, primaryRoot);
-        return new ScopedMemorySaveResult(createdScoped, createdResult.Action, createdPrevious, createdResult.NearMatches, createdResult.Reason, createdResult.MatchScore);
+        return new ScopedMemorySaveResult(createdScoped, createdResult.Action, createdPrevious, createdResult.NearMatches, createdResult.Reason, createdResult.MatchScore, createdResult.ReviewCandidates);
     }
+
+    /// <summary>
+    /// The candidates the caller can act on: memory maintenance only reaches the head
+    /// project level, so a merge inside an ancestor project would silently do nothing.
+    /// </summary>
+    private IReadOnlyCollection<Memory> MergeableCandidates(MemorySaveResult result, ProjectLevel level)
+        => ReferenceEquals(level, _levels[0]) ? result.ReviewCandidates : [];
 
     /// <summary>
     /// Explicit scope always wins: project-local saves go straight to the
@@ -372,7 +381,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         ScopedMemory? previous = saveResult.Previous is null
             ? null
             : new ScopedMemory(saveResult.Previous, MemoryScopeKind.ProjectLocal, _canonicalRoot);
-        return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, saveResult.Reason, saveResult.MatchScore);
+        return new ScopedMemorySaveResult(scoped, saveResult.Action, previous, saveResult.NearMatches, saveResult.Reason, saveResult.MatchScore, saveResult.ReviewCandidates);
     }
 
     public async Task<ScopedMemory?> GetByIdAsync(MemoryReference reference)

@@ -228,6 +228,30 @@ public class MemoryMaintenanceServiceTests
         Assert.Equal(MemoryStatus.Active, all.Single(m => m.Id == c.Id).Status);
     }
 
+    [Theory]
+    [InlineData(MemoryType.Fact, MemoryType.Preference, MemoryType.Preference)]
+    [InlineData(MemoryType.Preference, MemoryType.Fact, MemoryType.Preference)]
+    [InlineData(MemoryType.Lesson, MemoryType.Preference, MemoryType.Lesson)]
+    [InlineData(MemoryType.Fact, MemoryType.Note, MemoryType.Fact)]
+    public async Task RunAsync_Consolidate_MixedTypes_KeepsARuleARule(MemoryType older, MemoryType newer, MemoryType expected)
+    {
+        var (maintenance, service, storage, _, _) = NewScopedMaintenance();
+        var ids = new[] { MemoryId.NewId(), MemoryId.NewId() }.OrderBy(id => id.Value, StringComparer.Ordinal).ToArray();
+        await storage.SaveAsync(new Memory.Memory(older, "children use the lead's model", id: ids[0]));
+        await storage.SaveAsync(new Memory.Memory(newer, "children use a cheap model", id: ids[1]));
+
+        await maintenance.RunAsync(new MaintenanceRequest
+        {
+            Scope = MaintenanceScope.Project,
+            DryRun = false,
+            Operations = new HashSet<MaintenanceOperation> { MaintenanceOperation.Consolidate },
+            ConsolidateMemoryIds = ids.Select(id => id.Value).ToHashSet(),
+            ConsolidateContent = "Children use a cheap model."
+        });
+
+        Assert.Equal(expected, (await service.GetByIdAsync(ids[0]))!.Type);
+    }
+
     [Fact]
     public async Task RunAsync_Consolidate_DryRun_DoesNotMutate()
     {

@@ -571,10 +571,20 @@ public class MemoryMaintenanceService : IMemoryMaintenanceService
             ? request.ConsolidateContent!.Trim()
             : survivor.Content;
 
+        // Ids may span types: a rule merged into an older fact must stay a rule, or it
+        // would leave recall's standing baseline.
+        MemoryType? survivorType = survivor.Type.IsStanding()
+            ? null
+            : memories
+                .Where(m => m.Type.IsStanding())
+                .OrderByDescending(m => m.UpdatedAt)
+                .Select(m => (MemoryType?)m.Type)
+                .FirstOrDefault();
+
         await service.UpdateAsync(
             survivor.Id,
             content: survivorContent,
-            type: null,
+            type: survivorType,
             tags: mergedTags.ToArray(),
             source: mostRecentSource ?? survivor.Source,
             status: MemoryStatus.Active);
