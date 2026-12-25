@@ -1,5 +1,7 @@
 # Recall Summary Type Groups Implementation Plan
 
+> Closed 2026-12-24: shipped with a different design, so the steps below were not followed. See "Changes during implementation" in the spec.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** `recallSummary` carries its digest paragraphs grouped per memory type (`typeGroups`), for both the heuristic and the judge digest, and the standing baseline is excluded from the overflow.

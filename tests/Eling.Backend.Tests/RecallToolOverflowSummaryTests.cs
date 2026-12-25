@@ -37,7 +37,8 @@ public sealed class RecallToolOverflowSummaryTests : IDisposable
         Assert.Equal(12, response.RecallSummary!.ItemCount);
         Assert.Equal(12, response.RecallSummary.SummarizedCount);
         Assert.Equal("judge", response.RecallSummary.Source);
-        Assert.Equal(2, response.RecallSummary.Paragraphs.Count);
+        Assert.Equal(2, response.RecallSummary.Paragraphs!.Count);
+        Assert.Equal(12, response.RecallSummary.TypeGroups.Sum(g => g.Count));
         Assert.Equal(12, summarizer.LastItemCount);
         Assert.Null(response.RecallSummary.Note);
     }
@@ -54,7 +55,8 @@ public sealed class RecallToolOverflowSummaryTests : IDisposable
 
         Assert.Equal("heuristic", response.RecallSummary!.Source);
         Assert.Contains("judge-failed", response.RecallSummary.Note);
-        Assert.NotEmpty(response.RecallSummary.Paragraphs);
+        Assert.Null(response.RecallSummary.Paragraphs);
+        Assert.Equal(3, response.RecallSummary.TypeGroups.Sum(g => g.Count));
     }
 
     [Fact]

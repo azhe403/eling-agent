@@ -1,7 +1,17 @@
 # Recall Summary Type Groups
 
-Status: Approved 2026-12-09 (design settled in conversation)
+Status: Implemented 2026-12-24 with changes, see "Changes during implementation"
 Owner: eling-agent
+
+## Changes during implementation
+
+The sections below describe the design approved on 2026-12-09. What shipped differs:
+
+- **Index instead of copied content.** Copying every overflowing memory in full made one response about 249,000 characters. Each group now carries `items`, one `<id> <excerpt>` line per memory (150 characters for the 50 best-ranked, 60 for the rest). No memory is dropped. This reverses the non-goal on overflow references.
+- **Judge output stays flat.** `paragraphs` remains, but only when the judge wrote it, next to the always-present `typeGroups`. The typed judge prompt, `MemorySummaryGroup` and the `MemorySummary` change were not built.
+- **`RecallSummaryIndex` replaces `RecallSummaryFallback`.**
+- **Overflow also skips `recentMemories`**, not only the standing baseline.
+- **Fixed on the way:** archived and superseded hits used up `recallLimit` slots, which shortened the list and could hide the whole overflow.
 
 ## Intent
 

@@ -108,7 +108,7 @@ public sealed class RecallToolTopicAliasTests : IDisposable
 
         var standing = Assert.Single(response.StandingMemories);
         Assert.Equal(MemoryType.Preference, standing.Type);
-        Assert.Equal("standing-baseline", standing.QueryMode);
+        Assert.Equal("always run git hygiene", standing.Content);
     }
 
     private sealed class CapturingRecallService : IRecallService

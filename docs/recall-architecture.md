@@ -106,27 +106,28 @@ When `recall` or `memory_search` is called, `SqliteMemoryIndex` and `RecallServi
 
 ---
 
-## 4. Response Metadata Contract
+## 4. Memory Entries in the Response
 
-Every recall hit surfaces transparent metadata explaining *why* it matched:
+Each memory is sent as:
 
 ```json
 {
-  "id": "01m1ms7k9hq9rarbmqaf7yy9wk",
+  "id": { "value": "01m1ms7k9hq9rarbmqaf7yy9wk" },
   "type": "Preference",
   "content": "[Eling project] ALWAYS RUN GIT HYGIENE AT THE START OF EVERY CODE REVIEW...",
   "tags": ["code", "review", "hygiene", "pre", "commit", "git"],
-  "matchedVia": ["porter", "trigram"],
-  "porterScore": 10.35,
-  "trigramScore": 4.18,
-  "queryMode": "or-fallback"
+  "createdAt": "2026-09-03T15:15:24+00:00",
+  "updatedAt": "2026-09-03T15:15:24+00:00",
+  "source": null,
+  "scope": "global"
 }
 ```
 
-* `matchedVia`: Lists the exact search tables (`porter`, `trigram`) that found the record.
-* `porterScore`: BM25 score contribution from whole-word and stemmed token matching.
-* `trigramScore`: BM25 score contribution from 3-gram character substring matching.
-* `queryMode`: Indicates whether the memory was retrieved under strict precision (`"and"`) or via adaptive fallback (`"or-fallback"`). Standing-baseline entries report `matchedVia: ["standing"]` with `queryMode: "standing-baseline"`: they are not search hits but a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (current-project first, then most recently updated, capped) that every recall payload carries so a narrow topic call still surfaces the consistency spine.
+* **No search diagnostics**: the list order is the ranking. `matchedVia`, `porterScore`, `trigramScore` and `queryMode` stay internal to `RecallHit`. There is no `status` either, because recall returns active memories only.
+* **Each memory once**: a memory in `recallMemories` is not repeated in `standingMemories`, and one in either is not repeated in `recentMemories`. `stats.recentCount` counts what `recentMemories` lists.
+* `standingMemories` are not search hits but a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (current-project first, then most recently updated, capped), so a narrow topic call still surfaces the consistency spine.
+
+**Result size.** Claude Code writes a tool result over 50,000 characters to a file and shows the model only its first 2 KB, unless the tool declares its own limit. `recall` declares `_meta["anthropic/maxResultSizeChars"] = 100000`. That covers a call with `recallLimit: 20` up to roughly 850 memories, while an unlimited recall of a large store still goes to a file instead of flooding the context. Other clients ignore the entry.
 
 ---
 
@@ -155,27 +156,29 @@ The policy lives at `~/.config/eling/config/project-policy.json` and is managed 
 
 ## 6. Overflow Summary (`recallSummary`)
 
-`recallLimit` used to end the story: the search asked for at most N hits, so relevant items ranked N+1 and beyond never left the FTS layer — present in the store, invisible to the agent. The recall service now fetches every matching hit beyond the limit; the top N still arrive in full as `recallMemories`, and the rest are summarized instead of skipped.
+`recallLimit` used to end the story: the search asked for at most N hits, so relevant items ranked N+1 and beyond never left the FTS layer — present in the store, invisible to the agent. The recall service now fetches every matching hit beyond the limit; the top N still arrive in full as `recallMemories`, and every other hit is listed as one line instead of skipped.
 
-```
-                     Topic hits beyond recallLimit
-                                │
-              ┌─────────────────┴─────────────────┐
-              │ Overflow exists?                  │ No → recallSummary omitted (lean payload)
-              ▼                                   ▼
-     [Semantic summarizer available?]      [No overflow to summarize]
-              │
-     ┌────────┴────────┐
-     │ YES             │ NO
-     ▼                 ▼
-[Judge paragraphs]  [Deterministic digest]
-source: "judge"      source: "heuristic" + note
+```json
+"recallSummary": {
+  "itemCount": 314,
+  "summarizedCount": 314,
+  "source": "heuristic",
+  "typeGroups": [
+    { "type": "Preference", "count": 218, "items": ["<id> <excerpt>", "..."] },
+    { "type": "Fact", "count": 20, "items": ["<id> <excerpt>"] }
+  ],
+  "note": "judge not configured; index only"
+}
 ```
 
-* `itemCount` / `summarizedCount`: total overflow hits vs. how many the digest covers; recall summary is not truncated by a summary-item window.
-* `source`: `judge` (semantic summarizer, the same provider-backed judge as `memory_save` uses, with the same Polly/circuit-breaker policy) or `heuristic` (deterministic digest — one compact `[Type] content` fragment per item, grouped into paragraphs).
-* `note`: present only when the digest degraded — judge not configured, timed out, returned nothing usable, or failed. Mirrors the save pipeline's `judge-failed: ...; fell back` posture so a dead provider is diagnosable rather than silent.
-* `paragraphs`: multi-paragraph by design — long records are split across paragraphs instead of being crammed into one block.
+* `typeGroups`: always present when there is overflow. Order is Preference, Decision, Lesson, Fact, Note, and relevance order is kept inside a group. **Every** overflowing memory is listed, because an agent that cannot see a memory saves a duplicate of it. Only the excerpt is bounded: 150 characters for the 50 best-ranked hits, 60 for the rest. The full text comes from `memory_get`.
+* `itemCount` / `summarizedCount`: how many overflow hits there are and how many the index lists. Memories already present in `standingMemories` or `recentMemories` are not repeated.
+* `paragraphs`: theme-grouped prose, present only when the semantic judge wrote it; `source` is then `judge`, otherwise `heuristic`.
+* `note`: why there are no judge paragraphs - judge not configured, timed out, returned nothing usable, or failed.
 * `summarizeOverflow: false` skips the whole summary for minimum latency.
 
-The judge's summary prompt (`RecallSummaryPrompt`) asks for theme-grouped paragraphs with no ids and no paragraph-count cap; parsing keeps all non-empty paragraphs without truncating content; the deterministic digest (`RecallSummaryFallback`) has no item, paragraph, or fragment-length cap. Both are pure functions, unit-tested without a provider. See `docs/semantic-judge-architecture.md` §6 for the shared-judge rationale.
+Archived and superseded hits do not count toward `recallLimit`: when they take slots in the first search, the list is topped up from the full result before the overflow is built.
+
+Measured on a store of 397 active memories with eleven broad topics and `recallLimit: 20`: the whole response is about 51,000 characters, 32,000 of them the index. The size still grows with the store, by roughly 90 characters per memory.
+
+The index (`RecallSummaryIndex`) and the judge's prompt (`RecallSummaryPrompt`) are pure functions, unit-tested without a provider. See `docs/semantic-judge-architecture.md` §6 for the shared-judge rationale.

@@ -9,50 +9,16 @@ namespace Eling.Backend.Tests;
 public class RecallDtosTests
 {
     [Fact]
-    public void From_RecallHit_CarriesMatchedViaAndScores()
+    public void Serialize_RecallMemory_OmitsStatusAndSearchDiagnostics()
     {
-        var memory = new Memory(MemoryType.Fact, "Test content", tags: new[] { "git", "hygiene" });
-        var hit = new RecallHit(
-            memory,
-            MatchedVia: new[] { "porter", "trigram" },
-            PorterScore: 1.2,
-            TrigramScore: 0.8);
+        var hit = new RecallHit(new Memory(MemoryType.Fact, "Test content"), ["porter"], 0.9, 0.1, "or-fallback");
 
-        var dto = RecallMemory.From(hit);
+        var json = JsonSerializer.SerializeToElement(RecallMemory.From(hit));
 
-        Assert.Equal(memory.Id, dto.Id);
-        Assert.Equal(new[] { "porter", "trigram" }, dto.MatchedVia);
-        Assert.Equal(1.2, dto.PorterScore);
-        Assert.Equal(0.8, dto.TrigramScore);
-    }
-
-    [Fact]
-    public void From_PlainMemory_LeavesMatchedViaNull()
-    {
-        var memory = new Memory(MemoryType.Fact, "Test content");
-
-        var dto = RecallMemory.From(memory);
-
-        Assert.Null(dto.MatchedVia);
-        Assert.Equal(0.0, dto.PorterScore);
-        Assert.Equal(0.0, dto.TrigramScore);
-    }
-
-    [Fact]
-    public void Serialize_RecallMemory_IncludesMatchedViaJsonProperty()
-    {
-        var memory = new Memory(MemoryType.Fact, "Test content");
-        var dto = RecallMemory.From(new RecallHit(
-            memory,
-            MatchedVia: new[] { "porter" },
-            PorterScore: 0.9,
-            TrigramScore: 0.0));
-
-        var json = JsonSerializer.Serialize(dto);
-
-        Assert.Contains("\"matchedVia\":[\"porter\"]", json);
-        Assert.Contains("\"porterScore\":0.9", json);
-        Assert.Contains("\"trigramScore\":0", json);
+        foreach (var name in new[] { "status", "matchedVia", "porterScore", "trigramScore", "queryMode" })
+        {
+            Assert.False(json.TryGetProperty(name, out _), name);
+        }
     }
 
     [Fact]
@@ -79,50 +45,6 @@ public class RecallDtosTests
         Assert.NotNull(deserialized);
         var hit = Assert.Single(deserialized!.RecallMemories);
         Assert.Equal(memory.Id, hit.Id);
-        Assert.Equal(new[] { "porter", "trigram" }, hit.MatchedVia);
-        Assert.Equal(1.5, hit.PorterScore);
-        Assert.Equal(0.3, hit.TrigramScore);
-    }
-
-    [Fact]
-    public void From_RecallHit_CarriesQueryMode()
-    {
-        var memory = new Memory(MemoryType.Fact, "Test content");
-        var hit = new RecallHit(
-            memory,
-            MatchedVia: new[] { "porter", "trigram" },
-            PorterScore: 1.2,
-            TrigramScore: 0.8,
-            QueryMode: "or-fallback");
-
-        var dto = RecallMemory.From(hit);
-
-        Assert.Equal("or-fallback", dto.QueryMode);
-    }
-
-    [Fact]
-    public void From_PlainMemory_LeavesQueryModeNull()
-    {
-        var memory = new Memory(MemoryType.Fact, "Test content");
-
-        var dto = RecallMemory.From(memory);
-
-        Assert.Null(dto.QueryMode);
-    }
-
-    [Fact]
-    public void Serialize_RecallMemory_IncludesQueryModeJsonProperty()
-    {
-        var memory = new Memory(MemoryType.Fact, "Test content");
-        var dto = RecallMemory.From(new RecallHit(
-            memory,
-            MatchedVia: new[] { "porter" },
-            PorterScore: 0.9,
-            TrigramScore: 0.0,
-            QueryMode: "or-fallback"));
-
-        var json = JsonSerializer.Serialize(dto);
-
-        Assert.Contains("\"queryMode\":\"or-fallback\"", json);
+        Assert.Equal("Recall response content", hit.Content);
     }
 }

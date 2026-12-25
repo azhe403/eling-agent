@@ -11,6 +11,10 @@ namespace Eling.Backend.Dtos;
 /// active memories, and outstanding intentions so a client can hydrate
 /// context on demand at any point in a conversation.
 /// </summary>
+/// <remarks>
+/// Carries no status (recall returns active memories only) and no search scores:
+/// the list order already is the ranking, and the response has to stay small.
+/// </remarks>
 public sealed class RecallMemory
 {
     private const int ContentMaxLength = 200;
@@ -20,9 +24,6 @@ public sealed class RecallMemory
 
     [JsonPropertyName("type")]
     public MemoryType Type { get; set; }
-
-    [JsonPropertyName("status")]
-    public MemoryStatus Status { get; set; }
 
     [JsonPropertyName("content")]
     public string Content { get; set; } = "";
@@ -50,18 +51,6 @@ public sealed class RecallMemory
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ProjectRoot { get; set; }
 
-    [JsonPropertyName("matchedVia")]
-    public IReadOnlyCollection<string>? MatchedVia { get; set; }
-
-    [JsonPropertyName("porterScore")]
-    public double PorterScore { get; set; }
-
-    [JsonPropertyName("trigramScore")]
-    public double TrigramScore { get; set; }
-
-    [JsonPropertyName("queryMode")]
-    public string? QueryMode { get; set; }
-
     private static string? NameOf(string? root)
         => root is null ? null : Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar));
 
@@ -69,7 +58,6 @@ public sealed class RecallMemory
     {
         Id = memory.Id,
         Type = memory.Type,
-        Status = memory.Status,
         Content = Truncate(memory.Content, ContentMaxLength),
         Tags = memory.Tags,
         CreatedAt = memory.CreatedAt,
@@ -84,10 +72,6 @@ public sealed class RecallMemory
         dto.Scope = MemoryScopeLabels.ToWireString(hit.Scope);
         dto.ProjectName = NameOf(hit.ProjectRoot);
         dto.ProjectRoot = hit.ProjectRoot;
-        dto.MatchedVia = hit.MatchedVia;
-        dto.PorterScore = hit.PorterScore;
-        dto.TrigramScore = hit.TrigramScore;
-        dto.QueryMode = hit.QueryMode;
         return dto;
     }
 
@@ -95,7 +79,6 @@ public sealed class RecallMemory
     {
         Id = scoped.Memory.Id,
         Type = scoped.Memory.Type,
-        Status = scoped.Memory.Status,
         Content = Truncate(scoped.Memory.Content, ContentMaxLength),
         Tags = scoped.Memory.Tags,
         CreatedAt = scoped.Memory.CreatedAt,
@@ -112,6 +95,6 @@ public sealed class RecallMemory
         {
             return content;
         }
-        return content.Substring(0, maxLength) + "...";
+        return TextCut.Head(content, maxLength) + "...";
     }
 }

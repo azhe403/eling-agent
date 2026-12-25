@@ -174,7 +174,7 @@ Example log output:
 
 ## 6. Recall Summaries (judge reuse)
 
-The same provider-backed judge also digests memory for the **recall** path. When `recall` surfaces more relevant hits than `recallLimit`, the overflow is summarized instead of dropped: `ProviderSemanticJudge` implements `ISemanticSummarizer` alongside `ISemanticJudge`, sharing the config store, the Polly pipeline, and the circuit breaker — one configured provider, two callers. The register-time rationale is identical to §4: the judge is a per-user setting, decoupled from the Desktop agent gateway.
+The same provider-backed judge also digests memory for the **recall** path. When `recall` surfaces more relevant hits than `recallLimit`, the overflow is indexed per memory type, and the judge adds a prose digest: `ProviderSemanticJudge` implements `ISemanticSummarizer` alongside `ISemanticJudge`, sharing the config store, the Polly pipeline, and the circuit breaker — one configured provider, two callers. The register-time rationale is identical to §4: the judge is a per-user setting, decoupled from the Desktop agent gateway.
 
 Two contracts, deliberately different shapes:
 
@@ -182,7 +182,7 @@ Two contracts, deliberately different shapes:
 |---|---|---|
 | Input | incoming record + candidates | overflow memory records (M1..Mn) |
 | Output | strict JSON verdict | prose paragraphs, no paragraph-count cap |
-| Failure | heuristic decision, `judge-failed: ...` in `reason` | deterministic digest, `note` in `recallSummary` |
+| Failure | heuristic decision, `judge-failed: ...` in `reason` | index without paragraphs, `note` in `recallSummary` |
 | Budget | `SmartSaveOptions.JudgeTimeout` | same budget, per recall call |
 
-Both share the rule that the external boundary never breaks the operation: the save falls back to the heuristic decision, the recall falls back to `RecallSummaryFallback`. The response field `source` tells the two apart (`judge` vs `heuristic`), and `summarizeOverflow: false` skips the judge entirely for latency-sensitive calls.
+Both share the rule that the external boundary never breaks the operation: the save falls back to the heuristic decision, the recall keeps the index from `RecallSummaryIndex`. The response field `source` tells the two apart (`judge` vs `heuristic`), and `summarizeOverflow: false` skips the judge entirely for latency-sensitive calls.

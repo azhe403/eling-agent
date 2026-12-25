@@ -133,11 +133,13 @@ public sealed class RecallService : IRecallService
                     if (recallLimit > 0 && recall.Count >= recallLimit) break;
                 }
 
-                // Overflow can only exist once the cap is filled, so the wider
-                // second fetch runs at most once and only then. Fetch every
-                // matching hit so recallSummary is not truncated; the primary
-                // list keeps its interleave guarantee.
-                if (recallLimit > 0 && recall.Count >= recallLimit)
+                // More hits can only exist once the first search filled the cap, so
+                // the wider second fetch runs at most once and only then. Compare the
+                // raw hits, not the kept ones: archived and superseded hits take
+                // slots too, and dropping them must not hide the rest. Fetch every
+                // matching hit so recallSummary is not truncated; the primary list
+                // is topped up to the limit first, in merged rather than interleaved order.
+                if (recallLimit > 0 && hits.Count >= recallLimit)
                 {
                     var known = recall.Select(h => h.Memory.Id).ToHashSet();
                     var wideHits = await _scoped.SearchAsync(query, scope, null);
@@ -154,7 +156,8 @@ public sealed class RecallService : IRecallService
                         var scoped = await _scoped.GetByIdAsync(reference);
                         if (scoped is not null && scoped.Memory.Status == MemoryStatus.Active)
                         {
-                            overflow.Add(new RecallHit(
+                            var target = recall.Count < recallLimit ? recall : overflow;
+                            target.Add(new RecallHit(
                                 scoped.Memory,
                                 hit.MatchedVia,
                                 hit.PorterScore,
@@ -231,6 +234,12 @@ public sealed class RecallService : IRecallService
         // not contradict.
         var standing = BuildStandingBaseline(activeMemories, currentRoot, recall);
 
+        // The overflow lists only what no other section of the payload carries.
+        var surfacedElsewhere = standing.Select(h => h.Memory.Id)
+            .Concat(recent.Select(s => s.Memory.Id))
+            .ToHashSet();
+        overflow.RemoveAll(h => surfacedElsewhere.Contains(h.Memory.Id));
+
         // Stats: total + active counts derive from ListAsync rather than two
         // hard-coded project/global calls, so they reflect whatever scope
         // the caller asked for.
@@ -251,12 +260,6 @@ public sealed class RecallService : IRecallService
     /// <summary>Cap on the referenced-skills block in recall. Kept separate from the standing baseline: skills are cheap (path-only references) but the catalog is broad, so the cap trades candidate coverage against noise.</summary>
     private const int SkillRecallLimit = 10;
 
-    /// <summary>Memory kinds that define how work must be done, independent of any topic.</summary>
-    private static readonly MemoryType[] StandingTypes =
-    [
-        MemoryType.Preference, MemoryType.Decision, MemoryType.Lesson
-    ];
-
     /// <summary>
     /// Builds the topic-independent baseline: standing rules/preferences,
     /// standing decisions, and lessons, ordered current-project first then
@@ -271,7 +274,7 @@ public sealed class RecallService : IRecallService
     {
         var alreadySurfaced = topicHits.Select(h => h.Memory.Id).ToHashSet();
         return active
-            .Where(s => StandingTypes.Contains(s.Memory.Type) && !alreadySurfaced.Contains(s.Memory.Id))
+            .Where(s => s.Memory.Type.IsStanding() && !alreadySurfaced.Contains(s.Memory.Id))
             .OrderBy(s => IsCurrentProject(s, currentRoot) ? 0 : 1)
             .ThenByDescending(s => s.Memory.UpdatedAt)
             .Take(StandingBaselineLimit)

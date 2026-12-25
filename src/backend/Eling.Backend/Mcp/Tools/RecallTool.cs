@@ -25,6 +25,11 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class RecallTool
 {
+    // Claude Code writes a tool result over 50,000 characters to a file and shows
+    // only its start, unless the tool declares its own limit. The index
+    // grows by one line per memory, so recallLimit 20 fits up to roughly 850 memories.
+    internal const double MaxResultSizeChars = 100_000;
+
     private readonly IRecallService _recall;
     private readonly ILogger<RecallTool>? _logger;
     private readonly string? _cwd;
@@ -69,14 +74,15 @@ public RecallTool(
         return await File.ReadAllTextAsync(path, cancellationToken);
     }
 
-    [McpServerTool(Name = "recall"), Description("Call this BEFORE answering or acting, not after. On the first user turn of any session, on every step progression/subtask transition, and whenever the topic shifts, call this first — with a BROAD topic set: topics derived from the current step or message AND topics covering other relevant areas (standing rules and preferences, standing decisions, lessons and known gotchas, workflow and repo conventions, recently touched work); never anchor solely on the opening message's subject. Pass the topics as the top-level `topics` array (the legacy `context: { topics: [...] }` wrapper is still accepted; a non-empty top-level `topics` replaces it). It costs ~500ms and prevents wrong assumptions about project conventions and past decisions. After a session-start call, check `stats.recallCount`: if it is 0, the call was mis-shaped or matched nothing — re-issue with a top-level `topics` array and broader terms before proceeding (bounded retries). Also triggers on 'eling <topic>'. When topic recall returns more than `recallLimit` items, the response also carries `recallSummary` — digest paragraphs of the overflowing items (the ones the limit would drop); pass `summarizeOverflow: false` to skip it, and read `source` to tell a judge-written digest ('judge') from a deterministic one ('heuristic'). Every response also carries `standingMemories` — a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (project-first, capped); read it on session start even when your topic call was narrow, because it is the server-enforced consistency spine. Returns topic-relevant full memories (search-based recall), the most recently updated active memories (so writes from other agents are visible), the standing baseline, the overflow digest, outstanding intentions with their trigger-match state, the project-scope posture (posture, policy, adoptable) so the agent can offer onboarding only when adoptable, codebase status (file/chunk counts, freshness, watcher state), and lightweight stats. When a readable per-project digest exists in the canonical project-local shard, the response carries it as `projectDigest` (path + full Markdown content) — read it at session start as the human-readable state of the project.")]
+    [McpMeta("anthropic/maxResultSizeChars", MaxResultSizeChars)]
+    [McpServerTool(Name = "recall"), Description("Call this BEFORE answering or acting, not after. On the first user turn of any session, on every step progression/subtask transition, and whenever the topic shifts, call this first — with a BROAD topic set: topics derived from the current step or message AND topics covering other relevant areas (standing rules and preferences, standing decisions, lessons and known gotchas, workflow and repo conventions, recently touched work); never anchor solely on the opening message's subject. Pass the topics as the top-level `topics` array (the legacy `context: { topics: [...] }` wrapper is still accepted; a non-empty top-level `topics` replaces it). It costs ~500ms and prevents wrong assumptions about project conventions and past decisions. After a session-start call, check `stats.recallCount`: if it is 0, the call was mis-shaped or matched nothing — re-issue with a top-level `topics` array and broader terms before proceeding (bounded retries). Also triggers on 'eling <topic>'. When topic recall returns more than `recallLimit` items, the response also carries `recallSummary` — an index of every overflowing item (the ones the limit would drop), grouped per memory type in `typeGroups` with one `<id> <excerpt>` line each; read the full text of a relevant line with `memory_get` (scope 'merged'). `paragraphs` is added when a semantic judge summarized them. Pass `summarizeOverflow: false` to skip it. Every response also carries `standingMemories` — a topic-independent baseline of standing rules/preferences, standing decisions, and lessons (project-first, capped); read it on session start even when your topic call was narrow, because it is the server-enforced consistency spine. A memory appears once: one already in `recallMemories` is not repeated in `standingMemories`, and neither is repeated in `recentMemories`. Returns topic-relevant full memories (search-based recall), the most recently updated active memories (so writes from other agents are visible), the standing baseline, the overflow digest, outstanding intentions with their trigger-match state, the project-scope posture (posture, policy, adoptable) so the agent can offer onboarding only when adoptable, codebase status (file/chunk counts, freshness, watcher state), and lightweight stats. When a readable per-project digest exists in the canonical project-local shard, the response carries it as `projectDigest` (path + full Markdown content) — read it at session start as the human-readable state of the project.")]
     public async Task<RecallResponse> RecallAsync(
         [Description("Legacy wrapper kept for older clients: { topics, filePath, project }. Prefer the top-level `topics` and `filePath`; `project` is ignored.")] RecallContextInput? context = null,
-        [Description("Max recalled memories (default -1, -1 = unlimited and no recallSummary). Suggested: 20 — the top 20 arrive in full and every further relevant hit is summarized in recallSummary.")] int recallLimit = -1,
+        [Description("Max recalled memories (default -1, -1 = unlimited and no recallSummary). Suggested: 20 — the top 20 arrive in full and every further relevant hit is listed as one line in recallSummary.")] int recallLimit = -1,
         [Description("Max recent memories (default 10).")] int recentLimit = 10,
         [Description("project | global | merged (default merged).")] string scope = "merged",
         [Description("Topics to search for: the primary way to pass them. When non-empty, replaces context.topics.")] string[]? topics = null,
-        [Description("Summarize the recall items beyond recallLimit into recallSummary (default true). Set false to skip for minimum latency.")] bool summarizeOverflow = true,
+        [Description("List the recall items beyond recallLimit in recallSummary (default true). Set false to skip for minimum latency.")] bool summarizeOverflow = true,
         [Description("File the agent is working on; matched against file-pattern intentions. Optional.")] string? filePath = null,
         CancellationToken cancellationToken = default)
     {
@@ -113,12 +119,17 @@ public RecallTool(
 
             var posture = await ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _policyStore);
 
+            // Each memory is sent once, in the first list that has it.
+            var sent = result.RecallMemories.Select(hit => hit.Memory.Id).ToHashSet();
+            var standing = (result.StandingMemories ?? []).Where(hit => sent.Add(hit.Memory.Id)).ToList();
+            var recent = result.RecentMemories.Where(memory => sent.Add(memory.Memory.Id)).ToList();
+
             var dashboardUrl = $"http://127.0.0.1:{DashboardPort.Resolve()}";
             var response = new RecallResponse
             {
                 RecallMemories = result.RecallMemories.Select(RecallMemory.From).ToList().AsReadOnly(),
-                RecentMemories = result.RecentMemories.Select(RecallMemory.From).ToList().AsReadOnly(),
-                StandingMemories = result.StandingMemories?.Select(RecallMemory.From).ToList().AsReadOnly() ?? [],
+                RecentMemories = recent.Select(RecallMemory.From).ToList().AsReadOnly(),
+                StandingMemories = standing.Select(RecallMemory.From).ToList().AsReadOnly(),
                 Skills = result.Skills?.Select(SkillReferenceDto.From).ToList().AsReadOnly() ?? [],
                 Intentions = result.Intentions.Select(RecallIntention.From).ToList().AsReadOnly(),
                 Stats = RecallStatsDto.From(result.Stats),
@@ -135,6 +146,7 @@ public RecallTool(
                 }
             };
 
+            response.Stats.RecentCount = recent.Count;
             response.RecallSummary = recallLimit == -1
                 ? null
                 : await BuildRecallSummaryAsync(result.OverflowMemories, summarizeOverflow, cancellationToken);
@@ -152,10 +164,10 @@ public RecallTool(
     }
 
     /// <summary>
-    /// Summarizes the overflow hits — the relevant memories beyond
+    /// Indexes the overflow hits — the relevant memories beyond
     /// <c>recallLimit</c> that the limit would otherwise drop. The semantic
-    /// summarizer writes the digest when available; every failure degrades to
-    /// the deterministic digest and is recorded in
+    /// summarizer adds digest paragraphs when available; every failure leaves
+    /// the index alone and is recorded in
     /// <see cref="RecallSummaryDto.Note"/>, mirroring the save pipeline's
     /// judge-failed posture so a dead provider is diagnosable, not silent.
     /// </summary>
@@ -175,12 +187,12 @@ public RecallTool(
             ItemCount = overflow.Count,
             SummarizedCount = items.Count,
             Source = "heuristic",
-            Paragraphs = RecallSummaryFallback.Build(items)
+            TypeGroups = RecallSummaryIndex.Build(items)
         };
 
         if (_summarizer is null)
         {
-            summary.Note = "judge not configured; heuristic digest";
+            summary.Note = "judge not configured; index only";
             return summary;
         }
 
@@ -196,18 +208,18 @@ public RecallTool(
             }
             else
             {
-                summary.Note = "judge returned no usable summary; heuristic digest";
+                summary.Note = "judge returned no usable summary; index only";
             }
         }
         catch (OperationCanceledException)
         {
-            summary.Note = $"judge timed out after {budget.TotalSeconds:0}s; heuristic digest";
+            summary.Note = $"judge timed out after {budget.TotalSeconds:0}s; index only";
         }
         catch (Exception ex)
         {
             // Transport, provider, and parsing faults land here. Record only the
             // exception type: provider errors can carry header or key material.
-            summary.Note = $"judge-failed: {ex.GetType().Name}; heuristic digest";
+            summary.Note = $"judge-failed: {ex.GetType().Name}; index only";
         }
 
         return summary;

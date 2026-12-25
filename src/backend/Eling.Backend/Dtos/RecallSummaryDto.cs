@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Eling.Backend.Dtos;
 
 /// <summary>
-/// Digest of the relevant recall hits that exceeded the recall limit, so
-/// the overflow is summarized instead of silently dropped.
+/// Index of the relevant recall hits that exceeded the recall limit, so the
+/// overflow stays visible instead of being silently dropped.
 /// </summary>
 public sealed class RecallSummaryDto
 {
@@ -12,19 +12,24 @@ public sealed class RecallSummaryDto
     [JsonPropertyName("itemCount")]
     public int ItemCount { get; set; }
 
-    /// <summary>How many of those items this digest covers.</summary>
+    /// <summary>How many of those items the index lists.</summary>
     [JsonPropertyName("summarizedCount")]
     public int SummarizedCount { get; set; }
 
-    /// <summary>What produced the paragraphs: "judge" (semantic summarizer) or "heuristic" (deterministic digest).</summary>
+    /// <summary>"judge" when the semantic summarizer added <see cref="Paragraphs"/>, "heuristic" when only the index is present.</summary>
     [JsonPropertyName("source")]
     public string Source { get; set; } = "heuristic";
 
-    /// <summary>Digest paragraphs, grouped by theme. Multi-paragraph by design so long records are split, not crammed.</summary>
-    [JsonPropertyName("paragraphs")]
-    public IReadOnlyCollection<string> Paragraphs { get; set; } = [];
+    /// <summary>Every overflowing memory as one short line, grouped per type.</summary>
+    [JsonPropertyName("typeGroups")]
+    public IReadOnlyCollection<RecallSummaryGroupDto> TypeGroups { get; set; } = [];
 
-    /// <summary>Why the digest degraded to the heuristic source, when it did.</summary>
+    /// <summary>Digest paragraphs grouped by theme, present only when the judge wrote them.</summary>
+    [JsonPropertyName("paragraphs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyCollection<string>? Paragraphs { get; set; }
+
+    /// <summary>Why there are no judge paragraphs, when there are none.</summary>
     [JsonPropertyName("note")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; set; }

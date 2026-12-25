@@ -272,7 +272,7 @@ public sealed class RecallServiceChainTests
         }
 
         var service = new RecallService(scoped, new EmptyIntentionStorage());
-        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 2);
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 2, recentLimit: 0);
 
         Assert.Equal(2, result.RecallMemories.Count);
         Assert.All(result.RecallMemories, h => Assert.Equal(MemoryStatus.Active, h.Memory.Status));
@@ -291,7 +291,7 @@ public sealed class RecallServiceChainTests
         }
 
         var service = new RecallService(scoped, new EmptyIntentionStorage());
-        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 10);
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 10, recentLimit: 0);
 
         Assert.Equal(10, result.RecallMemories.Count);
         Assert.Equal(2, result.OverflowMemories!.Count);
@@ -309,10 +309,50 @@ public sealed class RecallServiceChainTests
         }
 
         var service = new RecallService(scoped, new EmptyIntentionStorage());
-        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 10);
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 10, recentLimit: 0);
 
         Assert.Equal(10, result.RecallMemories.Count);
         Assert.Equal(15, result.OverflowMemories!.Count);
+    }
+
+    [Fact]
+    public async Task Recall_InactiveHitsInsideTheLimit_DoNotHideTheRest()
+    {
+        var (scoped, child, _, _) = Build();
+        for (var i = 0; i < 3; i++)
+        {
+            await child.SaveAsync(new Memory.Memory(MemoryType.Fact, $"topic superseded {i}", status: MemoryStatus.Superseded));
+        }
+        for (var i = 0; i < 6; i++)
+        {
+            await child.SaveAsync(new Memory.Memory(MemoryType.Fact, $"topic active {i}"));
+        }
+
+        var service = new RecallService(scoped, new EmptyIntentionStorage());
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 4, recentLimit: 0);
+
+        Assert.Equal(4, result.RecallMemories.Count);
+        Assert.Equal(2, result.OverflowMemories!.Count);
+    }
+
+    [Fact]
+    public async Task Recall_Overflow_ExcludesMemoriesShownInOtherSections()
+    {
+        var (scoped, child, _, _) = Build();
+        for (var i = 0; i < 12; i++)
+        {
+            await child.SaveAsync(new Memory.Memory(MemoryType.Preference, $"topic rule {i}"));
+        }
+
+        var service = new RecallService(scoped, new EmptyIntentionStorage());
+        var result = await service.RecallAsync(new RecallContext(["topic"], null, null), recallLimit: 2, recentLimit: 3);
+
+        var elsewhere = result.RecallMemories.Select(h => h.Memory.Id)
+            .Concat(result.StandingMemories!.Select(h => h.Memory.Id))
+            .Concat(result.RecentMemories.Select(s => s.Memory.Id))
+            .ToHashSet();
+        Assert.All(result.OverflowMemories!, h => Assert.DoesNotContain(h.Memory.Id, elsewhere));
+        Assert.Equal(12, elsewhere.Count + result.OverflowMemories!.Count);
     }
 
     [Fact]
