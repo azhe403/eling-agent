@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-13
 - **Status:** Approved 2026-12-14; implementation plan: `docs/superpowers/plans/2026-12-14-multi-provider-per-chat.md`
+- **Amended by:** `2026-12-25-claude-code-engine-and-settings-design.md` (provider kinds; list order replaces the active profile)
 - **Approach:** A - backend-owned provider profiles, per-chat selection persisted on the chat record
 - **Target layers:** `Eling.Backend` (provider store, agent turn, endpoints), `Eling.Desktop` (settings, chat), `Eling.Backend.Tests`, `Eling.Desktop.Tests`
 
