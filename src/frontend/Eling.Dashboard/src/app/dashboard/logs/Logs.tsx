@@ -361,12 +361,13 @@ export function Logs() {
               No matching log lines.
             </div>
           )}
-          {newLinesCount > 0 && (
+          {!atBottom && lines.length > 0 && (
             <button
+              type="button"
               onClick={scrollToBottom}
               className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground shadow"
             >
-              ↓ {newLinesCount} new lines
+              ↓ {newLinesCount > 0 ? `${newLinesCount} new lines` : "Jump to latest"}
             </button>
           )}
         </div>

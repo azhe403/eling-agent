@@ -15,7 +15,13 @@ vi.mock("@/components/dashboard-header", () => ({
   DashboardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("./LogsViewer", () => ({
-  LogsViewer: ({ lines }: { lines: string[] }) => <pre data-testid="lines">{lines.join("\n")}</pre>,
+  LogsViewer: (props: { lines: string[]; autoScroll: boolean; onScroll: (atBottom: boolean) => void }) => (
+    <>
+      <pre data-testid="lines" data-following={props.autoScroll}>{props.lines.join("\n")}</pre>
+      <button onClick={() => props.onScroll(false)}>scroll up</button>
+      <button onClick={() => props.onScroll(true)}>scroll down</button>
+    </>
+  ),
 }))
 
 const LIVE_TAIL = { status: "connected", lines: [], clear: () => {} }
@@ -56,6 +62,19 @@ describe("Logs environment filter", () => {
     expect(mocks.useLogTail).toHaveBeenLastCalledWith(
       expect.objectContaining({ environment: "Production", enabled: true })
     )
+  })
+
+  it("offers a way back to the newest line only while scrolled up", async () => {
+    render(<Logs />)
+    await screen.findByRole("button", { name: "Stop" })
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "scroll up" }))
+    expect(screen.getByTestId("lines").dataset.following).toBe("false")
+    fireEvent.click(screen.getByRole("button", { name: /Jump to latest/ }))
+
+    expect(screen.getByTestId("lines").dataset.following).toBe("true")
+    expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull()
   })
 
   it("labels every filter the same way, chosen or listed", async () => {

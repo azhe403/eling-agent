@@ -227,7 +227,7 @@ export function LogsViewer({
     const editor = editorRef.current
     const model = editor?.getModel()
     if (editor && model) editor.revealLine(model.getLineCount())
-  }, [autoScroll, lines.length, ready])
+  }, [autoScroll, text, ready])
 
   return (
     <div
