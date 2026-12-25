@@ -40,7 +40,7 @@ public class ChatNewChatSidebarTests
                     Content = new StringContent(
                         "event: started\ndata: {\"chatId\":\"cA\"}\n\n" +
                         "event: delta\ndata: {\"delta\":\"hi\"}\n\n" +
-                        "event: done\ndata: {\"turn\":{\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}}\n\n",
+                        "event: done\ndata: {\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}\n\n",
                         Encoding.UTF8, "text/event-stream")
                 };
             }

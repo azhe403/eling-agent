@@ -42,7 +42,59 @@
                               Margin="12,0,0,0"/>
             </StackPanel>
         </DataTemplate>
+
+        <!-- Tool arguments, complete and copyable: used by approvals and activity rows. -->
+        <DataTemplate x:Key="ToolArgumentTemplate" x:DataType="models:ToolArgument">
+            <StackPanel Margin="0,0,0,6">
+                <WrapPanel Margin="0,0,0,2">
+                    <TextBlock Text="{Binding Label}" FontSize="10.5" FontWeight="SemiBold" Foreground="#94a3b8" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding SizeHint}" FontSize="10.5" FontWeight="SemiBold" Foreground="#fbbf24"/>
+                </WrapPanel>
+                <Border Background="{Binding BackgroundColor}" BorderBrush="#2d2d32" BorderThickness="1" CornerRadius="4" Padding="8,5">
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
+                        <SelectableTextBlock Text="{Binding DisplayValue}" FontSize="12"
+                                             FontFamily="Cascadia Code,Consolas,Menlo,monospace"
+                                             Foreground="#e2e8f0" TextWrapping="Wrap"/>
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Button.mode">
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#9ca3af"/>
+        </Style>
+        <Style Selector="Button.mode.selected">
+            <Setter Property="Background" Value="#374151"/>
+            <Setter Property="Foreground" Value="#ffffff"/>
+        </Style>
+        <Style Selector="Button.mode.selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#374151"/>
+            <Setter Property="Foreground" Value="#ffffff"/>
+        </Style>
+        <Style Selector="Button.mode.auto.selected">
+            <Setter Property="Background" Value="#b45309"/>
+            <Setter Property="Foreground" Value="#ffffff"/>
+        </Style>
+        <Style Selector="Button.mode.auto.selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#b45309"/>
+            <Setter Property="Foreground" Value="#ffffff"/>
+        </Style>
+        <!-- An expander header: the whole line is the click target. -->
+        <Style Selector="Button.row-header">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.row-header:pointerover /template/ ContentPresenter, Button.row-header:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+    </UserControl.Styles>
 
     <Grid ColumnDefinitions="240,*" Margin="0">
         <!-- Sidebar: Chat History & Workspaces -->
@@ -74,11 +126,19 @@
                                                   CommandParameter="{Binding .}"/>
                                     </ContextMenu>
                                 </Border.ContextMenu>
-                                <TextBlock Text="{Binding ItemDisplay}"
-                                           FontSize="{Binding FontSize}"
-                                           FontWeight="{Binding FontWeight}"
-                                           Foreground="{Binding TextColor}"
-                                           TextTrimming="CharacterEllipsis"/>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding ItemDisplay}"
+                                               FontSize="{Binding FontSize}"
+                                               FontWeight="{Binding FontWeight}"
+                                               Foreground="{Binding TextColor}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <Border Grid.Column="1" IsVisible="{Binding NeedsApproval}"
+                                            Background="#b45309" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"
+                                            VerticalAlignment="Center"
+                                            ToolTip.Tip="A chat is waiting for your approval">
+                                        <TextBlock Text="approval" FontSize="9.5" FontWeight="SemiBold" Foreground="White"/>
+                                    </Border>
+                                </Grid>
                             </Border>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -109,114 +169,172 @@
                           Margin="0,4"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-                <ItemsControl x:Name="MessagesItemsControl"
-                              ItemsSource="{Binding Messages}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:ChatMessageRow">
-                            <Border Classes="chat-row" Margin="0,2,0,3"
-                                    HorizontalAlignment="{Binding RowHorizontalAlignment}"
-                                    MinWidth="{Binding RowMinWidth}"
-                                    MaxWidth="{Binding RowMaxWidth}">
-                                <Grid RowDefinitions="Auto,Auto,Auto">
-                                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
-                                            <Border Background="{Binding HeaderColor}" CornerRadius="4" Padding="6,1">
-                                                <TextBlock Text="{Binding HeaderDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding ArgumentsDisplay, StringFormat='args: {0}'}"
-                                                       IsVisible="{Binding HasArguments}"
-                                                       FontSize="11" Foreground="#9ca3af" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" MaxWidth="450"/>
-                                            <Border Background="#7f1d1d" CornerRadius="4" Padding="6,1"
-                                                    IsVisible="{Binding IsToolError}">
-                                                <TextBlock Text="error" FontSize="10" FontWeight="SemiBold" Foreground="#fecaca"/>
-                                            </Border>
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                                            <Button Content="{Binding ModeToggleText}"
-                                                    Command="{Binding ToggleMode}"
-                                                    IsVisible="{Binding HasTree}"
-                                                    Classes="subtle"
-                                                    FontSize="10"
-                                                    Padding="6,2"
-                                                    ToolTip.Tip="Switch between navigable JSON and raw JSON code"/>
-                                            <Button Content="{Binding ExpandButtonText}"
-                                                    Command="{Binding ToggleExpand}"
-                                                    IsVisible="{Binding IsTool}"
-                                                    Classes="subtle"
-                                                    FontSize="10"
-                                                    Padding="6,2"/>
-                                        </StackPanel>
-                                    </Grid>
-                                <Border Grid.Row="1" Height="1" Background="#2a2a2a" Margin="0,4,0,4"
-                                        IsVisible="{Binding ShowBody}"/>
+                <StackPanel>
+                    <Button Content="Load the earlier messages again" IsVisible="{Binding CanReloadHistory}" Command="{Binding ReloadHistory}"
+                            Classes="subtle" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,4"/>
+                    <Button Content="{Binding ShowEarlierText}" IsVisible="{Binding HasEarlier}" Click="OnShowEarlierClick"
+                            Classes="subtle" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,4"/>
+                    <ItemsControl x:Name="MessagesItemsControl"
+                                  ItemsSource="{Binding Messages}">
+                        <ItemsControl.DataTemplates>
+                            <!-- Thinking: open while it streams, collapsed when the answer starts -->
+                            <DataTemplate x:DataType="models:ChatThinkingRow">
+                                <Border Classes="chat-row" Margin="0,2,0,3" Background="#151517">
+                                    <StackPanel>
+                                        <Button Classes="row-header" Command="{Binding ToggleExpand}">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock Text="{Binding Chevron}" FontSize="10" Foreground="#7c8798" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="Normal" FontStyle="Italic" Foreground="#9ca3af"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <SelectableTextBlock Text="{Binding Text}" IsVisible="{Binding IsExpanded}"
+                                                             FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Margin="16,6,0,2"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
 
-                                <!-- Message content body: parsed markdown blocks -->
-                                <ScrollViewer Grid.Row="2"
-                                              MaxHeight="{Binding BodyMaxHeight}"
-                                              VerticalScrollBarVisibility="Auto"
-                                              IsVisible="{Binding ShowBody}">
-                                    <Grid>
-                                        <ItemsControl ItemsSource="{Binding TreeNodes}"
-                                                      ItemTemplate="{StaticResource JsonNodeTemplate}"
-                                                      IsVisible="{Binding ShowTree}"/>
-                                        <ItemsControl ItemsSource="{Binding CodeBlocks}"
-                                                      IsVisible="{Binding !ShowTree}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="models:MessageBlock">
-                                            <Panel Margin="0,2,0,4">
-                                                <!-- Plain Text Block -->
-                                                <controls:InlineFormattedTextBlock Source="{Binding Content}"
-                                                                                 IsVisible="{Binding IsText}"
-                                                                                 FontSize="13.5"
-                                                                                 FontFamily="Inter,Segoe UI,sans-serif"
-                                                                                 Foreground="#f8fafc"
-                                                                                 TextWrapping="Wrap"/>
+                            <!-- Tool activity: one line until expanded -->
+                            <DataTemplate x:DataType="models:ChatToolRow">
+                                <Border Classes="chat-row" Margin="0,1,0,2" Padding="10,5">
+                                    <StackPanel>
+                                        <Button Classes="row-header" Command="{Binding ToggleExpand}" ToolTip.Tip="{Binding ToolName}">
+                                            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                                <TextBlock Text="{Binding Chevron}" FontSize="10" Foreground="#7c8798" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="12" FontWeight="Normal"
+                                                           Foreground="#cbd5e1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{Binding StateColor}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                                <TextBlock Grid.Column="3" Text="{Binding RunningTime}" FontSize="11" FontWeight="Normal"
+                                                           Foreground="#6b7280" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel IsVisible="{Binding IsExpanded}" Margin="16,8,0,2">
+                                            <ItemsControl ItemsSource="{Binding Arguments}" IsVisible="{Binding HasArguments}"
+                                                          ItemTemplate="{StaticResource ToolArgumentTemplate}"/>
+                                            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasOutput}">
+                                                <TextBlock Text="Output" FontSize="10.5" FontWeight="SemiBold" Foreground="#94a3b8" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="1" Content="{Binding ModeToggleText}"
+                                                        Command="{Binding ToggleMode}"
+                                                        IsVisible="{Binding HasTree}"
+                                                        Classes="subtle"
+                                                        FontSize="10"
+                                                        Padding="6,2"
+                                                        ToolTip.Tip="Switch between navigable JSON and raw JSON code"/>
+                                            </Grid>
+                                            <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasOutput}">
+                                                <Panel>
+                                                    <ItemsControl ItemsSource="{Binding TreeNodes}"
+                                                                  ItemTemplate="{StaticResource JsonNodeTemplate}"
+                                                                  IsVisible="{Binding ShowTree}"/>
+                                                    <ItemsControl ItemsSource="{Binding CodeBlocks}"
+                                                                  IsVisible="{Binding !ShowTree}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:MessageBlock">
+                                                                <Panel Margin="0,2,0,4">
+                                                                    <SelectableTextBlock Text="{Binding Content}"
+                                                                                         IsVisible="{Binding IsText}"
+                                                                                         FontSize="12"
+                                                                                         FontFamily="Cascadia Code,Consolas,Menlo,monospace"
+                                                                                         Foreground="#cbd5e1"
+                                                                                         TextWrapping="Wrap"/>
 
-                                                <!-- Code Block Container -->
-                                                <Border IsVisible="{Binding IsCode}"
-                                                        Background="#0f0f11"
-                                                        BorderBrush="#2d2d32"
-                                                        BorderThickness="1"
-                                                        CornerRadius="6"
-                                                        Padding="10,8"
-                                                        Margin="0,4,0,4">
-                                                    <Grid RowDefinitions="Auto,Auto,*">
-                                                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-                                                            <TextBlock Grid.Column="0"
-                                                                       Text="{Binding LanguageDisplay}"
-                                                                       FontSize="11"
-                                                                       FontWeight="SemiBold"
-                                                                       Foreground="#94a3b8"
-                                                                       VerticalAlignment="Center"/>
-                                                            <Button Grid.Column="1"
-                                                                    Content="📋 Copy"
-                                                                    Command="{Binding CopyToClipboard}"
-                                                                    Classes="subtle"
-                                                                    FontSize="10"
-                                                                    Padding="6,2"/>
-                                                        </Grid>
-                                                        <Border Grid.Row="1" Height="1" Background="#27272a" Margin="0,4,0,4"/>
-                                                        <SelectableTextBlock Grid.Row="2"
-                                                                             Text="{Binding Content}"
-                                                                             FontSize="12"
-                                                                             FontFamily="Cascadia Code,Consolas,Menlo,monospace"
-                                                                             Foreground="#e2e8f0"
-                                                                             TextWrapping="Wrap"
-                                                                             VerticalAlignment="Top"/>
-                                                    </Grid>
-                                                </Border>
-                                            </Panel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                    </Grid>
-                                </ScrollViewer>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                                                                    <!-- Code Block Container -->
+                                                                    <Border IsVisible="{Binding IsCode}"
+                                                                            Background="#0f0f11"
+                                                                            BorderBrush="#2d2d32"
+                                                                            BorderThickness="1"
+                                                                            CornerRadius="6"
+                                                                            Padding="10,8"
+                                                                            Margin="0,4,0,4">
+                                                                        <Grid RowDefinitions="Auto,Auto,*">
+                                                                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                                                                                <TextBlock Grid.Column="0"
+                                                                                           Text="{Binding LanguageDisplay}"
+                                                                                           FontSize="11"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="#94a3b8"
+                                                                                           VerticalAlignment="Center"/>
+                                                                                <Button Grid.Column="1"
+                                                                                        Content="📋 Copy"
+                                                                                        Command="{Binding CopyToClipboard}"
+                                                                                        Classes="subtle"
+                                                                                        FontSize="10"
+                                                                                        Padding="6,2"/>
+                                                                            </Grid>
+                                                                            <Border Grid.Row="1" Height="1" Background="#27272a" Margin="0,4,0,4"/>
+                                                                            <SelectableTextBlock Grid.Row="2"
+                                                                                                 Text="{Binding Content}"
+                                                                                                 FontSize="12"
+                                                                                                 FontFamily="Cascadia Code,Consolas,Menlo,monospace"
+                                                                                                 Foreground="#e2e8f0"
+                                                                                                 TextWrapping="Wrap"
+                                                                                                 VerticalAlignment="Top"/>
+                                                                        </Grid>
+                                                                    </Border>
+                                                                </Panel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Panel>
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+
+                            <!-- Approval card -->
+                            <DataTemplate x:DataType="models:ChatApprovalRow">
+                                <Border Classes="chat-row" Margin="0,3,0,5" BorderBrush="#b45309" Padding="12,9">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                                            <Border Background="#b45309" CornerRadius="4" Padding="6,1">
+                                                <TextBlock Text="Approval" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding ToolName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#e5e7eb" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding OutcomeText}" FontSize="12" Foreground="#9ca3af" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Reason}" FontSize="12" Foreground="#cbd5e1" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                   IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        <ItemsControl ItemsSource="{Binding Details}" ItemTemplate="{StaticResource ToolArgumentTemplate}"/>
+                                        <TextBlock Text="{Binding Error}" FontSize="12" Foreground="#fca5a5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        <WrapPanel IsVisible="{Binding IsPending}" IsEnabled="{Binding CanAnswer}">
+                                            <Button Content="Allow" Classes="primary" Command="{Binding AllowAsync}" Margin="0,2,8,2"/>
+                                            <Button Content="Allow for this chat" Command="{Binding AllowForChatAsync}" Margin="0,2,8,2"
+                                                    ToolTip.Tip="{Binding SessionScopeText}"/>
+                                            <Button Content="Deny" Classes="danger" Command="{Binding DenyAsync}" Margin="0,2,8,2"/>
+                                            <TextBox Text="{Binding Note}" PlaceholderText="Note with a denial (optional)"
+                                                     Width="260" FontSize="12" Margin="0,2,0,2"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="{Binding SessionScopeText}" IsVisible="{Binding IsPending}"
+                                                   FontSize="11" Foreground="#9ca3af" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+
+                            <!-- What the user and the assistant said -->
+                            <DataTemplate x:DataType="models:ChatMessageRow">
+                                <Border Classes="chat-row" Margin="0,2,0,3"
+                                        HorizontalAlignment="{Binding RowHorizontalAlignment}"
+                                        MinWidth="{Binding RowMinWidth}"
+                                        MaxWidth="{Binding RowMaxWidth}">
+                                    <StackPanel>
+                                        <Border Background="{Binding HeaderColor}" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding HeaderDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                        </Border>
+                                        <Border Height="1" Background="#2a2a2a" Margin="0,4,0,4"/>
+                                        <controls:MarkdownMessageView Source="{Binding MarkdownText}" IsVisible="{Binding IsAssistant}"/>
+                                        <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" IsVisible="{Binding !IsAssistant}">
+                                            <SelectableTextBlock Text="{Binding Text}" FontSize="13.5"
+                                                                 FontFamily="Inter,Segoe UI,sans-serif"
+                                                                 Foreground="#f8fafc" TextWrapping="Wrap"/>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.DataTemplates>
+                    </ItemsControl>
+                </StackPanel>
             </ScrollViewer>
 
             <!-- Delete confirmation overlay -->
@@ -237,19 +355,45 @@
                 </Panel>
             </Border>
 
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
-                <TextBox Grid.Column="0" x:Name="InputBox" Text="{Binding Input}" PlaceholderText="Ask about the project... (Enter to send, Shift+Enter for new line)"
-                         AcceptsReturn="True" TextWrapping="Wrap"/>
-                <Button Grid.Column="1" Content="Send" Command="{Binding SendCommand}"
-                        Classes="primary" Margin="8,0,0,0" IsEnabled="{Binding !IsBusy}"/>
-            </Grid>
+            <StackPanel Grid.Row="2" Margin="0,8,0,0" Spacing="6">
+                <Border x:Name="QueuedBar" IsVisible="{Binding HasQueued}" Background="#1a1a1a" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="6" Padding="10,4">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="Queued" FontSize="11" FontWeight="SemiBold" Foreground="#60a5fa" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding QueuedText}" FontSize="12" Foreground="#cbd5e1"
+                                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" Content="✕" Classes="subtle" FontSize="11" Padding="6,2"
+                                Command="{Binding RemoveQueuedCommand}" ToolTip.Tip="Remove the queued message"/>
+                    </Grid>
+                </Border>
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Background="#1a1a1a" BorderBrush="#333333" BorderThickness="1" CornerRadius="6" Padding="2"
+                            Margin="0,0,8,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button x:Name="AskModeButton" Content="Ask" Classes="subtle mode" Classes.selected="{Binding !IsAutoApproval}"
+                                    Command="{Binding AskApprovalCommand}"
+                                    ToolTip.Tip="Ask before a tool changes files or runs a command. Applies from the next message."/>
+                            <Button x:Name="AutoModeButton" Content="Auto" Classes="subtle mode auto" Classes.selected="{Binding IsAutoApproval}"
+                                    Command="{Binding AutoApprovalCommand}"
+                                    ToolTip.Tip="Run every tool without asking, in this chat only. Applies from the next message."/>
+                        </StackPanel>
+                    </Border>
+                    <TextBox Grid.Column="1" x:Name="InputBox" Text="{Binding Input}" PlaceholderText="Ask about the project... (Enter to send, Shift+Enter for new line)"
+                             AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200"/>
+                    <Button Grid.Column="2" x:Name="SendButton" Content="Send" Click="OnSendClick"
+                            Classes="primary" Margin="8,0,0,0" IsVisible="{Binding !IsBusy}"/>
+                    <Button Grid.Column="2" x:Name="StopButton" Content="Stop" Command="{Binding StopCommand}"
+                            Classes="danger" Margin="8,0,0,0" IsVisible="{Binding IsBusy}" ToolTip.Tip="Stop this turn (Esc)"/>
+                </Grid>
+            </StackPanel>
 
             <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" Margin="0,6,0,0" VerticalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="110" Height="4" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding AutoWarningText}" FontSize="11" FontWeight="SemiBold" Foreground="#fbbf24"
+                           VerticalAlignment="Center" IsVisible="{Binding ShowAutoWarning}"/>
                 <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#6b7280" VerticalAlignment="Center"
                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                 <Button Content="Retry" FontSize="11" Padding="8,2" Margin="8,0,0,0" Classes="subtle"
-                        IsVisible="{Binding HasRetry}" Command="{Binding RetryCommand}"/>
+                        IsVisible="{Binding HasRetry}" Click="OnRetryClick"/>
             </StackPanel>
         </Grid>
     </Grid>

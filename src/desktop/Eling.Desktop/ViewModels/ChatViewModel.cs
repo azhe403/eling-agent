@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Eling.Desktop.Formatting;
 using Eling.Desktop.Models;
@@ -19,26 +18,23 @@ public class ChatViewModel : ViewModelBase, IDisposable
     private readonly ILogger<ChatViewModel> _logger;
     private readonly Func<Action, bool> _uiDispatcher;
     /// <summary>One live session per workspace. Switching away must not orphan an in-flight turn; coming back restores its transcript and progress.</summary>
-    private readonly Dictionary<string, ChatSession> _workspaceSessions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ChatSession> _workspaceSessions = new(WorkspacePathComparer.Instance);
     private readonly Dictionary<string, ChatSession> _sessions = [];
     private ChatSession _current;
 
     private string _activeWorkspace = "";
-    private string _input = "";
-    private string _statusText = "";
     private SidebarRow? _selectedRow;
     private string _selectedModel = "";
     private Avalonia.Threading.DispatcherTimer? _elapsedTimer;
-    private DateTime _turnStartedUtc;
-    private BusyPhase _phase = BusyPhase.Idle;
+
+    /// <summary>Every chat with a turn in flight, open or not.</summary>
+    private readonly HashSet<ChatSession> _running = [];
 
     /// <summary>Workspaces whose sidebar chat list is expanded beyond the default five.</summary>
-    private readonly HashSet<string> _expandedSidebarWorkspaces = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedSidebarWorkspaces = new(WorkspacePathComparer.Instance);
 
     /// <summary>Last fetched chat list per workspace, so expanding/collapsing the sidebar does not hit the network.</summary>
-    private readonly Dictionary<string, List<ChatSummaryDto>> _sidebarChatByWorkspace = new(StringComparer.OrdinalIgnoreCase);
-
-    private enum BusyPhase { Idle, Waiting, Tool, Writing, Done }
+    private readonly Dictionary<string, List<ChatSummaryDto>> _sidebarChatByWorkspace = new(WorkspacePathComparer.Instance);
 
     public string SelectedModel
     {
@@ -63,11 +59,41 @@ public class ChatViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public string Input { get => _input; set => this.RaiseAndSetIfChanged(ref _input, value); }
+    /// <summary>The open chat's unsent text. Every chat keeps its own.</summary>
+    public string Input
+    {
+        get => _current.Draft;
+        set => SetDraft(_current, value ?? "");
+    }
 
     public bool IsBusy => _current.IsBusy;
 
-    public string StatusText { get => _statusText; set => this.RaiseAndSetIfChanged(ref _statusText, value); }
+    public string StatusText
+    {
+        get => _current.Status;
+        set => SetStatus(_current, value);
+    }
+
+    public bool HasRetry => _current.RetryText is not null;
+
+    public bool HasQueued => _current.Queued is not null;
+
+    public string QueuedText => _current.Queued ?? "";
+
+    public bool HasEarlier => _current.EarlierCount > 0;
+
+    public string ShowEarlierText => $"Show earlier activity ({_current.EarlierCount})";
+
+    public bool IsAutoApproval => _current.IsAutoApproval;
+
+    /// <summary>Tools run unattended now, or will from the next message.</summary>
+    public bool ShowAutoWarning => IsAutoApproval || _current.Turn is { IsAuto: true };
+
+    public string AutoWarningText => IsAutoApproval
+        ? "⚠ Auto: tools run without asking"
+        : "⚠ Auto until this turn ends: tools still run without asking";
+
+    public bool CanReloadHistory => _current.HistoryFailed && !_current.HistoryRequested && !_current.IsBusy;
 
     public ObservableCollection<string> Workspaces { get; } = [];
     public ObservableCollection<ChatMessageRow> Messages => _current.Items;
@@ -101,6 +127,10 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SendCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> StopCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RemoveQueuedCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AskApprovalCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AutoApprovalCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RetryCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> NewChatCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> NewChatInWorkspaceCommand { get; }
@@ -136,6 +166,10 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
         LoadCommand = ReactiveCommand.CreateFromTask(() => LoadAsync());
         SendCommand = ReactiveCommand.CreateFromTask(() => SendAsync());
+        StopCommand = ReactiveCommand.Create(StopTurn);
+        RemoveQueuedCommand = ReactiveCommand.Create(RemoveQueued);
+        AskApprovalCommand = ReactiveCommand.Create(() => SetAutoApproval(false));
+        AutoApprovalCommand = ReactiveCommand.Create(() => SetAutoApproval(true));
         RetryCommand = ReactiveCommand.CreateFromTask(RetryAsync);
         NewChatCommand = ReactiveCommand.Create(() =>
         {
@@ -222,7 +256,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
                 Workspaces.Add(root);
             }
 
-            SidebarItems.Clear();
             foreach (var root in roots)
             {
                 IReadOnlyList<ChatSummaryDto> chats = [];
@@ -235,7 +268,12 @@ public class ChatViewModel : ViewModelBase, IDisposable
                     _logger.LogWarning(ex, "Failed to load chats for {Workspace}", root);
                 }
 
-                _sidebarChatByWorkspace[root] = chats.ToList();
+                // The backend does not know a chat whose first turn is still starting.
+                var starting = _running
+                    .Select(session => session.PendingSummary)
+                    .OfType<ChatSummaryDto>()
+                    .Where(summary => WorkspacePathComparer.Instance.Equals(summary.Workspace, root));
+                _sidebarChatByWorkspace[root] = [.. starting, .. chats];
             }
 
             PruneSidebarCache(roots);
@@ -253,7 +291,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
     {
         _logger.LogInformation("Chat new conversation in {Workspace}", workspace);
         ActiveWorkspace = workspace;
-        Input = "";
         _selectedRow = null;
         this.RaisePropertyChanged(nameof(SelectedRow));
 
@@ -303,17 +340,29 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     private void SwitchToSession(ChatSession session)
     {
+        if (session != _current) session.FoldEarlier();
         _current = session;
         this.RaisePropertyChanged(nameof(Messages));
-        this.RaisePropertyChanged(nameof(IsBusy));
-        StatusText = session.Status;
+        this.RaisePropertyChanged(nameof(Input));
+        RaiseSessionState(session);
+        MarkWaitingChats();
 
-        if (session.ChatId is { Length: > 0 } chatId && !session.HistoryRequested)
-        {
-            session.HistoryRequested = true;
-            _ = LoadHistoryIntoAsync(session, chatId);
-        }
+        LoadHistory(session);
     }
+
+    /// <summary>
+    /// Loads the stored messages once, or again after a failure. Not during a turn: the
+    /// backend would return half of what is already on screen.
+    /// </summary>
+    private void LoadHistory(ChatSession session)
+    {
+        if (session.ChatId is not { Length: > 0 } chatId || session.HistoryRequested || session.IsBusy) return;
+        session.HistoryRequested = true;
+        session.HistoryLoad = LoadHistoryIntoAsync(session, chatId);
+        RaiseSessionState(session);
+    }
+
+    public void ReloadHistory() => LoadHistory(_current);
 
     internal static string FolderNameOf(string fullPath)
     {
@@ -328,31 +377,24 @@ public class ChatViewModel : ViewModelBase, IDisposable
         _logger.LogInformation("Chat history loading id={Id}", chatId);
         try
         {
-            var history = await _apiClient.GetChatAsync(chatId);
-            if (session.Items.Count == 0)
+            var replaced = session.SnapshotRows();
+            var history = await _apiClient.GetChatAsync(chatId)
+                ?? throw new InvalidOperationException("the backend did not return this chat");
+            _uiDispatcher(() =>
             {
-                foreach (var message in history)
-                {
-                    // History arrives collapsed: one large chat can carry megabytes of
-                    // tool output, and expanding every row on open built a visual for
-                    // all of it at once.
-                    // Tool payloads can carry megabytes of JSON; they stay collapsed.
-                    // User and assistant text is the conversation itself — loading it
-                    // collapsed after a restart read as "everything went blank".
-                    session.Items.Add(new ChatMessageRow(
-                        message.Role,
-                        message.Text,
-                        message.ToolName,
-                        startsExpanded: !string.Equals(message.Role, "Tool", StringComparison.OrdinalIgnoreCase)));
-                }
-            }
-
-            SetStatus(session, "");
+                session.LoadHistory(ChatHistoryRows.Build(history), replaced);
+                if (session.HistoryFailed && !session.IsBusy && session.RetryText is null) SetStatus(session, "");
+                session.HistoryFailed = false;
+                RaiseSessionState(session);
+            });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load chat history");
-            SetStatus(session, $"Load failed: {ex.Message}");
+            session.HistoryRequested = false;
+            session.HistoryFailed = true;
+            if (!session.IsBusy) SetStatus(session, $"Load failed: {ex.Message}");
+            RaiseSessionState(session);
         }
     }
 
@@ -414,7 +456,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     private void PruneSidebarCache(IReadOnlyList<string> roots)
     {
-        var live = new HashSet<string>(roots, StringComparer.OrdinalIgnoreCase);
+        var live = new HashSet<string>(roots, WorkspacePathComparer.Instance);
         foreach (var key in _sidebarChatByWorkspace.Keys.ToList())
         {
             if (!live.Contains(key))
@@ -451,7 +493,32 @@ public class ChatViewModel : ViewModelBase, IDisposable
             ? null
             : SidebarItems.FirstOrDefault(r => r.IsChat && r.ChatId == previousChatId);
         this.RaisePropertyChanged(nameof(SelectedRow));
+        MarkWaitingChats();
     }
+
+    /// <summary>
+    /// Marks the chats that wait for an approval the user cannot see. A chat whose own
+    /// row is folded away marks the row that hides it.
+    /// </summary>
+    private void MarkWaitingChats()
+    {
+        var marked = new HashSet<SidebarRow>();
+        foreach (var session in _running.Where(session => session.IsAwaitingApproval && session != _current))
+        {
+            var row = SidebarItems.FirstOrDefault(r => r.IsChat && r.ChatId is not null && r.ChatId == session.ChatId)
+                ?? SidebarItems.FirstOrDefault(r => r.IsMoreRow && IsSameWorkspace(r, session))
+                ?? SidebarItems.FirstOrDefault(r => r.IsFolder && IsSameWorkspace(r, session));
+            if (row is not null) marked.Add(row);
+        }
+
+        foreach (var row in SidebarItems)
+        {
+            row.NeedsApproval = marked.Contains(row);
+        }
+    }
+
+    private static bool IsSameWorkspace(SidebarRow row, ChatSession session) =>
+        WorkspacePathComparer.Instance.Equals(row.Workspace, session.Workspace);
 
     internal void ToggleSidebarMore(string workspace)
     {
@@ -470,115 +537,159 @@ public class ChatViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var title = text.Length > 60 ? text[..60] : text;
-        var pending = new ChatSummaryDto("", workspace, title, DateTimeOffset.UtcNow);
+        var pending = new ChatSummaryDto("", workspace, TitleOf(text), DateTimeOffset.UtcNow);
+        session.PendingSummary = pending;
         // Insert at the top of this workspace's chat list.
         chats.Insert(0, pending);
         RebuildSidebarFromCache();
     }
 
-    private void PromotePendingChatRow(string chatId, string title)
+    private static string TitleOf(string text) => text.Length > 60 ? text[..60] : text;
+
+    /// <summary>Gives the optimistic row its real id, or drops it when the turn ended without one.</summary>
+    private void SettlePendingChatRow(ChatSession session, string? chatId)
     {
+        var pending = session.PendingSummary;
+        if (pending is null) return;
+        session.PendingSummary = null;
         foreach (var chats in _sidebarChatByWorkspace.Values)
         {
-            var index = chats.FindIndex(c => c.Id.Length == 0);
-            if (index < 0)
-            {
-                continue;
-            }
-
-            chats[index] = chats[index] with { Id = chatId, Title = title };
+            // By reference: several new chats can be starting at the same time.
+            var index = chats.FindIndex(chat => ReferenceEquals(chat, pending));
+            if (index < 0) continue;
+            if (chatId is null) chats.RemoveAt(index);
+            else chats[index] = pending with { Id = chatId };
             RebuildSidebarFromCache();
             return;
         }
     }
 
-    private void SetRetry(ChatSession session, string workspace, string text)
-    {
-        _pendingRetry = () =>
-        {
-            RemoveTrailingUnansweredUserRow(session);
-            return SendCoreAsync(session, workspace, text);
-        };
-        HasRetry = true;
-    }
-
-    /// <summary>
-    /// Removes the trailing run of rows from the last unanswered user row onward,
-    /// so a retry re-sends the message instead of duplicating it. Stops if an
-    /// assistant row sits after the user row (the turn already produced an
-    /// answer; retrying is a new turn there).
-    /// </summary>
-    private static void RemoveTrailingUnansweredUserRow(ChatSession session)
-    {
-        for (var i = session.Items.Count - 1; i >= 0; i--)
-        {
-            if (session.Items[i].IsAssistant)
-            {
-                return;
-            }
-
-            if (session.Items[i].IsUser)
-            {
-                while (session.Items.Count > i)
-                {
-                    session.Items.RemoveAt(session.Items.Count - 1);
-                }
-
-                return;
-            }
-        }
-    }
-
     private async Task RetryAsync()
     {
-        var pending = _pendingRetry;
-        _pendingRetry = null;
-        HasRetry = false;
-        if (pending is null) return;
-        await pending();
+        var session = _current;
+        var text = session.RetryText;
+        if (text is null || session.IsBusy) return;
+        await RunTurnsAsync(session, WorkspaceOf(session), text, isShown: session.RetryIsShown);
     }
+
+    private string WorkspaceOf(ChatSession session) =>
+        string.IsNullOrEmpty(session.Workspace) ? ActiveWorkspace : session.Workspace;
 
     private void SetStatus(ChatSession session, string text)
     {
+        if (session.Status == text) return;
         session.Status = text;
-        if (session == _current)
-        {
-            StatusText = text;
-        }
+        if (session == _current) this.RaisePropertyChanged(nameof(StatusText));
     }
 
-    private static bool HasAssistantRowsAfterLastTool(ChatSession session)
+    private void SetDraft(ChatSession session, string text)
     {
-        var items = session.Items;
-        for (var i = items.Count - 1; i >= 0; i--)
-        {
-            if (items[i].IsUser) return false;
-            if (items[i].IsAssistant) return true;
-        }
+        if (session.Draft == text) return;
+        session.Draft = text;
+        if (session == _current) this.RaisePropertyChanged(nameof(Input));
+    }
 
-        return false;
+    /// <summary>Announces a chat's state, and only when it is the open one.</summary>
+    private void RaiseSessionState(ChatSession session)
+    {
+        if (session != _current) return;
+        this.RaisePropertyChanged(nameof(IsBusy));
+        this.RaisePropertyChanged(nameof(StatusText));
+        this.RaisePropertyChanged(nameof(HasRetry));
+        this.RaisePropertyChanged(nameof(HasQueued));
+        this.RaisePropertyChanged(nameof(QueuedText));
+        this.RaisePropertyChanged(nameof(IsAutoApproval));
+        this.RaisePropertyChanged(nameof(ShowAutoWarning));
+        this.RaisePropertyChanged(nameof(AutoWarningText));
+        this.RaisePropertyChanged(nameof(CanReloadHistory));
+        this.RaisePropertyChanged(nameof(HasEarlier));
+        this.RaisePropertyChanged(nameof(ShowEarlierText));
+    }
+
+    private void SetAutoApproval(bool isAuto)
+    {
+        _logger.LogInformation("Chat approval mode set by the user: auto={IsAuto}", isAuto);
+        _current.IsAutoApproval = isAuto;
+        RaiseSessionState(_current);
+    }
+
+    private void StopTurn()
+    {
+        if (!_current.IsBusy) return;
+        _logger.LogInformation("Chat stop requested chatId={ChatId}", _current.ChatId ?? "(new)");
+        _current.CancelTurn();
+    }
+
+    public void ShowEarlier()
+    {
+        _current.ShowEarlier();
+        RaiseSessionState(_current);
+    }
+
+    private void RemoveQueued()
+    {
+        _current.Queued = null;
+        RaiseSessionState(_current);
     }
 
     private async Task SendAsync()
     {
         var session = _current;
-        var workspace = string.IsNullOrEmpty(session.Workspace) ? ActiveWorkspace : session.Workspace;
-        if (session.IsBusy || string.IsNullOrWhiteSpace(Input) || string.IsNullOrEmpty(workspace)) return;
-        var text = Input.Trim();
-        _pendingRetry = () => SendCoreAsync(session, workspace, text);
-        await SendCoreAsync(session, workspace, text);
+        var workspace = WorkspaceOf(session);
+        var text = session.Draft.Trim();
+        if (text.Length == 0 || string.IsNullOrEmpty(workspace)) return;
+        if (session.IsBusy)
+        {
+            // One message at a time: a second one stays in the input, never lost.
+            if (session.Queued is not null) return;
+            session.Queued = text;
+            SetDraft(session, "");
+            RaiseSessionState(session);
+            return;
+        }
+
+        SetDraft(session, "");
+        await RunTurnsAsync(session, workspace, text);
     }
 
-    private async Task SendCoreAsync(ChatSession session, string workspace, string text)
+    /// <summary>Runs a turn, then the message queued during it, for as long as turns complete normally.</summary>
+    private async Task RunTurnsAsync(ChatSession session, string workspace, string text, bool isShown = false)
     {
-        session.BeginTurn();
+        var next = text;
+        while (next is not null)
+        {
+            var completed = await RunTurnAsync(session, workspace, next, isShown);
+            isShown = false;
+            var queued = session.Queued;
+            session.Queued = null;
+            next = completed ? queued : null;
+            if (!completed && queued is not null)
+            {
+                SetDraft(session, session.Draft.Length == 0 ? queued : $"{queued}\n{session.Draft}");
+            }
+
+            RaiseSessionState(session);
+        }
+    }
+
+    /// <summary>Runs one turn to its end. Returns true when the backend finished it normally.</summary>
+    /// <param name="isShown">A retry whose message, and whatever its tools already did, is still in the transcript.</param>
+    private async Task<bool> RunTurnAsync(ChatSession session, string workspace, string text, bool isShown)
+    {
+        var turn = new ChatTurn(
+            session.Items,
+            (card, decision) => SubmitDecisionAsync(session, card, decision),
+            waiting => _ = FlushTextLaterAsync(waiting),
+            session.IsAutoApproval);
+        session.BeginTurn(turn);
         var token = session.Cts!.Token;
-        Input = "";
-        _pendingRetry = null;
-        HasRetry = false;
+        session.RetryText = null;
+        if (!isShown) session.Items.Add(new ChatMessageRow("User", text));
+        _running.Add(session);
+        StartElapsedTimer();
         _logger.LogInformation("Chat send chatId={ChatId} messageLength={Length}", session.ChatId ?? "(new)", text.Length);
-        this.RaisePropertyChanged(nameof(IsBusy));
+        SetStatus(session, turn.StatusText);
+        RaiseSessionState(session);
 
         // A brand-new chat gets an optimistic row immediately — the backend only
         // assigns a ChatId after it has started the turn, which can take seconds.
@@ -586,178 +697,126 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _turnStartedUtc = DateTime.UtcNow;
-            _phase = BusyPhase.Waiting;
-            StartElapsedTimer(session);
-            SetStatus(session, "Menunggu model… 0s");
-            session.Items.Add(new ChatMessageRow("User", text, null));
-            ChatMessageRow? live = null;
-            var toolCount = 0;
-            var pendingTools = new Queue<ChatMessageRow>();
-
-            void AppendDelta(string delta)
+            // It never throws, and the message must reach the backend after the history left it.
+            await session.HistoryLoad.WaitAsync(token);
+            await _apiClient.SendStreamingAsync(
+                workspace,
+                text,
+                session.ChatId,
+                streamEvent => _uiDispatcher(() => HandleEvent(session, turn, streamEvent)),
+                turn.IsAuto ? "auto" : "ask",
+                isShown,
+                token);
+            if (!turn.IsCompleted && turn.Failure is null)
             {
-                void Apply()
-                {
-                    if (_phase != BusyPhase.Writing)
-                    {
-                        _phase = BusyPhase.Writing;
-                        StatusText = "Menulis…";
-                    }
-
-                    if (live == null)
-                    {
-                        live = new ChatMessageRow("Assistant", delta, null);
-                        session.Items.Add(live);
-                    }
-                    else
-                    {
-                        var index = session.Items.IndexOf(live);
-                        if (index >= 0)
-                        {
-                            live = new ChatMessageRow("Assistant", live.Text + delta, null);
-                            session.Items[index] = live;
-                        }
-                    }
-                }
-
-                _uiDispatcher(Apply);
+                turn.Apply(new StreamFailed("the connection closed before the answer was finished"));
             }
-
-            void HandleEvent(ChatStreamEvent ev)
-            {
-                switch (ev)
-                {
-                    case StreamStarted started:
-                        session.ChatId = started.ChatId;
-                        _sessions[started.ChatId] = session;
-                        _workspaceSessions[session.Workspace] = session;
-                        _phase = BusyPhase.Waiting;
-                        SetStatus(session, $"Menunggu model… {ElapsedSeconds()}s");
-                        // Promote the optimistic row to the real ChatId, then refresh
-                        // so the title from the backend (first message) is in sync.
-                        _uiDispatcher(() =>
-                        {
-                            PromotePendingChatRow(started.ChatId, text.Length > 60 ? text[..60] : text);
-                            _ = RefreshSidebarAsync();
-                        });
-                        break;
-                    case StreamDelta delta:
-                        AppendDelta(delta.Delta);
-                        break;
-                    case StreamTool tool:
-                        toolCount++;
-                        live = null;
-                        _phase = BusyPhase.Tool;
-                        SetStatus(session, $"Menjalankan tool: {tool.Name}…");
-                        var preview = tool.Arguments.Length > 160 ? tool.Arguments[..160] + "..." : tool.Arguments;
-                        void AddTool()
-                        {
-                            var row = new ChatMessageRow("Tool", tool.Name + " " + preview, tool.Name, tool.Arguments);
-                            session.Items.Add(row);
-                            pendingTools.Enqueue(row);
-                            CollapseEarlierToolRows(session, row);
-                        }
-                        _uiDispatcher(AddTool);
-                        break;
-                    case StreamToolResult result:
-                        _phase = BusyPhase.Waiting;
-                        SetStatus(session, $"Menunggu model… {ElapsedSeconds()}s");
-                        void ApplyResult()
-                        {
-                            var args = (string?)null;
-                            var index = -1;
-                            if (pendingTools.Count > 0)
-                            {
-                                var row = pendingTools.Dequeue();
-                                args = row.Arguments;
-                                index = session.Items.IndexOf(row);
-                            }
-                            var updated = new ChatMessageRow("Tool", result.Output, result.Name, args);
-                            updated.IsExpanded = true;
-                            if (index >= 0) session.Items[index] = updated;
-                            else session.Items.Add(updated);
-                            CollapseEarlierToolRows(session, updated);
-                        }
-                        _uiDispatcher(ApplyResult);
-                        break;
-                    case StreamDone done:
-                    {
-                        session.ChatId = done.Turn.ChatId;
-                        _sessions[done.Turn.ChatId] = session;
-                        var reply = done.Turn.Assistant ?? "";
-                        void FinalizeAssistant()
-                        {
-                            if (reply.Length > 0 && !HasAssistantRowsAfterLastTool(session))
-                            {
-                                if (live != null)
-                                {
-                                    var index = session.Items.IndexOf(live);
-                                    if (index >= 0)
-                                    {
-                                        session.Items[index] = new ChatMessageRow("Assistant", reply, null);
-                                    }
-                                }
-                                else
-                                {
-                                    session.Items.Add(new ChatMessageRow("Assistant", reply, null));
-                                }
-                            }
-                        }
-                        _uiDispatcher(FinalizeAssistant);
-
-                        _phase = BusyPhase.Done;
-                        SetStatus(session, toolCount > 0 ? $"Selesai — {toolCount} tool call(s)" : "");
-                        break;
-                    }
-                    case StreamFailed failed:
-                        _logger.LogError("Chat stream failed: {Message}", failed.Message);
-                        _phase = BusyPhase.Done;
-                        SetStatus(session, $"Send failed: {failed.Message}");
-                        SetRetry(session, workspace, text);
-                        break;
-                }
-            }
-
-            await _apiClient.SendStreamingAsync(workspace, text, session.ChatId, HandleEvent, token);
-            _ = RefreshSidebarAsync();
         }
         catch (OperationCanceledException)
         {
-            _logger.LogInformation("Chat send cancelled");
-            SetStatus(session, "Cancelled");
+            _logger.LogInformation("Chat turn stopped chatId={ChatId}", session.ChatId ?? "(new)");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to send chat");
-            SetStatus(session, $"Send failed: {ex.Message}");
-            SetRetry(session, workspace, text);
+            turn.Apply(new StreamFailed(ex.Message));
         }
-        finally
+
+        turn.Close();
+        session.EndTurn();
+        _running.Remove(session);
+        if (_running.Count == 0) StopElapsedTimer();
+
+        if (turn.IsCompleted)
         {
-            StopElapsedTimer();
-            _phase = BusyPhase.Idle;
-            session.EndTurn();
-            this.RaisePropertyChanged(nameof(IsBusy));
+            SetStatus(session, turn.ToolCount > 0 ? $"Selesai — {turn.ToolCount} tool call(s)" : "");
         }
+        else if (turn.Failure is { } failure)
+        {
+            _logger.LogError("Chat turn failed: {Message}", failure);
+            session.RetryText = text;
+            session.RetryIsShown = !turn.EndsWithAnswer;
+            SetStatus(session, $"Send failed: {failure}");
+        }
+        else
+        {
+            SetStatus(session, "Stopped");
+        }
+
+        RaiseSessionState(session);
+        _uiDispatcher(() =>
+        {
+            SettlePendingChatRow(session, null);
+            MarkWaitingChats();
+        });
+        _ = RefreshSidebarAsync();
+        return turn.IsCompleted;
+    }
+
+    private async Task FlushTextLaterAsync(ChatTurn turn)
+    {
+        try
+        {
+            await Task.Delay(turn.FlushDelay);
+            _uiDispatcher(turn.FlushText);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show streamed chat text");
+        }
+    }
+
+    private void HandleEvent(ChatSession session, ChatTurn turn, ChatStreamEvent streamEvent)
+    {
+        if (session.Turn != turn) return;
+
+        var startedChatId = streamEvent switch
+        {
+            StreamStarted started => started.ChatId,
+            StreamDone done => done.Turn.ChatId,
+            _ => null
+        };
+        if (!string.IsNullOrEmpty(startedChatId))
+        {
+            session.ChatId = startedChatId;
+            _sessions[startedChatId] = session;
+            _workspaceSessions.TryAdd(session.Workspace, session);
+        }
+
+        if (streamEvent is StreamStarted)
+        {
+            // Promote the optimistic row to the real ChatId, then refresh so the
+            // title from the backend (first message) is in sync.
+            SettlePendingChatRow(session, session.ChatId);
+            _ = RefreshSidebarAsync();
+        }
+
+        turn.Apply(streamEvent);
+        SetStatus(session, turn.StatusText);
+        if (streamEvent is StreamApproval or StreamApprovalResolved) MarkWaitingChats();
+    }
+
+    private Task<string?> SubmitDecisionAsync(ChatSession session, ChatApprovalRow card, string decision)
+    {
+        _logger.LogInformation("Chat approval {Id} answered {Decision}", card.ApprovalId, decision);
+        var note = decision == ApprovalDecision.Deny && !string.IsNullOrWhiteSpace(card.Note) ? card.Note.Trim() : null;
+        return _apiClient.DecideApprovalAsync(session.ChatId ?? "", card.ApprovalId, decision, note);
     }
 
     public void Dispose()
     {
         StopElapsedTimer();
-        var sessions = new HashSet<ChatSession>(_sessions.Values);
-        foreach (var session in _workspaceSessions.Values)
-        {
-            sessions.Add(session);
-        }
-
-        sessions.Add(_current);
-        foreach (var session in sessions)
+        foreach (var session in _running.ToList())
         {
             session.CancelTurn();
         }
+
         LoadCommand.Dispose();
         SendCommand.Dispose();
+        StopCommand.Dispose();
+        RemoveQueuedCommand.Dispose();
+        AskApprovalCommand.Dispose();
+        AutoApprovalCommand.Dispose();
         RetryCommand.Dispose();
         NewChatCommand.Dispose();
         NewChatInWorkspaceCommand.Dispose();
@@ -768,14 +827,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     private bool _isDeletePromptOpen;
     private SidebarRow? _pendingDeleteRow;
-    private Func<Task>? _pendingRetry;
-    private bool _hasRetry;
-
-    public bool HasRetry
-    {
-        get => _hasRetry;
-        set => this.RaiseAndSetIfChanged(ref _hasRetry, value);
-    }
 
     public bool IsDeletePromptOpen
     {
@@ -809,6 +860,9 @@ public class ChatViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        // A turn that keeps running would write the deleted chat back.
+        _sessions.GetValueOrDefault(row.ChatId)?.CancelTurn();
+
         var ok = await _apiClient.DeleteChatAsync(row.ChatId);
         if (!ok)
         {
@@ -817,6 +871,11 @@ public class ChatViewModel : ViewModelBase, IDisposable
         }
 
         _sessions.Remove(row.ChatId);
+        if (_workspaceSessions.TryGetValue(row.Workspace, out var live) && live.ChatId == row.ChatId)
+        {
+            _workspaceSessions.Remove(row.Workspace);
+        }
+
         if (_current.ChatId == row.ChatId)
         {
             StartChatIn(ActiveWorkspace);
@@ -826,31 +885,23 @@ public class ChatViewModel : ViewModelBase, IDisposable
         SetStatus(_current, "Chat deleted.");
     }
 
-    private int ElapsedSeconds() => (int)(DateTime.UtcNow - _turnStartedUtc).TotalSeconds;
-
-    private static void CollapseEarlierToolRows(ChatSession session, ChatMessageRow keep)
+    /// <summary>One timer for all running chats; each shows the time of its own turn.</summary>
+    private void StartElapsedTimer()
     {
-        foreach (var item in session.Items)
-        {
-            if (item.IsTool && !ReferenceEquals(item, keep) && item.IsExpanded)
-            {
-                item.IsExpanded = false;
-            }
-        }
+        if (_elapsedTimer is not null) return;
+        _elapsedTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _elapsedTimer.Tick += (_, _) => TickRunningChats();
+        _elapsedTimer.Start();
     }
 
-    private void StartElapsedTimer(ChatSession session)
+    internal void TickRunningChats()
     {
-        StopElapsedTimer();
-        _elapsedTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _elapsedTimer.Tick += (_, _) =>
+        foreach (var session in _running)
         {
-            if (_phase == BusyPhase.Waiting && ReferenceEquals(session, _current))
-            {
-                StatusText = $"Menunggu model… {ElapsedSeconds()}s";
-            }
-        };
-        _elapsedTimer.Start();
+            if (session.Turn is not { } turn) continue;
+            turn.Tick();
+            SetStatus(session, turn.StatusText);
+        }
     }
 
     private void StopElapsedTimer()

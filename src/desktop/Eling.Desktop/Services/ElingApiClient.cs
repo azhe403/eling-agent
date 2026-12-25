@@ -1514,7 +1514,8 @@ public sealed class ElingApiClient
         }
     }
 
-    public async Task<IReadOnlyList<ChatMessageDto>> GetChatAsync(string id, CancellationToken cancellationToken = default)
+    /// <summary>The stored messages, or null when they could not be read.</summary>
+    public async Task<IReadOnlyList<ChatMessageDto>?> GetChatAsync(string id, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -1522,15 +1523,16 @@ public sealed class ElingApiClient
             var response = await client.GetAsync($"api/agent/chats/{id}", cancellationToken);
             if (response.IsSuccessStatusCode)
             {
-                var result = await ReadEnvelopeAsync<List<ChatMessageDto>>(response, cancellationToken);
-                return result ?? [];
+                return await ReadEnvelopeAsync<List<ChatMessageDto>>(response, cancellationToken);
             }
+
+            _logger.LogWarning("Chat {Id} returned {StatusCode}", id, (int)response.StatusCode);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching chat");
         }
-        return [];
+        return null;
     }
 
     public async Task<TurnDto?> SendMessageAsync(string workspace, string message, string? chatId, CancellationToken cancellationToken = default)
@@ -1552,12 +1554,54 @@ public sealed class ElingApiClient
         return null;
     }
 
-    public async Task SendStreamingAsync(string workspace, string message, string? chatId, Action<ChatStreamEvent> onEvent, CancellationToken cancellationToken = default)
+    /// <summary>Answers a pending tool approval. Returns null on success, or why it was not delivered.</summary>
+    public async Task<string?> DecideApprovalAsync(
+        string chatId,
+        string approvalId,
+        string decision,
+        string? note,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             using var client = GetClient();
-            var payload = new { workspace, message, chatId };
+            var url = $"api/agent/chats/{Uri.EscapeDataString(chatId)}/approvals/{Uri.EscapeDataString(approvalId)}";
+            using var response = await client.PostAsJsonAsync(url, new { decision, note }, JsonOptions, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            _logger.LogWarning("Approval {Id} answer returned {StatusCode}", approvalId, (int)response.StatusCode);
+            return response.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? "This approval is no longer waiting for an answer."
+                : $"The backend rejected the answer (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error answering approval {Id}", approvalId);
+            return $"Could not reach the backend: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Runs one turn and forwards its events. Closing the stream through
+    /// <paramref name="cancellationToken"/> is how a turn is stopped, and surfaces as
+    /// <see cref="OperationCanceledException"/>; every other failure is a <see cref="StreamFailed"/>.
+    /// </summary>
+    public async Task SendStreamingAsync(
+        string workspace,
+        string message,
+        string? chatId,
+        Action<ChatStreamEvent> onEvent,
+        string approvalMode = "ask",
+        bool isRetry = false,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            var payload = new { workspace, message, chatId, approvalMode, retry = isRetry };
             var json = JsonSerializer.Serialize(payload, JsonOptions);
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/agent/chats/stream")
             {
@@ -1588,37 +1632,8 @@ public sealed class ElingApiClient
                     if (eventName != null && dataBuilder.Length > 0)
                     {
                         var data = dataBuilder.ToString();
-                        try
-                        {
-                            switch (eventName)
-                            {
-                                case "started":
-                                    var s = JsonSerializer.Deserialize<StreamStarted>(data, JsonOptions);
-                                    if (s != null) onEvent(s);
-                                    break;
-                                case "delta":
-                                    var d = JsonSerializer.Deserialize<StreamDelta>(data, JsonOptions);
-                                    if (d != null) onEvent(d);
-                                    break;
-                                case "tool":
-                                    var t = JsonSerializer.Deserialize<StreamTool>(data, JsonOptions);
-                                    if (t != null) onEvent(t);
-                                    break;
-                                case "tool_result":
-                                    var tr = JsonSerializer.Deserialize<StreamToolResult>(data, JsonOptions);
-                                    if (tr != null) onEvent(tr);
-                                    break;
-                                case "done":
-                                    var done = JsonSerializer.Deserialize<StreamDone>(data, JsonOptions);
-                                    if (done != null) onEvent(done);
-                                    break;
-                                case "failed":
-                                    var f = JsonSerializer.Deserialize<StreamFailed>(data, JsonOptions);
-                                    if (f != null) onEvent(f);
-                                    break;
-                            }
-                        }
-                        catch (Exception ex) { _logger.LogDebug(ex, "Skipping malformed SSE event payload"); }
+                        var streamEvent = ParseChatEvent(eventName, data);
+                        if (streamEvent is not null) onEvent(streamEvent);
                     }
                     eventName = null;
                     dataBuilder.Clear();
@@ -1629,11 +1644,44 @@ public sealed class ElingApiClient
                     dataBuilder.Append(line);
                 }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Chat stream closed by the user");
+            throw new OperationCanceledException("The chat stream was closed.", ex, cancellationToken);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Streaming error");
             onEvent(new StreamFailed(ex.Message));
+        }
+    }
+
+    /// <summary>One server event, or null when it is malformed or of a kind this client does not know.</summary>
+    private ChatStreamEvent? ParseChatEvent(string eventName, string data)
+    {
+        try
+        {
+            return eventName switch
+            {
+                "started" => JsonSerializer.Deserialize<StreamStarted>(data, JsonOptions),
+                "reasoning" => JsonSerializer.Deserialize<StreamReasoning>(data, JsonOptions),
+                "delta" => JsonSerializer.Deserialize<StreamDelta>(data, JsonOptions),
+                "tool" => JsonSerializer.Deserialize<StreamTool>(data, JsonOptions),
+                "approval" => JsonSerializer.Deserialize<StreamApproval>(data, JsonOptions),
+                "approval_resolved" => JsonSerializer.Deserialize<StreamApprovalResolved>(data, JsonOptions),
+                "tool_result" => JsonSerializer.Deserialize<StreamToolResult>(data, JsonOptions),
+                "done" => JsonSerializer.Deserialize<TurnDto>(data, JsonOptions) is { } turn ? new StreamDone(turn) : null,
+                "failed" => JsonSerializer.Deserialize<StreamFailed>(data, JsonOptions),
+                _ => null
+            };
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Skipping malformed chat event {Event}", eventName);
+            return null;
         }
     }
 

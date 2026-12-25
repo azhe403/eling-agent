@@ -1,7 +1,12 @@
+using ReactiveUI;
+using ReactiveUI.Reactive;
+
 namespace Eling.Desktop.Models;
 
-public class SidebarRow
+public class SidebarRow : ReactiveObject
 {
+    private bool _needsApproval;
+
     public SidebarRow(
         bool isFolder,
         string displayName,
@@ -25,6 +30,13 @@ public class SidebarRow
     public string Workspace { get; }
     public string? ChatId { get; }
     public ChatSummaryDto? Chat { get; }
+
+    /// <summary>A chat behind this row waits for an approval while another chat is open.</summary>
+    public bool NeedsApproval
+    {
+        get => _needsApproval;
+        set => this.RaiseAndSetIfChanged(ref _needsApproval, value);
+    }
 
     public string Icon => IsFolder ? "📁" : IsMoreRow ? "➕" : "💬";
     public string ItemDisplay => IsMoreRow ? DisplayName : $"{Icon} {DisplayName}";

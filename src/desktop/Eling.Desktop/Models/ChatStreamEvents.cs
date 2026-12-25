@@ -4,15 +4,34 @@ public abstract record ChatStreamEvent;
 
 public record StreamStarted(string ChatId) : ChatStreamEvent;
 
+public record StreamReasoning(string Delta) : ChatStreamEvent;
+
 public record StreamDelta(string Delta) : ChatStreamEvent;
 
 public record StreamTool(
+    string? Id,
     string Name,
     string Arguments) : ChatStreamEvent;
 
-public record StreamToolResult(
+public record StreamApproval(
+    string ApprovalId,
+    string CallId,
     string Name,
-    string Output) : ChatStreamEvent;
+    string Arguments,
+    string? Reason) : ChatStreamEvent;
+
+public record StreamApprovalResolved(
+    string ApprovalId,
+    string CallId,
+    string Decision) : ChatStreamEvent;
+
+public record StreamToolResult(
+    string? Id,
+    string Name,
+    string Output,
+    bool? IsError,
+    long? DurationMs,
+    string? Outcome = null) : ChatStreamEvent;
 
 public record StreamDone(TurnDto Turn) : ChatStreamEvent;
 

@@ -24,7 +24,7 @@ public class ChatWorkspaceSwitchTests
         "event: delta\n" +
         "data: {\"delta\":\"hi\"}\n\n" +
         "event: done\n" +
-        "data: {\"turn\":{\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}}\n\n";
+        "data: {\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}\n\n";
 
     [Fact]
     public async Task SwitchWorkspaceMidTurn_RestoresInFlightSessionOnReturn()

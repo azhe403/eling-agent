@@ -142,7 +142,7 @@ public class ChatSidebarLiveTests
                 _finished = true;
                 var rest = Encoding.UTF8.GetBytes(
                     "event: delta\ndata: {\"delta\":\"hi\"}\n\n" +
-                    "event: done\ndata: {\"turn\":{\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}}\n\n");
+                    "event: done\ndata: {\"chatId\":\"cA\",\"assistant\":\"hi\",\"toolCalls\":[]}\n\n");
                 var pos = Position;
                 Position = Length;
                 Write(rest, 0, rest.Length);

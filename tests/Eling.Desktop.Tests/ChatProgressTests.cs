@@ -12,8 +12,7 @@ namespace Eling.Desktop.Tests;
 
 /// <summary>
 /// Covers the in-flight liveness of the chat panel: a thinking indicator while a
-/// turn is running, the auto-collapse of earlier tool rows when newer ones land,
-/// and right-aligned user bubbles.
+/// turn is running, tool rows that stay collapsed, and right-aligned user bubbles.
 /// </summary>
 public class ChatProgressTests
 {
@@ -31,7 +30,7 @@ public class ChatProgressTests
         "event: delta\n" +
         "data: {\"delta\":\"done\"}\n\n" +
         "event: done\n" +
-        "data: {\"turn\":{\"chatId\":\"c1\",\"assistant\":\"done\",\"toolCalls\":[]}}\n\n";
+        "data: {\"chatId\":\"c1\",\"assistant\":\"done\",\"toolCalls\":[]}\n\n";
 
     private const string SseOneDelta =
         "event: started\n" +
@@ -39,7 +38,7 @@ public class ChatProgressTests
         "event: delta\n" +
         "data: {\"delta\":\"hi\"}\n\n" +
         "event: done\n" +
-        "data: {\"turn\":{\"chatId\":\"c1\",\"assistant\":\"hi\",\"toolCalls\":[]}}\n\n";
+        "data: {\"chatId\":\"c1\",\"assistant\":\"hi\",\"toolCalls\":[]}\n\n";
 
     private static ElingApiClient CreateClient(HttpMessageHandler handler) =>
         new(() => "http://127.0.0.1:1", NullLogger<ElingApiClient>.Instance)
@@ -85,7 +84,7 @@ public class ChatProgressTests
     }
 
     [Fact]
-    public async Task ToolResultRows_OnlyNewestStaysExpanded()
+    public async Task ToolRows_StartCollapsed_AndAreCounted()
     {
         var handler = new StubHandler(_ => SseResponse(SseTwoTools));
         var vm = CreateViewModel(handler);
@@ -95,16 +94,16 @@ public class ChatProgressTests
 
         var toolRows = vm.Messages.Where(m => m.IsTool).ToList();
         Assert.Equal(2, toolRows.Count);
-        Assert.False(toolRows[0].IsExpanded);
-        Assert.True(toolRows[1].IsExpanded);
+        Assert.All(toolRows, row => Assert.False(row.IsExpanded));
+        Assert.Equal(["alpha", "beta"], toolRows.Select(row => row.Text));
         Assert.Equal("Selesai — 2 tool call(s)", vm.StatusText);
     }
 
     [Fact]
     public void UserRow_IsRightAlignedBubble_CappedWidth()
     {
-        var user = new ChatMessageRow("User", "hi", null);
-        var assistant = new ChatMessageRow("Assistant", "hi", null);
+        var user = new ChatMessageRow("User", "hi");
+        var assistant = new ChatMessageRow("Assistant", "hi");
 
         Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, user.RowHorizontalAlignment);
         Assert.Equal(560, user.RowMaxWidth);

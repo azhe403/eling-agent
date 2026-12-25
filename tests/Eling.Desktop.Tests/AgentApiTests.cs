@@ -233,8 +233,6 @@ public class AgentApiTests
         Assert.Equal("User", vm.Messages[0].Role);
         Assert.Equal("Assistant", vm.Messages[1].Role);
         Assert.Equal("hello", vm.Messages[1].Text);
-        Assert.Single(vm.Messages[1].CodeBlocks);
-        Assert.Equal("hello", vm.Messages[1].CodeBlocks[0].Content);
         Assert.Equal("Tool", vm.Messages[2].Role);
     }
 

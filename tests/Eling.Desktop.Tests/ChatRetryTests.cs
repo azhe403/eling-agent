@@ -17,7 +17,7 @@ public class ChatRetryTests
         "event: delta\n" +
         "data: {\"delta\":\"hi\"}\n\n" +
         "event: done\n" +
-        "data: {\"turn\":{\"chatId\":\"c1\",\"assistant\":\"hi\",\"toolCalls\":[]}}\n\n";
+        "data: {\"chatId\":\"c1\",\"assistant\":\"hi\",\"toolCalls\":[]}\n\n";
 
     private const string SseFailed =
         "event: failed\n" +

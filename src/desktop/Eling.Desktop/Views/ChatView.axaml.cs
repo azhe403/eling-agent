@@ -17,7 +17,6 @@ public partial class ChatView : UserControl
     private ToggleSwitch? _autoScrollToggle;
     private INotifyCollectionChanged? _currentMessagesCollection;
     private ChatViewModel? _currentViewModel;
-    private bool _programmaticScroll;
 
     private bool AutoScrollEnabled => _autoScrollToggle?.IsChecked ?? true;
 
@@ -51,14 +50,13 @@ public partial class ChatView : UserControl
         inputBox?.AddHandler(
             InputElement.KeyDownEvent,
             OnInputKeyDown,
-            Avalonia.Interactivity.RoutingStrategies.Bubble,
-            handledEventsToo: true);
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         BindViewModel(DataContext as ChatViewModel);
         if (_currentViewModel is not null)
         {
             _ = _currentViewModel.LoadAsync();
-            Dispatcher.UIThread.Post(ScrollToBottom, DispatcherPriority.Loaded);
+            FollowNewContent();
         }
     }
 
@@ -102,13 +100,16 @@ public partial class ChatView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ChatViewModel.Messages) && _currentViewModel is not null)
+        if (_currentViewModel is null) return;
+        if (e.PropertyName == nameof(ChatViewModel.Messages))
         {
             UpdateMessagesSubscription(_currentViewModel.Messages);
-            if (AutoScrollEnabled)
-            {
-                Dispatcher.UIThread.Post(ScrollToBottom, DispatcherPriority.Loaded);
-            }
+            FollowNewContent();
+        }
+        else if (e.PropertyName == nameof(ChatViewModel.IsBusy))
+        {
+            // The last text of a turn is laid out after the turn has ended.
+            FollowNewContent();
         }
     }
 
@@ -131,33 +132,37 @@ public partial class ChatView : UserControl
 
     private void OnAutoScrollToggled(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_autoScrollToggle?.IsChecked == true)
-        {
-            Dispatcher.UIThread.Post(ScrollToBottom, DispatcherPriority.Loaded);
-        }
+        FollowNewContent();
     }
 
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_scrollViewer is null || _programmaticScroll) return;
+        if (_scrollViewer is null || _autoScrollToggle is null) return;
 
         var maxScroll = Math.Max(0, _scrollViewer.Extent.Height - _scrollViewer.Viewport.Height);
         var atBottom = _scrollViewer.Offset.Y >= maxScroll - 5;
 
-        if (_autoScrollToggle is not null)
+        // Growing content never lowers the offset, and shrinking content leaves it at
+        // the bottom, so a lower offset away from the bottom is always the user.
+        if (!atBottom && e.OffsetDelta.Y < -0.5)
         {
-            if (!atBottom && e.OffsetDelta.Y < -0.5)
-            {
-                _autoScrollToggle.IsChecked = false;
-            }
-            else if (atBottom && _autoScrollToggle.IsChecked == false)
-            {
-                _autoScrollToggle.IsChecked = true;
-            }
+            _autoScrollToggle.IsChecked = false;
+        }
+        else if (atBottom && e.OffsetDelta.Y > 0.5)
+        {
+            _autoScrollToggle.IsChecked = true;
+        }
+        else if (!atBottom && AutoScrollEnabled && _currentViewModel?.IsBusy == true
+            && (e.ExtentDelta.Y > 0 || e.ViewportDelta.Y < 0))
+        {
+            // Text grows inside its row, which changes no collection.
+            _scrollViewer.ScrollToEnd();
         }
     }
 
-    private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e) => FollowNewContent();
+
+    private void FollowNewContent()
     {
         if (AutoScrollEnabled)
         {
@@ -167,17 +172,45 @@ public partial class ChatView : UserControl
 
     private void ScrollToBottom()
     {
-        if (_scrollViewer is null) return;
-        _programmaticScroll = true;
-        _scrollViewer.ScrollToEnd();
-        Dispatcher.UIThread.Post(() => _programmaticScroll = false, DispatcherPriority.Background);
+        // The user may have scrolled up between the post and now.
+        if (AutoScrollEnabled) _scrollViewer?.ScrollToEnd();
     }
 
     private void OnInputKeyDown(object? sender, KeyEventArgs e)
     {
+        if (DataContext is not ChatViewModel vm) return;
+        if (e.Key == Key.Escape && vm.IsBusy)
+        {
+            e.Handled = true;
+            _ = vm.StopCommand.Execute().ToTask();
+            return;
+        }
+
         if (e.Key != Key.Enter || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
-        if (DataContext is not ChatViewModel vm || vm.IsBusy) return;
         e.Handled = true;
         _ = vm.SendCommand.Execute().ToTask();
+    }
+
+    // Executed directly instead of bound: a bound command stays disabled while its own
+    // turn runs, which would block sending in a second chat.
+    private void OnSendClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is ChatViewModel vm) _ = vm.SendCommand.Execute().ToTask();
+    }
+
+    private void OnShowEarlierClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is not ChatViewModel vm || _scrollViewer is null) return;
+
+        // Older rows go in above, so keep the distance to the end to stay at the same text.
+        var fromEnd = _scrollViewer.Extent.Height - _scrollViewer.Offset.Y;
+        vm.ShowEarlier();
+        _scrollViewer.UpdateLayout();
+        _scrollViewer.Offset = _scrollViewer.Offset.WithY(Math.Max(0, _scrollViewer.Extent.Height - fromEnd));
+    }
+
+    private void OnRetryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (DataContext is ChatViewModel vm) _ = vm.RetryCommand.Execute().ToTask();
     }
 }
