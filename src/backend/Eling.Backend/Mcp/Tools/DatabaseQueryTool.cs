@@ -88,7 +88,7 @@ public sealed class DatabaseQueryTool
                 $"connection is server-level and has no default database; pass the 'database' parameter.{available}");
         }
 
-        var classification = SqlSafety.Classify(sql);
+        var classification = SqlSafety.Classify(sql, row.Provider);
         if (classification.Verdict != SqlVerdict.ReadOnly)
         {
             await (_audit?.RecordAsync(new AuditEvent

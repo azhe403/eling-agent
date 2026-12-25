@@ -705,8 +705,8 @@ public static class DatabaseEndpoints
             // Defense in depth: the built statement must be read-only. The
             // builder can only emit SELECTs; anything else means a builder
             // defect, not caller input - 500, audited, never executed.
-            if (SqlSafety.Classify(plan.Rows.Sql).Verdict != SqlVerdict.ReadOnly
-                || SqlSafety.Classify(plan.Count.Sql).Verdict != SqlVerdict.ReadOnly)
+            if (SqlSafety.Classify(plan.Rows.Sql, row.Provider).Verdict != SqlVerdict.ReadOnly
+                || SqlSafety.Classify(plan.Count.Sql, row.Provider).Verdict != SqlVerdict.ReadOnly)
             {
                 sw.Stop();
                 logger.LogError("Browse statement for {Id} is not read-only; refusing to execute.", id);
@@ -836,7 +836,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
             }
 
-            var classification = SqlSafety.Classify(req.Sql);
+            var classification = SqlSafety.Classify(req.Sql, row.Provider);
             if (classification.Verdict != SqlVerdict.ReadOnly)
             {
                 await auditLogger.RecordAsync(new AuditEvent
@@ -933,7 +933,7 @@ public static class DatabaseEndpoints
                 return Results.Json(new { error = "mutations not allowed on read-only connection" }, statusCode: 403);
             }
 
-            var classification = SqlSafety.Classify(req.Sql);
+            var classification = SqlSafety.Classify(req.Sql, row.Provider);
             if (classification.Verdict != SqlVerdict.Mutation)
             {
                 await auditLogger.RecordAsync(new AuditEvent
