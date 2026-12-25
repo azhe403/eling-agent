@@ -2,7 +2,9 @@ using System.Text.Json;
 using Eling.Core.Audit;
 using Eling.Core.Audit.Storage;
 using Eling.Core.Memory;
+using Eling.Core.Memory.Serialization;
 using Eling.Core.Memory.Storage;
+using Eling.Core.Recall;
 using Eling.Core.Scope;
 using Xunit;
 
@@ -241,6 +243,35 @@ public sealed class AuditMemoryHookTests : IAsyncLifetime
         Assert.DoesNotContain("audit hook searchable body", line, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public async Task Recall_RecordsItsSearches_NotEveryMemoryItReads(int recallLimit)
+    {
+        var service = Build();
+        // Unlike each other on purpose: near-identical saves merge into one memory.
+        string[] contents =
+        [
+            "The deploy pipeline publishes on Fridays only",
+            "Ask Rina before touching pipeline credentials",
+            "Integration databases are seeded by a nightly pipeline",
+            "Windows runners make the desktop pipeline slow",
+            "Pipeline logs expire after ninety days",
+        ];
+        foreach (var content in contents)
+        {
+            await service.SaveAsync(new Memory.Memory(MemoryType.Fact, content));
+        }
+
+        var recall = await new RecallService(service, new EmptyIntentionStorage())
+            .RecallAsync(new RecallContext(["pipeline"], null, null), recallLimit, recentLimit: 0);
+
+        Assert.Equal(5, recall.RecallMemories.Count + (recall.OverflowMemories?.Count ?? 0));
+        var entries = await DrainAndReadAccessEntriesAsync();
+        Assert.DoesNotContain(entries, entry => entry.Action == "memory_get");
+        Assert.Contains(entries, entry => entry.Action == "memory_search" && entry.Query == "pipeline" && entry.ResultCount == 5);
+    }
+
     [Fact]
     public async Task Get_RecordsAccessEntryWithTargetAndCount_AndNoContent()
     {
@@ -374,5 +405,14 @@ public sealed class AuditMemoryHookTests : IAsyncLifetime
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class EmptyIntentionStorage : IIntentionStorage
+    {
+        public Task SaveAsync(Intention.Intention intention) => Task.CompletedTask;
+        public Task<Intention.Intention?> GetByIdAsync(MemoryId id) => Task.FromResult<Intention.Intention?>(null);
+        public Task<bool> DeleteAsync(MemoryId id) => Task.FromResult(true);
+        public Task<IReadOnlyCollection<Intention.Intention>> ListAllAsync()
+            => Task.FromResult<IReadOnlyCollection<Intention.Intention>>(Array.Empty<Intention.Intention>());
     }
 }

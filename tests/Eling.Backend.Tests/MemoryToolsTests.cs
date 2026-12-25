@@ -477,6 +477,7 @@ public class MemoryToolsTests
         public Task<ScopedMemorySaveResult> SaveToProjectAsync(Memory memory, string targetProjectRoot) => throw new NotImplementedException();
         public Task<ScopedMemory?> GetByIdAsync(MemoryReference reference) => throw new NotImplementedException();
         public Task<ScopedMemory?> GetByIdAsync(MemoryId id, string? scope) => throw new NotImplementedException();
+        public Task<ScopedMemory?> GetSearchHitAsync(ScopedSearchResult hit) => throw new NotImplementedException();
         public Task<IReadOnlyCollection<ScopedMemory>> ListAsync(string? scope = null, MemoryStatus? status = null) => throw new NotImplementedException();
         public Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null) => throw new NotImplementedException();
         public Task<ScopedMemory?> UpdateAsync(MemoryReference reference, string? content = null, MemoryType? type = null, string[]? tags = null, string? source = null, MemoryStatus? status = null) => throw new NotImplementedException();

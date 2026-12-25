@@ -105,14 +105,7 @@ public sealed class RecallService : IRecallService
                 foreach (var hit in hits)
                 {
                     if (!seen.Add(hit.Id)) continue;
-                    var reference = hit.Scope switch
-                    {
-                        MemoryScopeKind.Global => MemoryReference.ForGlobal(hit.Id),
-                        MemoryScopeKind.ProjectLocal => MemoryReference.ForProjectLocal(
-                            hit.Id, hit.ProjectRoot ?? _scoped.CanonicalRoot ?? _scoped.ProjectRoot ?? "."),
-                        _ => MemoryReference.ForProject(hit.Id, hit.ProjectRoot ?? _scoped.ProjectRoot ?? "."),
-                    };
-                    var scoped = await _scoped.GetByIdAsync(reference);
+                    var scoped = await _scoped.GetSearchHitAsync(hit);
                     if (hit.QueryMode == "or-fallback")
                     {
                         _logger?.LogDebug(
@@ -146,14 +139,7 @@ public sealed class RecallService : IRecallService
                     foreach (var hit in wideHits)
                     {
                         if (!known.Add(hit.Id)) continue;
-                        var reference = hit.Scope switch
-                        {
-                            MemoryScopeKind.Global => MemoryReference.ForGlobal(hit.Id),
-                            MemoryScopeKind.ProjectLocal => MemoryReference.ForProjectLocal(
-                                hit.Id, hit.ProjectRoot ?? _scoped.CanonicalRoot ?? _scoped.ProjectRoot ?? "."),
-                            _ => MemoryReference.ForProject(hit.Id, hit.ProjectRoot ?? _scoped.ProjectRoot ?? "."),
-                        };
-                        var scoped = await _scoped.GetByIdAsync(reference);
+                        var scoped = await _scoped.GetSearchHitAsync(hit);
                         if (scoped is not null && scoped.Memory.Status == MemoryStatus.Active)
                         {
                             var target = recall.Count < recallLimit ? recall : overflow;

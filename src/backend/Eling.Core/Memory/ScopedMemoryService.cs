@@ -397,6 +397,12 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         return found;
     }
 
+    public Task<ScopedMemory?> GetSearchHitAsync(ScopedSearchResult hit)
+    {
+        ArgumentNullException.ThrowIfNull(hit);
+        return GetByIdCoreAsync(new MemoryReference(hit.Id, hit.Scope, hit.ProjectRoot));
+    }
+
     private async Task<ScopedMemory?> GetByIdCoreAsync(MemoryReference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);

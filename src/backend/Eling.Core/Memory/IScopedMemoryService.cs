@@ -5,6 +5,14 @@ public interface IScopedMemoryService
     Task<ScopedMemorySaveResult> SaveAsync(Memory memory, string? scope = null);
     Task<ScopedMemory?> GetByIdAsync(MemoryReference reference);
     Task<ScopedMemory?> GetByIdAsync(MemoryId id, string? scope);
+
+    /// <summary>
+    /// The memory behind a hit of <see cref="SearchAsync"/>. Unlike
+    /// <c>GetByIdAsync</c> it adds no access entry, because the search that
+    /// returned the hit is already recorded with its query and result count.
+    /// </summary>
+    Task<ScopedMemory?> GetSearchHitAsync(ScopedSearchResult hit);
+
     Task<bool> DeleteAsync(MemoryReference reference);
     Task<IReadOnlyCollection<ScopedMemory>> ListAsync(string? scope = null, MemoryStatus? status = null);
     Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null);
