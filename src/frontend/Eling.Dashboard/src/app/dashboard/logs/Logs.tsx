@@ -32,7 +32,25 @@ interface ReadResponse {
   lines: string[]
 }
 
-const LEVELS = ["all", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const
+// Filter values and the labels shown for them, in the list and once chosen.
+const STREAMS = [{ value: "backend", label: "Backend" }]
+
+const LEVELS = [
+  { value: "all", label: "All levels" },
+  { value: "DEBUG", label: "Debug" },
+  { value: "INFO", label: "Info" },
+  { value: "WARN", label: "Warn" },
+  { value: "ERROR", label: "Error" },
+  { value: "FATAL", label: "Fatal" },
+]
+
+const TAIL_COUNTS = [100, 500, 1000, 5000].map((n) => ({ value: String(n), label: `Tail ${n}` }))
+
+const ENVIRONMENTS = [
+  { value: "all", label: "All env" },
+  { value: "Production", label: "Production" },
+  { value: "Development", label: "Development" },
+]
 
 type LogFormat = "text" | "jsonl"
 
@@ -40,6 +58,8 @@ export function Logs() {
   const [stream, setStream] = useState("backend")
   const [date, setDate] = useState("") // empty = active
   const [level, setLevel] = useState<string>("all")
+  const [environmentChoice, setEnvironmentChoice] = useState("all")
+  const environment = environmentChoice === "all" ? "" : environmentChoice
   const [contains, setContains] = useState("")
   const [debouncedContains, setDebouncedContains] = useState("")
   const [tailCount, setTailCount] = useState(500)
@@ -49,6 +69,9 @@ export function Logs() {
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState(false)
   const autoLiveRef = useRef(false)
+  // The latest requested history; its identity changes with the filters.
+  const requestedHistoryRef = useRef<(() => Promise<void>) | null>(null)
+  const historyRequestRef = useRef(0)
   const [newLinesCount, setNewLinesCount] = useState(0)
   const [wrap, setWrap] = useState(false)
   const [format, setFormat] = useState<LogFormat>("text")
@@ -58,7 +81,13 @@ export function Logs() {
   const [atBottom, setAtBottom] = useState(true)
   const prevLiveLinesRef = useRef(0)
 
-  const liveTail = useLogTail({ level, contains: debouncedContains, enabled: live, tail: tailCount })
+  const liveTail = useLogTail({
+    level,
+    contains: debouncedContains,
+    environment,
+    enabled: live,
+    tail: tailCount,
+  })
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedContains(contains), 300)
@@ -96,6 +125,7 @@ export function Logs() {
   }, [])
 
   const fetchHistory = useCallback(async () => {
+    const request = ++historyRequestRef.current
     setLoading(true)
     setError(null)
     try {
@@ -104,23 +134,27 @@ export function Logs() {
       if (date) qs.set("date", date)
       if (level !== "all") qs.set("level", level)
       if (debouncedContains) qs.set("contains", debouncedContains)
+      if (environment) qs.set("environment", environment)
       qs.set("tail", String(tailCount))
       const data = await apiFetch<ReadResponse | undefined>(`/api/logs/read?${qs.toString()}`)
+      // A slow answer for the previous filters must not replace a newer one.
+      if (request !== historyRequestRef.current) return
       setHistory(data ?? null)
       if (!autoLiveRef.current) {
         autoLiveRef.current = true
         setLive(true)
       }
     } catch (e) {
+      if (request !== historyRequestRef.current) return
       if (e instanceof ApiError) {
         setError(`Failed to read logs (${e.status})`)
       } else {
         setError(e instanceof Error ? e.message : String(e))
       }
     } finally {
-      setLoading(false)
+      if (request === historyRequestRef.current) setLoading(false)
     }
-  }, [stream, date, level, debouncedContains, tailCount])
+  }, [stream, date, level, debouncedContains, environment, tailCount])
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -145,8 +179,13 @@ export function Logs() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      if (!live) void fetchHistory()
-      else {
+      // Live mode shows the history above the new lines, so a changed filter
+      // reloads it too; only switching live on keeps what is already loaded.
+      if (!live || requestedHistoryRef.current !== fetchHistory) {
+        requestedHistoryRef.current = fetchHistory
+        void fetchHistory()
+      }
+      if (live) {
         setAtBottom(true)
         setNewLinesCount(0)
       }
@@ -187,6 +226,19 @@ export function Logs() {
     return extra.length > 0 ? [...base, ...extra] : base
   }, [live, history, liveTail.lines])
 
+  const dates = [
+    { value: "active", label: "Today (active)" },
+    ...files
+      .filter((f) => f.name !== activeFileName)
+      .flatMap((f) => {
+        const m = f.name.match(/-(\d{4}-\d{2}-\d{2})\.(?:log|jsonl)$/)
+        return m ? [m[1]] : []
+      })
+      // A day can have both a .log and a .jsonl archive; a read merges them.
+      .filter((day, index, days) => days.indexOf(day) === index)
+      .map((day) => ({ value: day, label: day })),
+  ]
+
   const contentColumn = "flex min-w-0 w-full flex-1 flex-col gap-4 p-4"
 
   return (
@@ -200,7 +252,7 @@ export function Logs() {
           }
           title={live ? liveTail.status : "history"}
         >
-          {live ? (liveTail.status === "connected" ? "● Live" : "○ " + liveTail.status) : "History"}
+          {live ? (liveTail.status === "connected" ? "● Live" : `○ ${liveTail.status.charAt(0).toUpperCase()}${liveTail.status.slice(1)}`) : "History"}
         </span>
         <Button
           variant="outline"
@@ -234,31 +286,38 @@ export function Logs() {
 
       <div className={contentColumn}>
         <div className="sticky top-16 z-10 flex min-w-0 flex-wrap items-center gap-2 bg-background py-1">
-          <Select value={stream} onValueChange={(v) => v && setStream(v)}>
+          <Select items={STREAMS} value={stream} onValueChange={(v) => v && setStream(v)}>
             <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="backend">backend</SelectItem>
+              {STREAMS.map((s) => (
+                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
-          <Select value={date || "active"} onValueChange={(v) => v && setDate(v === "active" ? "" : v)}>
+          <Select items={dates} value={date || "active"} onValueChange={(v) => v && setDate(v === "active" ? "" : v)}>
             <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="active">Today (active)</SelectItem>
-              {files
-                .filter((f) => f.name !== activeFileName)
-                .map((f) => {
-                  const m = f.name.match(/-(\d{4}-\d{2}-\d{2})\.(?:log|jsonl)$/)
-                  return m ? <SelectItem key={f.name} value={m[1]}>{m[1]}</SelectItem> : null
-                })}
+              {dates.map((d) => (
+                <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
 
-          <Select value={level} onValueChange={(v) => v && setLevel(v)}>
+          <Select items={LEVELS} value={level} onValueChange={(v) => v && setLevel(v)}>
             <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
             <SelectContent>
               {LEVELS.map((l) => (
-                <SelectItem key={l} value={l}>{l}</SelectItem>
+                <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select items={ENVIRONMENTS} value={environmentChoice} onValueChange={(v) => v && setEnvironmentChoice(v)}>
+            <SelectTrigger aria-label="Environment filter" className="w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {ENVIRONMENTS.map((env) => (
+                <SelectItem key={env.value} value={env.value}>{env.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -268,14 +327,14 @@ export function Logs() {
             className="w-44"
             value={contains}
             onChange={(e) => setContains(e.target.value)}
-            placeholder="contains..."
+            placeholder="Contains..."
           />
 
-          <Select value={String(tailCount)} onValueChange={(v) => v && setTailCount(Number(v))}>
-            <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+          <Select items={TAIL_COUNTS} value={String(tailCount)} onValueChange={(v) => v && setTailCount(Number(v))}>
+            <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {[100, 500, 1000, 5000].map((n) => (
-                <SelectItem key={n} value={String(n)}>tail {n}</SelectItem>
+              {TAIL_COUNTS.map((t) => (
+                <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>

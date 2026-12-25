@@ -46,12 +46,22 @@ function matchesContains(line: string, contains: string): boolean {
   return line.toLowerCase().includes(contains.toLowerCase())
 }
 
+// Text lines carry "[env:X]", JSONL lines an "AspNetEnvironment" property.
+function matchesEnvironment(line: string, environment: string): boolean {
+  if (!environment) return true
+  const lower = line.toLowerCase()
+  const name = environment.toLowerCase()
+  return lower.includes(`[env:${name}]`) || lower.includes(`"aspnetenvironment":"${name}"`)
+}
+
 /**
  * Subscribe to /api/logs/tail SSE stream. Appends new lines to `lines`.
  */
 export function useLogTail(params: {
   level: string
   contains: string
+  /** Environment name to keep; empty keeps every environment. */
+  environment?: string
   enabled: boolean
   tail?: number
 }): { status: LogTailStatus; lines: string[]; clear: () => void } {
@@ -62,6 +72,7 @@ export function useLogTail(params: {
   const clear = useCallback(() => setLines([]), [])
 
   const epoch = useBackendEpoch()
+  const environment = params.environment ?? ""
   useEffect(() => {
     if (!params.enabled) {
       esRef.current?.close()
@@ -73,6 +84,7 @@ export function useLogTail(params: {
     const qs = new URLSearchParams()
     if (params.level && params.level !== "all") qs.set("level", params.level)
     if (params.contains) qs.set("contains", params.contains)
+    if (environment) qs.set("environment", environment)
     qs.set("tail", String(params.tail ?? 50))
 
     let es: EventSource | null = null
@@ -92,6 +104,7 @@ export function useLogTail(params: {
           // Client-side filter (spec 6.4) aligned with backend tokens.
           if (!matchesLevel(line, params.level)) return
           if (!matchesContains(line, params.contains)) return
+          if (!matchesEnvironment(line, environment)) return
           setLines((prev) => {
             const next = [...prev, line]
             return next.length > MAX_BUFFER ? next.slice(next.length - MAX_BUFFER) : next
@@ -117,7 +130,7 @@ export function useLogTail(params: {
       // Clear on reconnect/param change to avoid duplicate backlog.
       setLines([])
     }
-  }, [params.enabled, params.level, params.contains, params.tail, epoch])
+  }, [params.enabled, params.level, params.contains, environment, params.tail, epoch])
 
   return { status, lines, clear }
 }
