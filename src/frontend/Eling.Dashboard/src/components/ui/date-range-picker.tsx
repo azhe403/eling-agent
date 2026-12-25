@@ -32,7 +32,8 @@ function formatDay(date: Date): string {
  * Shadcn range picker (Popover + Calendar, mode="range") bound to ISO UTC
  * strings — the same contract the API and the URL params use. The calendar
  * edits a draft opened from the current props; Apply commits it as ISO UTC
- * (start of from-day, end of to-day) and Clear empties both ends. No
+ * (start of from-day, end of to-day, both
+ * in the local time zone the calendar shows) and Clear empties both ends. No
  * prop-to-state sync effect: the draft is snapshotted on open, so an external
  * URL change while closed is picked up on the next open.
  */
@@ -60,8 +61,8 @@ export function DateRangePicker({
   const applyRange = (next: DateRange | undefined) => {
     setDraft(next)
     onChange(
-      next?.from ? startOfDayUtc(next.from).toISOString() : null,
-      next?.to ? endOfDayUtc(next.to).toISOString() : null,
+      next?.from ? startOfDay(next.from).toISOString() : null,
+      next?.to ? endOfDay(next.to).toISOString() : null,
     )
   }
 
@@ -119,12 +120,10 @@ export function DateRangePicker({
   )
 }
 
-function startOfDayUtc(date: Date): Date {
-  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0))
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }
 
-function endOfDayUtc(date: Date): Date {
-  return new Date(
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999),
-  )
+function endOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999)
 }

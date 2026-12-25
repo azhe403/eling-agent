@@ -1,19 +1,20 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { RefreshCw } from "lucide-react"
+import { RefreshCw, X } from "lucide-react"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
-import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { utcToLocal } from "@/lib/date-utils"
 import { DateRangePicker } from "@/components/ui/date-range-picker"
 import { useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch } from "@/lib/api"
+
+import { AuditFilterField } from "./AuditFilterField"
 
 type AuditEntry = {
   timestamp: string
@@ -54,6 +55,16 @@ type AuditPage = {
   limit: number
 }
 
+type AuditFilterValues = {
+  actors: string[]
+  actions: string[]
+}
+
+type ParamKey = "trail" | "actor" | "action" | "from" | "to"
+
+// Every URL param the filter bar owns; the reset button clears exactly these.
+const FILTER_KEYS: ParamKey[] = ["trail", "actor", "action", "from", "to"]
+
 const TRAILS = [
   { key: "all", label: "All" },
   { key: "changes", label: "Changes" },
@@ -75,6 +86,15 @@ function isTrailKey(value: string | null): value is TrailKey {
   return value === "all" || value === "changes" || value === "access"
 }
 
+// The window params every audit read shares. `to` comes from the caller: only
+// a first page computes it, so it is never recomputed mid-window.
+function windowQuery(from: string, to: string, actor: string, action: string): string {
+  const params = new URLSearchParams({ from, to, limit: "50" })
+  if (actor.trim()) params.set("actor", actor.trim())
+  if (action.trim()) params.set("action", action.trim())
+  return params.toString()
+}
+
 /**
  * The audit trail's historical view (design §11). Filters live in the URL
  * (?trail=all&q=...), like the other dashboard list pages, so a reload, a
@@ -89,19 +109,31 @@ export function AuditTrailList() {
   const searchParams = useSearchParams()
 
   // Filter state lives in the URL, like the workspaces/codebase pages: absent
-  // params mean the default view, which keeps shared URLs clean. The defaults
-  // are computed ONCE (state initializers): deriving them inline would mint a
-  // fresh ISO string on every render, giving queryString/load a new identity
-  // each time and re-firing the mount effect below forever — an infinite
-  // refetch loop that reads in the backend log as continuous polling.
+  // params mean the default view, which keeps shared URLs clean. The default
+  // `from` is computed ONCE (state initializer): deriving it inline would mint
+  // a fresh ISO string on every render, giving load a new identity each time
+  // and re-firing the mount effect below forever — an infinite refetch loop
+  // that reads in the backend log as continuous polling. The default `to` is
+  // never computed in render; each first-page load stamps it (see load).
   const [defaultFrom] = useState(() => isoDaysAgo(7))
-  const [defaultTo] = useState(() => new Date().toISOString())
   const trailParam = searchParams.get("trail")
   const trail: TrailKey = isTrailKey(trailParam) ? trailParam : "all"
   const actor = searchParams.get("actor") ?? ""
   const action = searchParams.get("action") ?? ""
   const from = searchParams.get("from") ?? defaultFrom
-  const to = searchParams.get("to") ?? defaultTo
+  // An explicit "to" is used verbatim; absent, the window ends at the load time.
+  const explicitTo = searchParams.get("to") || null
+  // Display only: the picker needs a full range when the URL has no "to". No
+  // request reads it; loads take the time of their own first page.
+  const [displayTo] = useState(() => new Date().toISOString())
+  // The bound of the first page "Load more" continues. A ref, not state: it is
+  // read only by load, and writing it must not re-run the mount effect.
+  const pageTo = useRef("")
+
+  const hasFilter = FILTER_KEYS.some((key) => searchParams.has(key))
+  // A reset that changes no request must not set loading: nothing would clear it.
+  const resetChangesRequest =
+    trail !== "all" || actor.trim() !== "" || action.trim() !== "" || searchParams.has("from") || searchParams.has("to")
 
   const [items, setItems] = useState<AuditEntry[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -111,28 +143,45 @@ export function AuditTrailList() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
+  const [filterValues, setFilterValues] = useState<AuditFilterValues>({ actors: [], actions: [] })
 
-  const setParam = useCallback(
-    (key: "trail" | "actor" | "action" | "from" | "to", value: string | null) => {
+  // One URL update for all keys: two router.replace calls in one handler each
+  // build from the same searchParams snapshot, so the second drops the first.
+  const setParams = useCallback(
+    (updates: Partial<Record<ParamKey, string | null>>) => {
       const params = new URLSearchParams(searchParams.toString())
-      if (value === null || value === "") params.delete(key)
-      else params.set(key, value)
+      for (const key of Object.keys(updates) as ParamKey[]) {
+        const value = updates[key]
+        if (value === null || value === undefined || value === "") params.delete(key)
+        else params.set(key, value)
+      }
       const qs = params.toString()
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
     },
     [router, pathname, searchParams],
   )
 
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams({ from, to, limit: "50" })
-    if (actor.trim()) params.set("actor", actor.trim())
-    if (action.trim()) params.set("action", action.trim())
-    return params.toString()
-  }, [from, to, actor, action])
+  // Read each time a filter opens, so names recorded since the last look are
+  // offered too. Suggestions are optional: when the read fails, the fields
+  // still take typed text and the list itself reports the outage.
+  const loadFilterValues = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ trail, from, to: explicitTo ?? new Date().toISOString() })
+      setFilterValues(await apiFetch<AuditFilterValues>(`/api/audit/filters?${params}`, { cache: "no-store" }))
+    } catch {
+      // Keep what the last read offered.
+    }
+  }, [trail, from, explicitTo])
 
   const load = useCallback(
     async (cursor: string | null) => {
       const id = ++requestId.current
+      // A first page takes the load time as its upper bound, so entries recorded
+      // since the page opened fall inside it. "Load more" keeps the bound of the
+      // page it continues: a newer bound would shift the window under older rows.
+      const to = cursor === null ? (explicitTo ?? new Date().toISOString()) : pageTo.current
+      pageTo.current = to
+      const queryString = windowQuery(from, to, actor, action)
       try {
         // "All" fans out to both one-trail endpoints and merges their
         // windows newest-first on one combined cursor: the cursor is the
@@ -166,7 +215,7 @@ export function AuditTrailList() {
         if (id === requestId.current) setLoading(false)
       }
     },
-    [trail, queryString],
+    [trail, from, actor, action, explicitTo],
   )
 
   useEffect(() => {
@@ -278,8 +327,10 @@ export function AuditTrailList() {
                 size="sm"
                 variant={trail === t.key ? "default" : "outline"}
                 onClick={() => {
+                  // The active trail refetches nothing, so no URL change means no loading reset.
+                  if (t.key === trail) return
                   setLoading(true)
-                  setParam("trail", t.key === "all" ? null : t.key)
+                  setParams({ trail: t.key === "all" ? null : t.key })
                 }}
               >
                 {t.label}
@@ -289,28 +340,52 @@ export function AuditTrailList() {
           <div className="flex items-center gap-2">
             <DateRangePicker
               from={from}
-              to={to}
+              to={explicitTo ?? displayTo}
               onChange={(f, t) => {
-                setParam("from", f)
-                setParam("to", t)
+                setParams({ from: f, to: t })
               }}
               disabled={loading}
             />
           </div>
-          <Input
-            aria-label="Actor filter"
+          <AuditFilterField
+            label="Actor filter"
+            placeholder="actor"
             className="w-40"
             value={actor}
-            onChange={(e) => setParam("actor", e.target.value)}
-            placeholder="actor"
+            onApply={(value) => {
+              setLoading(true)
+              setParams({ actor: value })
+            }}
+            options={filterValues.actors}
+            onOpen={() => void loadFilterValues()}
           />
-          <Input
-            aria-label="Action filter"
+          <AuditFilterField
+            label="Action filter"
+            placeholder="action (e.g. memory_save)"
             className="w-44"
             value={action}
-            onChange={(e) => setParam("action", e.target.value)}
-            placeholder="action (e.g. memory_save)"
+            onApply={(value) => {
+              setLoading(true)
+              setParams({ action: value })
+            }}
+            options={filterValues.actions}
+            onOpen={() => void loadFilterValues()}
           />
+          {hasFilter && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Reset filters"
+              title="Reset filters"
+              onClick={() => {
+                if (resetChangesRequest) setLoading(true)
+                setParams({ trail: null, actor: null, action: null, from: null, to: null })
+              }}
+            >
+              <X className="size-4" />
+              Reset
+            </Button>
+          )}
         </div>
 
         {error && (
