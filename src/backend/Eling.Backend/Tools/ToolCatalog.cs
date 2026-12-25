@@ -25,6 +25,7 @@ public static class ToolCatalog
         new("memory_list", MemoryGroup, "List memories, optionally filtered by status."),
         new("memory_search", MemoryGroup, "Search memories by keyword query."),
         new("memory_delete", MemoryGroup, "Delete a memory by its ID."),
+        new("memory_set_status", MemoryGroup, "Change only the status of memories (active, superseded, archived)."),
         new("memory_rebuild_index", MemoryGroup, "Rebuild the search index from all stored memories."),
         new("memory_maintenance", MemoryGroup, "Run on-demand memory maintenance (dedup, merge, cleanup)."),
         new("memory_init_project", MemoryGroup, "Create a project .eling directory after user consent."),

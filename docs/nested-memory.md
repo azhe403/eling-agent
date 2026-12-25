@@ -58,6 +58,10 @@ memory_save(
 
 Same rules apply. Deleting from an ancestor works the same way — the memory is removed from the target ancestor's store.
 
+### `memory_set_status`
+
+Changes only the status of a memory (`active`, `superseded`, `archived`). Without `project`, an id is looked up in project-local, project and global; a memory held by an ancestor needs `project`, with the same rules as above.
+
 ---
 
 ## What Is Allowed

@@ -118,7 +118,7 @@ The server only does the bookkeeping: oldest id survives and receives the text, 
 
 ## 5. Archive: shrink without delete
 
-`archive` is the non-destructive way to pull session-scoped memories out of recall. There is no separate "restore" operation: `Archived` memories stay in the store and in git history, and can be reactivated by hand, but `memory_delete` is the only other exit and it is permanent.
+`archive` is the non-destructive way to pull session-scoped memories out of recall. `Archived` memories stay in the store, and the MCP tool `memory_set_status` with `status: "active"` brings one back. The same tool archives or supersedes memories directly, without a maintenance run, and never touches their content. `memory_delete` is the only permanent exit.
 
 - **Trigger:** the caller passes `archiveMemoryIds`. Naming an id is the approval — no `approveFindingIds` round-trip.
 - **Detect:** an id that exists in a scanned scope becomes a finding; an id that exists in no scanned scope is counted `Skipped` (a caller mistake worth reporting, not a silent no-op).

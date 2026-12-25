@@ -7,7 +7,7 @@ namespace Eling.Backend.Dtos;
 public sealed class SaveMemoryResponse
 {
     private const string ReviewInstruction =
-        "No semantic judge compared this memory with reviewCandidates, so compare them yourself now. Ignore unrelated ones. If a candidate says the same thing or conflicts with this memory, call memory_maintenance with operations ['consolidate'], dryRun=false, this response's scope, consolidateMemoryIds = this id plus the candidate ids, and consolidateContent = the merged text: the newer guidance wins, still-valid details from the older one are kept. Read a candidate marked contentTruncated with memory_get first.";
+        "No semantic judge compared this memory with reviewCandidates, so compare them yourself now. Ignore unrelated ones. If a candidate says the same thing or conflicts with this memory, call memory_maintenance with operations ['consolidate'], dryRun=false, this response's scope, consolidateMemoryIds = this id plus the candidate ids, and consolidateContent = the merged text: the newer guidance wins, still-valid details from the older one are kept. If this memory fully replaces a candidate and nothing in it is still valid, call memory_set_status with status='superseded' and the candidate's id instead. Read a candidate marked contentTruncated with memory_get first.";
 
     [JsonPropertyName("action")]
     public string Action { get; set; } = "";
