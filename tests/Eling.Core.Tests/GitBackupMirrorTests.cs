@@ -2,9 +2,11 @@ using System.Text;
 using CliWrap;
 using CliWrap.Buffered;
 using Eling.Core.Backup;
+using Eling.Core.Git;
 
 namespace Eling.Core.Tests;
 
+[Collection(GitEnvironmentCollection.Name)]
 public class GitBackupMirrorTests
 {
     [Fact]
@@ -63,6 +65,55 @@ public class GitBackupMirrorTests
         Assert.True(File.Exists(Path.Combine(fresh, "a.txt")));
         Assert.True(File.Exists(Path.Combine(fresh, "b.txt")));
         Assert.True(File.Exists(Path.Combine(fresh, "c.txt")));
+    }
+
+    [Fact]
+    public async Task Sync_InsideAGitHook_LeavesTheOuterRepositoryAlone()
+    {
+        // A git hook exports these for the repository being committed to, and
+        // every process started from it inherits them.
+        using var workspace = new TempWorkspace();
+        var remote = await BareRemoteAsync(workspace);
+        var outer = Path.Combine(workspace.Root, "outer");
+        await GitAsync(workspace.Root, "init", outer);
+        var outerGit = Path.Combine(outer, ".git");
+        var hookIndex = Path.Combine(outerGit, "next-index.lock");
+        var mirror = new GitBackupMirror(Path.Combine(workspace.Root, "mirror"), remote, () => null);
+        var hookEnvironment = new Dictionary<string, string>
+        {
+            ["GIT_DIR"] = outerGit,
+            ["GIT_INDEX_FILE"] = hookIndex,
+            ["GIT_AUTHOR_NAME"] = "Outer Author",
+        };
+        var previous = hookEnvironment.Keys.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+
+        GitSyncResult result;
+        IReadOnlyList<GitCommitInfo> log;
+        try
+        {
+            foreach (var variable in hookEnvironment)
+            {
+                Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            }
+
+            Assert.True((await mirror.EnsureAsync()).Success);
+            await File.WriteAllTextAsync(Path.Combine(mirror.DirectoryPath, "apiker.json"), "{}");
+            result = await mirror.SyncAsync("backup: from a hook");
+            log = await mirror.LogAsync(10);
+        }
+        finally
+        {
+            foreach (var variable in previous)
+            {
+                Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            }
+        }
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("Eling Backup", Assert.Single(log).Author);
+        Assert.False(File.Exists(hookIndex));
+        Assert.DoesNotContain("Eling Backup", await File.ReadAllTextAsync(Path.Combine(outerGit, "config")));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(outerGit, "refs", "heads")));
     }
 
     [Fact]
@@ -129,6 +180,7 @@ public class GitBackupMirrorTests
         var stale = Path.Combine(workspace.Root, "stale");
         Directory.CreateDirectory(stale);
         var branch = (await Cli.Wrap("git").WithArguments(["symbolic-ref", "--short", "HEAD"])
+            .WithEnvironmentVariables(environment => environment.ClearInheritedGitRepository())
             .WithWorkingDirectory(source.DirectoryPath).ExecuteBufferedAsync()).StandardOutput.Trim();
         await GitAsync(stale, "init", "-b", branch);
         await File.WriteAllTextAsync(Path.Combine(stale, "MANIFEST.json"), "stale");
@@ -169,6 +221,7 @@ public class GitBackupMirrorTests
     {
         var result = await Cli.Wrap("git")
             .WithArguments(arguments)
+            .WithEnvironmentVariables(environment => environment.ClearInheritedGitRepository())
             .WithWorkingDirectory(workingDirectory)
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync();

@@ -5,6 +5,7 @@ using System.Text.Json;
 using CliWrap;
 using CliWrap.Buffered;
 using Eling.Backend.Bootstrap;
+using Eling.Core.Git;
 using Microsoft.AspNetCore.Builder;
 
 namespace Eling.Backend.Tests.DataBackup;
@@ -313,6 +314,7 @@ public sealed class DataBackupEndpointsTests : IAsyncLifetime, IDisposable
     {
         var result = await Cli.Wrap("git")
             .WithArguments(arguments)
+            .WithEnvironmentVariables(environment => environment.ClearInheritedGitRepository())
             .WithWorkingDirectory(workingDirectory)
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync();
@@ -326,6 +328,7 @@ public sealed class DataBackupEndpointsTests : IAsyncLifetime, IDisposable
     {
         var result = await Cli.Wrap("git")
             .WithArguments(arguments)
+            .WithEnvironmentVariables(environment => environment.ClearInheritedGitRepository())
             .WithWorkingDirectory(workingDirectory)
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync();

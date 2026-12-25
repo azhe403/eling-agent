@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Eling.Core.Tests;
 
+[Collection(GitEnvironmentCollection.Name)]
 public sealed class SkillStoreSyncTests : IDisposable
 {
     private readonly string _root = Path.Combine(

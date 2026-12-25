@@ -4,6 +4,7 @@ using Eling.Backend.Bootstrap;
 using Eling.Backend.Dtos;
 using Eling.Backend.Mcp.Tools;
 using Eling.Core;
+using Eling.Core.Git;
 
 namespace Eling.Backend.Tests;
 
@@ -160,6 +161,7 @@ public sealed class MemoryProjectToolsTests : IDisposable
     {
         await Cli.Wrap("git")
             .WithArguments(["init"])
+            .WithEnvironmentVariables(environment => environment.ClearInheritedGitRepository())
             .WithWorkingDirectory(dir)
             .ExecuteBufferedAsync();
     }

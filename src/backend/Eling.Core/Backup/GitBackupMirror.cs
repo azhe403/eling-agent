@@ -1,5 +1,6 @@
 using CliWrap;
 using CliWrap.Buffered;
+using Eling.Core.Git;
 
 namespace Eling.Core.Backup;
 
@@ -392,6 +393,7 @@ public sealed class GitBackupMirror
             .WithWorkingDirectory(workingDirectory)
             .WithEnvironmentVariables(environment =>
             {
+                environment.ClearInheritedGitRepository();
                 environment.Set("GIT_TERMINAL_PROMPT", "0");
                 if (hasToken)
                 {
