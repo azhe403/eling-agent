@@ -6,7 +6,7 @@ namespace Eling.Backend.Agent.Services.Claude;
 
 /// <summary>
 /// Runs one <c>claude</c> process for each turn. The chat's Claude Code session holds the earlier
-/// messages, so only the new one is sent.
+/// messages, so only the new one is sent, with those that another provider answered meanwhile.
 /// </summary>
 public sealed class ClaudeCodeEngine(
     ClaudeCodeLocator locator,
@@ -21,10 +21,7 @@ public sealed class ClaudeCodeEngine(
     IHostApplicationLifetime? lifetime = null) : IClaudeCodeEngine
 {
     private const string LostSessionNotice =
-        "Claude Code no longer has the earlier messages of this chat, so it answers this one without them.";
-
-    private const string ContinuePrompt =
-        "The previous turn was interrupted before you finished. Continue with my last message from where you stopped.";
+        "Claude Code no longer has its session of this chat, so Eling sent it the earlier messages again. Details can be missing.";
 
     public async Task<string> RunAsync(AgentTurn turn, AgentWorkspace workspace, string message, bool isContinuation, CancellationToken ct)
     {
@@ -82,22 +79,23 @@ public sealed class ClaudeCodeEngine(
 
         var systemPrompt = await ClaudeSystemPrompt.BuildAsync(chat.Workspace, chat.RecalledContext, logger, ct);
         var session = chat.ClaudeSession is { } stored && ClaudeArguments.IsSessionId(stored.Id) ? stored : null;
-        // The session already holds a message the model has answered in part.
-        var prompt = ClaudeInterruption.AddTo(isContinuation && session is { HasLastMessage: true } ? ContinuePrompt : message, session?.InterruptionNote);
-        var state = new ClaudeRunState();
+        var prompt = ClaudeInterruption.AddTo(ClaudeHandoff.BuildPrompt(chat, session, message, isContinuation), session?.InterruptionNote);
+        var state = new ClaudeRunState { MissingFrom = ClaudeHandoff.FindStart(chat, session) };
         var exit = await RunProcessAsync(turn, recorder, state, systemPrompt, session?.Id, prompt, ct);
         if (session is not null && !state.HasAnswer && IsSessionLost(exit, state))
         {
             logger.LogInformation("The Claude Code session of chat {Id} is gone; a new one is started", chat.Id);
             chats.SaveClaudeSession(chat, null);
+            // Before the notice, which can become part of the chat.
+            prompt = ClaudeInterruption.AddTo(ClaudeHandoff.BuildPrompt(chat, session: null, message, isContinuation), session.InterruptionNote);
+            state = new ClaudeRunState { MissingFrom = ClaudeHandoff.FindStart(chat, session: null) };
             // A session that never answered had nothing to lose.
             if (chat.Messages.Any(earlier => earlier.Role == AgentRole.Assistant))
             {
                 await recorder.AddNoticeAsync(LostSessionNotice);
             }
 
-            state = new ClaudeRunState();
-            exit = await RunProcessAsync(turn, recorder, state, systemPrompt, sessionId: null, ClaudeInterruption.AddTo(message, session.InterruptionNote), ct);
+            exit = await RunProcessAsync(turn, recorder, state, systemPrompt, sessionId: null, prompt, ct);
         }
 
         if (state.Result is { IsError: false } result)
@@ -175,7 +173,7 @@ public sealed class ClaudeCodeEngine(
                 break;
             // Resuming can give a new id, and only that one has the new messages.
             case ClaudeSessionStarted started when chat.ClaudeSession?.Id != started.SessionId:
-                chats.SaveClaudeSession(chat, (chat.ClaudeSession ?? new ClaudeSession(started.SessionId)) with { Id = started.SessionId });
+                chats.SaveClaudeSession(chat, (chat.ClaudeSession ?? new ClaudeSession(started.SessionId, MissingFrom: state.MissingFrom)) with { Id = started.SessionId });
                 break;
             case ClaudeRunFinished finished:
                 state.Result = finished;
@@ -190,9 +188,9 @@ public sealed class ClaudeCodeEngine(
                 // Only the failure of the last request explains why the run ended.
                 state.ErrorCode = null;
                 state.HasAnswer = true;
-                if (chat.ClaudeSession is { } session && (!session.HasLastMessage || session.InterruptionNote is not null))
+                if (chat.ClaudeSession is { } session && (!session.HasLastMessage || session.InterruptionNote is not null || session.MissingFrom is not null))
                 {
-                    chats.SaveClaudeSession(chat, session with { HasLastMessage = true, InterruptionNote = null });
+                    chats.SaveClaudeSession(chat, session with { HasLastMessage = true, InterruptionNote = null, MissingFrom = null });
                 }
 
                 break;

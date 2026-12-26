@@ -213,13 +213,13 @@ public sealed class AgentChatEndpointTests : IAsyncLifetime
         Assert.Equal(first.Id.Value, data.GetProperty("providerId").GetString());
         Assert.Equal("picked", data.GetProperty("model").GetString());
         Assert.Equal("api", data.GetProperty("kind").GetString());
-        Assert.True(data.GetProperty("locked").GetBoolean());
+        Assert.False(data.GetProperty("usedClaudeCode").GetBoolean());
         Assert.False(data.GetProperty("missing").GetBoolean());
 
         providers.SetClaudeCodeEnabled(true);
         var claude = providers.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
         Assert.Equal(HttpStatusCode.OK, await SelectAsync(path, first.Id.Value));
-        Assert.Equal(HttpStatusCode.Conflict, await SelectAsync(path, claude.Id.Value));
+        Assert.Equal(HttpStatusCode.OK, await SelectAsync(path, claude.Id.Value));
         Assert.Equal(HttpStatusCode.BadRequest, await SelectAsync(path, "unknown"));
         Assert.Equal(HttpStatusCode.NotFound, await SelectAsync("/api/agent/chats/unknown/selection", first.Id.Value));
         using var missing = await _client.GetAsync("/api/agent/chats/unknown/selection");

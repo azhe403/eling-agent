@@ -206,8 +206,11 @@ public sealed class AgentClaudeEngineTests : IAsyncLifetime
         var run = await _host.RunAsync("two", chatId);
         Assert.Equal(3, _host.Stub.RunCount);
         Assert.DoesNotContain("--resume", _host.Stub.Arguments(2));
-        Assert.Equal("two", _host.Stub.Read(2, "message"));
-        Assert.StartsWith("Claude Code no longer has the earlier messages", run.Response.Assistant);
+        var prompt = _host.Stub.Read(2, "message");
+        Assert.Contains("User: one", prompt);
+        Assert.Contains("Assistant: ok", prompt);
+        Assert.EndsWith(">\n\ntwo", prompt);
+        Assert.StartsWith("Claude Code no longer has its session", run.Response.Assistant);
         Assert.EndsWith("\n\nok", run.Response.Assistant);
         Assert.Equal(run.Response.Assistant, string.Concat(run.Events.OfType<TurnTextDelta>().Select(delta => delta.Delta)));
         Assert.Equal(run.Response.Assistant, _host.OnlyChat().Messages[^1].Text);
@@ -229,7 +232,7 @@ public sealed class AgentClaudeEngineTests : IAsyncLifetime
         var run = await _host.RunAsync("two", chatId);
 
         var streamed = string.Concat(run.Events.OfType<TurnTextDelta>().Select(delta => delta.Delta));
-        Assert.StartsWith("Claude Code no longer has the earlier messages", streamed);
+        Assert.StartsWith("Claude Code no longer has its session", streamed);
         Assert.EndsWith(".\n\nok", streamed);
         Assert.Equal(streamed, run.Response.Assistant);
         var messages = _host.OnlyChat().Messages;

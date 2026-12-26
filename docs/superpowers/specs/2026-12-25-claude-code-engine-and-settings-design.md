@@ -16,7 +16,7 @@ Let the user keep several chat providers in one ordered list: add, edit, remove,
 - Reading another tool's Claude profile.
 - OpenCode. It is postponed; the `kind` field leaves room for it.
 - Automatic failover to the next provider. It could repeat work that already changed files, or bill another account unnoticed.
-- The dashboard chat, and moving an existing chat between provider kinds.
+- The dashboard chat.
 
 ## Providers
 
@@ -30,7 +30,7 @@ New route: `PUT /api/agent/provider/profiles/order` with `{ "ids": [...] }`. It 
 
 Several entries of the same kind are allowed, for example two API gateways, or Claude Code with two different models. All Claude Code entries share the user's one sign-in.
 
-A chat remembers its provider and model. It can switch freely between `api` providers. After its first message it cannot switch between `api` and `claude-code`, because the two keep history in different places; the picker offers a new chat instead. If a chat's provider was removed or disabled, an `api` chat falls back to the first enabled `api` provider, and a `claude-code` chat asks the user to choose.
+A chat remembers its provider and model. It can switch to any other provider at any time, also between `api` and `claude-code`; see [Changing the provider](#changing-the-provider). If a chat's provider was removed or disabled, an `api` chat falls back to the first enabled `api` provider, and a `claude-code` chat asks the user to choose.
 
 ## Contract
 
@@ -72,8 +72,9 @@ An empty `programPath` means automatic: the backend looks in the absolute entrie
 Chat routes:
 
 - The send and stream bodies gain optional `providerId` and `model`. Omitted keeps the chat's choice.
-- `GET /api/agent/chats/{id}/selection` returns `{ providerId, model, kind, locked, missing }`. `locked` means the kind can no longer change; `missing` means the provider was removed or disabled.
-- `PUT` on the same path takes `{ providerId, model }`; 409 when it would change the kind of a locked chat.
+- `GET /api/agent/chats/{id}/selection` returns `{ providerId, model, kind, missing, usedClaudeCode }`. `missing` means the provider was removed or disabled; `usedClaudeCode` means Claude Code keeps its own copy of messages.
+- `PUT` on the same path takes `{ providerId, model }`.
+- The `started` event carries `notice` when another provider than before runs the turn.
 - The `failed` event gains an optional `code`: `no_provider`, `provider_missing`, `claude_not_installed`, `claude_not_signed_in`, `claude_usage_limit`.
 
 The default approval mode for new chats is a desktop setting.
@@ -100,6 +101,12 @@ Process:
 | `result` | `done`, or `failed` when `is_error` |
 
 Unknown message types are ignored and logged by type only. The stream format has no documented stability promise, so parsing must tolerate extra and missing fields.
+
+### Changing the provider
+
+Eling stores every message whoever answers, so an `api` provider simply gets the stored history, with a note that it does not have the tools of Claude Code. The Claude Code session only holds the turns it ran. The chat stores the index of the first message the session is missing, set when an `api` turn starts and cleared when Claude Code answers. The next Claude Code turn puts the missing messages in front of the new one, as a marked record of at most 100,000 characters; the oldest are left out first. A lost session is handled the same way, from the first message.
+
+The change is stored as a system message (`Continued with <name>`), which the chat shows and no provider receives. That the new provider gets the earlier messages is expected, so the picker shows no warning. Eling never moves a started chat to another kind on its own.
 
 ## Approvals
 

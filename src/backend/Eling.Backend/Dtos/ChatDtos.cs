@@ -24,12 +24,13 @@ public record SendMessageRequest(
     string? ProviderId = null,
     string? Model = null);
 
+/// <summary><paramref name="UsedClaudeCode"/> means Claude Code has its own copy of messages of this chat.</summary>
 public record ChatSelectionView(
     string? ProviderId,
     string? Model,
     string? Kind,
-    bool Locked,
-    bool Missing);
+    bool Missing,
+    bool UsedClaudeCode = false);
 
 public record ChatSelectionRequest(
     string? ProviderId,

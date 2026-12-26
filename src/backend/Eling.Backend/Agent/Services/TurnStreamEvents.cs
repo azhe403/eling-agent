@@ -4,7 +4,10 @@ namespace Eling.Backend.Agent.Services;
 
 public abstract record TurnStreamEvent;
 
-public record TurnStarted(string ChatId) : TurnStreamEvent;
+/// <summary><paramref name="Notice"/> is set when another provider than before runs this turn.</summary>
+public record TurnStarted(
+    string ChatId,
+    string? Notice = null) : TurnStreamEvent;
 
 public record TurnReasoningDelta(string Delta) : TurnStreamEvent;
 

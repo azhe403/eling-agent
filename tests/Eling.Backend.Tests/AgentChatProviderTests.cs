@@ -132,8 +132,6 @@ public sealed class AgentChatProviderTests : IDisposable
 
         var chatId = Assert.Single(_host.Chats.List(_workspace)).Id;
         Assert.Equal("claude-code", Describe(chatId).Kind);
-        var locked = await Assert.ThrowsAsync<AgentTurnException>(() => _host.RunAsync(_workspace, "hi", chatId, providerId: _first.Id.Value));
-        Assert.Contains("Start a new chat", locked.Message);
 
         // It asks the user instead of falling back, also while the kind is switched off.
         _host.Providers.SetClaudeCodeEnabled(false);
@@ -143,22 +141,21 @@ public sealed class AgentChatProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task Select_ChecksTheProvider_AndTheKindOnlyAfterTheFirstMessage()
+    public async Task Select_ChecksTheProvider_AndAllowsAnotherKindAtAnyTime()
     {
         var claude = CreateClaude();
         var fresh = _host.Chats.GetOrCreate(_workspace, null).Id;
         var initial = Describe(fresh);
         Assert.Equal(_first.Id.Value, initial.ProviderId);
         Assert.Equal("model-1", initial.Model);
-        Assert.False(initial.Locked);
         Assert.Equal("claude-code", Select(fresh, claude.Id.Value, "opus").Kind);
         Assert.Equal("opus", Describe(fresh).Model);
         Assert.Equal("model-2", Select(fresh, _second.Id.Value, null).Model);
         Assert.Equal(_first.Id.Value, Select(fresh, null, null).ProviderId);
 
         var used = (await _host.RunAsync(_workspace, "one")).Response.ChatId;
-        Assert.True(Select(used, _second.Id.Value, "x").Locked);
-        Assert.True(Assert.Throws<ProviderRequestException>(() => Select(used, claude.Id.Value, null)).IsConflict);
+        Assert.Equal("claude-code", Select(used, claude.Id.Value, null).Kind);
+        Assert.Equal("api", Select(used, _second.Id.Value, "x").Kind);
         Assert.False(Assert.Throws<ProviderRequestException>(() => Select(used, "nope", null)).IsConflict);
         Assert.Equal(_second.Id.Value, Describe(used).ProviderId);
         await _host.RunAsync(_workspace, "two", used);

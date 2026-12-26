@@ -158,7 +158,7 @@ public static class AgentChatEndpoints
 
     private static SSEEventFrame ToFrame(TurnStreamEvent ev) => ev switch
     {
-        TurnStarted started => new SSEEventFrame("started", new { chatId = started.ChatId }),
+        TurnStarted started => new SSEEventFrame("started", new { chatId = started.ChatId, notice = started.Notice }),
         TurnReasoningDelta reasoning => new SSEEventFrame("reasoning", new { delta = reasoning.Delta }),
         TurnTextDelta delta => new SSEEventFrame("delta", new { delta = delta.Delta }),
         TurnToolCall tool => new SSEEventFrame("tool", tool.Call),

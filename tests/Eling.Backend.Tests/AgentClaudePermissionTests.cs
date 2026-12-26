@@ -142,7 +142,8 @@ public sealed class AgentClaudePermissionTests : IAsyncLifetime
         await giveUp.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
         Assert.Equal("deny", await resolved.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(0, _host.Turns.Approvals.PendingCount);
+        // The event goes out just before the question is closed.
+        Assert.True(await Task.Run(() => SpinWait.SpinUntil(() => _host.Turns.Approvals.PendingCount == 0, TimeSpan.FromSeconds(10))));
     }
 
     [Theory]

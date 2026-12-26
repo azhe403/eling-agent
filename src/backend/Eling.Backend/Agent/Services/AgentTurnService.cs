@@ -31,6 +31,9 @@ public sealed class AgentTurnService(
     private const string LimitNotice =
         "The limit of tool calls for this turn is reached and no more tools can run. Answer now with what you have found so far, and say what is still unfinished.";
 
+    private const string OtherToolsNotice =
+        "\nParts of this chat were answered by Claude Code, which has other tools (such as Bash, Read and Edit). Call only the tools you are given now.";
+
     private readonly AgentCompletionRunner completions = new(gateway, logger);
 
     public Task<TurnResponse> SendAsync(
@@ -72,19 +75,10 @@ public sealed class AgentTurnService(
             approvalMode,
             onEvent);
 
-        var selection = resolved.IsFallback ? null : resolved.ToSelection();
         // The client shows a retried message once, and the model continues from the tools that already ran.
         var isContinuation = isRetry && IsUnanswered(chat, message);
-        if (!isContinuation)
-        {
-            chats.Append(chat, new AgentMessage(AgentRole.User, message), selection);
-        }
-        else if (selection is not null)
-        {
-            chats.SaveSelection(chat, selection);
-        }
-
-        await turn.EmitAsync(new TurnStarted(chat.Id));
+        var notice = chats.StartTurn(chat, isContinuation ? null : new AgentMessage(AgentRole.User, message), resolved);
+        await turn.EmitAsync(new TurnStarted(chat.Id, notice));
 
         string finalText;
         try
@@ -144,6 +138,11 @@ public sealed class AgentTurnService(
         if (!string.IsNullOrEmpty(chat.RecalledContext))
         {
             systemPrompt += "\n" + chat.RecalledContext;
+        }
+
+        if (chat.ClaudeSession is not null)
+        {
+            systemPrompt += OtherToolsNotice;
         }
 
         var definitions = turn.Tools

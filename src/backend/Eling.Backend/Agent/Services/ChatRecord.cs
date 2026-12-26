@@ -31,7 +31,11 @@ public sealed class ChatRecord
     /// <summary>The chosen model; null uses the one of the provider.</summary>
     public string? Model { get; set; }
 
-    /// <summary>The Claude Code session with the messages of this chat; null for API providers and before the first turn.</summary>
+    /// <summary>The provider of the last turn, which can differ from the one chosen for the next.</summary>
+    [JsonConverter(typeof(StoredProviderIdJsonConverter))]
+    public LlmProviderId? LastProviderId { get; set; }
+
+    /// <summary>The Claude Code session of this chat; null until Claude Code ran in it.</summary>
     public ClaudeSession? ClaudeSession { get; set; }
 
     public List<AgentMessage> Messages { get; set; } = [];

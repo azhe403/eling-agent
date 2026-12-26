@@ -5,9 +5,6 @@ namespace Eling.Backend.Agent.Services;
 /// <summary>Decides which provider and model a chat uses.</summary>
 public static class ChatProviderResolver
 {
-    private const string KindIsLocked =
-        "This chat already has messages and cannot switch between an API provider and Claude Code. Start a new chat instead.";
-
     /// <param name="list">The providers at the start of the turn.</param>
     /// <param name="chat">The chat, or null for a new one.</param>
     /// <param name="providerId">The provider sent with the message; null keeps the chat's choice.</param>
@@ -27,29 +24,27 @@ public static class ChatProviderResolver
     {
         if (string.IsNullOrWhiteSpace(providerId))
         {
-            return IsLocked(chat) && KindOf(chat) == LlmProviderKind.ClaudeCode
-                ? throw new ProviderRequestException("Choose a Claude Code provider for this chat.")
-                : new ChatSelection(null, IsLocked(chat) ? KindOf(chat) : null, ProviderInput.Clean(model));
+            return HasMessages(chat) && KindOf(chat) == LlmProviderKind.ClaudeCode
+                ? throw new ProviderRequestException("Choose a provider for this chat.")
+                : new ChatSelection(null, HasMessages(chat) ? KindOf(chat) : null, ProviderInput.Clean(model));
         }
 
         var profile = FindUsable(list, providerId)
             ?? throw new ProviderRequestException("This provider was removed or is disabled.");
-        return IsLocked(chat) && profile.Kind != KindOf(chat)
-            ? throw new ProviderRequestException(KindIsLocked, isConflict: true)
-            : new ChatSelection(profile.Id, profile.Kind, ProviderInput.Clean(model));
+        return new ChatSelection(profile.Id, profile.Kind, ProviderInput.Clean(model));
     }
 
     public static ChatSelectionView Describe(ProviderList list, ChatRecord chat)
     {
         var stored = chat.ProviderId is { } id ? list.Find(id) : FindDefault(list, chat);
         var isMissing = chat.ProviderId is not null && (stored is null || !list.IsUsable(stored));
-        var kind = stored?.Kind ?? (chat.ProviderId is not null || IsLocked(chat) ? KindOf(chat) : null);
+        var kind = stored?.Kind ?? (chat.ProviderId is not null || HasMessages(chat) ? KindOf(chat) : null);
         return new ChatSelectionView(
             (chat.ProviderId ?? stored?.Id)?.ToString(),
             chat.Model ?? stored?.Model,
             kind is { } known ? ProviderKindWire.Format(known) : null,
-            IsLocked(chat),
-            isMissing);
+            isMissing,
+            chat.ClaudeSession is not null);
     }
 
     private static ResolvedProvider Choose(ProviderList list, ChatRecord? chat, string? providerId, string? model)
@@ -61,9 +56,7 @@ public static class ChatProviderResolver
         {
             var chosen = FindUsable(list, providerId!)
                 ?? throw Missing("The chosen provider was removed or is disabled. Choose another one.");
-            return chat is not null && IsLocked(chat) && chosen.Kind != KindOf(chat)
-                ? throw new AgentTurnException(KindIsLocked)
-                : new ResolvedProvider(chosen, ProviderInput.Clean(model) ?? chosen.Model);
+            return new ResolvedProvider(chosen, ProviderInput.Clean(model) ?? chosen.Model);
         }
 
         if (chat?.ProviderId is { } storedId)
@@ -93,15 +86,15 @@ public static class ChatProviderResolver
         model is null ? chat?.Model : ProviderInput.Clean(model);
 
     private static ProviderProfile? FindDefault(ProviderList list, ChatRecord? chat) =>
-        list.FirstUsable(chat is not null && IsLocked(chat) ? KindOf(chat) : null);
+        list.FirstUsable(chat is not null && HasMessages(chat) ? KindOf(chat) : null);
 
     private static ProviderProfile? FindUsable(ProviderList list, string providerId) =>
         LlmProviderId.TryParse(providerId.Trim(), out var id) && list.Find(id) is { } profile && list.IsUsable(profile)
             ? profile
             : null;
 
-    /// <summary>The two kinds keep the history in different places, so the first message decides.</summary>
-    private static bool IsLocked(ChatRecord chat) => chat.Messages.Count > 0;
+    /// <summary>The messages of a started chat only go to another kind of provider when the user chooses one.</summary>
+    private static bool HasMessages(ChatRecord chat) => chat.Messages.Count > 0;
 
     /// <summary>Chats from before there were kinds all ran on an API provider.</summary>
     private static LlmProviderKind KindOf(ChatRecord chat) => chat.ProviderKind ?? LlmProviderKind.Api;

@@ -133,38 +133,49 @@ public sealed class BackendChatStore
         }
     }
 
-    /// <param name="chat">The chat of the running turn.</param>
-    /// <param name="message">The message to add.</param>
-    /// <param name="selection">What the chat uses from now on; null keeps the stored choice.</param>
-    public void Append(ChatRecord chat, AgentMessage message, ChatSelection? selection = null)
+    public void Append(ChatRecord chat, AgentMessage message)
     {
         lock (_gate)
         {
-            ApplySelection(chat, selection);
-            chat.Messages.Add(message);
-            if (message.Role == AgentRole.User && chat.ClaudeSession is { } session)
-            {
-                // In the same save, or a retry could believe that the session already has this message.
-                chat.ClaudeSession = session with { HasLastMessage = false };
-            }
-
-            if (ShouldRenameToUserMessage(chat, message))
-            {
-                chat.Title = AutoTitle(message.Text);
-            }
-
-            chat.UpdatedAt = DateTimeOffset.UtcNow;
+            ApplySelection(chat, null);
+            Add(chat, message);
             Save(chat);
         }
     }
 
-    /// <summary>Saves the choice of a running turn that adds no message.</summary>
-    public void SaveSelection(ChatRecord chat, ChatSelection selection)
+    /// <summary>
+    /// Saves the start of a turn. Returns the notice about a change of the provider, which is also stored, or null.
+    /// </summary>
+    /// <param name="chat">The chat of the turn.</param>
+    /// <param name="message">The new message of the user, or null when the turn continues with a stored one.</param>
+    /// <param name="provider">The provider of the turn.</param>
+    public string? StartTurn(ChatRecord chat, AgentMessage? message, ResolvedProvider provider)
     {
         lock (_gate)
         {
-            ApplySelection(chat, selection);
+            // Without its provider, a chat keeps its choice for when that one is back.
+            ApplySelection(chat, provider.IsFallback ? null : provider.ToSelection());
+            var hasChanged = chat.LastProviderId is { } last && last != provider.Profile.Id;
+            chat.LastProviderId = provider.Profile.Id;
+            if (provider.Profile.Kind != LlmProviderKind.ClaudeCode && chat.ClaudeSession is { MissingFrom: null } session)
+            {
+                chat.ClaudeSession = session with { MissingFrom = chat.Messages.Count };
+            }
+
+            if (message is not null)
+            {
+                Add(chat, message);
+            }
+
+            var notice = hasChanged ? $"Continued with {provider.Profile.Name}" : null;
+            if (notice is not null)
+            {
+                // No provider ever gets a stored system message.
+                Add(chat, new AgentMessage(AgentRole.System, notice));
+            }
+
             Save(chat);
+            return notice;
         }
     }
 
@@ -195,6 +206,23 @@ public sealed class BackendChatStore
         }
     }
 
+    private static void Add(ChatRecord chat, AgentMessage message)
+    {
+        chat.Messages.Add(message);
+        if (message.Role == AgentRole.User && chat.ClaudeSession is { } session)
+        {
+            // In the same save, or a retry could believe that the session already has this message.
+            chat.ClaudeSession = session with { HasLastMessage = false };
+        }
+
+        if (ShouldRenameToUserMessage(chat, message))
+        {
+            chat.Title = AutoTitle(message.Text);
+        }
+
+        chat.UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
     /// <summary>
     /// A running turn holds its own copy of the chat. Without a new choice it takes the stored one, so
     /// that it does not undo what the user picked meanwhile.
@@ -204,6 +232,12 @@ public sealed class BackendChatStore
         if (selection is null && ReadStored(chat) is { } stored)
         {
             selection = new ChatSelection(stored.ProviderId, stored.ProviderKind, stored.Model);
+        }
+
+        if (chat.Messages.Count > 0)
+        {
+            // Chats from before this was stored: the choice so far is what answered them.
+            chat.LastProviderId ??= chat.ProviderId;
         }
 
         if (selection is not null)
