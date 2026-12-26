@@ -1,6 +1,7 @@
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Agent.Services.Claude;
+using Eling.Backend.Dtos;
 
 namespace Eling.Backend.Tests;
 
@@ -99,6 +100,40 @@ public sealed class AgentProviderSwitchTests : IAsyncLifetime
         Assert.Single(_host.OnlyChat().Messages, message => message.Role == AgentRole.User);
     }
 
+    [UnixFact]
+    public async Task TheContext_IsReported_Remembered_AndBelongsToOneProvider()
+    {
+        _host.Stub.SetScenario("""
+            init s-1
+            emit '{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-x"}}}'
+            sleep 0.3
+            emit '{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":10,"cache_read_input_tokens":900,"output_tokens":90}}}'
+            emit '{"type":"result","subtype":"success","result":"ok","modelUsage":{"small":{"contextWindow":5},"claude-x[1m]":{"contextWindow":1000000}}}'
+            """);
+        var first = await _host.RunAsync("one", model: "alias");
+        var events = first.Events.OfType<TurnContext>().ToList();
+        Assert.Equal([null, 1_000_000L], events.Select(ev => ev.MaxTokens));
+        Assert.All(events, ev => Assert.Equal(1_000, ev.Usage.ContextTokens));
+        Assert.Equal([90L, 0L], events.Select(ev => ev.Usage.OutputTokens));
+        Assert.InRange(events[0].Usage.OutputTime.TotalSeconds, 0.2, 10);
+        Assert.Equal(1_000, Describe().ContextTokens);
+
+        // The next chat knows the size from the start.
+        var second = await _host.RunAsync("two", model: "alias");
+        Assert.Equal(1_000_000, second.Events.OfType<TurnContext>().First().MaxTokens);
+
+        var chatId = first.Response.ChatId;
+        _host.Turns.Gateway.OnStream = (_, _) => SayWithUsage();
+        var api = await RunApiAsync("three", chatId);
+        var used = Assert.Single(api.Events.OfType<TurnContext>());
+        Assert.Equal(60, used.Usage.ContextTokens);
+        // The thinking was not streamed, so it is not part of the speed.
+        Assert.Equal(8, used.Usage.OutputTokens);
+        Assert.Null(used.MaxTokens);
+
+        ChatSelectionView Describe() => ChatProviderResolver.Describe(_host.Turns.Providers.GetList(), _host.OnlyChat());
+    }
+
     [Fact]
     public void ALongChat_LosesItsOldestPart_AndCannotEndTheRecord()
     {
@@ -124,6 +159,13 @@ public sealed class AgentProviderSwitchTests : IAsyncLifetime
     {
         await Task.Yield();
         yield return new ChatTextDelta(text);
+    }
+
+    private static async IAsyncEnumerable<ChatStreamEvent> SayWithUsage()
+    {
+        await Task.Yield();
+        yield return new ChatTextDelta("ok");
+        yield return new ChatUsageEvent(40, 20, ReasoningTokens: 12);
     }
 
     private Task<AgentTurnHost.TurnRun> RunApiAsync(string message, string? chatId = null) =>

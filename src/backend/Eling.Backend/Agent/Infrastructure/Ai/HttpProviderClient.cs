@@ -8,7 +8,7 @@ namespace Eling.Backend.Agent.Infrastructure.Ai;
 
 public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClient> logger) : IProviderClient
 {
-    public async Task<IReadOnlyList<string>> ListModelsAsync(string baseUrl, string? apiKey, CancellationToken ct)
+    public async Task<IReadOnlyList<ProviderModel>> ListModelsAsync(string baseUrl, string? apiKey, CancellationToken ct)
     {
         try
         {
@@ -34,12 +34,12 @@ public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClie
                     return [];
                 }
 
-                var models = new List<string>();
+                var models = new List<ProviderModel>();
                 foreach (var item in data.EnumerateArray())
                 {
                     if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
                     {
-                        models.Add(id.GetString()!);
+                        models.Add(new ProviderModel(id.GetString()!, ReadContextSize(item)));
                     }
                 }
 
@@ -96,6 +96,25 @@ public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClie
             return new ProviderProbe(false, ex.Message);
         }
     }
+
+    /// <summary>The size is not part of the OpenAI format; these are the names that gateways and local servers use.</summary>
+    private static long? ReadContextSize(JsonElement model)
+    {
+        foreach (var name in (string[])["context_length", "context_window", "max_context_length", "max_model_len"])
+        {
+            if (ReadSize(model, name) is { } size)
+            {
+                return size;
+            }
+        }
+
+        return model.TryGetProperty("limit", out var limit) && limit.ValueKind == JsonValueKind.Object ? ReadSize(limit, "context") : null;
+    }
+
+    private static long? ReadSize(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var size) && size > 0
+            ? size
+            : null;
 
     private static string Excerpt(string body) => body.Length > 200 ? body[..200] : body;
 

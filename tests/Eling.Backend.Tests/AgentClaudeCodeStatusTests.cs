@@ -76,17 +76,6 @@ public sealed class AgentClaudeCodeStatusTests : IDisposable
     }
 
     [Fact]
-    public async Task WhileSwitchedOff_NothingIsStarted()
-    {
-        var status = await NewReader().ReadAsync(false, CreateProgram("bin"), CancellationToken.None);
-
-        Assert.Equal("not_configured", status.State);
-        Assert.Contains("switched off", status.Message);
-        Assert.Null(status.Path);
-        Assert.Empty(_process.Commands);
-    }
-
-    [Fact]
     public async Task AnUnusablePath_IsNotInstalled_WithoutFallingBackToTheSearch()
     {
         var found = CreateProgram("bin");
@@ -221,7 +210,7 @@ public sealed class AgentClaudeCodeStatusTests : IDisposable
     private static ClaudeCodeProcess RealProcess() => new(NullLogger<ClaudeCodeProcess>.Instance);
 
     private Task<Eling.Backend.Dtos.ProviderStatusView> ReadAsync(string? programPath, string? pathVariable = null) =>
-        NewReader(pathVariable).ReadAsync(true, programPath, CancellationToken.None);
+        NewReader(pathVariable).ReadAsync(programPath, CancellationToken.None);
 
     private ClaudeCodeStatusReader NewReader(string? pathVariable = null) => new(
         _process,

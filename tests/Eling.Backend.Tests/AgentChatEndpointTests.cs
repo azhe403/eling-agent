@@ -216,7 +216,6 @@ public sealed class AgentChatEndpointTests : IAsyncLifetime
         Assert.False(data.GetProperty("usedClaudeCode").GetBoolean());
         Assert.False(data.GetProperty("missing").GetBoolean());
 
-        providers.SetClaudeCodeEnabled(true);
         var claude = providers.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
         Assert.Equal(HttpStatusCode.OK, await SelectAsync(path, first.Id.Value));
         Assert.Equal(HttpStatusCode.OK, await SelectAsync(path, claude.Id.Value));
@@ -232,7 +231,6 @@ public sealed class AgentChatEndpointTests : IAsyncLifetime
         var stub = new AgentClaudeStub(Directory.CreateDirectory(Path.Combine(_workspace, "stub")).FullName);
         stub.SetScenario("""init s-1; say hello; call t1 Bash '{"command":"ls"}'; say bye; finish bye""");
         var providers = _app.Services.GetRequiredService<ProviderStore>();
-        providers.SetClaudeCodeEnabled(true);
         var claude = providers.Create(new CreateProviderProfileRequest("Claude", "claude-code", ProgramPath: stub.ProgramPath));
 
         var frames = new List<Frame>();

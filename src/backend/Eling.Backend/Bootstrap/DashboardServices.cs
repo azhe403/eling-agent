@@ -275,12 +275,17 @@ public static class DashboardServices
         services.AddSingleton<GitIdentityService>();
         services.AddHttpClient();
         services.AddScoped<IProviderClient, HttpProviderClient>();
+        services.AddSingleton(sp => new ModelSizeCatalog(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            globalAgentDir,
+            sp.GetRequiredService<ILogger<ModelSizeCatalog>>()));
         services.AddScoped<IChatGateway, MeaiChatGateway>();
         services.AddSingleton<IClaudeCodeProcess, ClaudeCodeProcess>();
         services.AddSingleton(new ClaudeCodeLocator(
             () => Environment.GetEnvironmentVariable("PATH"),
             () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         services.AddSingleton<ClaudeCodeStatusReader>();
+        services.AddSingleton<ClaudeCodeModelReader>();
         services.AddSingleton<IClaudeTurnRunner, ClaudeTurnRunner>();
         services.AddSingleton<ClaudePermissionRegistry>();
         services.AddSingleton<IClaudePermissionAddress, ClaudePermissionAddress>();

@@ -1,4 +1,5 @@
 using Eling.Backend.Agent;
+using Eling.Backend.Agent.Infrastructure.Ai;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Dtos;
@@ -29,16 +30,6 @@ public static class AgentEndpoints
         MapLegacy(group, logger);
         MapProfiles(group);
         MapProfileChecks(group, logger);
-        group.MapGet("/settings", (ProviderStore store) => TypedResults.Ok(new ProviderSettingsView(store.GetList().ClaudeCodeEnabled)));
-        group.MapPut("/settings", (ProviderStore store, UpdateProviderSettingsRequest req) =>
-        {
-            if (req.ClaudeCodeEnabled is { } enabled)
-            {
-                store.SetClaudeCodeEnabled(enabled);
-            }
-
-            return TypedResults.Ok(new ProviderSettingsView(store.GetList().ClaudeCodeEnabled));
-        });
         return app;
     }
 
@@ -51,8 +42,8 @@ public static class AgentEndpoints
             store.Update(req.BaseUrl, req.Model, req.ApiKey);
             return TypedResults.Ok(store.GetView());
         });
-        group.MapPost("/models", (ProviderStore store, IProviderClient client, CancellationToken ct) =>
-            FetchModelsAsync(store, client, store.GetList().FindLegacy(), logger, ct));
+        group.MapPost("/models", (ProviderStore store, IProviderClient client, ModelSizeCatalog catalog, CancellationToken ct) =>
+            FetchModelsAsync(store, client, catalog, store.GetList().FindLegacy(), logger, ct));
         group.MapPost("/test", async (ProviderStore store, IProviderClient client, UpdateProviderRequest? req, CancellationToken ct) =>
         {
             var baseUrl = req?.BaseUrl;
@@ -103,7 +94,7 @@ public static class AgentEndpoints
 
     private static void MapProfileChecks(RouteGroupBuilder group, ILogger logger)
     {
-        group.MapPost("/profiles/{id}/models", async (ProviderStore store, IProviderClient client, string id, CancellationToken ct) =>
+        group.MapPost("/profiles/{id}/models", async (ProviderStore store, IProviderClient client, ModelSizeCatalog catalog, ClaudeCodeModelReader claudeModels, string id, CancellationToken ct) =>
         {
             if (Find(store.GetList(), id) is not { } profile)
             {
@@ -112,11 +103,12 @@ public static class AgentEndpoints
 
             if (profile.Kind != LlmProviderKind.ClaudeCode)
             {
-                return await FetchModelsAsync(store, client, profile, logger, ct);
+                return await FetchModelsAsync(store, client, catalog, profile, logger, ct);
             }
 
-            store.SetModelsCached(profile.Id, ClaudeCodeStatusReader.ModelAliases);
-            return Results.Ok(new ModelListResponse([.. ClaudeCodeStatusReader.ModelAliases]));
+            var models = await claudeModels.ReadAsync(profile.ProgramPath, profile.Model, ct);
+            store.SetClaudeModels(profile.Id, models);
+            return Results.Ok(ToModelList(store, profile.Id, store.GetList().Find(profile.Id)?.ModelsCached ?? models.Names));
         });
         group.MapPost("/profiles/{id}/test", async (
             ProviderStore store,
@@ -126,8 +118,7 @@ public static class AgentEndpoints
             UpdateProviderProfileRequest? req,
             CancellationToken ct) =>
         {
-            var list = store.GetList();
-            if (Find(list, id) is not { } profile)
+            if (Find(store.GetList(), id) is not { } profile)
             {
                 return Results.NotFound(NotFoundMessage);
             }
@@ -135,7 +126,7 @@ public static class AgentEndpoints
             ProviderInput.EnsureFits(profile.Kind, req?.BaseUrl, req?.ApiKey, req?.ProgramPath);
             if (profile.Kind == LlmProviderKind.ClaudeCode)
             {
-                var status = await claude.ReadAsync(list.ClaudeCodeEnabled, req?.ProgramPath ?? profile.ProgramPath, ct);
+                var status = await claude.ReadAsync(req?.ProgramPath ?? profile.ProgramPath, ct);
                 return Results.Ok(new ProviderTestResponse(status.State == ProviderStatusState.Ok, status.Message));
             }
 
@@ -160,15 +151,14 @@ public static class AgentEndpoints
         });
         group.MapGet("/profiles/{id}/status", async (ProviderStore store, ClaudeCodeStatusReader claude, string id, CancellationToken ct) =>
         {
-            var list = store.GetList();
-            if (Find(list, id) is not { } profile)
+            if (Find(store.GetList(), id) is not { } profile)
             {
                 return Results.NotFound(NotFoundMessage);
             }
 
             if (profile.Kind == LlmProviderKind.ClaudeCode)
             {
-                return Results.Ok(await claude.ReadAsync(list.ClaudeCodeEnabled, profile.ProgramPath, ct));
+                return Results.Ok(await claude.ReadAsync(profile.ProgramPath, ct));
             }
 
             // Shown for every row of the list, so it makes no request; that is what the test is for.
@@ -181,6 +171,7 @@ public static class AgentEndpoints
     private static async Task<IResult> FetchModelsAsync(
         ProviderStore store,
         IProviderClient client,
+        ModelSizeCatalog catalog,
         ProviderProfile? profile,
         ILogger logger,
         CancellationToken ct)
@@ -193,8 +184,10 @@ public static class AgentEndpoints
         try
         {
             var models = await client.ListModelsAsync(profile.BaseUrl, profile.ApiKey, ct);
-            store.SetModelsCached(profile.Id, models);
-            return Results.Ok(new ModelListResponse([.. models]));
+            var names = models.Select(model => model.Id).ToList();
+            var unknown = models.Where(model => model.ContextSize is null).Select(model => model.Id).ToList();
+            store.SetModelsCached(profile.Id, names, models, await catalog.EstimateAsync(profile.BaseUrl, unknown, ct));
+            return Results.Ok(ToModelList(store, profile.Id, names));
         }
         catch (HttpRequestException ex)
         {
@@ -205,6 +198,11 @@ public static class AgentEndpoints
                 detail: "The provider could not be reached. See server logs for details.");
         }
     }
+
+    private static ModelListResponse ToModelList(ProviderStore store, LlmProviderId id, IReadOnlyList<string> models) =>
+        store.GetList().Find(id) is { } profile
+            ? new([.. models], ModelContextSizes.Describe(profile), ModelContextSizes.DescribeEstimates(profile), profile.ModelLabels)
+            : new([.. models]);
 
     private static ProviderProfile? Find(ProviderList list, string id) =>
         LlmProviderId.TryParse(id, out var profileId) ? list.Find(profileId) : null;
@@ -222,5 +220,10 @@ public static class AgentEndpoints
         !string.IsNullOrEmpty(profile.ApiKey),
         profile.ProgramPath,
         profile.ModelsCached,
-        list.FirstUsable()?.Id == profile.Id);
+        list.FirstUsable()?.Id == profile.Id,
+        ModelContextSizes.Describe(profile),
+        profile.ManualContextSizes ?? new Dictionary<string, long>(),
+        ModelContextSizes.DescribeEstimates(profile),
+        profile.HiddenModels ?? [],
+        profile.ModelLabels);
 }

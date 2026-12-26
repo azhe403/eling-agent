@@ -30,7 +30,7 @@ public sealed class AgentProviderProfileEndpointTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         _provider = builder.Build();
-        _provider.MapGet("/models", () => Results.Ok(new { data = new[] { new { id = "m1" }, new { id = "m2" } } }));
+        _provider.MapGet("/models", () => Results.Ok(new { data = new object[] { new { id = "m1", context_length = 131072 }, new { id = "m2" } } }));
         _provider.MapPost("/chat/completions", (HttpContext ctx) =>
         {
             _authorization = ctx.Request.Headers.Authorization.ToString();
@@ -106,7 +106,6 @@ public sealed class AgentProviderProfileEndpointTests : IAsyncLifetime
             new { name = "ONE" },
             new { name = new string('x', 65) },
             new { name = "Three", kind = "other" },
-            new { name = "Three", kind = "claude-code" },
             new { name = "Three", baseUrl = "localhost:11434" },
             new { name = "Three", baseUrl = "file:///etc/passwd" },
             new { name = "Three", apiKey = "a\nb" },
@@ -160,8 +159,73 @@ public sealed class AgentProviderProfileEndpointTests : IAsyncLifetime
         Assert.Equal("ok", Text(await GetAsync($"/profiles/{id}/status"), "state"));
         var models = await SendAsync(HttpMethod.Post, $"/profiles/{id}/models", null);
         Assert.Equal(["m1", "m2"], models.GetProperty("models").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal("""{"m1":131072}""", models.GetProperty("contextSizes").GetRawText().Replace(" ", "").ReplaceLineEndings(""));
         var profiles = await GetAsync("/profiles");
         Assert.Equal([0, 2], profiles.EnumerateArray().Select(p => p.GetProperty("modelsCached").GetArrayLength()));
+    }
+
+    [Fact]
+    public async Task EnteredContextSizes_ComeFirst_AndSurviveLoadingTheModels()
+    {
+        var id = Id(await CreateAsync(new { name = "Stub", baseUrl = _provider.Urls.First() }));
+        var path = $"/profiles/{id}";
+        await SendAsync(HttpMethod.Put, path, new { manualContextSizes = new Dictionary<string, long> { ["m1"] = 64_000, ["Vendor/M2"] = 200_000 } });
+        await SendAsync(HttpMethod.Post, $"{path}/models", null);
+        await SendAsync(HttpMethod.Put, path, new { name = "Renamed" });
+
+        var sizes = (await GetAsync("/profiles"))[0].GetProperty("contextSizes");
+        Assert.Equal(64_000, sizes.GetProperty("m1").GetInt64());
+        Assert.Equal(200_000, sizes.GetProperty("Vendor/M2").GetInt64());
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(HttpMethod.Put, path, new { manualContextSizes = new Dictionary<string, long> { ["m1"] = 5 } }));
+
+        var cleared = await SendAsync(HttpMethod.Put, path, new { manualContextSizes = new Dictionary<string, long>() });
+        Assert.Equal(131_072, cleared.GetProperty("contextSizes").GetProperty("m1").GetInt64());
+        Assert.Empty(cleared.GetProperty("manualContextSizes").EnumerateObject());
+    }
+
+    [Fact]
+    public async Task ModelsOfClaudeCode_StayKnown_WhenItDoesNotAnswer()
+    {
+        var id = Id(await CreateAsync(new { name = "C", kind = "claude-code" }));
+        var stored = Store.GetList().Profiles[0].Id;
+        var none = new Dictionary<string, string>();
+        Store.SetClaudeModels(stored, new ClaudeCodeModels(["opus", "v-5"], new Dictionary<string, long> { ["opus"] = 1_000_000 }, new Dictionary<string, string> { ["opus"] = "Opus 6" }));
+        Store.SetClaudeModels(stored, new ClaudeCodeModels(["opus"], new Dictionary<string, long>(), none));
+
+        var profile = (await GetAsync("/profiles"))[0];
+        Assert.Equal(id, Id(profile));
+        Assert.Equal(["opus", "v-5"], profile.GetProperty("modelsCached").EnumerateArray().Select(model => model.GetString()));
+        Assert.Equal("Opus 6", profile.GetProperty("modelLabels").GetProperty("opus").GetString());
+        Assert.Equal(1_000_000, profile.GetProperty("contextSizes").GetProperty("opus").GetInt64());
+    }
+
+    [Fact]
+    public async Task HiddenModels_AreKept_UntilTheyAreReplaced()
+    {
+        var created = await CreateAsync(new { name = "Stub", baseUrl = _provider.Urls.First() });
+        Assert.Equal(0, created.GetProperty("hiddenModels").GetArrayLength());
+        var path = $"/profiles/{Id(created)}";
+        await SendAsync(HttpMethod.Put, path, new { hiddenModels = new[] { "m2", " m1 ", "m2" } });
+        await SendAsync(HttpMethod.Post, $"{path}/models", null);
+
+        var renamed = await SendAsync(HttpMethod.Put, path, new { name = "Renamed" });
+        Assert.Equal(["m1", "m2"], renamed.GetProperty("hiddenModels").EnumerateArray().Select(model => model.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(HttpMethod.Put, path, new { hiddenModels = new[] { " " } }));
+        var cleared = await SendAsync(HttpMethod.Put, path, new { hiddenModels = Array.Empty<string>() });
+        Assert.Equal(0, cleared.GetProperty("hiddenModels").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task AnEstimate_IsKeptApart_AndGivesWayToAKnownSize()
+    {
+        var id = Id(await CreateAsync(new { name = "Stub", baseUrl = _provider.Urls.First() }));
+        var estimates = new Dictionary<string, long> { ["m1"] = 1_000_000, ["m2"] = 1_000_000 };
+        Store.SetModelsCached(Store.GetList().Profiles[0].Id, ["m1", "m2"], estimates: estimates);
+        await SendAsync(HttpMethod.Put, $"/profiles/{id}", new { manualContextSizes = new Dictionary<string, long> { ["m1"] = 64_000 } });
+
+        var profile = (await GetAsync("/profiles"))[0];
+        Assert.Equal(64_000, Assert.Single(profile.GetProperty("contextSizes").EnumerateObject()).Value.GetInt64());
+        Assert.Equal("m2", Assert.Single(profile.GetProperty("estimatedContextSizes").EnumerateObject()).Name);
     }
 
     [Fact]
@@ -188,10 +252,8 @@ public sealed class AgentProviderProfileEndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ClaudeCode_IsOffByDefault_AndCountsAsDisabledWhenSwitchedOff()
+    public async Task ClaudeCode_ChecksItsPath_AndGivesTheDefaultAwayWhenTurnedOff()
     {
-        Assert.False((await GetAsync("/settings")).GetProperty("claudeCodeEnabled").GetBoolean());
-        Assert.True((await SendAsync(HttpMethod.Put, "/settings", new { claudeCodeEnabled = true })).GetProperty("claudeCodeEnabled").GetBoolean());
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(HttpMethod.Post, "/profiles", new { name = "C", kind = "claude-code", programPath = "claude" }));
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(HttpMethod.Post, "/profiles", new { name = "C", kind = "claude-code", baseUrl = "http://x/v1" }));
         Assert.Equal(HttpStatusCode.BadRequest, await StatusAsync(HttpMethod.Post, "/profiles", new { name = "C", kind = "claude-code", programPath = Path.Combine(_dir, "sh") }));
@@ -215,11 +277,7 @@ public sealed class AgentProviderProfileEndpointTests : IAsyncLifetime
         var cleared = await SendAsync(HttpMethod.Put, $"/profiles/{Id(claude)}", new { programPath = "" });
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("programPath").ValueKind);
 
-        await SendAsync(HttpMethod.Put, "/settings", new { claudeCodeEnabled = false });
-        Assert.Equal("not_configured", Text(await GetAsync($"/profiles/{Id(claude)}/status"), "state"));
-        var test = await SendAsync(HttpMethod.Post, $"/profiles/{Id(claude)}/test", new { });
-        Assert.False(test.GetProperty("ok").GetBoolean());
-        Assert.Contains("switched off", Text(test, "message"));
+        await SendAsync(HttpMethod.Put, $"/profiles/{Id(claude)}", new { enabled = false });
         var profiles = (await GetAsync("/profiles")).EnumerateArray().ToList();
         Assert.Equal([false, true], profiles.Select(p => p.GetProperty("isDefault").GetBoolean()));
         Assert.Equal(Id(api), Id(profiles[1]));

@@ -19,9 +19,9 @@ public static class ClaudeInstallEndpoints
                 return Results.Json("Send this request with Content-Type application/json.", statusCode: StatusCodes.Status415UnsupportedMediaType);
             }
 
-            return store.GetList().ClaudeCodeEnabled
+            return store.GetList().FirstUsable(LlmProviderKind.ClaudeCode) is not null
                 ? Results.Accepted(value: installer.Start())
-                : Results.BadRequest("Claude Code is switched off under Chat providers.");
+                : Results.BadRequest("Add or turn on a Claude Code provider first.");
         });
         return app;
     }

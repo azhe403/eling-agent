@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Eling.Backend.Agent.Ports;
 using Eling.Backend.Dtos;
 using Eling.Core.Serialization;
 using Microsoft.Extensions.Logging;
@@ -73,11 +74,6 @@ public sealed class ProviderStore
         {
             var kind = ProviderKindWire.Parse(request.Kind)
                 ?? throw new ProviderRequestException($"Unknown provider kind. Use {ProviderKindWire.Api} or {ProviderKindWire.ClaudeCode}.");
-            if (kind == LlmProviderKind.ClaudeCode && !list.ClaudeCodeEnabled)
-            {
-                throw new ProviderRequestException("Claude Code is switched off. Switch it on under Chat providers first.");
-            }
-
             ProviderInput.EnsureFits(kind, request.BaseUrl, request.ApiKey, request.ProgramPath);
             var profile = new ProviderProfile
             {
@@ -124,7 +120,9 @@ public sealed class ProviderStore
                 BaseUrl = baseUrl,
                 Model = request.Model is null ? profile.Model : ProviderInput.Clean(request.Model),
                 ApiKey = ProviderInput.ApiKey(request.ApiKey) ?? ProviderInput.KeyFor(profile, baseUrl),
-                ProgramPath = UpdatedProgramPath(profile, request.ProgramPath)
+                ProgramPath = UpdatedProgramPath(profile, request.ProgramPath),
+                ManualContextSizes = request.ManualContextSizes is null ? profile.ManualContextSizes : ProviderInput.ContextSizes(profile.Kind, request.ManualContextSizes),
+                HiddenModels = request.HiddenModels is null ? profile.HiddenModels : ProviderInput.HiddenModels(request.HiddenModels)
             };
             Replace(WithProfile(list, updated));
             return updated;
@@ -163,14 +161,62 @@ public sealed class ProviderStore
         });
     }
 
-    public void SetClaudeCodeEnabled(bool enabled) =>
-        Change(list => Replace(list with { ClaudeCodeEnabled = enabled }));
-
     /// <summary>Does nothing when the profile was removed while its models were fetched.</summary>
-    public void SetModelsCached(LlmProviderId id, IReadOnlyList<string> models)
+    /// <param name="id">The profile.</param>
+    /// <param name="models">The names of its models.</param>
+    /// <param name="described">The same models with their context sizes; null keeps the sizes known so far.</param>
+    /// <param name="estimates">Likely sizes of these models; null keeps the estimates made so far.</param>
+    public void SetModelsCached(
+        LlmProviderId id,
+        IReadOnlyList<string> models,
+        IReadOnlyList<ProviderModel>? described = null,
+        IReadOnlyDictionary<string, long>? estimates = null)
+    {
+        var sizes = described?
+            .Where(model => model.ContextSize is not null)
+            .DistinctBy(model => model.Id)
+            .ToDictionary(model => model.Id, model => model.ContextSize!.Value);
+        Change(list => list.Find(id) is { } profile
+            ? Replace(WithProfile(list, profile with
+            {
+                ModelsCached = [.. models],
+                ContextSizes = sizes ?? profile.ContextSizes,
+                EstimatedContextSizes = estimates ?? profile.EstimatedContextSizes
+            }))
+            : list);
+    }
+
+    /// <summary>Keeps what is known so far when Claude Code did not answer this time.</summary>
+    public void SetClaudeModels(LlmProviderId id, ClaudeCodeModels models)
     {
         Change(list => list.Find(id) is { } profile
-            ? Replace(WithProfile(list, profile with { ModelsCached = [.. models] }))
+            ? Replace(WithProfile(list, profile with
+            {
+                ModelsCached = models.Labels.Count == 0 && profile.ModelsCached.Count > 0 ? profile.ModelsCached : [.. models.Names],
+                ContextSizes = models.ContextSizes.Count == 0 ? profile.ContextSizes : Merge(profile.ContextSizes, models.ContextSizes),
+                ModelLabels = models.Labels.Count == 0 ? profile.ModelLabels : models.Labels
+            }))
+            : list);
+    }
+
+    /// <summary>Remembers what a model reported about itself. Saves only a new value.</summary>
+    public void SetContextSize(LlmProviderId id, string? model, long size) =>
+        AddContextSizes(id, new Dictionary<string, long> { [model ?? string.Empty] = size });
+
+    /// <summary>Adds sizes to the known ones. Saves only new values.</summary>
+    public void AddContextSizes(LlmProviderId id, IReadOnlyDictionary<string, long> sizes)
+    {
+        if (GetList().Find(id) is not { } known
+            || sizes.All(size => known.ContextSizes?.TryGetValue(size.Key, out var current) == true && current == size.Value))
+        {
+            return;
+        }
+
+        Change(list => list.Find(id) is { } profile
+            ? Replace(WithProfile(list, profile with
+            {
+                ContextSizes = Merge(profile.ContextSizes, sizes)
+            }))
             : list);
     }
 
@@ -226,6 +272,9 @@ public sealed class ProviderStore
         requested is null || ProviderInput.Clean(requested) == profile.ProgramPath
             ? profile.ProgramPath
             : ProviderInput.ProgramPath(requested);
+
+    private static Dictionary<string, long> Merge(IReadOnlyDictionary<string, long>? known, IReadOnlyDictionary<string, long> added) =>
+        new((known ?? new Dictionary<string, long>()).Where(size => !added.ContainsKey(size.Key)).Concat(added));
 
     private static ProviderList WithProfile(ProviderList list, ProviderProfile updated) =>
         list with { Profiles = [.. list.Profiles.Select(profile => profile.Id == updated.Id ? updated : profile)] };

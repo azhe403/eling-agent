@@ -5,7 +5,13 @@ public abstract record ClaudeStreamEvent;
 
 public sealed record ClaudeSessionStarted(string SessionId) : ClaudeStreamEvent;
 
-public sealed record ClaudeMessageStarted : ClaudeStreamEvent;
+/// <summary><paramref name="Model"/> is the name of the model that answers.</summary>
+public sealed record ClaudeMessageStarted(string? Model = null) : ClaudeStreamEvent;
+
+/// <summary>The tokens of the last request and its answer, cached ones included.</summary>
+public sealed record ClaudeContextUsed(
+    long Tokens,
+    long OutputTokens) : ClaudeStreamEvent;
 
 public sealed record ClaudeTextBlockStarted : ClaudeStreamEvent;
 
@@ -35,10 +41,12 @@ public sealed record ClaudeRequestFailed(string ErrorCode) : ClaudeStreamEvent;
 /// <summary>
 /// The last message of a run. <paramref name="IsError"/> decides, because <paramref name="Subtype"/>
 /// can be "success" for a run that failed. The texts are only for recognising a failure.
+/// <paramref name="ContextSizes"/> has the context size of each model that ran.
 /// </summary>
 public sealed record ClaudeRunFinished(
     bool IsError,
     string Subtype,
     string Text,
     string ErrorText,
-    int? ApiStatus) : ClaudeStreamEvent;
+    int? ApiStatus,
+    IReadOnlyDictionary<string, long> ContextSizes) : ClaudeStreamEvent;

@@ -16,6 +16,16 @@ internal sealed class AgentFakeClaudeProcess : IClaudeCodeProcess
 
     public Func<ClaudeCodeOutput> OnAuthStatus { get; set; } = () => new ClaudeCodeOutput(0, SignedIn);
 
+    /// <summary>Answers the lines of a dialog; without it there is no answer.</summary>
+    public Func<IReadOnlyList<ClaudeCodeQuestion>, ClaudeCodeOutput> OnAsk { get; set; } = _ => new ClaudeCodeOutput(1, "");
+
+    public Task<ClaudeCodeOutput> AskAsync(
+        string programPath,
+        IReadOnlyList<string> arguments,
+        IReadOnlyList<ClaudeCodeQuestion> questions,
+        TimeSpan timeout,
+        CancellationToken ct) => Task.FromResult(OnAsk(questions));
+
     public Task<ClaudeCodeOutput> RunAsync(string programPath, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken ct)
     {
         var command = string.Join(' ', arguments);

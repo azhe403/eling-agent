@@ -34,7 +34,7 @@ A chat remembers its provider and model. It can switch to any other provider at 
 
 ## Contract
 
-Storage is a new file, `agent-providers.json`: `{ version, revision, claudeCodeEnabled, profiles: [...] }`, in list order. The first load without it imports the legacy `agent-provider.json` as one `api` profile named `Default` and leaves the old file unchanged, so an older Eling process sharing the directory cannot overwrite the list. Writes go to a temporary file first, then replace the old one. A process holds `agent-providers.json.lock` from reading to saving, also during the import, and raises `revision` with every save, so two Eling processes cannot lose each other's changes. When the lock is not free within 3 seconds, the change fails with a clear error.
+Storage is a new file, `agent-providers.json`: `{ version, revision, profiles: [...] }`, in list order. The first load without it imports the legacy `agent-provider.json` as one `api` profile named `Default` and leaves the old file unchanged, so an older Eling process sharing the directory cannot overwrite the list. Writes go to a temporary file first, then replace the old one. A process holds `agent-providers.json.lock` from reading to saving, also during the import, and raises `revision` with every save, so two Eling processes cannot lose each other's changes. When the lock is not free within 3 seconds, the change fails with a clear error.
 
 All routes are under `/api/agent/provider`.
 
@@ -48,13 +48,12 @@ All routes are under `/api/agent/provider`.
 | POST | `/profiles/{id}/models` | `{ models }`, cached; for `claude-code` the aliases the CLI accepts |
 | POST | `/profiles/{id}/test` | Optional unsaved values; `{ ok, message }`. The stored key is used only for the scheme, host and port it was stored with; for another address the message asks for the key again |
 | GET | `/profiles/{id}/status` | `{ state, message, version?, path? }`; state is `ok`, `not_configured`, `not_installed`, `not_signed_in` or `error` |
-| GET, PUT | `/settings` | `{ claudeCodeEnabled }` |
 
 Installing Claude Code happens on the machine the backend runs on, so it works the same for a remote instance:
 
 | Method | Path | Result |
 |---|---|---|
-| POST | `/claude-code/install` | 202 with the install state; starts Anthropic's official installer, or returns the running one; takes no input; 400 while `claudeCodeEnabled` is false; 415 without `Content-Type: application/json`, which a web page cannot send without a preflight |
+| POST | `/claude-code/install` | 202 with the install state; starts Anthropic's official installer, or returns the running one; takes no input; 400 without an enabled Claude Code provider; 415 without `Content-Type: application/json`, which a web page cannot send without a preflight |
 | GET | `/claude-code/install` | `{ state, message, output }`; state is `idle`, `running`, `succeeded` or `failed`; `output` is the last part of the installer's text |
 
 The commands are fixed. Linux and macOS: `curl -fsSL https://claude.ai/install.sh`, run with `bash`. Windows: PowerShell with `https://claude.ai/install.ps1`, stopping at the first error. The script is saved to a private folder first and only runs after a complete download, with a closed input and the same cleaned environment as a turn. When `bash` or `curl` is missing, the state is `failed` and the message names it.
@@ -63,11 +62,11 @@ A backend runs one installation at a time, for at most 10 minutes. The time limi
 
 Signing in stays outside Eling, in a terminal on that machine.
 
-A profile is `{ id, name, kind, enabled, baseUrl, model, hasKey, programPath, modelsCached, isDefault }`. Unknown id: 404. Invalid value or duplicate name: 400 with a message. While `claudeCodeEnabled` is false, creating a `claude-code` profile returns 400 and an existing one counts as disabled.
+A profile is `{ id, name, kind, enabled, baseUrl, model, hasKey, programPath, modelsCached, isDefault }`. Unknown id: 404. Invalid value or duplicate name: 400 with a message.
 
 `programPath` starts a program, so it must be an absolute path to an existing file named `claude` (`claude.exe` or `claude.cmd` on Windows). It is started directly, never through a shell.
 
-An empty `programPath` means automatic: the backend looks in the absolute entries of `PATH`, then in `~/.local/bin`. It skips `node_modules/.bin`, files without an execute bit, and, for a chat, everything inside its workspace, also through links. `status` returns the path it found, or `not_installed`. A `programPath` that is set but unusable is also `not_installed`, without falling back to the search. While `claudeCodeEnabled` is false, `status` returns `not_configured` and starts nothing. Status of an `api` profile makes no network call: `ok` when `baseUrl` is set, otherwise `not_configured`.
+An empty `programPath` means automatic: the backend looks in the absolute entries of `PATH`, then in `~/.local/bin`. It skips `node_modules/.bin`, files without an execute bit, and, for a chat, everything inside its workspace, also through links. `status` returns the path it found, or `not_installed`. A `programPath` that is set but unusable is also `not_installed`, without falling back to the search. Status of an `api` profile makes no network call: `ok` when `baseUrl` is set, otherwise `not_configured`.
 
 Chat routes:
 
@@ -75,6 +74,12 @@ Chat routes:
 - `GET /api/agent/chats/{id}/selection` returns `{ providerId, model, kind, missing, usedClaudeCode }`. `missing` means the provider was removed or disabled; `usedClaudeCode` means Claude Code keeps its own copy of messages.
 - `PUT` on the same path takes `{ providerId, model }`.
 - The `started` event carries `notice` when another provider than before runs the turn.
+- The `context` event `{ usedTokens, maxTokens, outputTokens, outputMs }` follows each answer of the model. `maxTokens` is null while the size is not known. The selection returns the last `usedTokens` as `contextTokens`, only for the provider and model that reported it.
+- A profile and the answer of `/models` carry `contextSizes`, tokens per model name. API sizes come from the provider's model list, Claude Code sizes from the end of a run and from `/models`, which asks the program with `set_model` and `get_context_usage` control requests. These send nothing to a model. They run one after another, because Claude Code mixes up requests that arrive together.
+- The models of Claude Code are its short names together with the list it gives for `initialize`, without the ones it refuses for the account. `modelLabels` has the version each name stood for at that moment, such as "Opus 5.6" for `opus`; the empty name is the default model. It is null until the models were loaded, and when Claude Code does not answer, what was known stays.
+- `manualContextSizes` of an API profile holds the sizes the user entered. In an update it replaces all entered sizes, and null keeps them. They come before the reported ones and are already part of `contextSizes`.
+- `hiddenModels` holds the models that chats do not offer. In an update it replaces all of them, and null keeps them. A hidden model keeps working where it is already chosen, and the backend does not refuse it.
+- `estimatedContextSizes` holds likely sizes from the public list of models.dev for models without a known size. They are never part of `contextSizes` or `maxTokens`, and clients mark them with `~`. The backend asks for them when it loads the models of an API provider that is not on a local network. The list is kept in `model-context-sizes.json` for a week. A size counts only when at least 80% of the listed offers of a model are within 10% of the most common one.
 - The `failed` event gains an optional `code`: `no_provider`, `provider_missing`, `claude_not_installed`, `claude_not_signed_in`, `claude_usage_limit`.
 
 The default approval mode for new chats is a desktop setting.
@@ -136,7 +141,8 @@ Today one column holds every setting, all feedback appears in a single line belo
 
 | Section | Contents |
 |---|---|
-| Chat providers | Ordered list; each row shows name, kind, model and status. Add asks for the kind first. Editing opens inside the row. Default approval mode below the list |
+| Chat providers | Ordered list; each entry shows name, kind and status. Add asks for the kind first. The form of the selected provider is beside the list, and below it in a narrow window; it shows the known models with their context sizes. Unsaved changes stay when another provider is selected. The list and the form scroll on their own, and Save stays in view |
+| Approvals | Default approval mode for new chats |
 | Instances | List with Test, Rename and Remove on each row; add form |
 | App | Close to tray, notifications |
 | Logs | File format |
@@ -146,7 +152,7 @@ Today one column holds every setting, all feedback appears in a single line belo
 - Simple choices apply at once. Provider fields keep Save, because they are validated together.
 - Provider and log settings belong to the active instance; the section names that instance. App settings belong to this desktop.
 - A chat with no usable provider links straight to Chat providers.
-- The provider and model pickers in the chat header are plain drop-downs. The model list holds the provider's cached models, its preferred model and the chat's current one; a provider without a preferred model also offers "Default model". A missing list is loaded when the drop-down opens, never at startup, and "Refresh models" loads it again. Only the model field in Settings accepts typed names, because some endpoints have no list.
+- The provider and model pickers in the chat header are plain drop-downs. The model list holds the provider's cached models without the hidden ones, its preferred model and the chat's current one, sorted by name; a provider without a preferred model also offers "Default model". A missing list is loaded when the drop-down opens, never at startup, and "Refresh models" loads it again. Only Settings accepts typed names, because some endpoints have no list: its search box narrows the model list and offers to use a name that is not in it. The list there can be sorted by name or context size and filtered by hidden models.
 - A Claude Code row that is not installed offers Install on every instance, unless a program path is set. The desktop follows the installation while Settings is open. For a backend without the install route the row shows the official commands with Copy.
 - A Claude Code row that is not signed in offers Sign in when the instance is This PC or has a loopback address. It opens the user's own terminal with `claude auth login`; Eling reads nothing from it and checks the status again when its window becomes active. Otherwise, and when no terminal opens, the row shows the command with Copy.
 - The sign-in terminal starts without `CLAUDE*` variables, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`, so it does not land in the profile of the tool that started the desktop. A backend with a deliberate `CLAUDE_CONFIG_DIR` needs a sign-in with that variable set, in the user's own terminal.
@@ -167,7 +173,7 @@ Still to check: Windows and macOS.
 
 ## Release condition
 
-Anthropic's terms do not let third parties offer claude.ai sign-in or route subscription credentials. This design does neither, but the current terms must be reviewed before the engine ships to other Eling users. Until then the Claude Code kind is hidden behind `claudeCodeEnabled`, which is off by default and switched on at the bottom of Chat providers.
+Anthropic's terms do not let third parties offer claude.ai sign-in or route subscription credentials. This design does neither, but the current terms must be reviewed before the engine ships to other Eling users. There is no separate switch for Claude Code: it is used only when the user adds a provider of that kind, and each provider can be turned off.
 
 ## Order of work
 

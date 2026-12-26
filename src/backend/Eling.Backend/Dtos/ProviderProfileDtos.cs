@@ -10,7 +10,12 @@ public record ProviderProfileView(
     bool HasKey,
     string? ProgramPath,
     IReadOnlyList<string> ModelsCached,
-    bool IsDefault);
+    bool IsDefault,
+    IReadOnlyDictionary<string, long>? ContextSizes = null,
+    IReadOnlyDictionary<string, long>? ManualContextSizes = null,
+    IReadOnlyDictionary<string, long>? EstimatedContextSizes = null,
+    IReadOnlyList<string>? HiddenModels = null,
+    IReadOnlyDictionary<string, string>? ModelLabels = null);
 
 public record CreateProviderProfileRequest(
     string? Name,
@@ -21,7 +26,10 @@ public record CreateProviderProfileRequest(
     string? ProgramPath = null,
     bool? Enabled = null);
 
-/// <summary>Null keeps a value. Also the body of a test, where the values are used without being saved.</summary>
+/// <summary>
+/// Null keeps a value. Also the body of a test, where the values are used without being saved.
+/// <c>ManualContextSizes</c> replaces all sizes entered before, and <c>HiddenModels</c> all models hidden before.
+/// </summary>
 public record UpdateProviderProfileRequest(
     string? Name = null,
     string? Kind = null,
@@ -29,7 +37,9 @@ public record UpdateProviderProfileRequest(
     string? Model = null,
     string? ApiKey = null,
     string? ProgramPath = null,
-    bool? Enabled = null);
+    bool? Enabled = null,
+    Dictionary<string, long>? ManualContextSizes = null,
+    List<string>? HiddenModels = null);
 
 public record ProviderOrderRequest(List<string>? Ids);
 
@@ -38,10 +48,6 @@ public record ProviderStatusView(
     string Message,
     string? Version = null,
     string? Path = null);
-
-public record ProviderSettingsView(bool ClaudeCodeEnabled);
-
-public record UpdateProviderSettingsRequest(bool? ClaudeCodeEnabled);
 
 public record ClaudeInstallView(
     string State,

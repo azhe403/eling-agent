@@ -210,7 +210,7 @@ public sealed class AgentClaudeInstallTests : IAsyncDisposable
     }
 
     [UnixFact]
-    public async Task TheRoutes_RefuseWhatAWebPageCanSend_AndNeedTheSwitch()
+    public async Task TheRoutes_RefuseWhatAWebPageCanSend_AndNeedAProvider()
     {
         SetInstaller("echo x >> \"$HOME/runs\"\n" + PutProgram);
         var store = new ProviderStore(Path.Combine(_dir, "data"), _loggers.CreateLogger<ProviderStore>());
@@ -223,7 +223,7 @@ public sealed class AgentClaudeInstallTests : IAsyncDisposable
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
 
         Assert.Equal(HttpStatusCode.BadRequest, await PostAsync(client, "application/json"));
-        store.SetClaudeCodeEnabled(true);
+        store.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
         foreach (var type in new[] { null, "text/plain", "application/x-www-form-urlencoded", "multipart/form-data" })
         {
             Assert.Equal(HttpStatusCode.UnsupportedMediaType, await PostAsync(client, type));

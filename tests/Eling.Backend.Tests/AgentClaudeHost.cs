@@ -24,7 +24,6 @@ internal sealed class AgentClaudeHost : IAsyncDisposable
         Turns = turns;
         Workspace = turns.CreateDirectory("workspace");
         Stub = new AgentClaudeStub(turns.CreateDirectory("stub"));
-        turns.Providers.SetClaudeCodeEnabled(true);
         _claudeProfile = turns.Providers.Create(new CreateProviderProfileRequest("Claude", "claude-code", ProgramPath: Stub.ProgramPath));
         turns.ClaudeAddress.OnFind = new ClaudePermissionAddress(webApplication.Services).Find;
     }

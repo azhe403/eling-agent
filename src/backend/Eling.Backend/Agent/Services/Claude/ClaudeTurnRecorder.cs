@@ -57,6 +57,9 @@ public sealed class ClaudeTurnRecorder(AgentTurn turn, BackendChatStore chats)
         _ => Task.CompletedTask
     };
 
+    /// <summary>In turn with the other events, because questions about permissions come from another request.</summary>
+    public Task EmitAsync(TurnStreamEvent ev) => LockedAsync(() => turn.EmitAsync(ev));
+
     /// <summary>A text of Eling itself, which becomes part of the answer.</summary>
     public Task AddNoticeAsync(string text) => LockedAsync(async () =>
     {

@@ -17,17 +17,8 @@ public sealed partial class ClaudeCodeStatusReader(
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>The names <c>claude --model</c> accepts besides full model names.</summary>
-    public static readonly IReadOnlyList<string> ModelAliases =
-        ["default", "best", "fable", "opus", "sonnet", "haiku", "opus[1m]", "sonnet[1m]", "opusplan"];
-
-    public async Task<ProviderStatusView> ReadAsync(bool isSwitchedOn, string? programPath, CancellationToken ct)
+    public async Task<ProviderStatusView> ReadAsync(string? programPath, CancellationToken ct)
     {
-        if (!isSwitchedOn)
-        {
-            return new ProviderStatusView(ProviderStatusState.NotConfigured, "Claude Code is switched off under Chat providers.");
-        }
-
         var program = locator.Resolve(programPath);
         if (program.Path is not { } path)
         {

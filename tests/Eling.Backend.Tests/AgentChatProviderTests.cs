@@ -133,8 +133,8 @@ public sealed class AgentChatProviderTests : IDisposable
         var chatId = Assert.Single(_host.Chats.List(_workspace)).Id;
         Assert.Equal("claude-code", Describe(chatId).Kind);
 
-        // It asks the user instead of falling back, also while the kind is switched off.
-        _host.Providers.SetClaudeCodeEnabled(false);
+        // It asks the user instead of falling back.
+        _host.Providers.Update(claude.Id, new UpdateProviderProfileRequest(Enabled: false));
         await AssertFailsAsync("provider_missing", "hi", chatId);
         Assert.True(Describe(chatId).Missing);
         Assert.Empty(_host.Gateway.Requests);
@@ -243,7 +243,6 @@ public sealed class AgentChatProviderTests : IDisposable
 
     private ProviderProfile CreateClaude()
     {
-        _host.Providers.SetClaudeCodeEnabled(true);
         return _host.Providers.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
     }
 

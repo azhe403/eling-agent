@@ -24,13 +24,14 @@ public record SendMessageRequest(
     string? ProviderId = null,
     string? Model = null);
 
-/// <summary><paramref name="UsedClaudeCode"/> means Claude Code has its own copy of messages of this chat.</summary>
+/// <summary><paramref name="UsedClaudeCode"/> means Claude Code has its own copy of messages of this chat. <paramref name="ContextTokens"/> is how full the context is with this provider and model.</summary>
 public record ChatSelectionView(
     string? ProviderId,
     string? Model,
     string? Kind,
     bool Missing,
-    bool UsedClaudeCode = false);
+    bool UsedClaudeCode = false,
+    long? ContextTokens = null);
 
 public record ChatSelectionRequest(
     string? ProviderId,

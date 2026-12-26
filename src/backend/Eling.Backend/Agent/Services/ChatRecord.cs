@@ -35,6 +35,9 @@ public sealed class ChatRecord
     [JsonConverter(typeof(StoredProviderIdJsonConverter))]
     public LlmProviderId? LastProviderId { get; set; }
 
+    /// <summary>How full the context was after the last answer; null when the provider did not say.</summary>
+    public ChatContextUsage? ContextUsage { get; set; }
+
     /// <summary>The Claude Code session of this chat; null until Claude Code ran in it.</summary>
     public ClaudeSession? ClaudeSession { get; set; }
 

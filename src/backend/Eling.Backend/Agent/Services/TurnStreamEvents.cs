@@ -1,3 +1,4 @@
+using Eling.Backend.Agent.Ports;
 using Eling.Backend.Dtos;
 
 namespace Eling.Backend.Agent.Services;
@@ -34,6 +35,11 @@ public record TurnToolResult(
 {
     public bool IsError => Outcome != ToolOutcome.Ok;
 }
+
+/// <summary>What one answer of the model used. <paramref name="MaxTokens"/> is null while the size of the context is not known.</summary>
+public record TurnContext(
+    ModelUsage Usage,
+    long? MaxTokens) : TurnStreamEvent;
 
 public record TurnDone(TurnResponse Response) : TurnStreamEvent;
 

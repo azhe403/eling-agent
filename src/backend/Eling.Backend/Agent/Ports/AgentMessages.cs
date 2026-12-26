@@ -48,10 +48,12 @@ public record SingleShotRequest(
     string? SessionId = null,
     ProviderEndpoint? Provider = null);
 
+/// <summary><paramref name="Usage"/> is null when the provider does not say.</summary>
 public record SingleShotResult(
     string? AssistantText,
     IReadOnlyList<ToolCallRequest> ToolCalls,
-    string? FinishReason = null);
+    string? FinishReason = null,
+    ModelUsage? Usage = null);
 
 public abstract record ChatStreamEvent;
 
@@ -63,3 +65,9 @@ public record ChatReasoningDelta(string Delta) : ChatStreamEvent;
 public record ChatToolRequest(ToolCallRequest Call) : ChatStreamEvent;
 
 public record ChatFinishReasonEvent(string Reason) : ChatStreamEvent;
+
+/// <summary><paramref name="ReasoningTokens"/> is the part of <paramref name="OutputTokens"/> that the model only thought.</summary>
+public record ChatUsageEvent(
+    long InputTokens,
+    long OutputTokens,
+    long ReasoningTokens = 0) : ChatStreamEvent;

@@ -6,6 +6,8 @@ namespace Eling.Backend.Agent.Services;
 public static class ProviderInput
 {
     private const int MaxNameLength = 64;
+    private const long MinContextSize = 1_000;
+    private const long MaxContextSize = 100_000_000;
 
     /// <summary>Trimmed text, or null when there is none.</summary>
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -62,6 +64,25 @@ public static class ProviderInput
             ? throw new ProviderRequestException(problem)
             : path;
     }
+
+    /// <summary>The sizes a user entered per model. Claude Code reports its own.</summary>
+    public static IReadOnlyDictionary<string, long> ContextSizes(LlmProviderKind kind, IReadOnlyDictionary<string, long> sizes)
+    {
+        if (kind == LlmProviderKind.ClaudeCode && sizes.Count > 0)
+        {
+            throw new ProviderRequestException("Claude Code reports its context sizes itself.");
+        }
+
+        return sizes.Any(size => string.IsNullOrWhiteSpace(size.Key) || size.Value is < MinContextSize or > MaxContextSize)
+            ? throw new ProviderRequestException("A context size needs a model name and must be between 1,000 and 100,000,000 tokens.")
+            : new Dictionary<string, long>(sizes, StringComparer.Ordinal);
+    }
+
+    /// <summary>The models to leave out of the chat, each once.</summary>
+    public static IReadOnlyList<string> HiddenModels(IReadOnlyList<string> models) =>
+        models.Any(string.IsNullOrWhiteSpace)
+            ? throw new ProviderRequestException("A hidden model needs a name.")
+            : [.. models.Select(model => model.Trim()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>Rejects values that belong to the other kind instead of dropping them silently.</summary>
     public static void EnsureFits(LlmProviderKind kind, string? baseUrl, string? apiKey, string? programPath)

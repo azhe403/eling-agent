@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Eling.Backend.Agent.Ports;
 
@@ -61,6 +62,10 @@ public sealed class AgentCompletionRunner(IChatGateway gateway, ILogger logger)
     {
         var calls = new List<ToolCallRequest>();
         string? finishReason = null;
+        ModelUsage? usage = null;
+        var firstPart = 0L;
+        var lastPart = 0L;
+        var hasReasoning = false;
         IAsyncEnumerator<ChatStreamEvent>? stream = null;
         try
         {
@@ -81,6 +86,12 @@ public sealed class AgentCompletionRunner(IChatGateway gateway, ILogger logger)
                     return await FallBackAsync(current, original, text, emit, ct);
                 }
 
+                if (stream.Current is ChatTextDelta or ChatReasoningDelta or ChatToolRequest)
+                {
+                    lastPart = Stopwatch.GetTimestamp();
+                    firstPart = firstPart == 0 ? lastPart : firstPart;
+                }
+
                 switch (stream.Current)
                 {
                     case ChatTextDelta delta:
@@ -88,6 +99,7 @@ public sealed class AgentCompletionRunner(IChatGateway gateway, ILogger logger)
                         await emit(new TurnTextDelta(delta.Delta));
                         break;
                     case ChatReasoningDelta reasoning:
+                        hasReasoning = true;
                         await emit(new TurnReasoningDelta(reasoning.Delta));
                         break;
                     case ChatToolRequest request:
@@ -96,10 +108,16 @@ public sealed class AgentCompletionRunner(IChatGateway gateway, ILogger logger)
                     case ChatFinishReasonEvent finish:
                         finishReason = finish.Reason;
                         break;
+                    case ChatUsageEvent counted:
+                        // Thinking that was not sent happened before the first part, so it would make the speed too high.
+                        usage = new ModelUsage(
+                            counted.InputTokens + counted.OutputTokens,
+                            hasReasoning ? counted.OutputTokens : Math.Max(0, counted.OutputTokens - counted.ReasoningTokens));
+                        break;
                 }
             }
 
-            return new SingleShotResult(null, calls, finishReason);
+            return new SingleShotResult(null, calls, finishReason, usage is null ? null : usage with { OutputTime = Stopwatch.GetElapsedTime(firstPart, lastPart) });
         }
         finally
         {

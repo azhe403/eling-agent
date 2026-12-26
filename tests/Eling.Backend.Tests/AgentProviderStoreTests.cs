@@ -78,7 +78,6 @@ public sealed class AgentProviderStoreTests : IDisposable
         Assert.Empty(store.GetList().Profiles);
         Assert.Throws<ProviderStoreException>(() => store.Create(Api("Gateway")));
         Assert.Throws<ProviderStoreException>(() => store.Update("http://x/v1", null, null));
-        Assert.Throws<ProviderStoreException>(() => store.SetClaudeCodeEnabled(true));
         Assert.Equal(content, File.ReadAllText(FilePath));
 
         // Repairing the file is enough; no restart is needed.
@@ -201,14 +200,12 @@ public sealed class AgentProviderStoreTests : IDisposable
     public void TheFile_IsIndented_AndUsesTheWireNames()
     {
         var store = NewStore();
-        store.SetClaudeCodeEnabled(true);
         store.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
 
         var json = File.ReadAllText(FilePath);
         using var document = JsonDocument.Parse(json);
         Assert.Contains('\n', json);
         Assert.Equal(1, document.RootElement.GetProperty("version").GetInt32());
-        Assert.True(document.RootElement.GetProperty("claudeCodeEnabled").GetBoolean());
         var profile = document.RootElement.GetProperty("profiles")[0];
         Assert.Equal("claude-code", profile.GetProperty("kind").GetString());
         Assert.Equal(store.GetList().Profiles[0].Id.Value, profile.GetProperty("id").GetString());
@@ -222,7 +219,6 @@ public sealed class AgentProviderStoreTests : IDisposable
     public void TheLegacyView_FollowsTheFirstEnabledApiProfile()
     {
         var store = NewStore();
-        store.SetClaudeCodeEnabled(true);
         store.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
         var one = store.Create(Api("One"));
         var two = store.Create(Api("Two"));
@@ -242,7 +238,6 @@ public sealed class AgentProviderStoreTests : IDisposable
     public void ALegacyUpdate_CreatesAProfile_WhenThereIsNoApiProfile()
     {
         var store = NewStore();
-        store.SetClaudeCodeEnabled(true);
         store.Create(new CreateProviderProfileRequest("default", "claude-code"));
 
         store.Update("http://x/v1", "m", "secret-key");

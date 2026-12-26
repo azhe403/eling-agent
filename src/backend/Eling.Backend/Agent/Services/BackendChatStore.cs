@@ -179,6 +179,22 @@ public sealed class BackendChatStore
         }
     }
 
+    /// <summary>Saves how full the context is, and returns it for the client.</summary>
+    /// <param name="chat">The chat of the running turn.</param>
+    /// <param name="provider">The provider of the turn.</param>
+    /// <param name="usage">What the last answer used.</param>
+    /// <param name="maxTokens">The size of the context, when it is known.</param>
+    public TurnContext SaveContextUsage(ChatRecord chat, ResolvedProvider provider, ModelUsage usage, long? maxTokens)
+    {
+        lock (_gate)
+        {
+            ApplySelection(chat, null);
+            chat.ContextUsage = new ChatContextUsage(usage.ContextTokens, provider.Profile.Id.Value, provider.Model);
+            Save(chat);
+            return new TurnContext(usage, maxTokens);
+        }
+    }
+
     public void SaveClaudeSession(ChatRecord chat, ClaudeSession? session)
     {
         lock (_gate)

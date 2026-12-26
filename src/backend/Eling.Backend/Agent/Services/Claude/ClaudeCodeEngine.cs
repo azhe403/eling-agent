@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Eling.Backend.Agent.Infrastructure.ClaudeCode;
 using Eling.Backend.Agent.Ports;
 using Microsoft.Extensions.Hosting;
@@ -12,6 +13,7 @@ public sealed class ClaudeCodeEngine(
     ClaudeCodeLocator locator,
     IClaudeTurnRunner runner,
     BackendChatStore chats,
+    ProviderStore providers,
     AgentApprovalBroker approvals,
     ClaudePermissionRegistry permissionRegistry,
     IClaudePermissionAddress permissionAddress,
@@ -151,6 +153,10 @@ public sealed class ClaudeCodeEngine(
                     {
                         Track(turn.Chat, state, ev);
                         await recorder.HandleAsync(ev);
+                        if (ev is ClaudeContextUsed or ClaudeRunFinished)
+                        {
+                            await ReportContextAsync(turn, recorder, state);
+                        }
                     }
 
                     return state.Result is not null;
@@ -161,6 +167,33 @@ public sealed class ClaudeCodeEngine(
         {
             logger.LogWarning(ex, "Claude Code could not be started");
             throw ClaudeFailure.NotInstalled("Claude Code could not be started. Check the path of the program under Chat providers.");
+        }
+    }
+
+    /// <summary>Claude Code gives the size of the context only at the end of a run, so it is remembered for the next one.</summary>
+    private async Task ReportContextAsync(AgentTurn turn, ClaudeTurnRecorder recorder, ClaudeRunState state)
+    {
+        var profile = turn.Provider.Profile;
+        var model = turn.Provider.Model;
+        var size = state.FindContextSize();
+        if (size is { } reported)
+        {
+            try
+            {
+                providers.SetContextSize(profile.Id, model, reported);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "The context size of a model could not be saved");
+            }
+        }
+
+        if (state.Usage is { } used)
+        {
+            // Reported again at the end only for the size, so its output must not count twice.
+            state.Usage = new ModelUsage(used.ContextTokens);
+            size ??= ModelContextSizes.Find(providers.GetList().Find(profile.Id) ?? profile, model);
+            await recorder.EmitAsync(chats.SaveContextUsage(turn.Chat, turn.Provider, used, size));
         }
     }
 
@@ -175,6 +208,12 @@ public sealed class ClaudeCodeEngine(
             case ClaudeSessionStarted started when chat.ClaudeSession?.Id != started.SessionId:
                 chats.SaveClaudeSession(chat, (chat.ClaudeSession ?? new ClaudeSession(started.SessionId, MissingFrom: state.MissingFrom)) with { Id = started.SessionId });
                 break;
+            case ClaudeContextUsed used:
+                state.Usage = new ModelUsage(
+                    used.Tokens,
+                    used.OutputTokens,
+                    state.MessageStarted == 0 ? default : Stopwatch.GetElapsedTime(state.MessageStarted));
+                break;
             case ClaudeRunFinished finished:
                 state.Result = finished;
                 break;
@@ -188,6 +227,12 @@ public sealed class ClaudeCodeEngine(
                 // Only the failure of the last request explains why the run ended.
                 state.ErrorCode = null;
                 state.HasAnswer = true;
+                if (ev is ClaudeMessageStarted message)
+                {
+                    state.Model = message.Model ?? state.Model;
+                    state.MessageStarted = Stopwatch.GetTimestamp();
+                }
+
                 if (chat.ClaudeSession is { } session && (!session.HasLastMessage || session.InterruptionNote is not null || session.MissingFrom is not null))
                 {
                     chats.SaveClaudeSession(chat, session with { HasLastMessage = true, InterruptionNote = null, MissingFrom = null });
@@ -222,7 +267,7 @@ public sealed class ClaudeCodeEngine(
             return failure;
         }
 
-        var current = await status.ReadAsync(isSwitchedOn: true, programPath, ct);
+        var current = await status.ReadAsync(programPath, ct);
         return current.State == ProviderStatusState.NotSignedIn ? ClaudeFailure.NotSignedIn() : failure;
     }
 }

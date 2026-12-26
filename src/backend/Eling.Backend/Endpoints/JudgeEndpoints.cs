@@ -46,7 +46,7 @@ public static class JudgeEndpoints
             try
             {
                 var models = await client.ListModelsAsync(baseUrl, apiKey, ct);
-                return Results.Ok(new ModelListResponse([.. models]));
+                return Results.Ok(new ModelListResponse([.. models.Select(model => model.Id)]));
             }
             catch (HttpRequestException ex)
             {

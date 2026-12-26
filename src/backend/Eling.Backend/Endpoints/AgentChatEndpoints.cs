@@ -185,6 +185,13 @@ public static class AgentChatEndpoints
             outcome = result.Outcome,
             durationMs = result.DurationMs
         }),
+        TurnContext context => new SSEEventFrame("context", new
+        {
+            usedTokens = context.Usage.ContextTokens,
+            maxTokens = context.MaxTokens,
+            outputTokens = context.Usage.OutputTokens,
+            outputMs = (long)context.Usage.OutputTime.TotalMilliseconds
+        }),
         TurnDone done => new SSEEventFrame("done", done.Response),
         TurnFailed failed => new SSEEventFrame("failed", new { message = failed.Message, code = failed.Code }),
         _ => new SSEEventFrame("message", new { })

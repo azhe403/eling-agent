@@ -68,7 +68,9 @@ public sealed class ClaudeStreamParser(ILogger logger)
         switch (ReadString(ev, "type"))
         {
             case "message_start":
-                return [new ClaudeMessageStarted()];
+                return [new ClaudeMessageStarted(ReadString(Child(ev, "message"), "model"))];
+            case "message_delta":
+                return ReadUsage(Child(ev, "usage")) is { } used ? [used] : [];
             case "content_block_start":
                 return ReadString(Child(ev, "content_block"), "type") == "text" ? [new ClaudeTextBlockStarted()] : [];
             case "content_block_delta":
@@ -176,8 +178,36 @@ public sealed class ClaudeStreamParser(ILogger logger)
             subtype,
             ReadString(root, "result") ?? string.Empty,
             string.Join('\n', errors),
-            status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var code) ? code : null);
+            status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var code) ? code : null,
+            ReadContextSizes(Child(root, "modelUsage")));
     }
+
+    private static ClaudeContextUsed? ReadUsage(JsonElement usage)
+    {
+        var input = ReadCount(usage, "input_tokens") + ReadCount(usage, "cache_creation_input_tokens") + ReadCount(usage, "cache_read_input_tokens");
+        var output = ReadCount(usage, "output_tokens");
+        return input > 0 ? new ClaudeContextUsed(input + output, output) : null;
+    }
+
+    private static Dictionary<string, long> ReadContextSizes(JsonElement modelUsage)
+    {
+        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (modelUsage.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var model in modelUsage.EnumerateObject())
+            {
+                if (ReadCount(model.Value, "contextWindow") is > 0 and var size)
+                {
+                    sizes[model.Name] = size;
+                }
+            }
+        }
+
+        return sizes;
+    }
+
+    private static long ReadCount(JsonElement element, string name) =>
+        Child(element, name) is { ValueKind: JsonValueKind.Number } child && child.TryGetInt64(out var count) && count > 0 ? count : 0;
 
     private void LogUnknown(string? type)
     {

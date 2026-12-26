@@ -166,6 +166,13 @@ public sealed class AgentTurnService(
 
             var request = new SingleShotRequest(model, messages, limitReached ? [] : definitions, chat.Id, endpoint);
             var completion = await completions.RunAsync(request, turn.StreamedText, turn.OnEvent, ct);
+            if (completion.Usage is { } used)
+            {
+                // Read again, because the sizes can be loaded while the turn runs.
+                var current = provider.GetList().Find(profile.Id) ?? profile;
+                await turn.EmitAsync(chats.SaveContextUsage(chat, turn.Provider, used, ModelContextSizes.Find(current, turn.Provider.Model)));
+            }
+
             var text = completion.AssistantText ?? string.Empty;
             var calls = limitReached ? [] : WithUniqueIds(completion.ToolCalls, chat);
 

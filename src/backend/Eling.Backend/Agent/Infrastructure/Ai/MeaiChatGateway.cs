@@ -136,7 +136,7 @@ public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger) : IChatGate
 
             var finishReason = completion.FinishReason.ToString().ToLowerInvariant();
 
-            return new SingleShotResult(string.IsNullOrEmpty(text) ? null : text, toolCalls, finishReason);
+            return new SingleShotResult(string.IsNullOrEmpty(text) ? null : text, toolCalls, finishReason, completion.Usage is { InputTokenCount: > 0 } usage ? new ModelUsage((long)usage.InputTokenCount + usage.OutputTokenCount) : null);
         }
         catch (Exception ex) when (SecretText.IsIn(ex.ToString(), provider.ApiKey))
         {
@@ -190,6 +190,11 @@ using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
                 timeoutCts.CancelAfter(Timeout.InfiniteTimeSpan);
                 var update = enumerator.Current;
+                if (update.Usage is { InputTokenCount: > 0 } usage)
+                {
+                    yield return new ChatUsageEvent(usage.InputTokenCount, usage.OutputTokenCount, usage.OutputTokenDetails?.ReasoningTokenCount ?? 0);
+                }
+
                 // Normalise through a string before lowercasing: the provider
                 // finish reason is an optional enum whose ToString() is not
                 // known to be non-null, and a blank reason carries no

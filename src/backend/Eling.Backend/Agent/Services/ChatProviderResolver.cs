@@ -37,14 +37,17 @@ public static class ChatProviderResolver
     public static ChatSelectionView Describe(ProviderList list, ChatRecord chat)
     {
         var stored = chat.ProviderId is { } id ? list.Find(id) : FindDefault(list, chat);
-        var isMissing = chat.ProviderId is not null && (stored is null || !list.IsUsable(stored));
+        var isMissing = chat.ProviderId is not null && (stored is null || !stored.Enabled);
         var kind = stored?.Kind ?? (chat.ProviderId is not null || HasMessages(chat) ? KindOf(chat) : null);
+        var model = chat.Model ?? stored?.Model;
+        var usage = chat.ContextUsage is { } last && last.ProviderId == stored?.Id.Value && last.Model == model ? last : null;
         return new ChatSelectionView(
             (chat.ProviderId ?? stored?.Id)?.ToString(),
-            chat.Model ?? stored?.Model,
+            model,
             kind is { } known ? ProviderKindWire.Format(known) : null,
             isMissing,
-            chat.ClaudeSession is not null);
+            chat.ClaudeSession is not null,
+            usage?.UsedTokens);
     }
 
     private static ResolvedProvider Choose(ProviderList list, ChatRecord? chat, string? providerId, string? model)
@@ -61,7 +64,7 @@ public static class ChatProviderResolver
 
         if (chat?.ProviderId is { } storedId)
         {
-            if (list.Find(storedId) is { } stored && list.IsUsable(stored))
+            if (list.Find(storedId) is { } stored && stored.Enabled)
             {
                 return new ResolvedProvider(stored, ChooseModel(chat, model) ?? stored.Model);
             }
@@ -89,7 +92,7 @@ public static class ChatProviderResolver
         list.FirstUsable(chat is not null && HasMessages(chat) ? KindOf(chat) : null);
 
     private static ProviderProfile? FindUsable(ProviderList list, string providerId) =>
-        LlmProviderId.TryParse(providerId.Trim(), out var id) && list.Find(id) is { } profile && list.IsUsable(profile)
+        LlmProviderId.TryParse(providerId.Trim(), out var id) && list.Find(id) is { } profile && profile.Enabled
             ? profile
             : null;
 
