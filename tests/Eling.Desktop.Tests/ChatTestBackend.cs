@@ -59,6 +59,12 @@ internal sealed class ChatTestBackend : HttpMessageHandler
         return new ChatTestStream(_streams.ElementAt(index));
     }
 
+    /// <summary>Does what a click does: no answer of the backend is shown at the same time.</summary>
+    public void Click(Action action)
+    {
+        lock (_uiLock) action();
+    }
+
     public async Task WaitAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);

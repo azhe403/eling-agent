@@ -26,6 +26,8 @@ public sealed class ChatTurn(
     private ChatMessageRow? _answer;
     private ChatThinkingRow? _thinking;
     private ChatTurnPhase _phase = ChatTurnPhase.Waiting;
+    private long _outputTokens;
+    private long _outputMs;
 
     /// <summary>The turn was sent as "auto": its tools run without asking until it ends, whatever is selected now.</summary>
     public bool IsAuto => isAuto;
@@ -46,6 +48,14 @@ public sealed class ChatTurn(
     public string? FailureCode { get; private set; }
 
     public int ToolCount => _tools.Count;
+
+    /// <summary>
+    /// Tokens per second while the model wrote, without tools and approvals. Null when there is too
+    /// little to measure, for example when a gateway sends the whole answer at once.
+    /// </summary>
+    public double? TokensPerSecond => _outputTokens >= 10 && _outputMs >= 200 ? _outputTokens * 1000d / _outputMs : null;
+
+    public TimeSpan Elapsed => DateTime.UtcNow - _startedUtc;
 
     public bool IsAwaitingApproval => _approvals.Any(approval => approval.IsPending);
 
@@ -73,6 +83,10 @@ public sealed class ChatTurn(
         {
             case StreamStarted { Notice: { Length: > 0 } notice }:
                 rows.Add(new ChatNoticeRow(notice));
+                break;
+            case StreamContext { OutputMs: > 0 } used:
+                _outputTokens += used.OutputTokens;
+                _outputMs += used.OutputMs;
                 break;
             case StreamReasoning reasoning:
                 AppendReasoning(reasoning.Delta);

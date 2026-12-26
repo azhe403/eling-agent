@@ -13,7 +13,7 @@ namespace Eling.Desktop.Tests;
 /// <summary>The provider list in Settings: order, the form inside a row, statuses, and what happens when the backend refuses.</summary>
 public class ProviderListTests
 {
-    private readonly ProviderTestBackend _backend = new() { IsClaudeCodeEnabled = true };
+    private readonly ProviderTestBackend _backend = new();
 
     private ChatProvidersViewModel Create(ILogger<ElingApiClient>? logger = null) =>
         new(_backend.CreateApi(logger), logger ?? NullLogger<ElingApiClient>.Instance);
@@ -52,10 +52,10 @@ public class ProviderListTests
         Assert.True(list.Rows[0].CanMoveDown);
         Assert.False(list.Rows[2].CanMoveDown);
 
-        await list.ToggleClaudeCode();
+        await list.Rows[1].ToggleEnabled();
 
         Assert.True(list.Rows[2].IsDefault);
-        Assert.Contains("\"claudeCodeEnabled\":false", _backend.Requests.Last(request => request.StartsWith("PUT")));
+        Assert.Contains("\"enabled\":false", _backend.Requests.Last(request => request.StartsWith("PUT")));
     }
 
     [Fact]
@@ -203,26 +203,11 @@ public class ProviderListTests
     }
 
     [Fact]
-    public async Task Add_ClaudeCode_OnlyWhileTheInstanceAllowsIt()
-    {
-        _backend.IsClaudeCodeEnabled = false;
-        var list = await LoadAsync();
-
-        list.AddClaudeCode();
-        Assert.False(list.HasDraft);
-
-        await list.ToggleClaudeCode();
-        list.AddClaudeCode();
-        Assert.True(list.Draft!.IsClaudeCode);
-    }
-
-    [Fact]
     public async Task Save_Rejected_KeepsTheFormAndTheTypedKey()
     {
         _backend.Add("a", "A");
         var list = await LoadAsync();
         var row = list.Rows[0];
-        row.ToggleEdit();
         row.ApiKey = "secret-key";
         _backend.Override = (call, _) => call.StartsWith("PUT") ? ProviderTestBackend.Failure(HttpStatusCode.BadRequest, "The base URL is not valid.") : null;
 
@@ -230,7 +215,7 @@ public class ProviderListTests
 
         Assert.Equal("Not saved: The base URL is not valid.", row.SaveMessage.Text);
         Assert.Equal("secret-key", row.ApiKey);
-        row.ToggleEdit();
+        row.DiscardChanges();
         Assert.Equal("", row.ApiKey);
     }
 
@@ -240,7 +225,6 @@ public class ProviderListTests
         _backend.Add("a", "A", model: "old");
         var list = await LoadAsync();
         var row = list.Rows[0];
-        row.ToggleEdit();
         row.EditModel = "";
 
         await row.Save();
@@ -259,7 +243,6 @@ public class ProviderListTests
         var list = Create(logger);
         await list.Load();
         var row = list.Rows[0];
-        row.ToggleEdit();
         row.ApiKey = "secret-key";
 
         await row.Test();
@@ -284,7 +267,6 @@ public class ProviderListTests
         _backend.Add("c", "Claude", "claude-code");
         var list = await LoadAsync();
         var row = list.Rows[0];
-        row.ToggleEdit();
         row.EditProgramPath = "/opt/claude";
 
         await row.Test();
@@ -293,6 +275,215 @@ public class ProviderListTests
         Assert.StartsWith("Works.", row.SaveMessage.Text);
         Assert.Equal(0, _backend.Count("PUT"));
     }
+
+    [Fact]
+    public async Task TheFirstProvider_IsShown_AndChangesSurviveLookingAtAnother()
+    {
+        _backend.Add("a", "A", model: "m1")["modelsCached"] = new System.Text.Json.Nodes.JsonArray("m1", "m2");
+        _backend.Add("b", "B");
+        var list = await LoadAsync();
+        var (first, second) = (list.Rows[0], list.Rows[1]);
+        Assert.Same(first, list.Selected);
+        Assert.False(first.IsDirty);
+
+        first.Models[1].IsSelected = true;
+        Assert.Equal("m2", first.EditModel);
+        Assert.False(first.Models[0].IsSelected);
+        list.Select(second);
+        Assert.True(first.IsDirty);
+        Assert.False(first.IsSelected);
+        await list.Load();
+        list.Select(first);
+        Assert.Equal("m2", first.EditModel);
+        Assert.False(second.IsEditing);
+
+        first.DiscardChanges();
+        Assert.False(first.IsDirty);
+        Assert.True(first.Models[0].IsSelected);
+    }
+
+    [Fact]
+    public async Task RemovingOrCancelling_ShowsAnotherProvider()
+    {
+        _backend.Add("a", "A");
+        _backend.Add("b", "B");
+        var list = await LoadAsync();
+
+        list.AddApi();
+        Assert.Same(list.Draft, list.Selected);
+        list.Selected!.DiscardChanges();
+        Assert.Same(list.Rows[0], list.Selected);
+
+        await list.Rows[0].ConfirmRemove();
+        Assert.Equal("B", list.Selected!.Name);
+        Assert.True(list.Selected.IsEditing);
+        await list.Rows[0].ConfirmRemove();
+        Assert.False(list.HasSelected);
+    }
+
+    [Fact]
+    public async Task ContextSizes_AreSavedPerModel_AndSurviveLoadingTheModels()
+    {
+        var stored = _backend.Add("api", "Api", model: "own");
+        stored["manualContextSizes"] = new System.Text.Json.Nodes.JsonObject { ["m2"] = 200_000 };
+        var row = (await LoadAsync()).Rows[0];
+        Assert.Equal(["m2", "own"], row.Models.Select(size => size.Name));
+        Assert.Equal("200k", row.Models[0].SizeText);
+        Assert.True(row.Models[1].IsSelected);
+
+        row.Models[1].SizeText = "lots";
+        await row.Save();
+        Assert.True(row.SaveMessage.IsError);
+        Assert.Equal(0, _backend.Count("PUT"));
+
+        row.Models[1].SizeText = "131.072";
+        await row.FetchModels();
+        Assert.Equal(["m1", "m2", "own"], row.Models.Select(size => size.Name));
+        row.Models[1].SizeText = "";
+        await row.Save();
+
+        Assert.False(row.SaveMessage.IsError);
+        Assert.Contains("\"manualContextSizes\":{\"own\":131072}", _backend.Requests.Last(request => request.StartsWith("PUT")));
+        Assert.Equal("131072", row.Models.Single(model => model.Name == "own").SizeText);
+    }
+
+    private static string Visible(ChatProviderRowViewModel row) => string.Join(",", row.VisibleModels.Select(model => model.Name));
+
+    private async Task<ChatProviderRowViewModel> LoadModelRowAsync()
+    {
+        var stored = _backend.Add("api", "Api", model: "glm");
+        stored["modelsCached"] = new System.Text.Json.Nodes.JsonArray("qwen", "Deep-2", "glm", "deep-1");
+        stored["manualContextSizes"] = new System.Text.Json.Nodes.JsonObject { ["glm"] = 300_000 };
+        stored["contextSizes"] = new System.Text.Json.Nodes.JsonObject { ["qwen"] = 200_000 };
+        stored["estimatedContextSizes"] = new System.Text.Json.Nodes.JsonObject { ["Deep-2"] = 1_000_000 };
+        stored["hiddenModels"] = new System.Text.Json.Nodes.JsonArray("qwen", "gone");
+        return (await LoadAsync()).Rows[0];
+    }
+
+    [Fact]
+    public async Task Models_AreSearchedAndSorted_WithoutChangingTheChosenOne()
+    {
+        var row = await LoadModelRowAsync();
+        Assert.Equal("deep-1,Deep-2,glm,qwen", Visible(row));
+
+        row.ModelSort.Reverse();
+        Assert.Equal("qwen,glm,Deep-2,deep-1", Visible(row));
+        row.ModelSort.Choices[1].Choose();
+        // The size of deep-1 is not known, so it is last both ways.
+        Assert.Equal("qwen,glm,Deep-2,deep-1", Visible(row));
+        row.ModelSort.Reverse();
+        Assert.Equal("Deep-2,glm,qwen,deep-1", Visible(row));
+
+        row.ModelSearch = " DEEP";
+        Assert.Equal("Deep-2,deep-1", Visible(row));
+        Assert.Equal("glm", row.EditModel);
+        Assert.False(row.IsDirty);
+        row.ModelSearch = "nothing";
+        Assert.True(row.HasNoVisibleModels);
+    }
+
+    [Fact]
+    public async Task ModelsOfClaudeCode_ShowAndFindTheirVersion()
+    {
+        var stored = _backend.Add("c", "Claude", "claude-code", model: "opus");
+        stored["modelsCached"] = new System.Text.Json.Nodes.JsonArray("opus", "v-5");
+        stored["modelLabels"] = new System.Text.Json.Nodes.JsonObject { [""] = "Opus 6", ["opus"] = "Opus 6", ["v-5"] = "Opus 5" };
+        var row = (await LoadAsync()).Rows[0];
+
+        Assert.Equal("opus · Opus 6", row.ChosenModelText);
+        row.ModelSearch = "opus 5";
+        Assert.Equal("v-5", Visible(row));
+        row.ClearModel();
+        Assert.Equal("Default model · Opus 6", row.ChosenModelText);
+    }
+
+    [Fact]
+    public async Task AModelThatIsNotListed_IsUsedOnlyOnRequest()
+    {
+        var row = await LoadModelRowAsync();
+        row.ModelSearch = "glm";
+        Assert.False(row.CanUseTypedModel);
+        row.ModelSearch = "own-model ";
+        Assert.True(row.CanUseTypedModel);
+        Assert.Equal("glm", row.EditModel);
+
+        row.UseTypedModel();
+
+        Assert.Equal("own-model", row.EditModel);
+        Assert.Equal("", row.ModelSearch);
+        Assert.True(row.VisibleModels.Single(model => model.Name == "own-model").IsSelected);
+        Assert.True(row.IsDirty);
+        row.ClearModel();
+        Assert.False(row.HasChosenModel);
+        Assert.All(row.Models, model => Assert.False(model.IsSelected));
+    }
+
+    [Fact]
+    public async Task Models_CanBeHidden_AndFiltered_AndAreSavedWithTheForm()
+    {
+        var row = await LoadModelRowAsync();
+        row.ModelFilter.Choices[1].Choose();
+        Assert.Equal("deep-1,Deep-2,glm", Visible(row));
+        Assert.False(row.VisibleModels[2].CanToggleHidden);
+
+        row.VisibleModels[0].ToggleHidden();
+        Assert.Equal("Deep-2,glm", Visible(row));
+        Assert.True(row.IsDirty);
+        row.ModelFilter.Choices[2].Choose();
+        Assert.Equal("deep-1,qwen", Visible(row));
+        // Choosing a model offers it again.
+        row.VisibleModels[1].IsSelected = true;
+        Assert.Equal("deep-1", Visible(row));
+        await row.Save();
+
+        Assert.Contains("\"hiddenModels\":[\"gone\",\"deep-1\"]", _backend.Requests.Last(request => request.StartsWith("PUT")));
+        Assert.False(row.IsDirty);
+        Assert.Equal("deep-1", Visible(row));
+    }
+
+    [Fact]
+    public async Task ContextSizes_AreNotOffered_WhereTheyCannotBeKept()
+    {
+        _backend.Add("old", "Old backend");
+        _backend.Add("claude", "Claude", "claude-code")["manualContextSizes"] = new System.Text.Json.Nodes.JsonObject();
+
+        var list = await LoadAsync();
+
+        Assert.All(list.Rows, row => Assert.False(row.CanEditSizes));
+        await list.Rows[0].Save();
+        Assert.All(list.Rows, row => Assert.False(row.CanHideModels));
+        Assert.DoesNotContain("hiddenModels", _backend.Requests.Last(request => request.StartsWith("PUT")));
+        Assert.DoesNotContain("manualContextSizes", _backend.Requests.Last(request => request.StartsWith("PUT")));
+    }
+
+    [Fact]
+    public async Task ContextSizes_SayWhereASizeComesFrom()
+    {
+        var stored = _backend.Add("api", "Api");
+        stored["modelsCached"] = new System.Text.Json.Nodes.JsonArray("told", "guessed", "none");
+        stored["manualContextSizes"] = new System.Text.Json.Nodes.JsonObject();
+        stored["contextSizes"] = new System.Text.Json.Nodes.JsonObject { ["told"] = 131_072 };
+        stored["estimatedContextSizes"] = new System.Text.Json.Nodes.JsonObject { ["guessed"] = 1_000_000 };
+        var row = (await LoadAsync()).Rows[0];
+
+        Assert.Equal(["~1M", "Unknown", "131k"], row.Models.Select(size => size.Hint));
+        await row.Save();
+        Assert.Contains("\"manualContextSizes\":{}", _backend.Requests.Last(request => request.StartsWith("PUT")));
+    }
+
+    [Theory]
+    [InlineData("200k", 200_000L)]
+    [InlineData(" 1.5 M ", 1_500_000L)]
+    [InlineData("1,5m", 1_500_000L)]
+    [InlineData("131072", 131_072L)]
+    [InlineData("131,072", 131_072L)]
+    [InlineData("1.000.000", 1_000_000L)]
+    [InlineData("128.5", null)]
+    [InlineData("-5k", null)]
+    [InlineData("1.2.3k", null)]
+    [InlineData("", null)]
+    public void ContextSize_IsReadAsPeopleWriteIt(string text, long? expected) =>
+        Assert.Equal(expected, Eling.Desktop.Formatting.TokenText.Parse(text));
 
     [Fact]
     public async Task Remove_AsksFirst()
@@ -318,7 +509,6 @@ public class ProviderListTests
         _backend.Add("b", "B");
         var list = await LoadAsync();
         var row = list.Rows[0];
-        row.ToggleEdit();
         _backend.Profiles.RemoveAt(0);
 
         await row.Save();
@@ -420,7 +610,6 @@ public class ProviderListTests
     {
         _backend.Add("a", "A")["hasKey"] = true;
         var row = (await LoadAsync()).Rows[0];
-        row.ToggleEdit();
         Assert.False(row.LosesKey);
         var announced = new List<string?>();
         row.PropertyChanged += (_, e) => announced.Add(e.PropertyName);
@@ -439,7 +628,6 @@ public class ProviderListTests
     {
         _backend.Add("a", "A")["hasKey"] = true;
         var row = (await LoadAsync()).Rows[0];
-        row.ToggleEdit();
         row.EditBaseUrl = "http://example.test/v1";
 
         await row.Save();
@@ -454,7 +642,6 @@ public class ProviderListTests
     {
         _backend.Add("a", "A")["hasKey"] = true;
         var row = (await LoadAsync()).Rows[0];
-        row.ToggleEdit();
         row.EditBaseUrl = "http://example.test/v1";
         _backend.Override = (call, _) => call.EndsWith("/test")
             ? ProviderTestBackend.Ok(new System.Text.Json.Nodes.JsonObject { ["ok"] = false, ["message"] = "Enter the API key again." })

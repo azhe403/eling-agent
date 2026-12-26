@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Eling.Desktop.Formatting;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging;
@@ -39,6 +40,11 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
     private string _editModel = "";
     private string _editProgramPath = "";
     private string _apiKey = "";
+    private bool _isSelected;
+    private string _modelSearch = "";
+    private readonly ChoiceViewModel _sortBySize = new("Context", "Sort by context size, largest first");
+    private readonly ChoiceViewModel _filterShown = new("Shown", "Only models that chats offer");
+    private readonly ChoiceViewModel _filterHidden = new("Hidden", "Only models that chats do not offer");
 
     internal ChatProviderRowViewModel(ChatProvidersViewModel list, ElingApiClient api, ILogger logger, ChatProviderDto stored)
     {
@@ -47,7 +53,8 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
         _logger = logger;
         _stored = stored;
         SignIn = list.CreateSignIn();
-        SetModelCommand = ReactiveCommand.Create<string?>(model => { EditModel = model ?? ""; });
+        ModelSort = new ChoiceGroupViewModel("Sort models", [new("Name", "Sort by name, A to Z"), _sortBySize], ShowVisibleModels, isReversible: true);
+        ModelFilter = new ChoiceGroupViewModel("Filter models", [new("All", "All models"), _filterShown, _filterHidden], ShowVisibleModels);
     }
 
     public ClaudeSignInViewModel SignIn { get; }
@@ -67,8 +74,7 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
     public string KindLabel => ChatProviderKind.Label(_stored.Kind);
     public bool Enabled => _stored.Enabled;
 
-    /// <summary>Turned on, and its kind is not switched off for the whole instance.</summary>
-    public bool IsUsable => IsStored && Enabled && (IsApi || _list.IsClaudeCodeEnabled);
+    public bool IsUsable => IsStored && Enabled;
 
     public string Summary
     {
@@ -85,7 +91,6 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
         get
         {
             if (IsDraft) return "Not saved yet";
-            if (IsClaudeCode && !_list.IsClaudeCodeEnabled) return "Turned off below";
             if (!Enabled) return "Off";
             if (_isCheckingStatus) return "Checking…";
             if (_statusError.Length > 0) return "Status unavailable";
@@ -141,24 +146,42 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
     public bool IsDropBefore { get => _isDropBefore; set => this.RaiseAndSetIfChanged(ref _isDropBefore, value); }
     public bool IsDropAfter { get => _isDropAfter; set => this.RaiseAndSetIfChanged(ref _isDropAfter, value); }
 
+    /// <summary>The form holds the values of this provider.</summary>
     public bool IsEditing
     {
         get => _isEditing;
         private set
         {
             this.RaiseAndSetIfChanged(ref _isEditing, value);
-            this.RaisePropertyChanged(nameof(EditLabel));
             RaiseKey();
+            RaiseDirty();
         }
     }
 
-    public string EditLabel => IsEditing ? "Close" : "Edit";
+    /// <summary>Its form is the one on screen.</summary>
+    public bool IsSelected { get => _isSelected; internal set => this.RaiseAndSetIfChanged(ref _isSelected, value); }
+
+    /// <summary>The form of a stored provider has something that is not saved.</summary>
+    public bool IsDirty => IsEditing && IsStored
+        && (EditName.Trim() != _stored.Name
+            || EditModel.Trim() != (_stored.Model ?? "")
+            || (IsApi ? EditBaseUrl.Trim() != (_stored.BaseUrl ?? "") || ApiKey.Length > 0 : EditProgramPath.Trim() != (_stored.ProgramPath ?? ""))
+            || Models.Any(model => model.IsSizeChanged || model.IsHiddenChanged));
+
     public string MoveUpLabel => $"Move {Name} up";
     public string MoveDownLabel => $"Move {Name} down";
     public string EnabledLabel => $"Use {Name}";
-    public string EditAutomationLabel => $"{EditLabel} {Name}";
 
-    public string EditName { get => _editName; set => this.RaiseAndSetIfChanged(ref _editName, value); }
+    public string EditName
+    {
+        get => _editName;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _editName, value);
+            RaiseDirty();
+        }
+    }
+
     public string EditBaseUrl
     {
         get => _editBaseUrl;
@@ -166,11 +189,33 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
         {
             this.RaiseAndSetIfChanged(ref _editBaseUrl, value);
             RaiseKey();
+            RaiseDirty();
         }
     }
 
-    public string EditModel { get => _editModel; set => this.RaiseAndSetIfChanged(ref _editModel, value); }
-    public string EditProgramPath { get => _editProgramPath; set => this.RaiseAndSetIfChanged(ref _editProgramPath, value); }
+    public string EditModel
+    {
+        get => _editModel;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _editModel, value ?? "");
+            ShowChosenModel();
+            this.RaisePropertyChanged(nameof(ChosenModelText));
+            this.RaisePropertyChanged(nameof(HasChosenModel));
+            RaiseDirty();
+        }
+    }
+
+    public string EditProgramPath
+    {
+        get => _editProgramPath;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _editProgramPath, value);
+            RaiseDirty();
+        }
+    }
+
     public string ApiKey
     {
         get => _apiKey;
@@ -178,6 +223,7 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
         {
             this.RaiseAndSetIfChanged(ref _apiKey, value);
             RaiseKey();
+            RaiseDirty();
         }
     }
 
@@ -191,9 +237,41 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
 
     public string LosesKeyText => "The stored key belongs to the previous address. Saving removes it, so enter the key again if this server needs one.";
 
-    public string ModelHint => IsClaudeCode ? "Default model" : "Choose or type";
-    public ObservableCollection<string> Models { get; } = [];
-    public ReactiveCommand<string?, System.Reactive.Unit> SetModelCommand { get; }
+    public string ChosenModelText => HasChosenModel || IsClaudeCode ? ChatModelOption.Describe(EditModel.Trim(), LabelOf(EditModel.Trim())) : "None chosen yet";
+    public bool HasChosenModel => EditModel.Trim().Length > 0;
+    public string ClearModelText => IsClaudeCode ? "Use the default" : "Clear";
+
+    /// <summary>Every known model by name, whatever the search and the filter leave.</summary>
+    public ObservableCollection<ProviderModelViewModel> Models { get; } = [];
+
+    /// <summary>The models on screen.</summary>
+    public IReadOnlyList<ProviderModelViewModel> VisibleModels { get; private set; } = [];
+
+    /// <summary>Only searches. A typed name is used when the user says so.</summary>
+    public string ModelSearch
+    {
+        get => _modelSearch;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _modelSearch, value ?? "");
+            ShowVisibleModels();
+        }
+    }
+
+    public ChoiceGroupViewModel ModelSort { get; }
+    public ChoiceGroupViewModel ModelFilter { get; }
+
+    /// <summary>The searched text is not a known model, which some endpoints do not list.</summary>
+    public bool CanUseTypedModel => ModelSearch.Trim() is { Length: > 0 } name && Models.All(model => model.Name != name);
+    public string UseTypedModelText => $"Not in the list? Use “{ModelSearch.Trim()}” as typed";
+    public bool HasNoVisibleModels => HasModels && VisibleModels.Count == 0;
+
+    /// <summary>An older backend cannot keep which models are hidden.</summary>
+    public bool CanHideModels => IsStored && _stored.HiddenModels is not null;
+
+    /// <summary>Claude Code reports its sizes, and an older backend cannot keep entered ones.</summary>
+    public bool CanEditSizes => IsApi && IsStored && _stored.ManualContextSizes is not null;
+    public bool HasModels => Models.Count > 0;
 
     public bool IsRemoveAsked { get => _isRemoveAsked; private set => this.RaiseAndSetIfChanged(ref _isRemoveAsked, value); }
     public string RemoveQuestion => $"Remove “{Name}”? Its settings are deleted. Chats that use it keep their messages.";
@@ -204,7 +282,18 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
     public ControlMessage SaveMessage { get; } = new();
     public ControlMessage RemoveMessage { get; } = new();
 
-    public void ToggleEdit()
+    public void ClearModel() => EditModel = "";
+
+    public void UseTypedModel()
+    {
+        if (!CanUseTypedModel) return;
+        EditModel = ModelSearch.Trim();
+        ModelSearch = "";
+        ShowModels();
+    }
+
+    /// <summary>Goes back to what is stored; a provider that was never saved goes away.</summary>
+    public void DiscardChanges()
     {
         if (IsDraft)
         {
@@ -212,23 +301,28 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
             return;
         }
 
-        if (IsEditing) CloseEditor();
-        else OpenEditor();
+        ApiKey = "";
+        SaveMessage.Clear();
+        OpenEditor();
     }
 
+    /// <summary>Fills the form with what is stored.</summary>
     internal void OpenEditor()
     {
         EditName = _stored.Name;
         EditBaseUrl = _stored.BaseUrl ?? "";
         EditModel = _stored.Model ?? "";
         EditProgramPath = _stored.ProgramPath ?? "";
-        ShowModels(_stored.ModelsCached);
+        Models.Clear();
+        ShowModels();
         IsEditing = true;
+        RaiseDirty();
     }
 
     internal void CloseEditor()
     {
         ApiKey = "";
+        ModelSearch = "";
         IsRemoveAsked = false;
         ModelsMessage.Clear();
         SaveMessage.Clear();
@@ -287,8 +381,9 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
             }
 
             var models = list.Models ?? [];
-            _stored = _stored with { ModelsCached = models };
-            ShowModels(models);
+            _stored = _stored with { ModelsCached = models, ContextSizes = list.ContextSizes, EstimatedContextSizes = list.EstimatedContextSizes, ModelLabels = list.ModelLabels };
+            ShowModels();
+            this.RaisePropertyChanged(nameof(ChosenModelText));
             ModelsMessage.Info(models.Count == 0
                 ? "The provider returned no models. You can still type one."
                 : $"{models.Count} model{(models.Count == 1 ? "" : "s")} loaded, using the saved settings.");
@@ -331,13 +426,19 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
             return;
         }
 
+        if (CanEditSizes && Models.FirstOrDefault(model => !model.IsSizeEmpty && model.Size is null) is { } wrong)
+        {
+            SaveMessage.Error($"The context size of {wrong.Name} is not usable. Write it like 200k, 1M or 131072.");
+            return;
+        }
+
         _isBusy = true;
         SaveMessage.Info("Saving…");
         try
         {
             _logger.LogInformation("Saving chat provider id={Id} kind={Kind} keyProvided={KeyProvided}", Id, _stored.Kind, ApiKey.Length > 0);
             var wasDraft = IsDraft;
-            var change = Form() with { Name = EditName.Trim() };
+            var change = Form() with { Name = EditName.Trim(), ManualContextSizes = CanEditSizes ? EnteredSizes() : null, HiddenModels = CanHideModels ? HiddenNames() : null };
             var result = wasDraft
                 ? await _api.CreateChatProviderAsync(change with { Kind = _stored.Kind, Enabled = true })
                 : await _api.UpdateChatProviderAsync(Id, change);
@@ -432,16 +533,19 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
     /// <summary>Takes over what the backend stores. An open form keeps what the user typed.</summary>
     internal void Show(ChatProviderDto stored)
     {
+        var isUntouched = IsEditing && !IsDirty && IsStored;
         _stored = stored;
+        if (isUntouched) OpenEditor();
         this.RaisePropertyChanged(nameof(Id));
         this.RaisePropertyChanged(nameof(IsDraft));
         this.RaisePropertyChanged(nameof(IsStored));
+        this.RaisePropertyChanged(nameof(CanEditSizes));
+        this.RaisePropertyChanged(nameof(CanHideModels));
         this.RaisePropertyChanged(nameof(Name));
         this.RaisePropertyChanged(nameof(Enabled));
         this.RaisePropertyChanged(nameof(MoveUpLabel));
         this.RaisePropertyChanged(nameof(MoveDownLabel));
         this.RaisePropertyChanged(nameof(EnabledLabel));
-        this.RaisePropertyChanged(nameof(EditAutomationLabel));
         this.RaisePropertyChanged(nameof(RemoveQuestion));
         RaiseKey();
         RaiseStatus();
@@ -477,12 +581,103 @@ public sealed class ChatProviderRowViewModel : ViewModelBase
         ? new ChatProviderChange(Model: EditModel.Trim(), ProgramPath: EditProgramPath.Trim())
         : new ChatProviderChange(BaseUrl: EditBaseUrl.Trim(), Model: EditModel.Trim(), ApiKey: ApiKey.Length == 0 ? null : ApiKey);
 
-    private void ShowModels(IReadOnlyList<string>? models)
+    private void RaiseDirty() => this.RaisePropertyChanged(nameof(IsDirty));
+
+    private Dictionary<string, long> EnteredSizes() =>
+        Models.Where(model => model.Size is not null).ToDictionary(model => model.Name, model => model.Size!.Value);
+
+    /// <summary>Keeps a hidden model that the provider does not list at the moment.</summary>
+    private List<string> HiddenNames() =>
+        [.. (_stored.HiddenModels ?? []).Except(Models.Select(model => model.Name)), .. Models.Where(model => model.IsHidden).Select(model => model.Name)];
+
+    private void ShowChosenModel()
     {
-        Models.Clear();
-        foreach (var model in models?.Distinct() ?? [])
+        foreach (var model in Models)
         {
+            model.ShowSelected(model.Name == EditModel.Trim());
+        }
+    }
+
+    /// <summary>Lists the known models again and keeps what was changed about them.</summary>
+    private void ShowModels()
+    {
+        var typed = Models.Where(model => model.IsSizeChanged).ToDictionary(model => model.Name, model => model.SizeText);
+        var toggled = Models.Where(model => model.IsHiddenChanged).ToDictionary(model => model.Name, model => model.IsHidden);
+        var entered = _stored.ManualContextSizes ?? [];
+        var hidden = _stored.HiddenModels ?? [];
+        var names = (_stored.ModelsCached ?? []).Append(_stored.Model ?? "").Append(EditModel.Trim()).Concat(entered.Keys).Concat(typed.Keys);
+        Models.Clear();
+        foreach (var name in names.Where(name => name.Length > 0).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            var model = new ProviderModelViewModel(
+                name,
+                LabelOf(name),
+                entered.TryGetValue(name, out var size) ? TokenText.FormatExact(size) : "",
+                DescribeSize(name, isEntered: entered.ContainsKey(name)),
+                KnownSizeOf(name),
+                hidden.Contains(name),
+                ChooseModel,
+                RaiseDirty,
+                OnHiddenChanged);
+            if (typed.TryGetValue(name, out var text)) model.SizeText = text;
+            if (toggled.TryGetValue(name, out var isHidden)) model.IsHidden = isHidden;
             Models.Add(model);
         }
+
+        ShowChosenModel();
+        this.RaisePropertyChanged(nameof(HasModels));
+        ShowVisibleModels();
+    }
+
+    private void ChooseModel(ProviderModelViewModel model)
+    {
+        EditModel = model.Name;
+        model.IsHidden = false;
+    }
+
+    private void OnHiddenChanged()
+    {
+        RaiseDirty();
+        // Otherwise the list stays as it is, with the focus on the button that was used.
+        if (_filterShown.IsSelected || _filterHidden.IsSelected) ShowVisibleModels();
+    }
+
+    private void ShowVisibleModels()
+    {
+        var search = ModelSearch.Trim();
+        var visible = Models.Where(model => (model.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || model.Label.Contains(search, StringComparison.OrdinalIgnoreCase))
+            && !(_filterShown.IsSelected && model.IsHidden)
+            && !(_filterHidden.IsSelected && !model.IsHidden));
+        if (_sortBySize.IsSelected)
+        {
+            // An unknown size is not the smallest one, so it stays last in both directions.
+            var direction = ModelSort.IsReversed ? 1 : -1;
+            visible = visible.OrderBy(model => model.EffectiveSize is null).ThenBy(model => direction * model.EffectiveSize ?? 0);
+        }
+        else if (ModelSort.IsReversed)
+        {
+            visible = visible.Reverse();
+        }
+
+        VisibleModels = [.. visible];
+        this.RaisePropertyChanged(nameof(VisibleModels));
+        this.RaisePropertyChanged(nameof(HasNoVisibleModels));
+        this.RaisePropertyChanged(nameof(CanUseTypedModel));
+        this.RaisePropertyChanged(nameof(UseTypedModelText));
+    }
+
+    private string LabelOf(string model) => _stored.ModelLabels?.GetValueOrDefault(model) ?? "";
+
+    private long? KnownSizeOf(string model) =>
+        _stored.ContextSizes?.TryGetValue(model, out var known) == true ? known
+        : _stored.EstimatedContextSizes?.TryGetValue(model, out var estimate) == true ? estimate
+        : null;
+
+    /// <summary>"~" marks an estimate. The size of an entered one is that entry, and what comes instead is not known here.</summary>
+    private string DescribeSize(string model, bool isEntered)
+    {
+        if (!isEntered && _stored.ContextSizes?.TryGetValue(model, out var known) == true) return TokenText.Format(known);
+        if (_stored.EstimatedContextSizes?.TryGetValue(model, out var estimate) == true) return "~" + TokenText.Format(estimate);
+        return CanEditSizes ? "Unknown" : "";
     }
 }

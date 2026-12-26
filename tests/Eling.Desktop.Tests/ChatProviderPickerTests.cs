@@ -17,14 +17,16 @@ public sealed class ChatProviderPickerTests : IDisposable
 
     private readonly string _scopeDir = Path.Combine(Path.GetTempPath(), $"picker-{Guid.NewGuid():N}");
     private readonly string? _previousScope = Environment.GetEnvironmentVariable("ELING_USER_SCOPE");
-    private readonly ProviderTestBackend _providers = new() { IsClaudeCodeEnabled = true };
+    private readonly ProviderTestBackend _providers = new();
     private readonly ChatTestBackend _backend;
 
     public ChatProviderPickerTests()
     {
         Directory.CreateDirectory(_scopeDir);
         Environment.SetEnvironmentVariable("ELING_USER_SCOPE", _scopeDir);
-        _providers.Add("a", "Ollama", model: "qwen3")["modelsCached"] = new JsonArray("qwen3", "llama3");
+        var ollama = _providers.Add("a", "Ollama", model: "qwen3");
+        ollama["modelsCached"] = new JsonArray("qwen3", "llama3");
+        ollama["contextSizes"] = new JsonObject { ["llama3"] = 131_072 };
         _providers.Add("c", "Claude Code", "claude-code");
         _providers.Add("b", "Gateway", model: "gpt")["modelsCached"] = new JsonArray("my-model");
         _backend = new ChatTestBackend { Providers = _providers, ChatsInA = OneChat };
@@ -57,10 +59,15 @@ public sealed class ChatProviderPickerTests : IDisposable
 
     private static ChatProviderOption Option(ChatViewModel vm, string name) => vm.Picker.Options.First(option => option.Name == name);
 
-    private static Task SendAsync(ChatViewModel vm, string text)
+    private Task SendAsync(ChatViewModel vm, string text)
     {
-        vm.Input = text;
-        return vm.SendCommand.Execute().FirstAsync().ToTask();
+        var send = Task.CompletedTask;
+        _backend.Click(() =>
+        {
+            vm.Input = text;
+            send = vm.SendCommand.Execute().FirstAsync().ToTask();
+        });
+        return send;
     }
 
     [Fact]
@@ -99,12 +106,45 @@ public sealed class ChatProviderPickerTests : IDisposable
         var vm = await OpenStoredChatAsync();
         await _backend.WaitAsync(() => vm.Picker.Model == "old-model");
 
-        Assert.Equal("qwen3,llama3,typed-in-settings,old-model*", Entries(vm));
+        Assert.Equal("llama3,old-model*,qwen3,typed-in-settings", Entries(vm));
 
-        vm.Picker.ChooseModel(vm.Picker.Models[0]);
+        vm.Picker.ChooseModel(vm.Picker.Models.Single(model => model.Name == "qwen3"));
         await _backend.WaitAsync(() => _providers.Count("PUT") == 1);
         Assert.Contains("""PUT /api/agent/chats/c1/selection {"providerId":"a","model":"qwen3"}""", _providers.Requests);
-        Assert.Equal("qwen3*,llama3,typed-in-settings", Entries(vm));
+        Assert.Equal("llama3,qwen3*,typed-in-settings", Entries(vm));
+    }
+
+    [Fact]
+    public async Task ShortNames_ShowTheVersionTheyStandFor()
+    {
+        var claude = _providers.Profiles.First(profile => (string?)profile["id"] == "c");
+        claude["modelsCached"] = new System.Text.Json.Nodes.JsonArray("opus");
+        claude["contextSizes"] = new System.Text.Json.Nodes.JsonObject();
+        claude["modelLabels"] = new System.Text.Json.Nodes.JsonObject { [""] = "Opus 6", ["opus"] = "Opus 6" };
+        var vm = _backend.CreateViewModel();
+        await vm.LoadAsync();
+        vm.Picker.ChooseProvider(Option(vm, "Claude Code"));
+        await vm.Picker.OnModelsOpenedAsync();
+
+        Assert.Equal(0, _providers.Count("POST"));
+        Assert.Equal("Default model · Opus 6", vm.Picker.ModelText);
+        vm.Picker.ChooseModel(vm.Picker.Models[1]);
+        Assert.Equal("opus · Opus 6", vm.Picker.ModelText);
+        Assert.Equal(["Opus 6", "Opus 6"], vm.Picker.Models.Select(model => model.Label));
+    }
+
+    [Fact]
+    public async Task HiddenModels_AreNotOffered_UnlessTheChatUsesThem()
+    {
+        _providers.Profiles[0]["hiddenModels"] = new System.Text.Json.Nodes.JsonArray("llama3", "qwen3");
+        Store("a", "llama3");
+        var vm = await OpenStoredChatAsync();
+        await _backend.WaitAsync(() => vm.Picker.Model == "llama3");
+
+        // qwen3 is the provider's own model.
+        Assert.Equal("llama3*,qwen3", Entries(vm));
+        vm.Picker.ChooseModel(vm.Picker.Models[1]);
+        Assert.Equal("qwen3*", Entries(vm));
     }
 
     [Fact]
@@ -227,6 +267,57 @@ public sealed class ChatProviderPickerTests : IDisposable
         gate.SetResult();
         await (await _backend.StreamAsync(0)).DoneAsync("c1", "ok");
         await send;
+    }
+
+    [Fact]
+    public async Task Context_ShowsItsSizeAndUse_AndStartsAgainWithAnotherModel()
+    {
+        var vm = _backend.CreateViewModel();
+        await vm.LoadAsync();
+        Assert.False(vm.Picker.HasContext);
+        Assert.Equal(["131k", ""], vm.Picker.Models.Select(model => model.ContextText));
+
+        Store("a", "qwen3");
+        var send = SendAsync(vm, "hi");
+        var stream = await _backend.StreamAsync(0);
+        await stream.StartedAsync("c1");
+        await stream.ContextAsync(3_910, null, 60, 1_000);
+        await _backend.WaitAsync(() => vm.Picker.ContextText == "Context 3.9k");
+        await stream.ContextAsync(170_000, 200_000);
+        await _backend.WaitAsync(() => vm.Picker.ContextText == "Context 170k / 200k (85%)");
+        Assert.True(vm.Picker.IsContextNearlyFull);
+        Assert.Equal("200k", vm.Picker.Models[1].ContextText);
+
+        // It belongs to the model that is still answering, not to the one chosen for the next message.
+        vm.Picker.ChooseModel(vm.Picker.Models[0]);
+        Assert.Equal("Context size 131k", vm.Picker.ContextText);
+        await stream.ContextAsync(180_000, 200_000, 60, 2_000);
+        await stream.DoneAsync("c1", "ok");
+        await send;
+        Assert.Equal("Context size 131k", vm.Picker.ContextText);
+        Assert.StartsWith("Last answer ", vm.LastTurnText);
+        Assert.EndsWith(" · 40 tokens/s", vm.LastTurnText);
+    }
+
+    [Fact]
+    public async Task Context_OfAStoredChat_IsShownAgain()
+    {
+        Store("a", "llama3");
+        _providers.Selections["c1"]["contextTokens"] = 1_200;
+        var vm = await OpenStoredChatAsync();
+        await _backend.WaitAsync(() => vm.Picker.ContextText == "Context 1.2k / 131k (0.9%)");
+    }
+
+    [Fact]
+    public async Task Context_WithAnEstimatedSize_IsMarked()
+    {
+        _providers.Profiles.First(profile => (string?)profile["id"] == "a")["estimatedContextSizes"] = new System.Text.Json.Nodes.JsonObject { ["qwen3"] = 200_000 };
+        Store("a", "qwen3");
+        _providers.Selections["c1"]["contextTokens"] = 170_000;
+        var vm = await OpenStoredChatAsync();
+        await _backend.WaitAsync(() => vm.Picker.ContextText == "Context 170k / ~200k (~85%)");
+        Assert.True(vm.Picker.IsContextNearlyFull);
+        Assert.Equal("~200k", vm.Picker.Models.Single(model => model.Name == "qwen3").ContextText);
     }
 
     [Fact]

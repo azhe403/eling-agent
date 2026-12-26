@@ -5,6 +5,7 @@ namespace Eling.Desktop.Models;
 public enum SettingsSection
 {
     ChatProviders,
+    Approvals,
     Instances,
     App,
     Logs

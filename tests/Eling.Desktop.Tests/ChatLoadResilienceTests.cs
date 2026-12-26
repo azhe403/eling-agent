@@ -23,7 +23,11 @@ public class ChatLoadResilienceTests
 
     private static ChatViewModel CreateViewModel(HttpMessageHandler handler, int attempts, TimeSpan delay)
     {
-        return new ChatViewModel(CreateClient(handler), NullLogger<ChatViewModel>.Instance)
+        return new ChatViewModel(CreateClient(handler), NullLogger<ChatViewModel>.Instance, action =>
+        {
+            action();
+            return true;
+        })
         {
             ApiLoadRetryAttempts = attempts,
             ApiLoadRetryDelay = delay

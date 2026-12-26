@@ -63,12 +63,14 @@ public sealed class SettingsViewModel : ViewModelBase
             this.RaiseAndSetIfChanged(ref _section, value);
             this.RaisePropertyChanged(nameof(IsChatProviders));
             this.RaisePropertyChanged(nameof(IsInstances));
+            this.RaisePropertyChanged(nameof(IsApprovals));
             this.RaisePropertyChanged(nameof(IsApp));
             this.RaisePropertyChanged(nameof(IsLogs));
         }
     }
 
     public bool IsChatProviders => Section == SettingsSection.ChatProviders;
+    public bool IsApprovals => Section == SettingsSection.Approvals;
     public bool IsInstances => Section == SettingsSection.Instances;
     public bool IsApp => Section == SettingsSection.App;
     public bool IsLogs => Section == SettingsSection.Logs;
@@ -107,6 +109,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public ControlMessage InstanceAddedMessage { get; } = new();
 
     public void ShowChatProviders() => Section = SettingsSection.ChatProviders;
+    public void ShowApprovals() => Section = SettingsSection.Approvals;
     public void ShowInstances() => Section = SettingsSection.Instances;
     public void ShowApp() => Section = SettingsSection.App;
     public void ShowLogs() => Section = SettingsSection.Logs;

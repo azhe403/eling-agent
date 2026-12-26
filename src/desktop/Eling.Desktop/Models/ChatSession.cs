@@ -37,6 +37,9 @@ public sealed class ChatSession
     public bool IsNewChat => string.IsNullOrEmpty(ChatId);
     public string Status { get; set; } = "";
 
+    /// <summary>How long the last answer took and what it used, or empty.</summary>
+    public string LastTurnText { get; set; } = "";
+
     /// <summary>Text typed but not sent.</summary>
     public string Draft { get; set; } = "";
 

@@ -265,11 +265,14 @@ public class ChatViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            Workspaces.Clear();
-            foreach (var root in roots)
+            _uiDispatcher(() =>
             {
-                Workspaces.Add(root);
-            }
+                Workspaces.Clear();
+                foreach (var root in roots)
+                {
+                    Workspaces.Add(root);
+                }
+            });
 
             foreach (var root in roots)
             {
@@ -283,17 +286,23 @@ public class ChatViewModel : ViewModelBase, IDisposable
                     _logger.LogWarning(ex, "Failed to load chats for {Workspace}", root);
                 }
 
-                // The backend does not know a chat whose first turn is still starting.
-                var starting = _running
-                    .Select(session => session.PendingSummary)
-                    .OfType<ChatSummaryDto>()
-                    .Where(summary => WorkspacePathComparer.Instance.Equals(summary.Workspace, root));
-                _sidebarChatByWorkspace[root] = [.. starting, .. chats];
+                _uiDispatcher(() =>
+                {
+                    // The backend does not know a chat whose first turn is still starting.
+                    var starting = _running
+                        .Select(session => session.PendingSummary)
+                        .OfType<ChatSummaryDto>()
+                        .Where(summary => WorkspacePathComparer.Instance.Equals(summary.Workspace, root));
+                    _sidebarChatByWorkspace[root] = [.. starting, .. chats];
+                });
             }
 
-            PruneSidebarCache(roots);
-            RebuildSidebarFromCache();
-            this.RaisePropertyChanged(nameof(FolderDisplayName));
+            _uiDispatcher(() =>
+            {
+                PruneSidebarCache(roots);
+                RebuildSidebarFromCache();
+                this.RaisePropertyChanged(nameof(FolderDisplayName));
+            });
         }
         catch (Exception ex)
         {
@@ -567,6 +576,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
         if (session != _current) return;
         this.RaisePropertyChanged(nameof(IsBusy));
         this.RaisePropertyChanged(nameof(StatusText));
+        this.RaisePropertyChanged(nameof(LastTurnText));
         this.RaisePropertyChanged(nameof(HasRetry));
         this.RaisePropertyChanged(nameof(CanFixProvider));
         this.RaisePropertyChanged(nameof(HasQueued));
@@ -578,6 +588,9 @@ public class ChatViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(HasEarlier));
         this.RaisePropertyChanged(nameof(ShowEarlierText));
     }
+
+    /// <summary>The statistics of the last answer in this chat, or empty.</summary>
+    public string LastTurnText => _current.LastTurnText;
 
     private void SetAutoApproval(bool isAuto)
     {
@@ -710,12 +723,15 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
         if (turn.IsCompleted)
         {
-            SetStatus(session, turn.ToolCount switch
+            SetStatus(session, "");
+            var tools = turn.ToolCount switch
             {
                 0 => "",
-                1 => "Done — 1 tool call",
-                _ => $"Done — {turn.ToolCount} tool calls"
-            });
+                1 => " · 1 tool call",
+                _ => $" · {turn.ToolCount} tool calls"
+            };
+            var speed = turn.TokensPerSecond is { } rate ? $" · {rate:0} tokens/s" : "";
+            session.LastTurnText = $"Last answer {DurationText.Format(turn.Elapsed)}{speed}{tools}";
         }
         else if (turn.Failure is { } failure)
         {
@@ -779,6 +795,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
             _ = RefreshSidebarAsync();
         }
 
+        if (streamEvent is StreamContext context) Picker.OnContext(session, context);
         turn.Apply(streamEvent);
         SetStatus(session, turn.StatusText);
         if (streamEvent is StreamApproval or StreamApprovalResolved) MarkWaitingChats();

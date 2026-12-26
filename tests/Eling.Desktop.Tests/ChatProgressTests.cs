@@ -96,7 +96,7 @@ public class ChatProgressTests
         Assert.Equal(2, toolRows.Count);
         Assert.All(toolRows, row => Assert.False(row.IsExpanded));
         Assert.Equal(["alpha", "beta"], toolRows.Select(row => row.Text));
-        Assert.Equal("Done — 2 tool calls", vm.StatusText);
+        Assert.EndsWith(" · 2 tool calls", vm.LastTurnText);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class ChatProgressTests
 
         await vm.SendCommand.Execute().FirstAsync().ToTask();
 
-        Assert.Equal("Done — 1 tool call", vm.StatusText);
+        Assert.EndsWith(" · 1 tool call", vm.LastTurnText);
     }
 
     [Fact]

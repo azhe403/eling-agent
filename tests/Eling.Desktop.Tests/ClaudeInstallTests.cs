@@ -9,7 +9,7 @@ public sealed class ClaudeInstallTests
 {
     private const string Route = "/api/agent/provider/claude-code/install";
 
-    private readonly ProviderTestBackend _backend = new() { IsClaudeCodeEnabled = true };
+    private readonly ProviderTestBackend _backend = new();
 
     /// <summary>Each release lets the page look once more.</summary>
     private readonly SemaphoreSlim _ticks = new(0);
@@ -66,7 +66,7 @@ public sealed class ClaudeInstallTests
     [Fact]
     public async Task ClaudeCodeTurnedOff_OffersNothing_AndAsksNothing()
     {
-        _backend.IsClaudeCodeEnabled = false;
+        _backend.Profiles[0]["enabled"] = false;
 
         var list = await LoadAsync();
 

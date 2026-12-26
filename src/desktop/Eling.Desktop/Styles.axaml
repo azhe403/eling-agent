@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Eling.Desktop.ViewModels"
         xmlns:controls="using:Eling.Desktop.Controls">
 
     <!-- Global Styles -->
@@ -243,6 +244,54 @@
     <Style Selector="Button.segment.warn.selected:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="#b45309"/>
         <Setter Property="Foreground" Value="#ffffff"/>
+    </Style>
+
+    <!-- Sort and filter buttons of a list, with the look of the web dashboard's toolbars -->
+    <Style Selector="controls|SegmentedControl">
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Classes="segments toolbar" DataContext="{TemplateBinding Group}" x:DataType="vm:ChoiceGroupViewModel">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <ItemsControl ItemsSource="{Binding Choices}" AutomationProperties.Name="{Binding Label}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="4"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ChoiceViewModel">
+                                    <Button Classes="segment" Classes.selected="{Binding IsSelected}" Command="{Binding Choose}" Content="{Binding Text}"
+                                            AutomationProperties.Name="{Binding Help}" ToolTip.Tip="{Binding Help}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Classes="segment selected arrow" Content="{Binding Arrow}" Command="{Binding Reverse}" IsVisible="{Binding IsReversible}"
+                                AutomationProperties.Name="{Binding ArrowHelp}" ToolTip.Tip="{Binding ArrowHelp}"/>
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Border.segments.toolbar">
+        <Setter Property="Background" Value="#1f1f1f"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="4"/>
+    </Style>
+    <Style Selector="Border.toolbar Button.segment">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+    <Style Selector="Border.toolbar Button.segment.selected">
+        <Setter Property="Background" Value="#0a0a0a"/>
+    </Style>
+    <Style Selector="Border.toolbar Button.segment.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#0a0a0a"/>
+    </Style>
+    <Style Selector="Border.toolbar Button.arrow">
+        <Setter Property="Padding" Value="8,4"/>
     </Style>
 
     <Style Selector="controls|SettingSwitch">

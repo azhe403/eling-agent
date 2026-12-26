@@ -1597,6 +1597,7 @@ public sealed partial class ElingApiClient
                 "approval" => JsonSerializer.Deserialize<StreamApproval>(data, JsonOptions),
                 "approval_resolved" => JsonSerializer.Deserialize<StreamApprovalResolved>(data, JsonOptions),
                 "tool_result" => JsonSerializer.Deserialize<StreamToolResult>(data, JsonOptions),
+                "context" => JsonSerializer.Deserialize<StreamContext>(data, JsonOptions),
                 "done" => JsonSerializer.Deserialize<TurnDto>(data, JsonOptions) is { } turn ? new StreamDone(turn) : null,
                 "failed" => JsonSerializer.Deserialize<StreamFailed>(data, JsonOptions),
                 _ => null

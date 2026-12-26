@@ -12,7 +12,7 @@ namespace Eling.Desktop.Tests;
 
 /// <summary>
 /// A stub of the provider routes that follows the contract of the 2026-12-25 design:
-/// one ordered list, a per-row status, the Claude Code switch and a selection per chat.
+/// one ordered list, a per-row status and a selection per chat.
 /// </summary>
 internal sealed class ProviderTestBackend : HttpMessageHandler
 {
@@ -22,7 +22,6 @@ internal sealed class ProviderTestBackend : HttpMessageHandler
     public List<JsonObject> Profiles { get; } = [];
     public Dictionary<string, string> Statuses { get; } = [];
     public Dictionary<string, JsonObject> Selections { get; } = [];
-    public bool IsClaudeCodeEnabled { get; set; }
 
     /// <summary>The state of the installation; null is a backend that does not have the route.</summary>
     public string? InstallState { get; set; } = """{"state":"idle","message":"","output":""}""";
@@ -106,12 +105,6 @@ internal sealed class ProviderTestBackend : HttpMessageHandler
         if (path.StartsWith("/api/agent/chats/", StringComparison.Ordinal) && path.EndsWith("/selection", StringComparison.Ordinal))
         {
             return AnswerSelection(method, path.Split('/')[4], body);
-        }
-
-        if (path == $"{root}/settings")
-        {
-            if (method == "PUT") IsClaudeCodeEnabled = Parse(body)["claudeCodeEnabled"]!.GetValue<bool>();
-            return Ok(new JsonObject { ["claudeCodeEnabled"] = IsClaudeCodeEnabled });
         }
 
         if (path == $"{root}/claude-code/install" && InstallState is { } install)
@@ -203,7 +196,7 @@ internal sealed class ProviderTestBackend : HttpMessageHandler
             profile["hasKey"] = false;
         }
 
-        foreach (var field in new[] { "name", "baseUrl", "model", "programPath", "enabled" })
+        foreach (var field in new[] { "name", "baseUrl", "model", "programPath", "enabled", "manualContextSizes", "hiddenModels" })
         {
             if (body[field] is not { } value) continue;
             profile[field] = value.GetValueKind() == JsonValueKind.String && value.GetValue<string>().Length == 0 ? null : value.DeepClone();
@@ -218,7 +211,7 @@ internal sealed class ProviderTestBackend : HttpMessageHandler
     {
         var view = profile.DeepClone().AsObject();
         view["isDefault"] = ReferenceEquals(profile, Profiles.FirstOrDefault(candidate =>
-            candidate["enabled"]!.GetValue<bool>() && (candidate["kind"]!.GetValue<string>() == "api" || IsClaudeCodeEnabled)));
+            candidate["enabled"]!.GetValue<bool>()));
         return view;
     }
 

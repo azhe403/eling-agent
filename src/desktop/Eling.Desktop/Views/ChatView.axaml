@@ -84,6 +84,12 @@
             <Setter Property="Background" Value="#b45309"/>
             <Setter Property="Foreground" Value="#ffffff"/>
         </Style>
+        <Style Selector="TextBlock.context">
+            <Setter Property="Foreground" Value="#6b7280"/>
+        </Style>
+        <Style Selector="TextBlock.context.full">
+            <Setter Property="Foreground" Value="#fbbf24"/>
+        </Style>
         <!-- An expander header: the whole line is the click target. -->
         <Style Selector="Button.row-header">
             <Setter Property="Background" Value="Transparent"/>
@@ -398,7 +404,15 @@
                 </Grid>
             </StackPanel>
 
-            <WrapPanel Grid.Row="3" ItemSpacing="10" LineSpacing="4" Margin="0,6,0,0" VerticalAlignment="Center">
+            <DockPanel Grid.Row="3" Margin="0,6,0,0">
+            <WrapPanel x:Name="Statistics" DockPanel.Dock="Right" ItemSpacing="10" Margin="10,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding LastTurnText}" FontSize="11" Foreground="#6b7280"
+                           IsVisible="{Binding LastTurnText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <TextBlock Classes="context" Classes.full="{Binding Picker.IsContextNearlyFull}" Text="{Binding Picker.ContextText}" FontSize="11"
+                           IsVisible="{Binding Picker.HasContext}"
+                           ToolTip.Tip="Tokens of the last request and its answer, and how many the model can hold"/>
+            </WrapPanel>
+            <WrapPanel ItemSpacing="10" LineSpacing="4" VerticalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="110" Height="4" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding AutoWarningText}" FontSize="11" FontWeight="SemiBold" Foreground="#fbbf24"
                            VerticalAlignment="Center" IsVisible="{Binding ShowAutoWarning}"/>
@@ -409,6 +423,7 @@
                 <Button x:Name="FixProviderButton" Content="Open Chat providers" FontSize="11" Padding="8,2"
                         IsVisible="{Binding CanFixProvider}" Command="{Binding OpenProvidersCommand}"/>
             </WrapPanel>
+            </DockPanel>
         </Grid>
     </Grid>
 

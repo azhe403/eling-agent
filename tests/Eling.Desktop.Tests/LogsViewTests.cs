@@ -9,6 +9,7 @@ namespace Eling.Desktop.Tests;
 /// InitializeComponent that shadows the generated one leaves those fields null
 /// and crashes the whole desktop app at startup.
 /// </summary>
+[Collection(AvaloniaCollection.Name)]
 public class LogsViewTests
 {
     [Fact]

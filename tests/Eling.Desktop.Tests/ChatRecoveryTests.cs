@@ -22,10 +22,15 @@ public class ChatRecoveryTests
         return vm;
     }
 
-    private static Task Send(ChatViewModel vm, string text)
+    private Task Send(ChatViewModel vm, string text)
     {
-        vm.Input = text;
-        return vm.SendCommand.Execute().FirstAsync().ToTask();
+        var send = Task.CompletedTask;
+        _backend.Click(() =>
+        {
+            vm.Input = text;
+            send = vm.SendCommand.Execute().FirstAsync().ToTask();
+        });
+        return send;
     }
 
     private static Task Run(ReactiveUI.Reactive.ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> command) =>
@@ -38,10 +43,10 @@ public class ChatRecoveryTests
     {
         _backend.RootB = "/work/A";
         var vm = await OpenAsync();
-        vm.SwitchToWorkspace("/work/a");
+        _backend.Click(() => vm.SwitchToWorkspace("/work/a"));
         var inLower = vm.Messages;
 
-        vm.SwitchToWorkspace("/work/A");
+        _backend.Click(() => vm.SwitchToWorkspace("/work/A"));
 
         var ignoresCase = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
         Assert.Equal(ignoresCase, ReferenceEquals(inLower, vm.Messages));
@@ -72,8 +77,8 @@ public class ChatRecoveryTests
         await send;
         if (fold)
         {
-            vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB);
-            vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+            _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB));
+            _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
             Assert.DoesNotContain(vm.Messages, row => row.IsUser);
         }
 
@@ -165,8 +170,8 @@ public class ChatRecoveryTests
         await _backend.WaitAsync(() => vm.CanReloadHistory);
 
         _backend.HistoryStatus = HttpStatusCode.OK;
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB);
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB));
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
 
         await _backend.WaitAsync(() => vm.Messages.Count == 2);
         Assert.Equal("", vm.StatusText);

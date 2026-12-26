@@ -34,9 +34,8 @@ public sealed class ChatProvidersViewModel : ViewModelBase
     private bool _isLoaded;
     private bool _isUnsupported;
     private bool _isChoosingKind;
-    private bool _isClaudeCodeEnabled;
-    private bool _isSwitchingClaudeCode;
     private ChatProviderRowViewModel? _draft;
+    private ChatProviderRowViewModel? _selected;
 
     /// <param name="terminal">Opens terminals on this computer.</param>
     /// <param name="isOnThisComputer">The instance runs on the computer this app runs on.</param>
@@ -78,6 +77,18 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         }
     }
 
+    /// <summary>The provider whose form is on screen.</summary>
+    public ChatProviderRowViewModel? Selected
+    {
+        get => _selected;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _selected, value);
+            this.RaisePropertyChanged(nameof(HasSelected));
+        }
+    }
+
+    public bool HasSelected => _selected is not null;
     public bool HasDraft => _draft is not null;
     public bool CanAdd => _isLoaded && !HasDraft;
     public bool IsLoading { get => _isLoading; private set => this.RaiseAndSetIfChanged(ref _isLoading, value); }
@@ -92,25 +103,10 @@ public sealed class ChatProvidersViewModel : ViewModelBase
     public string UnsupportedText => UpdateText;
 
     public bool IsChoosingKind { get => _isChoosingKind; private set => this.RaiseAndSetIfChanged(ref _isChoosingKind, value); }
-    public string ClaudeCodeKindText => IsClaudeCodeEnabled
-        ? "Runs the claude program installed on that machine"
-        : "Turn on Claude Code below to use it";
-
-    public bool IsClaudeCodeEnabled
-    {
-        get => _isClaudeCodeEnabled;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isClaudeCodeEnabled, value);
-            this.RaisePropertyChanged(nameof(ClaudeCodeKindText));
-        }
-    }
-
     public ControlMessage LoadMessage { get; } = new();
 
     /// <summary>For what happened to a row that is no longer there to say it.</summary>
     public ControlMessage ListMessage { get; } = new();
-    public ControlMessage ClaudeCodeMessage { get; } = new();
 
     public async Task Load()
     {
@@ -118,9 +114,7 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         _loads++;
         IsLoading = true;
         LoadMessage.Clear();
-        var settingsLoad = _api.GetChatProviderSettingsAsync();
         var list = await _api.GetChatProvidersAsync();
-        var settings = await settingsLoad;
         IsLoading = --_loads > 0;
         if (version != _version) return;
 
@@ -132,9 +126,6 @@ public sealed class ChatProvidersViewModel : ViewModelBase
             return;
         }
 
-        ClaudeCodeMessage.Clear();
-        if (settings.Value is { } known) IsClaudeCodeEnabled = known.ClaudeCodeEnabled;
-        else ClaudeCodeMessage.Error($"Could not read this setting: {settings.Error}");
         _isLoaded = true;
         Apply(providers);
         foreach (var row in Rows)
@@ -178,9 +169,20 @@ public sealed class ChatProvidersViewModel : ViewModelBase
 
     public void AddApi() => StartDraft(ChatProviderKind.Api);
 
-    public void AddClaudeCode()
+    public void AddClaudeCode() => StartDraft(ChatProviderKind.ClaudeCode);
+
+    /// <summary>Shows the form of a provider. A form that was left with changes keeps them.</summary>
+    public void Select(ChatProviderRowViewModel? row)
     {
-        if (IsClaudeCodeEnabled) StartDraft(ChatProviderKind.ClaudeCode);
+        if (Selected is { } previous && previous != row)
+        {
+            previous.IsSelected = false;
+            if (previous is { IsStored: true, IsDirty: false }) previous.CloseEditor();
+        }
+
+        if (row is { IsEditing: false }) row.OpenEditor();
+        if (row is not null) row.IsSelected = true;
+        Selected = row;
     }
 
     public void DiscardDraft()
@@ -188,36 +190,9 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         if (Draft is not { } draft) return;
         draft.CloseEditor();
         Draft = null;
+        KeepSelection();
         RefreshRows();
         FocusRequested?.Invoke(null, ProviderControl.Add);
-    }
-
-    public async Task ToggleClaudeCode()
-    {
-        if (_isSwitchingClaudeCode) return;
-        _isSwitchingClaudeCode = true;
-        _version++;
-        var next = !IsClaudeCodeEnabled;
-        IsClaudeCodeEnabled = next;
-        ClaudeCodeMessage.Clear();
-        RefreshRows();
-        try
-        {
-            var result = await _api.SetClaudeCodeEnabledAsync(next);
-            _version++;
-            IsClaudeCodeEnabled = result.Value?.ClaudeCodeEnabled ?? !next;
-            if (!result.IsSuccess) ClaudeCodeMessage.Error($"Could not turn Claude Code {(next ? "on" : "off")}: {result.Error}");
-            if (!IsClaudeCodeEnabled && Draft is { IsClaudeCode: true }) DiscardDraft();
-            RefreshRows();
-            foreach (var row in Rows.Where(row => row.IsClaudeCode))
-            {
-                _ = row.LoadStatusAsync();
-            }
-        }
-        finally
-        {
-            _isSwitchingClaudeCode = false;
-        }
     }
 
     public Task MoveUpAsync(ChatProviderRowViewModel row) => MoveToAsync(row, Rows.IndexOf(row) - 1, ProviderControl.MoveUp);
@@ -290,6 +265,7 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         var text = $"The new order was not saved. {reason} The server's order is shown again.";
         if (Rows.Contains(moved))
         {
+            Select(moved);
             moved.RowMessage.Error(text);
             FocusRequested?.Invoke(moved, usedControl);
         }
@@ -313,6 +289,7 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         if (Rows.FirstOrDefault(candidate => candidate.Id == row.Id) is { } loaded) Rows[Rows.IndexOf(loaded)] = row;
         else Rows.Add(row);
         if (!_serverOrder.Contains(row.Id)) _serverOrder.Add(row.Id);
+        KeepSelection();
         ListMessage.Clear();
         RefreshRows();
         FocusRequested?.Invoke(row, ProviderControl.Save);
@@ -321,8 +298,10 @@ public sealed class ChatProvidersViewModel : ViewModelBase
     internal void OnRemoved(ChatProviderRowViewModel row)
     {
         _version++;
+        var index = Rows.IndexOf(row);
         Rows.Remove(row);
         _serverOrder.Remove(row.Id);
+        if (Selected == row) Select(Rows.ElementAtOrDefault(Math.Min(index, Rows.Count - 1)) ?? Draft);
         ListMessage.Info($"“{row.Name}” was removed.");
         RefreshRows();
         FocusRequested?.Invoke(null, ProviderControl.Add);
@@ -350,8 +329,8 @@ public sealed class ChatProvidersViewModel : ViewModelBase
 
         ListMessage.Clear();
         var draft = new ChatProviderRowViewModel(this, _api, _logger, new ChatProviderDto("", name, kind, Enabled: true));
-        draft.OpenEditor();
         Draft = draft;
+        Select(draft);
         RefreshRows();
         FocusRequested?.Invoke(draft, ProviderControl.Name);
     }
@@ -375,8 +354,13 @@ public sealed class ChatProvidersViewModel : ViewModelBase
         }
 
         ArrangeRows(_serverOrder);
+        KeepSelection();
         RefreshRows();
     }
+
+    /// <summary>A provider that went away gives its place to the first one.</summary>
+    private void KeepSelection() =>
+        Select(Selected is { } selected && (selected == Draft || Rows.Contains(selected)) ? selected : Rows.FirstOrDefault() ?? Draft);
 
     /// <summary>Moves only what is out of place: a moved row loses its controls, and with them the focus.</summary>
     private void ArrangeRows(IReadOnlyList<string> order)

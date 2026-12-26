@@ -4,6 +4,7 @@ using Eling.Desktop.Controls;
 
 namespace Eling.Desktop.Tests;
 
+[Collection(AvaloniaCollection.Name)]
 public sealed class SettingRowTests
 {
     [Theory]

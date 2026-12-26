@@ -214,7 +214,6 @@ public sealed class SettingsViewModelTests : IDisposable
         var vm = CreateViewModel(backend);
         await vm.LoadAsync();
         var row = vm.Providers!.Rows[0];
-        row.ToggleEdit();
         row.EditName = "Half typed";
 
         await vm.LoadAsync();

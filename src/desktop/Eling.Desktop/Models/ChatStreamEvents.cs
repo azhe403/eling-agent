@@ -36,6 +36,16 @@ public record StreamToolResult(
     long? DurationMs,
     string? Outcome = null) : ChatStreamEvent;
 
+/// <summary>
+/// What one answer of the model used. <c>UsedTokens</c> is how full the context is, and <c>MaxTokens</c>
+/// its size, null while it is not known. <c>OutputTokens</c> were written in <c>OutputMs</c>.
+/// </summary>
+public record StreamContext(
+    long UsedTokens,
+    long? MaxTokens = null,
+    long OutputTokens = 0,
+    long OutputMs = 0) : ChatStreamEvent;
+
 public record StreamDone(TurnDto Turn) : ChatStreamEvent;
 
 /// <summary><c>Code</c> names the failures the app can help with; older backends send none.</summary>

@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -15,20 +16,81 @@ using Serilog;
 namespace Eling.Desktop.Views;
 
 /// <summary>
-/// The provider list. Moving a row rebuilds its controls, so this view gives the keyboard
-/// focus back afterwards, and drags by marking the target instead of moving rows live.
+/// The provider list and the form of the selected provider. Moving a row rebuilds its controls, so
+/// this view gives the keyboard focus back, and drags by marking the target instead of moving rows live.
 /// </summary>
 public partial class ChatProvidersView : UserControl
 {
     private ChatProvidersViewModel? _viewModel;
     private ChatProviderRowViewModel? _dragged;
     private int _dropIndex = -1;
+    private bool _isNarrow;
+
+    /// <summary>Below this the form would be too narrow beside the list.</summary>
+    private const double NarrowWidth = 560;
+    private const double MinBoxHeight = 360;
 
     public ChatProvidersView()
     {
         AvaloniaXamlLoader.Load(this);
         DataContextChanged += (_, _) => Bind(DataContext as ChatProvidersViewModel);
         AddHandler(KeyDownEvent, OnDragKeyDown, RoutingStrategies.Tunnel);
+        SizeChanged += (_, e) => Arrange(e.NewSize.Width < NarrowWidth);
+        LayoutUpdated += (_, _) => FitBox();
+    }
+
+    /// <summary>
+    /// Gives the list and the form the height that the rest of the page leaves, so that each scrolls
+    /// on its own. Below each other they are one long page.
+    /// </summary>
+    private void FitBox()
+    {
+        var box = this.FindControl<Border>("ProviderBox")!;
+        var height = double.PositiveInfinity;
+        if (!_isNarrow)
+        {
+            if (!IsEffectivelyVisible || this.FindAncestorOfType<ScrollViewer>() is not { Content: Control page } scroll) return;
+            var others = page.DesiredSize.Height - box.DesiredSize.Height + box.Margin.Top + box.Margin.Bottom;
+            height = Math.Max(MinBoxHeight, Math.Floor(scroll.Viewport.Height - others));
+        }
+
+        if (box.MaxHeight != height) box.MaxHeight = height;
+    }
+
+    private void Arrange(bool isNarrow)
+    {
+        if (_isNarrow == isNarrow) return;
+        _isNarrow = isNarrow;
+        var list = this.FindControl<ScrollViewer>("ProviderList")!;
+        var detail = this.FindControl<Border>("ProviderDetail")!;
+        Grid.SetColumnSpan(list, isNarrow ? 2 : 1);
+        Grid.SetColumn(detail, isNarrow ? 0 : 1);
+        Grid.SetColumnSpan(detail, isNarrow ? 2 : 1);
+        Grid.SetRow(detail, isNarrow ? 1 : 0);
+    }
+
+    /// <summary>The controls of the form are used again for the next provider, so only the selection tells about it.</summary>
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // After layout: only then the models have a place in the list.
+        if (e.PropertyName == nameof(ChatProvidersViewModel.Selected)) Dispatcher.UIThread.Post(ScrollToChosen, DispatcherPriority.Background);
+    }
+
+    private void OnSelect(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) _viewModel?.Select(row);
+    }
+
+    /// <summary>The chosen model can be far down the list.</summary>
+    private void ScrollToChosen()
+    {
+        if (FindIn(this.FindControl<ContentControl>("DetailHost"), "ModelScroll") is not ScrollViewer { Content: ItemsControl models } scroll
+            || RowOf(models) is not { } row) return;
+        if (scroll.FindAncestorOfType<ScrollViewer>() is { } form) form.Offset = default;
+        scroll.Offset = default;
+        var chosen = row.Models.FirstOrDefault(model => model.IsSelected);
+        if (chosen is null || models.ContainerFromItem(chosen) is not { } container) return;
+        if (container.Bounds.Bottom > scroll.Viewport.Height) scroll.Offset = new Vector(0, container.Bounds.Top - (scroll.Viewport.Height / 2));
     }
 
     private ItemsControl ListControl => this.FindControl<ItemsControl>("RowList")!;
@@ -36,9 +98,17 @@ public partial class ChatProvidersView : UserControl
     private void Bind(ChatProvidersViewModel? viewModel)
     {
         EndDrag();
-        if (_viewModel is not null) _viewModel.FocusRequested -= OnFocusRequested;
+        if (_viewModel is not null)
+        {
+            _viewModel.FocusRequested -= OnFocusRequested;
+            _viewModel.PropertyChanged -= OnViewModelChanged;
+        }
+
         _viewModel = viewModel;
-        if (_viewModel is not null) _viewModel.FocusRequested += OnFocusRequested;
+        if (_viewModel is null) return;
+        _viewModel.FocusRequested += OnFocusRequested;
+        _viewModel.PropertyChanged += OnViewModelChanged;
+        Dispatcher.UIThread.Post(ScrollToChosen, DispatcherPriority.Background);
     }
 
     private async void OnMoveUp(object? sender, RoutedEventArgs e)
@@ -94,7 +164,7 @@ public partial class ChatProvidersView : UserControl
             ProviderControl.MoveDown => Enabled(Find(row, "MoveDownButton")) ?? Find(row, "MoveUpButton"),
             ProviderControl.Name => Find(row, "NameBox"),
             ProviderControl.Save => Find(row, "SaveButton"),
-            _ => Find(row, "EditButton")
+            _ => FindItem(row)
         };
         target?.Focus(NavigationMethod.Tab);
         if (target is TextBox name) name.SelectAll();
@@ -103,11 +173,15 @@ public partial class ChatProvidersView : UserControl
 
     private static Control? Enabled(Control? control) => control?.IsEnabled == true ? control : null;
 
-    private Control? Find(ChatProviderRowViewModel row, string name)
-    {
-        Visual? container = row.IsDraft ? this.FindControl<ContentControl>("DraftHost") : ListControl.ContainerFromItem(row);
-        return container?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name);
-    }
+    /// <summary>A control of the form, when it shows this provider.</summary>
+    private Control? Find(ChatProviderRowViewModel row, string name) =>
+        _viewModel?.Selected == row ? FindIn(this.FindControl<ContentControl>("DetailHost"), name) : FindItem(row);
+
+    private Control? FindItem(ChatProviderRowViewModel row) =>
+        FindIn(row.IsDraft ? this.FindControl<ContentControl>("DraftHost") : ListControl.ContainerFromItem(row), "SelectButton");
+
+    private static Control? FindIn(Visual? container, string name) =>
+        container?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name);
 
     private void OnDragPressed(object? sender, PointerPressedEventArgs e)
     {

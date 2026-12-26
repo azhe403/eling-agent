@@ -19,10 +19,15 @@ public class ChatAgenticTurnTests
         return vm;
     }
 
-    private static Task Send(ChatViewModel vm, string text)
+    private Task Send(ChatViewModel vm, string text)
     {
-        vm.Input = text;
-        return vm.SendCommand.Execute().FirstAsync().ToTask();
+        var send = Task.CompletedTask;
+        _backend.Click(() =>
+        {
+            vm.Input = text;
+            send = vm.SendCommand.Execute().FirstAsync().ToTask();
+        });
+        return send;
     }
 
     private static Task Run(ReactiveUI.Reactive.ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> command) =>
@@ -211,9 +216,9 @@ public class ChatAgenticTurnTests
         Assert.False(vm.HasEarlier);
         Assert.Equal(texts, vm.Messages.Select(row => row.Text));
 
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB));
         Assert.False(vm.HasEarlier);
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
         Assert.Equal(texts.TakeLast(ChatSession.PageSize), vm.Messages.Select(row => row.Text));
     }
 
@@ -360,13 +365,13 @@ public class ChatAgenticTurnTests
     {
         _backend.ChatsInA = """[{"id":"cA","workspace":"/work/a","title":"A","updatedAt":"2026-12-24T00:00:00+00:00"}]""";
         var vm = await OpenAsync();
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
         var sendA = Send(vm, "in a");
         var streamA = await _backend.StreamAsync(0);
         await streamA.StartedAsync("cA");
         await _backend.WaitAsync(() => vm.SidebarItems.Any(row => row.ChatId == "cA"));
 
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB));
         var sendB = Send(vm, "in b");
         var streamB = await _backend.StreamAsync(1);
         await streamB.StartedAsync("cB");
@@ -392,7 +397,7 @@ public class ChatAgenticTurnTests
         await sendB;
         Assert.Equal("", vm.StatusText);
 
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
         Assert.True(vm.HasRetry);
         Assert.Contains("a broke", vm.StatusText);
         Assert.DoesNotContain(vm.Messages, row => row.Text == "answer b");
@@ -403,7 +408,7 @@ public class ChatAgenticTurnTests
     {
         _backend.ChatsInA = """[{"id":"cA","workspace":"/work/a","title":"A","updatedAt":"2026-12-24T00:00:00+00:00"}]""";
         var vm = await OpenAsync();
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
         var send = Send(vm, "in a");
         var stream = await _backend.StreamAsync(0);
         await stream.StartedAsync("cA");
@@ -412,10 +417,10 @@ public class ChatAgenticTurnTests
         await CardAsync(vm);
         Assert.DoesNotContain(vm.SidebarItems, row => row.NeedsApproval);
 
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceB));
         await _backend.WaitAsync(() => vm.SidebarItems.Any(row => row.NeedsApproval));
 
-        vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA);
+        _backend.Click(() => vm.SwitchToWorkspace(ChatTestBackend.WorkspaceA));
         Assert.DoesNotContain(vm.SidebarItems, row => row.NeedsApproval);
         await stream.DoneAsync("cA", "ok");
         await send;

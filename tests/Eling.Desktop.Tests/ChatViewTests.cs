@@ -5,6 +5,7 @@ using Eling.Desktop.Views;
 namespace Eling.Desktop.Tests;
 
 /// <summary>The chat view must load from its XAML, with a template for every kind of row.</summary>
+[Collection(AvaloniaCollection.Name)]
 public class ChatViewTests
 {
     [Fact]

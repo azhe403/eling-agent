@@ -47,12 +47,6 @@ public sealed partial class ElingApiClient
     public Task<ApiResult<ChatProviderStatusDto>> GetChatProviderStatusAsync(string id, CancellationToken cancellationToken = default) =>
         CallAsync<ChatProviderStatusDto>("GetChatProviderStatus", HttpMethod.Get, $"{ProfileUrl(id)}/status", null, cancellationToken);
 
-    public Task<ApiResult<ChatProviderSettingsDto>> GetChatProviderSettingsAsync(CancellationToken cancellationToken = default) =>
-        CallAsync<ChatProviderSettingsDto>("GetChatProviderSettings", HttpMethod.Get, $"{ProviderRoot}/settings", null, cancellationToken);
-
-    public Task<ApiResult<ChatProviderSettingsDto>> SetClaudeCodeEnabledAsync(bool claudeCodeEnabled, CancellationToken cancellationToken = default) =>
-        CallAsync<ChatProviderSettingsDto>("SetClaudeCodeEnabled", HttpMethod.Put, $"{ProviderRoot}/settings", new { claudeCodeEnabled }, cancellationToken);
-
     public Task<ApiResult<ClaudeInstallDto>> StartClaudeInstallAsync(CancellationToken cancellationToken = default) =>
         CallInstallAsync("StartClaudeInstall", HttpMethod.Post, new { }, cancellationToken);
 
@@ -86,6 +80,8 @@ public sealed partial class ElingApiClient
         Add("apiKey", change.ApiKey);
         Add("programPath", change.ProgramPath);
         Add("enabled", change.Enabled);
+        Add("manualContextSizes", change.ManualContextSizes);
+        Add("hiddenModels", change.HiddenModels);
         return body;
 
         void Add(string name, object? value)

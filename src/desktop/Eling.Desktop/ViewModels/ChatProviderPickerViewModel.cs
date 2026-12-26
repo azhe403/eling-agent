@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Eling.Desktop.Formatting;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging;
@@ -22,7 +23,6 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
     private readonly ElingApiClient _api;
     private readonly ILogger _logger;
     private List<ChatProviderDto> _providers = [];
-    private bool _isClaudeCodeEnabled;
     private bool _isLoaded;
     private bool _isUnsupported;
     private int _loadRequest;
@@ -59,12 +59,18 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
 
     public string ProviderText { get; private set; } = "";
     public string Model { get; private set; } = "";
-    public string ModelText => Model.Length == 0 ? ChatModelOption.DefaultText : Model;
+    public string ModelText => ChatModelOption.Describe(Model, ModelLabel);
+    private string ModelLabel { get; set; } = "";
     public bool IsLoadingModels { get; private set; }
     public string ModelsError { get; private set; } = "";
     public bool HasModelsError => ModelsError.Length > 0;
     public bool CanRefreshModels => !IsLoadingModels && !HasModelsError;
     public bool HasProvider { get; private set; }
+
+    /// <summary>How full the context of this chat is, as far as it is known.</summary>
+    public string ContextText { get; private set; } = "";
+    public bool HasContext => ContextText.Length > 0;
+    public bool IsContextNearlyFull { get; private set; }
 
     /// <summary>What the user has to know about this chat's provider, or empty.</summary>
     public string Notice { get; private set; } = "";
@@ -77,9 +83,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
     public async Task LoadAsync()
     {
         var request = Interlocked.Increment(ref _loadRequest);
-        var settingsLoad = _api.GetChatProviderSettingsAsync();
         var list = await _api.GetChatProvidersAsync();
-        var settings = await settingsLoad;
         if (request != Volatile.Read(ref _loadRequest)) return;
 
         _isUnsupported = list.Failure == ApiFailure.Unsupported;
@@ -87,8 +91,6 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         if (list.Value is { } providers)
         {
             _providers = providers;
-            // Without the setting, the provider's own switch is all there is to go by.
-            _isClaudeCodeEnabled = settings.Value?.ClaudeCodeEnabled ?? true;
             _isLoaded = true;
         }
 
@@ -136,9 +138,11 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         Choose(provider, option.Name);
     }
 
-    /// <summary>The drop-down was opened. Only a provider without a known list is asked for one.</summary>
+    /// <summary>The drop-down was opened. Only a provider that was never asked for its models and their sizes is asked.</summary>
     public Task OnModelsOpenedAsync() =>
-        Resolve(_session) is { ModelsCached: not { Count: > 0 } } ? RefreshModels() : Task.CompletedTask;
+        Resolve(_session) is { ModelsCached: not { Count: > 0 } } or { ContextSizes: null }
+            or { Kind: ChatProviderKind.ClaudeCode, ModelLabels: null }
+            or { Kind: not ChatProviderKind.ClaudeCode, ManualContextSizes: not null, EstimatedContextSizes: null } ? RefreshModels() : Task.CompletedTask;
 
     public async Task RefreshModels()
     {
@@ -149,7 +153,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         _loadingModels.Remove(provider.Id);
         if (result.Value is { } loaded)
         {
-            _providers = [.. _providers.Select(known => known.Id == provider.Id ? known with { ModelsCached = [.. loaded.Models ?? []] } : known)];
+            _providers = [.. _providers.Select(known => known.Id == provider.Id ? known with { ModelsCached = [.. loaded.Models ?? []], ContextSizes = loaded.ContextSizes ?? [], EstimatedContextSizes = loaded.EstimatedContextSizes ?? [], ModelLabels = loaded.ModelLabels ?? [] } : known)];
             if (loaded.Models is not { Count: > 0 }) _modelErrors[provider.Id] = $"{provider.Name} listed no models.";
         }
         else
@@ -177,6 +181,19 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         RefreshFor(session);
         if (!hasToTravel) return null;
         return new ChatSelectionDto(provider.Id, model.Length == 0 ? null : model);
+    }
+
+    /// <summary>The running turn reported how full its context is.</summary>
+    public void OnContext(ChatSession session, StreamContext context)
+    {
+        if (!session.Selection.ApplyContext(context.UsedTokens)) return;
+        if (context.MaxTokens is { } max && Resolve(session) is { } provider)
+        {
+            var sizes = new Dictionary<string, long>(provider.ContextSizes ?? []) { [ModelOf(session, provider)] = max };
+            _providers = [.. _providers.Select(known => known.Id == provider.Id ? known with { ContextSizes = sizes } : known)];
+        }
+
+        RefreshFor(session);
     }
 
     /// <summary>After a turn the backend knows what the chat used; without a chat id there is no chat.</summary>
@@ -235,7 +252,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
     }
 
     private IEnumerable<ChatProviderDto> Usable() =>
-        _providers.Where(provider => provider.Enabled && (provider.Kind != ChatProviderKind.ClaudeCode || _isClaudeCodeEnabled));
+        _providers.Where(provider => provider.Enabled);
 
     /// <summary>The provider that will answer the chat, following the backend's rules, or null when there is none.</summary>
     private ChatProviderDto? Resolve(ChatSession session)
@@ -279,8 +296,16 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         HasProvider = provider is not null;
         ProviderText = provider?.Name ?? "No provider";
         Model = provider is null ? "" : ModelOf(session, provider);
+        ModelLabel = provider is null ? "" : LabelOf(provider, Model);
         IsLoadingModels = provider is not null && _loadingModels.Contains(provider.Id);
         ModelsError = provider is null ? "" : _modelErrors.GetValueOrDefault(provider.Id, "");
+
+        var used = selection.ContextTokens;
+        var max = provider is null ? null : SizeOf(provider, Model);
+        var isEstimated = max is null && provider is not null && EstimateOf(provider, Model) is not null;
+        if (isEstimated) max = EstimateOf(provider!, Model);
+        ContextText = provider is null ? "" : TokenText.FormatContext(used, max, isEstimated);
+        IsContextNearlyFull = used >= max * 0.8;
 
         Options.Clear();
         foreach (var candidate in Usable())
@@ -310,18 +335,37 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         this.RaisePropertyChanged(nameof(ModelsError));
         this.RaisePropertyChanged(nameof(HasModelsError));
         this.RaisePropertyChanged(nameof(CanRefreshModels));
+        this.RaisePropertyChanged(nameof(ContextText));
+        this.RaisePropertyChanged(nameof(HasContext));
+        this.RaisePropertyChanged(nameof(IsContextNearlyFull));
         this.RaisePropertyChanged(nameof(NeedsSettings));
         this.RaisePropertyChanged(nameof(Notice));
         this.RaisePropertyChanged(nameof(HasNotice));
     }
 
-    /// <summary>The known models, the provider's own and the chat's. Without a model of its own, the provider decides.</summary>
+    /// <summary>
+    /// The known models that are not hidden, the provider's own and the chat's, by name. Without a
+    /// model of its own, the provider decides, and that choice comes first.
+    /// </summary>
     private List<ChatModelOption> ListModels(ChatProviderDto provider)
     {
-        var names = (provider.ModelsCached ?? []).Append(provider.Model ?? "").Append(Model).Where(name => name.Length > 0);
-        if (string.IsNullOrEmpty(provider.Model) || Model.Length == 0) names = names.Prepend("");
-        return [.. names.Distinct().Select(name => new ChatModelOption(name, name == Model))];
+        var names = (provider.ModelsCached ?? []).Except(provider.HiddenModels ?? []).Append(provider.Model ?? "").Append(Model).Where(name => name.Length > 0).Order(StringComparer.OrdinalIgnoreCase);
+        var isDefaultOffered = string.IsNullOrEmpty(provider.Model) || Model.Length == 0;
+        return [.. (isDefaultOffered ? names.Prepend("") : names).Distinct().Select(name => new ChatModelOption(
+            name,
+            name == Model,
+            SizeOf(provider, name) ?? EstimateOf(provider, name),
+            SizeOf(provider, name) is null && EstimateOf(provider, name) is not null,
+            LabelOf(provider, name)))];
     }
+
+    private static string LabelOf(ChatProviderDto provider, string model) => provider.ModelLabels?.GetValueOrDefault(model) ?? "";
+
+    private static long? SizeOf(ChatProviderDto provider, string model) =>
+        provider.ContextSizes?.TryGetValue(model, out var size) == true && size > 0 ? size : null;
+
+    private static long? EstimateOf(ChatProviderDto provider, string model) =>
+        provider.EstimatedContextSizes?.TryGetValue(model, out var size) == true && size > 0 ? size : null;
 
     private string DescribeState(ChatSession session, ChatProviderDto? provider)
     {

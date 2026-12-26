@@ -13,6 +13,9 @@ internal sealed class ChatTestStream(Pipe pipe)
 
     public Task StartedAsync(string chatId, string? notice = null) => SendAsync("started", new { chatId, notice });
 
+    public Task ContextAsync(long usedTokens, long? maxTokens, long outputTokens = 0, long outputMs = 0) =>
+        SendAsync("context", new { usedTokens, maxTokens, outputTokens, outputMs });
+
     public Task DeltaAsync(string delta) => SendAsync("delta", new { delta });
 
     public Task ToolAsync(string id, string name, string arguments) => SendAsync("tool", new { id, name, arguments });

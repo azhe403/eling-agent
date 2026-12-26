@@ -9,7 +9,7 @@ namespace Eling.Desktop.Tests;
 public sealed class ClaudeSignInTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("claude-sign-in-").FullName;
-    private readonly ProviderTestBackend _backend = new() { IsClaudeCodeEnabled = true };
+    private readonly ProviderTestBackend _backend = new();
     private readonly FakeTerminal _terminal = new();
 
     private sealed class FakeTerminal : ITerminalLauncher

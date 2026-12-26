@@ -14,26 +14,33 @@
     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
         <WrapPanel x:Name="SectionList" Orientation="Vertical" Margin="10,14,10,6" AutomationProperties.Name="Settings sections">
             <Button x:Name="ChatProvidersTab" Classes="nav" Classes.active="{Binding IsChatProviders}" Command="{Binding ShowChatProviders}" Content="Chat providers" Margin="0,0,2,2"/>
+            <Button Classes="nav" Classes.active="{Binding IsApprovals}" Command="{Binding ShowApprovals}" Content="Approvals" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsInstances}" Command="{Binding ShowInstances}" Content="Instances" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApp}" Command="{Binding ShowApp}" Content="App" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsLogs}" Command="{Binding ShowLogs}" Content="Logs" Margin="0,0,2,2"/>
         </WrapPanel>
 
         <ScrollViewer x:Name="SectionScroll" Grid.Column="1" Grid.RowSpan="2" HorizontalScrollBarVisibility="Disabled">
-            <Panel MaxWidth="660" HorizontalAlignment="Stretch" Margin="14,16,20,20">
+            <Panel HorizontalAlignment="Stretch" Margin="14,16,20,20">
 
                 <!-- Chat providers -->
-                <StackPanel IsVisible="{Binding IsChatProviders}">
+                <StackPanel IsVisible="{Binding IsChatProviders}" MaxWidth="940">
                     <TextBlock Text="Chat providers" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
                     <TextBlock Classes="hint" Text="{Binding ProvidersIntro}" IsVisible="{Binding HasInstance}" Margin="0,0,0,14"/>
                     <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>
                     <views:ChatProvidersView x:Name="ProvidersPanel" DataContext="{Binding Providers}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasInstance}"/>
+                </StackPanel>
+
+                <!-- Approvals -->
+                <StackPanel IsVisible="{Binding IsApprovals}" MaxWidth="660">
+                    <TextBlock Text="Approvals" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                    <TextBlock Classes="hint" Text="When a chat asks you first. Stored on this desktop." Margin="0,0,0,14"/>
                     <Border Classes="setting-row">
                         <StackPanel Spacing="6">
                             <controls:SettingRow>
                                 <StackPanel Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Classes="setting" Text="Approvals for new chats"/>
-                                    <TextBlock Classes="hint" Text="Ask before changing files or running commands. Claude Code still runs read-only commands without asking. Stored on this desktop."/>
+                                    <TextBlock Classes="setting" Text="New chats"/>
+                                    <TextBlock Classes="hint" Text="Ask before changing files or running commands. Claude Code still runs read-only commands without asking."/>
                                 </StackPanel>
                                 <Border Classes="segments">
                                     <StackPanel Orientation="Horizontal" Spacing="2">
@@ -46,24 +53,10 @@
                             <controls:MessageText Message="{Binding ApprovalMessage}"/>
                         </StackPanel>
                     </Border>
-                    <Border Classes="setting-row" DataContext="{Binding Providers}" x:DataType="vm:ChatProvidersViewModel"
-                            IsVisible="{Binding IsLoaded, FallbackValue=False}">
-                        <StackPanel Spacing="6">
-                            <controls:SettingRow>
-                                <StackPanel Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Classes="setting" Text="Claude Code"/>
-                                    <TextBlock Classes="hint" Text="Allow the claude program on that machine as a chat provider. It uses your own sign-in there."/>
-                                </StackPanel>
-                                <controls:SettingSwitch IsChecked="{Binding IsClaudeCodeEnabled, Mode=OneWay}" Command="{Binding ToggleClaudeCode}"
-                                                        AutomationProperties.Name="Claude Code"/>
-                            </controls:SettingRow>
-                            <controls:MessageText Message="{Binding ClaudeCodeMessage}"/>
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
 
                 <!-- Instances -->
-                <StackPanel IsVisible="{Binding IsInstances}">
+                <StackPanel IsVisible="{Binding IsInstances}" MaxWidth="660">
                     <TextBlock Text="Instances" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
                     <TextBlock Classes="hint" Text="Eling backends this app can use. Switch between them in the sidebar." Margin="0,0,0,14"/>
                     <ItemsControl x:Name="InstanceList" ItemsSource="{Binding Instances.Items}">
@@ -127,7 +120,7 @@
                 </StackPanel>
 
                 <!-- App -->
-                <StackPanel IsVisible="{Binding IsApp}">
+                <StackPanel IsVisible="{Binding IsApp}" MaxWidth="660">
                     <TextBlock Text="App" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
                     <TextBlock Classes="hint" Text="Only affects this desktop app." Margin="0,0,0,14"/>
                     <Border Classes="setting-row">
@@ -158,7 +151,7 @@
                 </StackPanel>
 
                 <!-- Logs -->
-                <StackPanel IsVisible="{Binding IsLogs}">
+                <StackPanel IsVisible="{Binding IsLogs}" MaxWidth="660">
                     <TextBlock Text="Logs" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
                     <TextBlock Classes="hint" Text="{Binding LogsIntro}" IsVisible="{Binding HasInstance}" Margin="0,0,0,14"/>
                     <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>

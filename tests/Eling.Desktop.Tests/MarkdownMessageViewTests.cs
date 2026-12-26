@@ -5,6 +5,7 @@ using Eling.Desktop.Controls;
 namespace Eling.Desktop.Tests;
 
 /// <summary>The controls behind a message must survive streaming, or the transcript flickers and loses its selection.</summary>
+[Collection(AvaloniaCollection.Name)]
 public class MarkdownMessageViewTests
 {
     private static MarkdownBlockPanel Blocks(MarkdownMessageView view) => Assert.IsType<MarkdownBlockPanel>(view.Content);
