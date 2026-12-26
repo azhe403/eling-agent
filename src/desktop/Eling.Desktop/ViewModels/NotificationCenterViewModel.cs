@@ -55,7 +55,7 @@ public sealed class NotificationCenterViewModel : ViewModelBase
 
     public bool HasToast => LatestToast is not null;
 
-    /// <summary>Whether the OS can show a native toast on this machine.</summary>
+    /// <summary>Whether this system can show notifications outside the window.</summary>
     public bool NativeToastSupported => _nativeToasts?.IsSupported ?? false;
 
     /// <summary>Opt-in mirror: reads and writes the persisted desktop setting.</summary>
@@ -69,6 +69,20 @@ public sealed class NotificationCenterViewModel : ViewModelBase
             this.RaisePropertyChanged();
         }
     }
+
+    /// <summary>What came of the test notification, shown beside its button.</summary>
+    public ControlMessage TestMessage { get; } = new();
+
+    /// <summary>Asks the system whether it can show notifications, without holding up the window.</summary>
+    public async Task CheckNativeToastsAsync()
+    {
+        if (_nativeToasts is null) return;
+        await _nativeToasts.CheckAsync();
+        this.RaisePropertyChanged(nameof(NativeToastSupported));
+    }
+
+    /// <summary>The setting was changed somewhere else in the app.</summary>
+    public void OnOsToastSettingChanged() => this.RaisePropertyChanged(nameof(OsToastEnabled));
 
     public ICommand MarkAllReadCommand { get; }
 
@@ -90,7 +104,7 @@ public sealed class NotificationCenterViewModel : ViewModelBase
         _isWindowActive = isWindowActive;
         MarkAllReadCommand = ReactiveCommand.CreateFromTask(MarkAllReadAsync);
         ClearCommand = ReactiveCommand.CreateFromTask(ClearAsync);
-        TestNativeToastCommand = ReactiveCommand.Create(ShowTestNativeToast);
+        TestNativeToastCommand = ReactiveCommand.CreateFromTask(ShowTestNativeToastAsync);
     }
 
     /// <summary>Applies one full-snapshot frame, deduped by id.</summary>
@@ -114,13 +128,18 @@ public sealed class NotificationCenterViewModel : ViewModelBase
             // person opted in and the window is minimized or unfocused.
             if (!(_isWindowActive?.Invoke() ?? true) && OsToastEnabled)
             {
-                _nativeToasts?.Show(attention.Title, attention.Message);
+                _ = _nativeToasts?.ShowAsync(attention.Title, attention.Message);
             }
         }
     }
 
-    private void ShowTestNativeToast() =>
-        _nativeToasts?.Show("Eling test notification", "If you can see this, Windows notifications work.");
+    private async Task ShowTestNativeToastAsync()
+    {
+        if (_nativeToasts is null) return;
+        TestMessage.Clear();
+        if (await _nativeToasts.ShowAsync("Eling test notification", "If you can see this, system notifications work.") is { } reason) TestMessage.Error(reason);
+        else TestMessage.Info("Sent.");
+    }
 
     private void ShowToast(ElingNotificationDto entry)
     {

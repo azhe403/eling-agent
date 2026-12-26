@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Eling.Desktop.Services;
 
-public sealed class ElingApiClient
+public sealed partial class ElingApiClient
 {
     private readonly BackendSupervisor? _supervisor;
     private readonly Func<string> _baseUrlProvider;
@@ -839,84 +839,6 @@ public sealed class ElingApiClient
         public long? FreeBytes { get; set; }
     }
 
-
-    public async Task<ProviderViewDto?> GetProviderAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var client = GetClient();
-            var response = await client.GetAsync("api/agent/provider/", cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                return await ReadEnvelopeAsync<ProviderViewDto>(response, cancellationToken);
-            }
-            await WarnOnFailureAsync("GetProvider", response, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching provider");
-        }
-        return null;
-    }
-
-    public async Task<ProviderViewDto?> UpdateProviderAsync(string? baseUrl, string? model, string? apiKey, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var client = GetClient();
-            var payload = new { baseUrl, model, apiKey };
-            var response = await client.PutAsJsonAsync("api/agent/provider/", payload, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                return await ReadEnvelopeAsync<ProviderViewDto>(response, cancellationToken);
-            }
-            await WarnOnFailureAsync("UpdateProvider", response, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error updating provider");
-        }
-        return null;
-    }
-
-    public async Task<IReadOnlyList<string>> FetchModelsAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var client = GetClient();
-            var response = await client.PostAsJsonAsync("api/agent/provider/models", new { }, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                var result = await ReadEnvelopeAsync<ModelListDto>(response, cancellationToken);
-                return result?.Models ?? [];
-            }
-            await WarnOnFailureAsync("FetchModels", response, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching models");
-        }
-        return [];
-    }
-
-    public async Task<ProviderTestResultDto?> TestProviderAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var client = GetClient();
-            var response = await client.PostAsJsonAsync("api/agent/provider/test", new { }, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                return await ReadEnvelopeAsync<ProviderTestResultDto>(response, cancellationToken);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error testing provider");
-        }
-        return null;
-    }
-
     private async Task<bool> SendApprovalCommandAsync(
         string operation,
         string url,
@@ -1596,12 +1518,14 @@ public sealed class ElingApiClient
         Action<ChatStreamEvent> onEvent,
         string approvalMode = "ask",
         bool isRetry = false,
+        string? providerId = null,
+        string? model = null,
         CancellationToken cancellationToken = default)
     {
         try
         {
             using var client = GetClient();
-            var payload = new { workspace, message, chatId, approvalMode, retry = isRetry };
+            var payload = new { workspace, message, chatId, approvalMode, retry = isRetry, providerId, model };
             var json = JsonSerializer.Serialize(payload, JsonOptions);
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/agent/chats/stream")
             {

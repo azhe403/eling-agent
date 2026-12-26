@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             x:Class="Eling.Desktop.Views.ChatProviderPickerView"
+             x:DataType="vm:ChatProviderPickerViewModel">
+
+    <UserControl.Styles>
+        <!-- The theme fills a disabled button, which reads as selected in a list. -->
+        <Style Selector="Button.nav:disabled">
+            <Setter Property="Opacity" Value="0.6"/>
+        </Style>
+        <Style Selector="Button.nav:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel Spacing="6">
+        <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding IsVisible}">
+            <Button x:Name="ProviderButton" Padding="10,4" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="Provider of this chat" AutomationProperties.Name="Provider of this chat">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding ProviderText}" FontSize="12" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="▾" FontSize="12" Foreground="#9ca3af"/>
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                        <ScrollViewer MaxHeight="320" MaxWidth="300">
+                            <ItemsControl x:Name="OptionList" ItemsSource="{Binding Options}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ChatProviderOption">
+                                        <Button Classes="nav" Click="OnOptionClick" IsEnabled="{Binding IsAvailable}">
+                                            <Grid ColumnDefinitions="18,*">
+                                                <TextBlock Text="{Binding Mark}" FontSize="12" Foreground="#60a5fa"/>
+                                                <StackPanel Grid.Column="1" Spacing="1">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" TextWrapping="Wrap"/>
+                                                    <TextBlock Classes="hint" Text="{Binding Description}" FontSize="11"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button x:Name="ModelButton" Padding="10,4" VerticalAlignment="Stretch" VerticalContentAlignment="Center" IsVisible="{Binding HasProvider}"
+                    ToolTip.Tip="{Binding ModelText, StringFormat='Model of this chat: {0}'}" AutomationProperties.Name="{Binding ModelText, StringFormat='Model of this chat: {0}'}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding ModelText}" FontSize="12" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="▾" FontSize="12" Foreground="#9ca3af"/>
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft" Opened="OnModelsOpened">
+                        <StackPanel x:Name="ModelPanel" MinWidth="200" MaxWidth="340">
+                            <ListBox x:Name="ModelList" ItemsSource="{Binding Models}" MaxHeight="320" Background="Transparent" IsTextSearchEnabled="True"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Models">
+                                <ListBox.Styles>
+                                    <Style Selector="ListBoxItem">
+                                        <Setter Property="Padding" Value="8,5"/>
+                                        <Setter Property="CornerRadius" Value="4"/>
+                                    </Style>
+                                    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                                        <Setter Property="Background" Value="#1f1f1f"/>
+                                    </Style>
+                                </ListBox.Styles>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ChatModelOption">
+                                        <Grid ColumnDefinitions="18,*" ToolTip.Tip="{Binding Text}">
+                                            <TextBlock Text="{Binding Mark}" FontSize="12" Foreground="#60a5fa"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Classes="hint" Text="Loading models…" Margin="26,6,8,6" IsVisible="{Binding IsLoadingModels}" AutomationProperties.LiveSetting="Polite"/>
+                            <StackPanel Margin="8,6" Spacing="6" IsVisible="{Binding HasModelsError}">
+                                <TextBlock Classes="hint" Text="{Binding ModelsError}" Foreground="#f87171" AutomationProperties.LiveSetting="Polite"/>
+                                <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                    <Button x:Name="RetryModelsButton" Content="Try again" FontSize="12" Padding="8,3" Command="{Binding RefreshModels}"/>
+                                    <Button Content="Open Chat providers" FontSize="12" Padding="8,3" Click="OnOpenProviders"/>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Button x:Name="RefreshModelsButton" Classes="nav" IsVisible="{Binding CanRefreshModels}" Command="{Binding RefreshModels}">
+                                <TextBlock Text="Refresh models" FontSize="12.5" Margin="18,0,0,0"/>
+                            </Button>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+        </WrapPanel>
+        <TextBlock Classes="hint" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Foreground="#fbbf24"/>
+    </StackPanel>
+</UserControl>

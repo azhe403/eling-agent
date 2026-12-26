@@ -107,7 +107,7 @@ public sealed class InstanceContextFactoryTests : IDisposable
         httpClient.BaseAddress = new Uri(context.Api.BaseUrl.TrimEnd('/') + "/");
         context.Api.HttpClientFactory = () => httpClient;
 
-        await context.Api.GetProviderAsync();
+        await context.Api.GetToolsAsync();
 
         Assert.NotNull(handler.LastRequestUri);
         Assert.StartsWith("/eling/", handler.LastRequestUri!.AbsolutePath);

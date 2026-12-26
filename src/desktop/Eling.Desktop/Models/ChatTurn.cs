@@ -15,7 +15,8 @@ public sealed class ChatTurn(
     IList<ChatMessageRow> rows,
     Func<ChatApprovalRow, string, Task<string?>> submitDecision,
     Action<ChatTurn> requestFlush,
-    bool isAuto = false)
+    bool isAuto = false,
+    string? workspace = null)
 {
     private readonly StringBuilder _pendingText = new();
     private ChatMessageRow? _pendingRow;
@@ -41,6 +42,9 @@ public sealed class ChatTurn(
     /// <summary>Why the turn failed, or null while it has not.</summary>
     public string? Failure { get; private set; }
 
+    /// <summary>The backend's name for the failure, when it is one the app can help with.</summary>
+    public string? FailureCode { get; private set; }
+
     public int ToolCount => _tools.Count;
 
     public bool IsAwaitingApproval => _approvals.Any(approval => approval.IsPending);
@@ -57,7 +61,7 @@ public sealed class ChatTurn(
                     ChatTurnPhase.Thinking => $"Thinking… {elapsed}",
                     ChatTurnPhase.Tool => $"Running {_tools.LastOrDefault(tool => tool.IsOpen)?.ToolName ?? "tool"}… {elapsed}",
                     ChatTurnPhase.Writing => $"Writing… {elapsed}",
-                    _ => $"Menunggu model… {elapsed}"
+                    _ => $"Waiting for the model… {elapsed}"
                 };
         }
     }
@@ -91,6 +95,7 @@ public sealed class ChatTurn(
                 break;
             case StreamFailed failed:
                 Failure = failed.Message;
+                FailureCode = failed.Code;
                 break;
         }
     }
@@ -192,7 +197,7 @@ public sealed class ChatTurn(
         _thinking?.Finish();
         _thinking = null;
         _answer = null;
-        var row = new ChatToolRow(tool.Id ?? "", tool.Name, tool.Arguments);
+        var row = new ChatToolRow(tool.Id ?? "", tool.Name, tool.Arguments, workspace: workspace);
         _tools.Add(row);
         rows.Add(row);
     }

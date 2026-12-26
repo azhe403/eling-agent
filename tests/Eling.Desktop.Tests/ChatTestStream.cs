@@ -32,5 +32,11 @@ internal sealed class ChatTestStream(Pipe pipe)
         Close();
     }
 
+    public async Task FailedAsync(string message, string? code)
+    {
+        await SendAsync("failed", new { message, code });
+        Close();
+    }
+
     public void Close() => pipe.Writer.Complete();
 }

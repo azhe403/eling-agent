@@ -16,18 +16,20 @@ public sealed class ChatToolRow : ChatMessageRow
 {
     private readonly DateTime _startedUtc = DateTime.UtcNow;
     private readonly IReadOnlyList<ToolArgument> _arguments;
+    private readonly string? _workspace;
     private ToolRunState _state = ToolRunState.Running;
     private TimeSpan? _duration;
     private bool _isCodeMode;
     private IReadOnlyList<JsonTreeNode>? _treeNodes;
     private IReadOnlyList<MessageBlock>? _codeBlocks;
 
-    public ChatToolRow(string callId, string toolName, string? arguments, bool startsExpanded = false)
+    public ChatToolRow(string callId, string toolName, string? arguments, bool startsExpanded = false, string? workspace = null)
         : base("Tool", "", startsExpanded)
     {
         CallId = callId;
         ToolName = toolName;
-        _arguments = ToolArguments.Parse(arguments);
+        _arguments = ToolArguments.Parse(arguments, toolName);
+        _workspace = workspace;
     }
 
     /// <summary>The provider's call id; empty when the backend predates ids.</summary>
@@ -74,7 +76,8 @@ public sealed class ChatToolRow : ChatMessageRow
     public string Summary => ToolCallSummary.Describe(
         ToolName,
         _arguments,
-        hasRun: State is ToolRunState.Done or ToolRunState.Failed);
+        hasRun: State is ToolRunState.Done or ToolRunState.Failed,
+        _workspace);
 
     /// <summary>The measured duration, or the time so far while the tool runs. Reopened history has none.</summary>
     public string RunningTime => _duration is { } duration

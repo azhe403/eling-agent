@@ -36,7 +36,10 @@ internal sealed class ChatTestBackend : HttpMessageHandler
     public string RootB { get; set; } = WorkspaceB;
     public string ChatsInA { get; set; } = "[]";
 
-    public ChatViewModel CreateViewModel() => new(
+    /// <summary>The provider list and the selections, for tests that pick a provider. Without it the backend is an old one.</summary>
+    public ProviderTestBackend? Providers { get; set; }
+
+    public ChatViewModel CreateViewModel(DesktopSettingsStore? settings = null) => new(
         new ElingApiClient(() => "http://127.0.0.1:1", NullLogger<ElingApiClient>.Instance)
         {
             HttpClientFactory = () => new HttpClient(this, disposeHandler: false) { BaseAddress = new Uri("http://127.0.0.1:1/") }
@@ -46,7 +49,8 @@ internal sealed class ChatTestBackend : HttpMessageHandler
         {
             lock (_uiLock) action();
             return true;
-        });
+        },
+        settings);
 
     /// <summary>Waits for the n-th stream request (from 0) and returns its writing end.</summary>
     public async Task<ChatTestStream> StreamAsync(int index)
@@ -73,6 +77,13 @@ internal sealed class ChatTestBackend : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath;
+        if (path.StartsWith("/api/agent/provider/") || path.EndsWith("/selection"))
+        {
+            if (Providers is null) return new HttpResponseMessage(HttpStatusCode.NotFound);
+            using var invoker = new HttpMessageInvoker(Providers, disposeHandler: false);
+            return await invoker.SendAsync(request, cancellationToken);
+        }
+
         if (path.EndsWith("/api/agent/workspaces/")) return Json($$"""{"roots":["{{WorkspaceA}}","{{RootB}}"]}""");
         if (path.EndsWith("/chats/stream"))
         {
@@ -101,7 +112,7 @@ internal sealed class ChatTestBackend : HttpMessageHandler
             return HistoryStatus == HttpStatusCode.OK ? Json(History) : new HttpResponseMessage(HistoryStatus);
         }
 
-        return Json("""{"baseUrl":null,"model":null,"hasKey":false,"modelsCached":[]}""");
+        return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
     private static async Task<JsonElement> ReadBodyAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

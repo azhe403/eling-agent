@@ -1,66 +1,117 @@
+using System;
+using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Eling.Desktop.Models;
 using Eling.Desktop.ViewModels;
 
 namespace Eling.Desktop.Views;
 
 public partial class SettingsView : UserControl
 {
+    /// <summary>Below this width the section list goes on top, or the fields get too narrow.</summary>
+    private const double NarrowWidth = 520;
+
+    private bool _isNarrow;
+
     public SettingsView()
     {
-        InitializeComponent();
-        Loaded += OnLoaded;
-    }
-
-    private void InitializeComponent()
-    {
         AvaloniaXamlLoader.Load(this);
+        // The shell loads the page when it opens; showing it does not load it twice.
+        SizeChanged += (_, e) => Arrange(e.NewSize.Width < NarrowWidth);
     }
 
-    private bool _closeToTrayWired;
-
-    private async void OnLoaded(object? sender, RoutedEventArgs e)
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
-        var box = this.FindControl<TextBox>("ApiKeyBox");
-        if (box != null)
-        {
-            box.TextChanged += (_, _) =>
-            {
-                if (DataContext is SettingsViewModel vm)
-                {
-                    vm.ApiKey = box.Text ?? "";
-                }
-            };
-        }
-
-        if (DataContext is SettingsViewModel vm2)
-        {
-            await vm2.LoadAsync();
-            WireCloseToTrayToggle(vm2);
-        }
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty || change.Property == DataContextProperty) ViewModel?.SetShown(IsVisible);
     }
 
-    /// <summary>
-    /// IsChecked is unbound on purpose: the toggle is seeded from the VM once and
-    /// its IsCheckedChanged event (which fires only after the value actually
-    /// changed) is the single write-back path.
-    /// </summary>
-    private void WireCloseToTrayToggle(SettingsViewModel vm)
+    private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;
+
+    private void Arrange(bool isNarrow)
     {
-        if (_closeToTrayWired)
-        {
-            return;
-        }
-
-        var toggle = this.FindControl<ToggleSwitch>("CloseToTrayToggle");
-        if (toggle is null)
-        {
-            return;
-        }
-
-        _closeToTrayWired = true;
-        toggle.IsChecked = vm.CloseToTray;
-        toggle.IsCheckedChanged += (_, _) => vm.SetCloseToTray(toggle.IsChecked == true);
+        if (_isNarrow == isNarrow) return;
+        _isNarrow = isNarrow;
+        var sections = this.FindControl<WrapPanel>("SectionList")!;
+        var content = this.FindControl<ScrollViewer>("SectionScroll")!;
+        sections.Orientation = isNarrow ? Orientation.Horizontal : Orientation.Vertical;
+        Grid.SetColumnSpan(sections, isNarrow ? 2 : 1);
+        Grid.SetColumn(content, isNarrow ? 0 : 1);
+        Grid.SetColumnSpan(content, isNarrow ? 2 : 1);
+        Grid.SetRow(content, isNarrow ? 1 : 0);
+        Grid.SetRowSpan(content, isNarrow ? 1 : 2);
     }
+
+    private static InstanceRowViewModel? RowOf(object? sender) => (sender as Control)?.DataContext as InstanceRowViewModel;
+
+    private async void OnTestInstance(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row && ViewModel is { } vm) await vm.Instances.ShowTestAsync(row);
+    }
+
+    private void OnStartRename(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.StartRename(row);
+        FocusIn(row, "RenameBox");
+    }
+
+    private void OnRenameKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        e.Handled = true;
+        if (e.Key == Key.Enter) OnSaveRename(sender, e);
+        else OnCancelRename(sender, e);
+    }
+
+    private void OnSaveRename(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.RenameInstance(row);
+        FocusIn(row, row.IsRenaming ? "RenameBox" : "RenameButton");
+    }
+
+    private void OnCancelRename(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.CancelRename(row);
+        FocusIn(row, "RenameButton");
+    }
+
+    private void OnAskRemove(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) ViewModel?.Instances.AskRemove(row);
+    }
+
+    private void OnCancelRemove(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.CancelRemove(row);
+        FocusIn(row, "RemoveButton");
+    }
+
+    private void OnConfirmRemove(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.ConfirmRemove(row);
+        this.FindControl<Button>("AddInstanceButton")?.Focus(NavigationMethod.Tab);
+    }
+
+    /// <summary>The control that was used is gone from the row, so the focus goes to the one that follows it.</summary>
+    private void FocusIn(InstanceRowViewModel row, string name) => Dispatcher.UIThread.Post(
+        () =>
+        {
+            var target = this.FindControl<ItemsControl>("InstanceList")?.ContainerFromItem(row)?
+                .GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Name == name);
+            target?.Focus(NavigationMethod.Tab);
+            if (target is TextBox box) box.SelectAll();
+        },
+        DispatcherPriority.Loaded);
 }

@@ -190,12 +190,15 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
     /// <summary>Raised after the close-to-tray choice is written, so the live tray icon can follow it.</summary>
     public event Action<bool>? CloseToTrayChanged;
 
-    public void SetCloseToTray(bool enabled)
+    /// <summary>False when the choice could not be written.</summary>
+    public bool SetCloseToTray(bool enabled)
     {
+        var isSaved = false;
         try
         {
             var current = ReadDocument();
             WriteDocument(current with { CloseToTray = enabled });
+            isSaved = true;
             logger.LogInformation("Close-to-tray set to {Enabled}", enabled);
             CloseToTrayChanged?.Invoke(enabled);
         }
@@ -203,6 +206,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         {
             logger.LogWarning(ex, "Failed to save close-to-tray setting");
         }
+
+        return isSaved;
     }
 
     /// <summary>Opt-in for native OS toasts; off until the person turns it on.</summary>
@@ -219,18 +224,60 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
-    public void SetOsToastEnabled(bool enabled)
+    /// <summary>Raised after the OS toast choice is written: the bell menu and Settings both show it.</summary>
+    public event Action<bool>? OsToastEnabledChanged;
+
+    /// <summary>False when the choice could not be written.</summary>
+    public bool SetOsToastEnabled(bool enabled)
     {
+        var isSaved = false;
         try
         {
             var current = ReadDocument();
             WriteDocument(current with { OsToastEnabled = enabled });
+            isSaved = true;
             logger.LogInformation("OS toasts set to {Enabled}", enabled);
+            OsToastEnabledChanged?.Invoke(enabled);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to save the OS toast setting");
         }
+
+        return isSaved;
+    }
+
+    /// <summary>New chats run tools without asking. Off, so they ask, until the person turns it on.</summary>
+    public bool GetAutoApprovalForNewChats()
+    {
+        try
+        {
+            return ReadDocument()?.AutoApprovalForNewChats ?? false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read the default approval mode");
+            return false;
+        }
+    }
+
+    /// <summary>False when the choice could not be written.</summary>
+    public bool SetAutoApprovalForNewChats(bool isAuto)
+    {
+        var isSaved = false;
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { AutoApprovalForNewChats = isAuto });
+            isSaved = true;
+            logger.LogInformation("Default approval mode for new chats set to auto={IsAuto}", isAuto);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save the default approval mode");
+        }
+
+        return isSaved;
     }
 
     /// <summary>The Start/Restart confirmation; on until the person turns it off.</summary>
@@ -430,7 +477,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         string? ActiveInstanceId = null,
         Dictionary<string, InstanceUiState>? InstanceUiStates = null,
         bool? OsToastEnabled = null,
-        bool? AskBeforeRestart = null);
+        bool? AskBeforeRestart = null,
+        bool? AutoApprovalForNewChats = null);
 
     public sealed record WindowBounds(
         double X,

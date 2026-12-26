@@ -17,7 +17,8 @@ public static class ToolCallSummary
     private sealed record Phrase(
         string Present,
         string Past,
-        string SubjectArgument);
+        string SubjectArgument,
+        bool IsPath = false);
 
     private static readonly Dictionary<string, Phrase> Phrases = new(StringComparer.Ordinal)
     {
@@ -35,10 +36,24 @@ public static class ToolCallSummary
         ["codebase_search"] = new("Search code for", "Searched code for", "query"),
         ["memory_search"] = new("Search memories for", "Searched memories for", "query"),
         ["memory_save"] = new("Save memory", "Saved memory", "content"),
-        ["db_query"] = new("Run query", "Ran query", "sql")
+        ["db_query"] = new("Run query", "Ran query", "sql"),
+
+        // Claude Code's own tools.
+        ["Bash"] = new("Run", "Ran", "command"),
+        ["Read"] = new("Read", "Read", "file_path", IsPath: true),
+        ["Write"] = new("Write", "Wrote", "file_path", IsPath: true),
+        ["Edit"] = new("Edit", "Edited", "file_path", IsPath: true),
+        ["NotebookEdit"] = new("Edit notebook", "Edited notebook", "notebook_path", IsPath: true),
+        ["Glob"] = new("Find files", "Found files", "pattern"),
+        ["Grep"] = new("Search files for", "Searched files for", "pattern"),
+        ["WebSearch"] = new("Search the web for", "Searched the web for", "query"),
+        ["WebFetch"] = new("Fetch", "Fetched", "url"),
+        ["Task"] = new("Run subagent", "Ran subagent", "description"),
+        ["Agent"] = new("Run subagent", "Ran subagent", "description")
     };
 
-    public static string Describe(string toolName, IReadOnlyList<ToolArgument> arguments, bool hasRun)
+    /// <param name="workspace">The chat's workspace; absolute paths inside it are shown relative to it.</param>
+    public static string Describe(string toolName, IReadOnlyList<ToolArgument> arguments, bool hasRun, string? workspace = null)
     {
         if (toolName == "codebase_index") return DescribeIndex(arguments, hasRun);
         if (!Phrases.TryGetValue(toolName, out var phrase))
@@ -52,7 +67,9 @@ public static class ToolCallSummary
         // With a repeated name it is not certain which value runs, so name none of them.
         var subject = arguments.FirstOrDefault(argument => argument.Name == phrase.SubjectArgument);
         if (subject?.Occurrences > 1) return $"{verb} ({toolName}, \"{subject.Name}\" sent {subject.Occurrences} times)";
-        return string.IsNullOrWhiteSpace(subject?.Value) ? $"{verb} ({toolName})" : $"{verb} {SingleLine(subject.DisplayValue)}";
+        if (string.IsNullOrWhiteSpace(subject?.Value)) return $"{verb} ({toolName})";
+        var text = phrase.IsPath ? VisibleText.Mark(WorkspacePath.Shorten(subject.Value, workspace)) : subject.DisplayValue;
+        return $"{verb} {SingleLine(text)}";
     }
 
     private static string DescribeIndex(IReadOnlyList<ToolArgument> arguments, bool hasRun)

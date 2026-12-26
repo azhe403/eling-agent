@@ -11,7 +11,7 @@ namespace Eling.Desktop.Formatting;
 /// </summary>
 public static class ChatHistoryRows
 {
-    public static IReadOnlyList<ChatMessageRow> Build(IReadOnlyList<ChatMessageDto> messages)
+    public static IReadOnlyList<ChatMessageRow> Build(IReadOnlyList<ChatMessageDto> messages, string? workspace = null)
     {
         var rows = new List<ChatMessageRow>();
         foreach (var message in messages)
@@ -29,7 +29,7 @@ public static class ChatHistoryRows
 
             foreach (var call in message.ToolCalls ?? [])
             {
-                rows.Add(new ChatToolRow(call.Id ?? "", call.Name, call.Arguments));
+                rows.Add(new ChatToolRow(call.Id ?? "", call.Name, call.Arguments, workspace: workspace));
             }
         }
 

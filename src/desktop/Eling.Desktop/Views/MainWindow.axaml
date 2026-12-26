@@ -7,6 +7,7 @@
         xmlns:local="using:Eling.Desktop"
         xmlns:conv="using:Eling.Desktop.Converters"
         xmlns:views="using:Eling.Desktop.Views"
+        xmlns:controls="using:Eling.Desktop.Controls"
         mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
         x:Class="Eling.Desktop.Views.MainWindow"
         x:DataType="vm:MainViewModel"
@@ -41,7 +42,7 @@
                                     <Button Classes="nav" Classes.active="{Binding IsActive}"
                                             Click="InstanceRow_Click"
                                             Padding="10,6"
-                                            ToolTip.Tip="{Binding AddressDisplay}">
+                                            ToolTip.Tip="{Binding SidebarTip}">
                                         <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
                                             <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
                                                      Fill="{Binding StatusColor}"/>
@@ -56,7 +57,7 @@
                         </ItemsControl>
 
                         <Button Classes="subtle" Click="ToggleAddInstance_Click" HorizontalAlignment="Left" Padding="6,2"
-                                IsVisible="{Binding IsSidebarExpanded}" ToolTip.Tip="Add instance">
+                                IsVisible="{Binding IsSidebarExpanded}">
                             <TextBlock Text="+ Add instance" FontSize="11" Foreground="#9ca3af"/>
                         </Button>
 
@@ -75,79 +76,79 @@
 
                     <!-- Nav -->
                     <StackPanel Grid.Row="2" Spacing="2" Margin="8,0">
-                        <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat">
+                        <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="💬" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Chat" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarWorkspaces_Click" Classes="nav" Classes.active="{Binding IsWorkspacesActive}" ToolTip.Tip="Workspaces">
+                        <Button Click="SidebarWorkspaces_Click" Classes="nav" Classes.active="{Binding IsWorkspacesActive}" ToolTip.Tip="Workspaces" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="📁" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Workspaces" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarCodebase_Click" Classes="nav" Classes.active="{Binding IsCodebaseActive}" ToolTip.Tip="Codebase">
+                        <Button Click="SidebarCodebase_Click" Classes="nav" Classes.active="{Binding IsCodebaseActive}" ToolTip.Tip="Codebase" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="📚" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Codebase" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories">
+                        <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🧠" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Memories" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarApprovals_Click" Classes="nav" Classes.active="{Binding IsApprovalsActive}" ToolTip.Tip="Approvals">
+                        <Button Click="SidebarApprovals_Click" Classes="nav" Classes.active="{Binding IsApprovalsActive}" ToolTip.Tip="Approvals" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🛡" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Approvals" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarDatabases_Click" Classes="nav" Classes.active="{Binding IsDatabasesActive}" ToolTip.Tip="Databases">
+                        <Button Click="SidebarDatabases_Click" Classes="nav" Classes.active="{Binding IsDatabasesActive}" ToolTip.Tip="Databases" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🗄" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Databases" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarAudit_Click" Classes="nav" Classes.active="{Binding IsAuditActive}" ToolTip.Tip="Audit Trail">
+                        <Button Click="SidebarAudit_Click" Classes="nav" Classes.active="{Binding IsAuditActive}" ToolTip.Tip="Audit Trail" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🕘" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Audit Trail" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarTools_Click" Classes="nav" Classes.active="{Binding IsToolsActive}" ToolTip.Tip="Tools">
+                        <Button Click="SidebarTools_Click" Classes="nav" Classes.active="{Binding IsToolsActive}" ToolTip.Tip="Tools" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🔧" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Tools" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarJudge_Click" Classes="nav" Classes.active="{Binding IsJudgeActive}" ToolTip.Tip="Judge">
+                        <Button Click="SidebarJudge_Click" Classes="nav" Classes.active="{Binding IsJudgeActive}" ToolTip.Tip="Judge" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="⚖" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Judge" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarLogs_Click" Classes="nav" Classes.active="{Binding IsLogsActive}" ToolTip.Tip="Logs">
+                        <Button Click="SidebarLogs_Click" Classes="nav" Classes.active="{Binding IsLogsActive}" ToolTip.Tip="Logs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🗒" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Logs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarShellJobs_Click" Classes="nav" Classes.active="{Binding IsShellJobsActive}" ToolTip.Tip="Shell Jobs">
+                        <Button Click="SidebarShellJobs_Click" Classes="nav" Classes.active="{Binding IsShellJobsActive}" ToolTip.Tip="Shell Jobs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🖥" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Shell Jobs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarApiker_Click" Classes="nav" Classes.active="{Binding IsApikerActive}" ToolTip.Tip="Apiker">
+                        <Button Click="SidebarApiker_Click" Classes="nav" Classes.active="{Binding IsApikerActive}" ToolTip.Tip="Apiker" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🔌" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Apiker" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
-                        <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings">
+                        <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
@@ -171,7 +172,7 @@
                 <!-- Page header: dashboard-style (trigger, breadcrumb, live status) -->
                 <Border Grid.Row="0" Background="#121214" BorderBrush="#252528" BorderThickness="0,0,0,1" Padding="16,0" Height="52">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
-                        <Button Grid.Column="0" Command="{Binding ToggleSidebarCommand}" Classes="subtle"
+                        <Button IsEnabled="{Binding !IsWindowNarrow}" Grid.Column="0" Command="{Binding ToggleSidebarCommand}" Classes="subtle"
                                 VerticalAlignment="Center" Padding="6"
                                 ToolTip.Tip="{Binding SidebarToggleLabel}">
                             <TextBlock Text="{Binding SidebarToggleGlyph}" FontSize="13" Foreground="#9ca3af"/>
@@ -218,12 +219,18 @@
                                         </ScrollViewer>
                                         <StackPanel Grid.Row="2" Spacing="4" Margin="0,6,0,0"
                                                     IsVisible="{Binding NotificationCenter.NativeToastSupported}">
-                                            <CheckBox Content="Windows notifications when the window is hidden"
-                                                      FontSize="10"
-                                                      IsChecked="{Binding NotificationCenter.OsToastEnabled, Mode=TwoWay}"/>
-                                            <Button Classes="subtle" Content="Test notification"
-                                                    FontSize="10" HorizontalAlignment="Left"
-                                                    Command="{Binding NotificationCenter.TestNativeToastCommand}"/>
+                                            <CheckBox IsChecked="{Binding NotificationCenter.OsToastEnabled, Mode=TwoWay}"
+                                                      AutomationProperties.Name="System notifications">
+                                                <StackPanel>
+                                                    <TextBlock Text="System notifications" FontSize="11"/>
+                                                    <TextBlock Text="When the window is hidden" FontSize="10" Foreground="#9ca3af"/>
+                                                </StackPanel>
+                                            </CheckBox>
+                                            <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                                <Button Classes="subtle" Content="Test notification" FontSize="10"
+                                                        Command="{Binding NotificationCenter.TestNativeToastCommand}"/>
+                                                <controls:MessageText Message="{Binding NotificationCenter.TestMessage}" VerticalAlignment="Center"/>
+                                            </WrapPanel>
                                         </StackPanel>
                                     </Grid>
                                 </Flyout>

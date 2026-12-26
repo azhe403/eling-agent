@@ -26,5 +26,16 @@ public class ChatViewTests
         Assert.Equal(rows.Length, matched.Distinct().Count());
         Assert.NotNull(view.FindControl<TextBox>("InputBox"));
         Assert.NotNull(view.FindControl<Button>("StopButton"));
+        Assert.NotNull(view.FindControl<ChatProviderPickerView>("PickerPanel"));
+        Assert.NotNull(view.FindControl<Button>("FixProviderButton"));
+    }
+
+    [Fact]
+    public void Settings_ConstructsFromItsXaml()
+    {
+        var view = new SettingsView();
+
+        Assert.NotNull(view.FindControl<WrapPanel>("SectionList"));
+        Assert.NotNull(view.FindControl<ChatProvidersView>("ProvidersPanel"));
     }
 }

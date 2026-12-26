@@ -13,6 +13,9 @@ public sealed class InstanceRowViewModel : ReactiveObject
     private ElingInstance _model;
     private InstanceStatus _status;
     private bool _isActive;
+    private bool _isRenaming;
+    private bool _isRemoveAsked;
+    private string _renameText = "";
 
     public InstanceRowViewModel(ElingInstance model, InstanceConnection connection, bool isActive = false)
     {
@@ -28,6 +31,12 @@ public sealed class InstanceRowViewModel : ReactiveObject
 
     /// <summary>"This PC" for the local row, the stored address otherwise.</summary>
     public string AddressDisplay => _model.IsLocal ? "This PC" : _model.Url ?? "";
+
+    /// <summary>The sidebar can cut a long name, so the tooltip has all of it.</summary>
+    public string SidebarTip => Name == AddressDisplay ? Name : $"{Name}\n{AddressDisplay}";
+
+    /// <summary>The address as Settings shows it, below the name.</summary>
+    public string AddressDescription => _model.IsLocal ? "The backend on this machine" : AddressDisplay;
 
     public InstanceConnection Connection { get; }
 
@@ -55,11 +64,40 @@ public sealed class InstanceRowViewModel : ReactiveObject
         private set => this.RaiseAndSetIfChanged(ref _isActive, value);
     }
 
+    public bool CanRemove => !_model.IsLocal;
+
+    /// <summary>The rename box of this row is open.</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        internal set => this.RaiseAndSetIfChanged(ref _isRenaming, value);
+    }
+
+    public string RenameText
+    {
+        get => _renameText;
+        set => this.RaiseAndSetIfChanged(ref _renameText, value);
+    }
+
+    /// <summary>Removing a configured backend cannot be undone, so the first click only asks.</summary>
+    public bool IsRemoveAsked
+    {
+        get => _isRemoveAsked;
+        internal set => this.RaiseAndSetIfChanged(ref _isRemoveAsked, value);
+    }
+
+    public string RemoveQuestion => $"Remove “{Name}” from this app? The backend itself is not changed.";
+
+    /// <summary>The result of this row's own buttons.</summary>
+    public ControlMessage Message { get; } = new();
+
     internal void Rename(string name)
     {
         _model = _model with { Name = name };
         this.RaisePropertyChanged(nameof(Model));
         this.RaisePropertyChanged(nameof(Name));
+        this.RaisePropertyChanged(nameof(SidebarTip));
+        this.RaisePropertyChanged(nameof(RemoveQuestion));
     }
 
     internal void SetActive(bool active) => IsActive = active;

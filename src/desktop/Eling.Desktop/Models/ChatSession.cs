@@ -49,8 +49,17 @@ public sealed class ChatSession
     /// <summary>The message to retry is already in the transcript, on screen or folded, and the turn did not end in a cut off answer.</summary>
     public bool RetryIsShown { get; set; }
 
-    /// <summary>Tools run without asking. Off for every chat until the user turns it on there.</summary>
+    /// <summary>The backend's name for the last failure, or null.</summary>
+    public string? FailureCode { get; set; }
+
+    /// <summary>Tools run without asking. A new chat starts with the default from Settings, a stored one asks.</summary>
     public bool IsAutoApproval { get; set; }
+
+    /// <summary>The user picked the approval mode of this chat, so a changed default no longer applies to it.</summary>
+    public bool IsApprovalChosen { get; set; }
+
+    /// <summary>The provider and model of this chat.</summary>
+    public ChatSelection Selection { get; } = new();
 
     /// <summary>The optimistic sidebar entry shown until the backend assigns a chat id.</summary>
     public ChatSummaryDto? PendingSummary { get; set; }

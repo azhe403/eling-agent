@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Eling.Desktop.Services;
@@ -51,7 +52,19 @@ public sealed class WindowsBalloonToastService : INativeToastService, IDisposabl
 
     public bool IsSupported => OperatingSystem.IsWindows();
 
-    public bool Show(string title, string message)
+    /// <summary>A balloon of a hidden icon reports no click this app listens to.</summary>
+    public event Action? Clicked
+    {
+        add { }
+        remove { }
+    }
+
+    public Task CheckAsync() => Task.CompletedTask;
+
+    public Task<string?> ShowAsync(string title, string message) =>
+        Task.FromResult(Show(title, message) ? null : "The system did not accept the notification.");
+
+    private bool Show(string title, string message)
     {
         if (!IsSupported) return false;
 

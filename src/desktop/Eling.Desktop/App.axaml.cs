@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Eling.Desktop.Services;
 using Eling.Desktop.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,7 @@ public partial class App : Application
             var window = _services.GetRequiredService<MainWindow>();
             desktop.MainWindow = window;
             SetupTrayIcon(desktop, window);
+            _services.GetRequiredService<INativeToastService>().Clicked += () => Dispatcher.UIThread.Post(() => ShowWindow(window));
             desktop.Exit += (_, _) => _trayIcon?.Dispose();
         }
 

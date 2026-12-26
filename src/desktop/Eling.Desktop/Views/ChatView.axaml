@@ -3,6 +3,7 @@
              xmlns:vm="using:Eling.Desktop.ViewModels"
              xmlns:models="using:Eling.Desktop.Models"
              xmlns:controls="using:Eling.Desktop.Controls"
+             xmlns:views="using:Eling.Desktop.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="870" d:DesignHeight="700"
@@ -99,7 +100,7 @@
     <Grid ColumnDefinitions="240,*" Margin="0">
         <!-- Sidebar: Chat History & Workspaces -->
         <Border Grid.Column="0" Background="#141416" BorderBrush="#252528" BorderThickness="1" CornerRadius="6" Margin="0,0,6,0" Padding="8">
-            <Grid RowDefinitions="Auto,*,Auto">
+            <Grid RowDefinitions="Auto,*">
                 <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,4,4,8">
                     <TextBlock Text="Chats &amp; Folders" FontSize="12" FontWeight="SemiBold" Foreground="#e5e7eb" VerticalAlignment="Center"/>
                     <Button Grid.Column="1" Content="+" Command="{Binding NewChatCommand}" Classes="subtle" Padding="6,2" FontSize="12" ToolTip.Tip="New Chat"/>
@@ -143,16 +144,13 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-
-                <ComboBox Grid.Row="2" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}"
-                          HorizontalAlignment="Stretch" Margin="2,8,2,2" PlaceholderText="Select model" FontSize="11"/>
             </Grid>
         </Border>
 
         <!-- Main Chat Area -->
         <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto">
             <Border Grid.Row="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,0,0,8">
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding FolderDisplayName}" FontSize="13" FontWeight="SemiBold" Foreground="#e5e7eb" VerticalAlignment="Center"/>
@@ -162,6 +160,11 @@
                         <ToggleSwitch x:Name="AutoScrollToggle" OnContent="Auto-scroll" OffContent="Auto-scroll" IsChecked="True" FontSize="11"/>
                         <Button Content="+ New Chat" Command="{Binding NewChatCommand}" Classes="subtle" Padding="8,4" FontSize="11"/>
                     </StackPanel>
+                    <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" ItemSpacing="10" LineSpacing="6" Margin="0,6,0,0">
+                        <views:ChatProviderPickerView x:Name="PickerPanel" DataContext="{Binding Picker}"/>
+                        <Button Content="Open Chat providers" Classes="primary" VerticalAlignment="Center"
+                                Command="{Binding OpenProvidersCommand}" IsVisible="{Binding Picker.NeedsSettings}"/>
+                    </WrapPanel>
                 </Grid>
             </Border>
 
@@ -386,15 +389,17 @@
                 </Grid>
             </StackPanel>
 
-            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="10" Margin="0,6,0,0" VerticalAlignment="Center">
+            <WrapPanel Grid.Row="3" ItemSpacing="10" LineSpacing="4" Margin="0,6,0,0" VerticalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="110" Height="4" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding AutoWarningText}" FontSize="11" FontWeight="SemiBold" Foreground="#fbbf24"
                            VerticalAlignment="Center" IsVisible="{Binding ShowAutoWarning}"/>
-                <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#6b7280" VerticalAlignment="Center"
+                <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#6b7280" VerticalAlignment="Center" TextWrapping="Wrap"
                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                <Button Content="Retry" FontSize="11" Padding="8,2" Margin="8,0,0,0" Classes="subtle"
+                <Button Content="Retry" FontSize="11" Padding="8,2" Classes="subtle"
                         IsVisible="{Binding HasRetry}" Click="OnRetryClick"/>
-            </StackPanel>
+                <Button x:Name="FixProviderButton" Content="Open Chat providers" FontSize="11" Padding="8,2"
+                        IsVisible="{Binding CanFixProvider}" Command="{Binding OpenProvidersCommand}"/>
+            </WrapPanel>
         </Grid>
     </Grid>
 

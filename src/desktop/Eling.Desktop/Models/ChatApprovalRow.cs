@@ -14,6 +14,9 @@ namespace Eling.Desktop.Models;
 /// </summary>
 public sealed class ChatApprovalRow : ChatMessageRow
 {
+    /// <summary>What the backend says when it could not work out an approval. Such a grant never matches another call.</summary>
+    private const string UncheckedReason = "Eling could not check what this call does.";
+
     private readonly Func<ChatApprovalRow, string, Task<string?>> _submit;
     private bool _isSubmitting;
     private string? _decision;
@@ -30,14 +33,10 @@ public sealed class ChatApprovalRow : ChatMessageRow
         CallId = request.CallId;
         ToolName = VisibleText.Mark(request.Name);
         Reason = VisibleText.Mark(request.Reason ?? "");
-        Details = ToolArguments.Parse(request.Arguments);
-        SessionScopeText = "“Allow for this chat” covers " + request.Name switch
-        {
-            "shell" => "only this exact command in this directory.",
-            "db_query" => "only this exact query on this connection.",
-            "memory_save" => $"every later memory saved with this scope ({MemoryScope(Details)}) in this chat.",
-            _ => $"every later {ToolName} call in this chat, whatever its arguments."
-        };
+        Details = ToolArguments.Parse(request.Arguments, request.Name);
+        SessionScopeText = request.Reason == UncheckedReason
+            ? "“Allow for this chat” covers only this one call."
+            : DescribeSessionScope(request.Name);
         _submit = submit;
     }
 
@@ -100,6 +99,20 @@ public sealed class ChatApprovalRow : ChatMessageRow
         _isExpired = true;
         RaiseStateChanged();
     }
+
+    /// <summary>Follows the grant that the backend stores for each tool. A tool that is not known here gets no claim.</summary>
+    private string DescribeSessionScope(string toolName) => toolName switch
+    {
+        "shell" => "“Allow for this chat” covers only this exact command in this directory.",
+        "db_query" => "“Allow for this chat” covers only this exact query on this connection and database.",
+        "memory_save" => $"“Allow for this chat” covers every later memory saved with this scope ({MemoryScope(Details)}) in this chat.",
+        "file_write" or "file_edit" or "file_append" or "file_delete" or "directory_create" or "codebase_index" =>
+            $"“Allow for this chat” covers every later {toolName} call in this chat, whatever its arguments.",
+        "Bash" => "“Allow for this chat” covers only later Bash calls with exactly the same input. Only the description may differ.",
+        _ when ClaudeCodeTools.IsKnown(toolName) =>
+            $"“Allow for this chat” covers only later {toolName} calls with exactly the same input.",
+        _ => "This app does not know what “Allow for this chat” covers for this tool. “Allow” covers only this call."
+    };
 
     private static string MemoryScope(IReadOnlyList<ToolArgument> details) =>
         (details.LastOrDefault(detail => detail.Name == "scope")?.DisplayValue ?? "project-local")

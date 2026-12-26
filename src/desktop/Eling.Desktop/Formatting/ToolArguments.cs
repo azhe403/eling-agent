@@ -20,7 +20,7 @@ public static class ToolArguments
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public static IReadOnlyList<ToolArgument> Parse(string? argumentsJson)
+    public static IReadOnlyList<ToolArgument> Parse(string? argumentsJson, string toolName = "")
     {
         if (string.IsNullOrWhiteSpace(argumentsJson))
         {
@@ -35,7 +35,7 @@ public static class ToolArguments
                 var arguments = new List<ToolArgument>();
                 foreach (var property in document.RootElement.EnumerateObject())
                 {
-                    arguments.Add(new ToolArgument(property.Name, Display(property.Value)));
+                    arguments.Add(new ToolArgument(property.Name, Display(property.Value), ToolName: toolName));
                 }
 
                 return arguments

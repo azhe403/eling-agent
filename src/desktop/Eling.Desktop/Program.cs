@@ -3,6 +3,7 @@ using Avalonia;
 using Eling.Core;
 using Eling.Core.Logging;
 using Eling.Core.Scope;
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Eling.Desktop.ViewModels;
 using Eling.Desktop.Views;
@@ -54,16 +55,21 @@ sealed class Program
         services.AddSingleton<BackendSupervisor>();
         services.AddSingleton<ILocalBackend>(sp => sp.GetRequiredService<BackendSupervisor>());
         services.AddSingleton<DesktopSettingsStore>();
-        services.AddSingleton<INativeToastService, WindowsBalloonToastService>();
+        services.AddSingleton(sp => SystemNotifications.Create(SystemNotifications.CurrentPlatform, sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<ITerminalLauncher>(sp => new TerminalLauncher(sp.GetRequiredService<ILogger<TerminalLauncher>>()));
         services.AddSingleton<InstanceContextFactory>();
         services.AddSingleton<InstancesViewModel>();
         services.AddSingleton<MainViewModel>();
-        // The container cannot resolve the bare Func<ElingApiClient?> parameter, so the page view model is built by hand from the active instance's context.
+        // The container cannot resolve the bare Func<SettingsInstance?> parameter, so the page view model is built by hand from the active instance's context.
         services.AddSingleton<SettingsViewModel>(sp => new SettingsViewModel(
-            () => sp.GetRequiredService<MainViewModel>().ActiveContext?.Api,
+            () => sp.GetRequiredService<MainViewModel>().ActiveContext is { } context
+                ? new SettingsInstance(context.Instance.Id, context.Api, context.Instance.IsOnThisComputer)
+                : null,
             sp.GetRequiredService<InstancesViewModel>(),
             sp.GetRequiredService<DesktopSettingsStore>(),
-            sp.GetRequiredService<ILogger<SettingsViewModel>>()));
+            sp.GetRequiredService<ILogger<SettingsViewModel>>(),
+            sp.GetRequiredService<INativeToastService>(),
+            sp.GetRequiredService<ITerminalLauncher>()));
         services.AddTransient<MainWindow>();
     }
 

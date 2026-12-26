@@ -35,4 +35,7 @@ public record StreamToolResult(
 
 public record StreamDone(TurnDto Turn) : ChatStreamEvent;
 
-public record StreamFailed(string Message) : ChatStreamEvent;
+/// <summary><c>Code</c> names the failures the app can help with; older backends send none.</summary>
+public record StreamFailed(
+    string Message,
+    string? Code = null) : ChatStreamEvent;

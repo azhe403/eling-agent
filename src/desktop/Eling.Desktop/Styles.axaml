@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:Eling.Desktop.Controls">
 
     <!-- Global Styles -->
     <Style Selector="TextBlock">
@@ -75,7 +76,6 @@
     </Style>
     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="#1f1f1f"/>
-        <Setter Property="Padding" Value="0"/>
     </Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent"/>
@@ -194,6 +194,80 @@
     </Style>
     <Style Selector="Button.nav.active /template/ ContentPresenter">
         <Setter Property="Background" Value="#26262a"/>
+    </Style>
+
+    <!-- Settings: section list, rows, and the small text beside a control -->
+    <Style Selector="TextBlock.hint">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="#9ca3af"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.setting">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="Border.setting-row">
+        <Setter Property="BorderBrush" Value="#2a2a2a"/>
+        <Setter Property="BorderThickness" Value="0,1,0,0"/>
+        <Setter Property="Padding" Value="0,11"/>
+    </Style>
+
+    <!-- A choice between a few values, applied at once -->
+    <Style Selector="Border.segments">
+        <Setter Property="Background" Value="#1a1a1a"/>
+        <Setter Property="BorderBrush" Value="#333333"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Button.segment">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Foreground" Value="#9ca3af"/>
+        <Setter Property="Padding" Value="12,4"/>
+    </Style>
+    <Style Selector="Button.segment.selected">
+        <Setter Property="Background" Value="#374151"/>
+        <Setter Property="Foreground" Value="#ffffff"/>
+    </Style>
+    <Style Selector="Button.segment.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#374151"/>
+        <Setter Property="Foreground" Value="#ffffff"/>
+    </Style>
+    <Style Selector="Button.segment.warn.selected">
+        <Setter Property="Background" Value="#b45309"/>
+        <Setter Property="Foreground" Value="#ffffff"/>
+    </Style>
+    <Style Selector="Button.segment.warn.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#b45309"/>
+        <Setter Property="Foreground" Value="#ffffff"/>
+    </Style>
+
+    <Style Selector="controls|SettingSwitch">
+        <Setter Property="Width" Value="38"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="CornerRadius" Value="11"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="Track" Background="#3f3f46" CornerRadius="11">
+                    <Ellipse x:Name="Knob" Width="16" Height="16" Fill="#d1d5db" Margin="3,0" HorizontalAlignment="Left"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="controls|SettingSwitch:checked /template/ Border#Track">
+        <Setter Property="Background" Value="#2563eb"/>
+    </Style>
+    <Style Selector="controls|SettingSwitch:checked /template/ Ellipse#Knob">
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="Fill" Value="#ffffff"/>
+    </Style>
+    <Style Selector="controls|SettingSwitch:disabled">
+        <Setter Property="Opacity" Value="0.4"/>
     </Style>
 
 </Styles>

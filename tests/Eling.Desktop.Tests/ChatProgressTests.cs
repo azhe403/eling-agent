@@ -74,7 +74,7 @@ public class ChatProgressTests
         await entered.Task;
 
         Assert.True(vm.IsBusy);
-        Assert.Contains("Menunggu model", vm.StatusText);
+        Assert.Contains("Waiting for the model", vm.StatusText);
 
         release.SetResult(true);
         await send;
@@ -96,7 +96,20 @@ public class ChatProgressTests
         Assert.Equal(2, toolRows.Count);
         Assert.All(toolRows, row => Assert.False(row.IsExpanded));
         Assert.Equal(["alpha", "beta"], toolRows.Select(row => row.Text));
-        Assert.Equal("Selesai — 2 tool call(s)", vm.StatusText);
+        Assert.Equal("Done — 2 tool calls", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task OneToolCall_IsCountedInTheSingular()
+    {
+        var vm = CreateViewModel(new StubHandler(_ => SseResponse(
+            "event: tool\ndata: {\"id\":\"t1\",\"name\":\"Bash\",\"arguments\":\"{}\"}\n\n"
+            + "event: done\ndata: {\"chatId\":\"c1\",\"assistant\":\"ok\"}\n\n")));
+        vm.Input = "go";
+
+        await vm.SendCommand.Execute().FirstAsync().ToTask();
+
+        Assert.Equal("Done — 1 tool call", vm.StatusText);
     }
 
     [Fact]

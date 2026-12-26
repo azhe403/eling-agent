@@ -11,11 +11,13 @@ namespace Eling.Desktop.Models;
 /// <param name="Value">The unescaped value.</param>
 /// <param name="Occurrence">Which one this is, from 1, when the same name was sent more than once.</param>
 /// <param name="Occurrences">How often the name was sent.</param>
+/// <param name="ToolName">The tool it was sent to, exactly as named.</param>
 public sealed record ToolArgument(
     string Name,
     string Value,
     int Occurrence = 1,
-    int Occurrences = 1)
+    int Occurrences = 1,
+    string ToolName = "")
 {
     // The box shows about 16 lines. Counted on the low side, for a narrow window.
     private const int VisibleLines = 12;
@@ -51,7 +53,8 @@ public sealed record ToolArgument(
     {
         get
         {
-            var label = Labels.TryGetValue(Name, out var known) ? known : $"\"{VisibleText.Mark(Name)}\"";
+            var known = ClaudeCodeTools.IsKnown(ToolName) ? ClaudeCodeTools.FindLabel(ToolName, Name) : Labels.GetValueOrDefault(Name);
+            var label = known ?? $"\"{VisibleText.Mark(Name)}\"";
             return Occurrences > 1 ? $"{label} (sent {Occurrences} times, number {Occurrence})" : label;
         }
     }
@@ -72,10 +75,12 @@ public sealed record ToolArgument(
     }
 
     /// <summary>The replaced and replacing text of an edit are tinted like a diff.</summary>
-    public string BackgroundColor => Name switch
+    public string BackgroundColor => (ToolName, Name) switch
     {
-        "oldString" => "#2a1517",
-        "newString" => "#12251a",
+        ("Edit", "old_string") => "#2a1517",
+        ("Edit", "new_string") or ("NotebookEdit", "new_source") => "#12251a",
+        (_, "oldString") => "#2a1517",
+        (_, "newString") => "#12251a",
         _ => "#0f0f11"
     };
 }

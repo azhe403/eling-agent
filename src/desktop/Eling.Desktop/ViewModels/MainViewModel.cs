@@ -34,6 +34,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     private bool _isConnected;
     private string _sseStatus = "connecting";
     private bool _isSidebarCollapsed;
+    private bool _isWindowNarrow;
     private string _activeSection = "chat";
 
     public MainViewModel(
@@ -56,7 +57,10 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         _instances.ActiveChanged += OnActiveChanged;
         _instances.InstanceRemoved += OnInstanceRemoved;
+        if (_settingsStore is not null) _settingsStore.OsToastEnabledChanged += OnOsToastEnabledChanged;
     }
+
+    private void OnOsToastEnabledChanged(bool enabled) => NotificationCenter.OnOsToastSettingChanged();
 
     /// <summary>Raised when the shell finished switching to another instance.</summary>
     public event Action? ActiveContextChanged;
@@ -92,25 +96,46 @@ public class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     public bool IsWindowActive { get; set; } = true;
 
+    /// <summary>
+    /// The sidebar shows icons only: the user's own choice, which is stored, or a window too
+    /// narrow for both the sidebar and a page.
+    /// </summary>
     public bool IsSidebarCollapsed
     {
-        get => _isSidebarCollapsed;
+        get => _isSidebarCollapsed || _isWindowNarrow;
         set
         {
-            if (_isSidebarCollapsed == value) return;
-            this.RaiseAndSetIfChanged(ref _isSidebarCollapsed, value);
-            this.RaisePropertyChanged(nameof(IsSidebarExpanded));
-            this.RaisePropertyChanged(nameof(SidebarWidth));
-            this.RaisePropertyChanged(nameof(SidebarToggleGlyph));
-            this.RaisePropertyChanged(nameof(SidebarToggleLabel));
+            if (_isWindowNarrow || _isSidebarCollapsed == value) return;
+            _isSidebarCollapsed = value;
+            RaiseSidebar();
             _settingsStore?.SetSidebarCollapsed(value);
         }
     }
 
+    public bool IsWindowNarrow
+    {
+        get => _isWindowNarrow;
+        set
+        {
+            if (_isWindowNarrow == value) return;
+            this.RaiseAndSetIfChanged(ref _isWindowNarrow, value);
+            RaiseSidebar();
+        }
+    }
+
     public bool IsSidebarExpanded => !IsSidebarCollapsed;
-    public double SidebarWidth => IsSidebarCollapsed ? 64 : 304;
+    public double SidebarWidth => IsSidebarCollapsed ? 64 : 220;
     public string SidebarToggleGlyph => IsSidebarCollapsed ? "»" : "«";
     public string SidebarToggleLabel => IsSidebarCollapsed ? "Expand" : "Collapse";
+
+    private void RaiseSidebar()
+    {
+        this.RaisePropertyChanged(nameof(IsSidebarCollapsed));
+        this.RaisePropertyChanged(nameof(IsSidebarExpanded));
+        this.RaisePropertyChanged(nameof(SidebarWidth));
+        this.RaisePropertyChanged(nameof(SidebarToggleGlyph));
+        this.RaisePropertyChanged(nameof(SidebarToggleLabel));
+    }
 
     public string ActiveSection
     {
@@ -277,6 +302,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             isOsToastEnabled: () => _settingsStore?.GetOsToastEnabled() ?? false,
             setOsToastEnabled: enabled => _settingsStore?.SetOsToastEnabled(enabled),
             isWindowActive: () => IsWindowActive);
+        _ = NotificationCenter.CheckNativeToastsAsync();
 
         var baseUrl = context.Connection.BaseUrl;
         if (baseUrl is null)
@@ -331,6 +357,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     {
         _instances.ActiveChanged -= OnActiveChanged;
         _instances.InstanceRemoved -= OnInstanceRemoved;
+        if (_settingsStore is not null) _settingsStore.OsToastEnabledChanged -= OnOsToastEnabledChanged;
         _notificationStream?.Dispose();
         _notificationStream = null;
         _contexts.DisposeAll();

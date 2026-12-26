@@ -16,6 +16,9 @@ public partial class MainWindow : Window
     private static readonly string[] PanelNames =
         ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
 
+    /// <summary>Below this the expanded sidebar leaves too little room for a page.</summary>
+    private const double NarrowWindowWidth = 680;
+
     private readonly MainViewModel? _viewModel;
     private readonly DesktopSettingsStore? _settingsStore;
     private readonly ILogger<MainWindow>? _logger;
@@ -44,6 +47,8 @@ public partial class MainWindow : Window
         _logger = logger;
         DataContext = _viewModel;
         _saveDebounceTimer = CreateSaveTimer();
+        MinWidth = DesktopSettingsStore.MinWindowWidth;
+        MinHeight = DesktopSettingsStore.MinWindowHeight;
 
         if (Application.Current is App { Services: not null } app)
         {
@@ -59,6 +64,7 @@ public partial class MainWindow : Window
         // The native toast is the out-of-window channel: keep the flag the
         // notification center reads at toast time in sync with reality.
         Activated += (_, _) => UpdateWindowActiveState();
+        Activated += (_, _) => _ = (this.FindControl<SettingsView>("SettingsPanel")?.DataContext as SettingsViewModel)?.OnWindowActivatedAsync();
         Deactivated += (_, _) => UpdateWindowActiveState();
     }
 
@@ -102,7 +108,13 @@ public partial class MainWindow : Window
 
         var context = _viewModel?.ActiveContext;
 
+        if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel previousChat)
+        {
+            previousChat.OpenProvidersRequested -= OnOpenProvidersRequested;
+        }
+
         this.FindControl<ChatView>("ChatPanel")?.DataContext = context?.Chat;
+        context?.Chat.OpenProvidersRequested += OnOpenProvidersRequested;
         var folders = context?.Folders;
         this.FindControl<FoldersView>("WorkspacesPanel")?.DataContext = folders;
         this.FindControl<CodebaseView>("CodebasePanel")?.DataContext = context?.Codebase;
@@ -125,6 +137,13 @@ public partial class MainWindow : Window
         {
             ShowOnly(_currentPanel);
         }
+    }
+
+    private void OnOpenProvidersRequested()
+    {
+        var settings = this.FindControl<SettingsView>("SettingsPanel");
+        (settings?.DataContext as SettingsViewModel)?.ShowChatProviders();
+        ShowOnly(settings);
     }
 
     private void OnOpenCodebaseRequested(string root)
@@ -416,6 +435,11 @@ public partial class MainWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (change.Property == ClientSizeProperty && _viewModel is not null)
+        {
+            _viewModel.IsWindowNarrow = ClientSize.Width < NarrowWindowWidth;
+        }
 
         if (_restoring || _settingsStore is null)
         {

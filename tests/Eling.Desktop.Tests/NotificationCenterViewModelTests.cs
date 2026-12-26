@@ -11,12 +11,25 @@ public sealed class NotificationCenterViewModelTests
     private sealed class FakeNativeToastService : INativeToastService
     {
         public List<(string Title, string Message)> Shown { get; } = [];
-        public bool IsSupported { get; init; } = true;
+        public bool IsSupported { get; set; } = true;
+        public string? Failure { get; set; }
 
-        public bool Show(string title, string message)
+        public event Action? Clicked
+        {
+            add { }
+            remove { }
+        }
+
+        public Task CheckAsync()
+        {
+            IsSupported = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> ShowAsync(string title, string message)
         {
             Shown.Add((title, message));
-            return true;
+            return Task.FromResult(Failure);
         }
     }
 
@@ -136,6 +149,33 @@ public sealed class NotificationCenterViewModelTests
         vm.TestNativeToastCommand.Execute(Unit.Default);
 
         Assert.Single(toasts.Shown);
+        Assert.Equal("Sent.", vm.TestMessage.Text);
+        Assert.DoesNotContain("Windows", toasts.Shown[0].Message);
+    }
+
+    [Fact]
+    public void TestNativeToastCommand_ThatFails_ShowsTheReason()
+    {
+        var vm = new NotificationCenterViewModel(nativeToasts: new FakeNativeToastService { Failure = "No service." });
+
+        vm.TestNativeToastCommand.Execute(Unit.Default);
+
+        Assert.True(vm.TestMessage.IsError);
+        Assert.Equal("No service.", vm.TestMessage.Text);
+    }
+
+    [Fact]
+    public async Task Support_IsKnownAfterTheCheck()
+    {
+        var vm = new NotificationCenterViewModel(nativeToasts: new FakeNativeToastService { IsSupported = false });
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        Assert.False(vm.NativeToastSupported);
+
+        await vm.CheckNativeToastsAsync();
+
+        Assert.True(vm.NativeToastSupported);
+        Assert.Contains(nameof(vm.NativeToastSupported), changes);
     }
 
     [Fact]

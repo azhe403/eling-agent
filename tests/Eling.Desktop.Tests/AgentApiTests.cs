@@ -22,51 +22,6 @@ public class AgentApiTests
     }
 
     [Fact]
-    public async Task GetProvider_ParsesHasKey()
-    {
-        var handler = new StubHandler(request =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"code":"ok","message":"The resource was read successfully from the server.","data":{"baseUrl":"http://127.0.0.1:11434/v1","model":"m1","hasKey":true,"modelsCached":["m1"]}}""")
-            });
-        var client = CreateClient(handler);
-
-        var provider = await client.GetProviderAsync();
-        Assert.NotNull(provider);
-        Assert.True(provider.HasKey);
-        Assert.Equal("m1", provider.Model);
-    }
-
-    [Fact]
-    public async Task UpdateProvider_EchoesView()
-    {
-        var handler = new StubHandler(request =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"code":"ok","message":"The request was processed successfully by the server.","data":{"baseUrl":"http://x/v1","model":"m2","hasKey":true,"modelsCached":[]}}""")
-            });
-        var client = CreateClient(handler);
-
-        var provider = await client.UpdateProviderAsync("http://x/v1", "m2", "k");
-        Assert.NotNull(provider);
-        Assert.Equal("m2", provider.Model);
-    }
-
-    [Fact]
-    public async Task FetchModels_ParsesTwoIds()
-    {
-        var handler = new StubHandler(request =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"models":["m1","m2"]}""")
-            });
-        var client = CreateClient(handler);
-
-        var models = await client.FetchModelsAsync();
-        Assert.Equal(["m1", "m2"], models);
-    }
-
-    [Fact]
     public async Task WorkspaceFile_RoundTrips()
     {
         var handler = new StubHandler(request =>
@@ -114,85 +69,6 @@ public class AgentApiTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
-    }
-
-    [Fact]
-    public async Task ChatViewModel_LoadsModels_AndSwitchSaves()
-    {
-        var putHit = false;
-        var handler = new StubHandler(request =>
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/api/agent/provider/") && request.Method == HttpMethod.Get)
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"code":"ok","message":"x","data":{"baseUrl":"http://x/v1","model":"m1","hasKey":true,"modelsCached":["m1","m2"]}}""")
-                };
-            }
-
-            if (path.EndsWith("/api/agent/provider/") && request.Method == HttpMethod.Put)
-            {
-                putHit = true;
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"code":"ok","message":"x","data":{"baseUrl":"http://x/v1","model":"m2","hasKey":true,"modelsCached":["m1","m2"]}}""")
-                };
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"roots":[]}""")
-            };
-        });
-        var client = CreateClient(handler);
-        var vm = new ChatViewModel(client, NullLogger<ChatViewModel>.Instance);
-
-        await vm.LoadAsync();
-        Assert.Contains("m1", vm.Models);
-        Assert.Contains("m2", vm.Models);
-        Assert.Equal("m1", vm.SelectedModel);
-
-        vm.SelectedModel = "m2";
-        await Task.Delay(500);
-        Assert.True(putHit);
-    }
-
-    [Fact]
-    public async Task ChatViewModel_AutoFetchesModels_WhenCacheEmpty()
-    {
-        var fetchHit = false;
-        var handler = new StubHandler(request =>
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/api/agent/provider/") && request.Method == HttpMethod.Get)
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"code":"ok","message":"x","data":{"baseUrl":"http://x/v1","model":null,"hasKey":true,"modelsCached":[]}}""")
-                };
-            }
-
-            if (path.EndsWith("/api/agent/provider/models"))
-            {
-                fetchHit = true;
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"models":["auto1","auto2"]}""")
-                };
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"roots":[]}""")
-            };
-        });
-        var client = CreateClient(handler);
-        var vm = new ChatViewModel(client, NullLogger<ChatViewModel>.Instance);
-
-        await vm.LoadAsync();
-        Assert.True(fetchHit);
-        Assert.Equal(["auto1", "auto2"], vm.Models);
     }
 
     [Fact]

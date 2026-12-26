@@ -38,8 +38,6 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     private string _newInstanceName = "";
     private string _newInstanceAddress = "";
     private string _addError = "";
-    private string _renameText = "";
-    private string _renameError = "";
 
     public InstancesViewModel(
         DesktopSettingsStore settings,
@@ -98,7 +96,11 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     public bool IsAddFormOpen
     {
         get => _isAddFormOpen;
-        set => this.RaiseAndSetIfChanged(ref _isAddFormOpen, value);
+        set
+        {
+            AddError = "";
+            this.RaiseAndSetIfChanged(ref _isAddFormOpen, value);
+        }
     }
 
     public string NewInstanceName
@@ -119,52 +121,95 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         private set => this.RaiseAndSetIfChanged(ref _addError, value);
     }
 
-    public string RenameText
-    {
-        get => _renameText;
-        set => this.RaiseAndSetIfChanged(ref _renameText, value);
-    }
-
-    public string RenameError
-    {
-        get => _renameError;
-        private set => this.RaiseAndSetIfChanged(ref _renameError, value);
-    }
-
     /// <summary>Raised when the active row changes, including when the active row is removed.</summary>
     public event Action<InstanceRowViewModel>? ActiveChanged;
 
     /// <summary>Raised after a remote row is removed, so its instance context can be disposed.</summary>
     public event Action<ElingInstance>? InstanceRemoved;
 
-    /// <summary>Adds a remote instance. Null on success, otherwise the validation error.</summary>
+    /// <summary>Adds a remote instance from the sidebar form. Null on success, otherwise the validation error.</summary>
     public string? AddInstance(string name, string address)
     {
-        var nameError = ValidateName(name, exclude: null);
-        if (nameError is not null)
+        var error = TryAdd(name, address);
+        AddError = error ?? "";
+        return error;
+    }
+
+    /// <summary>Adds a remote instance and leaves showing the validation error to the caller.</summary>
+    public string? TryAdd(string name, string address)
+    {
+        if (ValidateName(name, exclude: null) is { } nameError)
         {
-            AddError = nameError;
             return nameError;
         }
 
         if (!InstanceUrl.TryNormalize(address, out var url, out var addressError))
         {
-            AddError = addressError ?? "Address is not valid.";
-            return AddError;
+            return addressError ?? "Address is not valid.";
         }
 
         if (Items.Any(row => !row.Model.IsLocal &&
             string.Equals(row.Model.Url, url, StringComparison.OrdinalIgnoreCase)))
         {
-            AddError = "An instance with this address already exists.";
-            return AddError;
+            return "An instance with this address already exists.";
         }
 
-        var instance = new ElingInstance(NewInstanceId(), name.Trim(), url);
-        Items.Add(CreateRow(instance, isActive: false));
-        AddError = "";
+        Items.Add(CreateRow(new ElingInstance(NewInstanceId(), name.Trim(), url), isActive: false));
         Persist();
         return null;
+    }
+
+    public void StartRename(InstanceRowViewModel row)
+    {
+        row.Message.Clear();
+        row.IsRemoveAsked = false;
+        row.RenameText = row.Name;
+        row.IsRenaming = true;
+    }
+
+    public void CancelRename(InstanceRowViewModel row)
+    {
+        row.Message.Clear();
+        row.IsRenaming = false;
+    }
+
+    public void SaveRename(InstanceRowViewModel row)
+    {
+        if (RenameInstance(row, row.RenameText) is { } error)
+        {
+            row.Message.Error(error);
+            return;
+        }
+
+        row.Message.Info("Renamed.");
+        row.IsRenaming = false;
+    }
+
+    public void AskRemove(InstanceRowViewModel row)
+    {
+        row.Message.Clear();
+        row.IsRenaming = false;
+        row.IsRemoveAsked = true;
+    }
+
+    public void CancelRemove(InstanceRowViewModel row) => row.IsRemoveAsked = false;
+
+    public void ConfirmRemove(InstanceRowViewModel row)
+    {
+        row.IsRemoveAsked = false;
+        if (RemoveInstance(row) is { } error)
+        {
+            row.Message.Error(error);
+        }
+    }
+
+    /// <summary>Tests one row and shows the verdict on it.</summary>
+    public async Task ShowTestAsync(InstanceRowViewModel row)
+    {
+        row.Message.Info("Testing…");
+        var verdict = await TestInstanceAsync(row);
+        if (row.Status == InstanceStatus.Online) row.Message.Info($"{verdict}.");
+        else row.Message.Error(verdict == "Offline" ? "Offline. Check that Eling runs there and the address is right." : verdict);
     }
 
     /// <summary>Renames a row. Null on success, otherwise the validation error.</summary>
@@ -173,7 +218,6 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         var nameError = ValidateName(name, exclude: row);
         if (nameError is not null)
         {
-            RenameError = nameError;
             return nameError;
         }
 
@@ -184,7 +228,6 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
             Persist();
         }
 
-        RenameError = "";
         return null;
     }
 

@@ -17,6 +17,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<ChatViewModel> _logger;
     private readonly Func<Action, bool> _uiDispatcher;
+    private readonly DesktopSettingsStore? _settings;
     /// <summary>One live session per workspace. Switching away must not orphan an in-flight turn; coming back restores its transcript and progress.</summary>
     private readonly Dictionary<string, ChatSession> _workspaceSessions = new(WorkspacePathComparer.Instance);
     private readonly Dictionary<string, ChatSession> _sessions = [];
@@ -24,7 +25,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     private string _activeWorkspace = "";
     private SidebarRow? _selectedRow;
-    private string _selectedModel = "";
     private Avalonia.Threading.DispatcherTimer? _elapsedTimer;
 
     /// <summary>Every chat with a turn in flight, open or not.</summary>
@@ -36,16 +36,23 @@ public class ChatViewModel : ViewModelBase, IDisposable
     /// <summary>Last fetched chat list per workspace, so expanding/collapsing the sidebar does not hit the network.</summary>
     private readonly Dictionary<string, List<ChatSummaryDto>> _sidebarChatByWorkspace = new(WorkspacePathComparer.Instance);
 
-    public string SelectedModel
+    /// <summary>The failures that are solved in the provider list, not by sending again.</summary>
+    private static readonly HashSet<string> ProviderFailureCodes = new(StringComparer.Ordinal)
     {
-        get => _selectedModel;
-        set
-        {
-            if (_selectedModel == value) return;
-            this.RaiseAndSetIfChanged(ref _selectedModel, value);
-            _ = SaveModelAsync(value);
-        }
-    }
+        "no_provider",
+        "provider_missing",
+        "claude_not_installed",
+        "claude_not_signed_in"
+    };
+
+    /// <summary>The provider and model of the open chat.</summary>
+    public ChatProviderPickerViewModel Picker { get; }
+
+    /// <summary>The user asked for the provider list; the shell owns the way to Settings.</summary>
+    public event Action? OpenProvidersRequested;
+
+    /// <summary>The open chat's last message failed for a reason that Settings can fix.</summary>
+    public bool CanFixProvider => HasRetry && _current.FailureCode is { } code && ProviderFailureCodes.Contains(code);
 
     public string ActiveWorkspace
     {
@@ -98,7 +105,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
     public ObservableCollection<string> Workspaces { get; } = [];
     public ObservableCollection<ChatMessageRow> Messages => _current.Items;
     public ObservableCollection<SidebarRow> SidebarItems { get; } = [];
-    public ObservableCollection<string> Models { get; } = [];
 
     public string FolderDisplayName => FolderNameOf(ActiveWorkspace);
 
@@ -132,6 +138,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AskApprovalCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AutoApprovalCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RetryCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> OpenProvidersCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> NewChatCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> NewChatInWorkspaceCommand { get; }
     public ReactiveCommand<SidebarRow, System.Reactive.Unit> PromptDeleteChatCommand { get; }
@@ -141,10 +148,12 @@ public class ChatViewModel : ViewModelBase, IDisposable
     public ChatViewModel(
         ElingApiClient apiClient,
         ILogger<ChatViewModel> logger,
-        Func<Action, bool>? uiDispatcher = null)
+        Func<Action, bool>? uiDispatcher = null,
+        DesktopSettingsStore? settings = null)
     {
         _apiClient = apiClient;
         _logger = logger;
+        _settings = settings;
         _current = new ChatSession("", null);
         // Streaming row updates must land on the UI thread in production, where
         // the dispatcher runs a message loop. Tests have no loop, so a Post there
@@ -164,6 +173,9 @@ public class ChatViewModel : ViewModelBase, IDisposable
             return false;
         });
 
+        Picker = new ChatProviderPickerViewModel(apiClient, logger, _current, _uiDispatcher);
+        Picker.OpenProvidersRequested += () => OpenProvidersRequested?.Invoke();
+
         LoadCommand = ReactiveCommand.CreateFromTask(() => LoadAsync());
         SendCommand = ReactiveCommand.CreateFromTask(() => SendAsync());
         StopCommand = ReactiveCommand.Create(StopTurn);
@@ -171,6 +183,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
         AskApprovalCommand = ReactiveCommand.Create(() => SetAutoApproval(false));
         AutoApprovalCommand = ReactiveCommand.Create(() => SetAutoApproval(true));
         RetryCommand = ReactiveCommand.CreateFromTask(RetryAsync);
+        OpenProvidersCommand = ReactiveCommand.Create(() => OpenProvidersRequested?.Invoke());
         NewChatCommand = ReactiveCommand.Create(() =>
         {
             StartChatIn(ActiveWorkspace);
@@ -229,8 +242,10 @@ public class ChatViewModel : ViewModelBase, IDisposable
                 StartChatIn(ActiveWorkspace);
             }
 
+            ApplyDefaultApproval(_current);
+            var providers = Picker.LoadAsync();
             await RefreshSidebarAsync();
-            await LoadModelsAsync();
+            await providers;
         }
         catch (Exception ex)
         {
@@ -295,6 +310,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(SelectedRow));
 
         var newSession = new ChatSession(workspace, null);
+        ApplyDefaultApproval(newSession);
         _workspaceSessions[workspace] = newSession;
         SwitchToSession(newSession);
     }
@@ -342,12 +358,24 @@ public class ChatViewModel : ViewModelBase, IDisposable
     {
         if (session != _current) session.FoldEarlier();
         _current = session;
+        ApplyDefaultApproval(session);
         this.RaisePropertyChanged(nameof(Messages));
         this.RaisePropertyChanged(nameof(Input));
         RaiseSessionState(session);
         MarkWaitingChats();
 
         LoadHistory(session);
+        Picker.Show(session);
+    }
+
+    /// <summary>A chat nobody wrote in yet follows the default from Settings, unless its mode was chosen here.</summary>
+    private void ApplyDefaultApproval(ChatSession session)
+    {
+        if (_settings is null || !session.IsNewChat || session.IsBusy || session.IsApprovalChosen || session.Items.Count > 0) return;
+        var isAuto = _settings.GetAutoApprovalForNewChats();
+        if (session.IsAutoApproval == isAuto) return;
+        session.IsAutoApproval = isAuto;
+        RaiseSessionState(session);
     }
 
     /// <summary>
@@ -382,7 +410,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
                 ?? throw new InvalidOperationException("the backend did not return this chat");
             _uiDispatcher(() =>
             {
-                session.LoadHistory(ChatHistoryRows.Build(history), replaced);
+                session.LoadHistory(ChatHistoryRows.Build(history, session.Workspace), replaced);
                 if (session.HistoryFailed && !session.IsBusy && session.RetryText is null) SetStatus(session, "");
                 session.HistoryFailed = false;
                 RaiseSessionState(session);
@@ -395,62 +423,6 @@ public class ChatViewModel : ViewModelBase, IDisposable
             session.HistoryFailed = true;
             if (!session.IsBusy) SetStatus(session, $"Load failed: {ex.Message}");
             RaiseSessionState(session);
-        }
-    }
-
-    private async Task LoadModelsAsync()
-    {
-        try
-        {
-            var provider = await _apiClient.GetProviderAsync();
-            Models.Clear();
-            if (provider != null)
-            {
-                foreach (var model in provider.ModelsCached)
-                {
-                    Models.Add(model);
-                }
-
-                if (!string.IsNullOrEmpty(provider.Model) && !Models.Contains(provider.Model))
-                {
-                    Models.Add(provider.Model);
-                }
-
-                _selectedModel = provider.Model ?? "";
-                this.RaisePropertyChanged(nameof(SelectedModel));
-
-                if (Models.Count == 0 && !string.IsNullOrWhiteSpace(provider.BaseUrl))
-                {
-                    _logger.LogInformation("Chat model cache empty, fetching from provider");
-                    var fetched = await _apiClient.FetchModelsAsync();
-                    foreach (var model in fetched)
-                    {
-                        Models.Add(model);
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load models");
-        }
-    }
-
-    private async Task SaveModelAsync(string model)
-    {
-        try
-        {
-            _logger.LogInformation("Chat model switched to {Model}", model);
-            var saved = await _apiClient.UpdateProviderAsync(null, model, null);
-            if (saved == null)
-            {
-                StatusText = "Model switch failed: backend unreachable.";
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to switch model");
-            StatusText = $"Model switch failed: {ex.Message}";
         }
     }
 
@@ -596,6 +568,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(IsBusy));
         this.RaisePropertyChanged(nameof(StatusText));
         this.RaisePropertyChanged(nameof(HasRetry));
+        this.RaisePropertyChanged(nameof(CanFixProvider));
         this.RaisePropertyChanged(nameof(HasQueued));
         this.RaisePropertyChanged(nameof(QueuedText));
         this.RaisePropertyChanged(nameof(IsAutoApproval));
@@ -610,6 +583,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
     {
         _logger.LogInformation("Chat approval mode set by the user: auto={IsAuto}", isAuto);
         _current.IsAutoApproval = isAuto;
+        _current.IsApprovalChosen = true;
         RaiseSessionState(_current);
     }
 
@@ -680,10 +654,12 @@ public class ChatViewModel : ViewModelBase, IDisposable
             session.Items,
             (card, decision) => SubmitDecisionAsync(session, card, decision),
             waiting => _ = FlushTextLaterAsync(waiting),
-            session.IsAutoApproval);
+            session.IsAutoApproval,
+            workspace);
         session.BeginTurn(turn);
         var token = session.Cts!.Token;
         session.RetryText = null;
+        session.FailureCode = null;
         if (!isShown) session.Items.Add(new ChatMessageRow("User", text));
         _running.Add(session);
         StartElapsedTimer();
@@ -699,6 +675,9 @@ public class ChatViewModel : ViewModelBase, IDisposable
         {
             // It never throws, and the message must reach the backend after the history left it.
             await session.HistoryLoad.WaitAsync(token);
+            // A provider picked just now must be stored before the message that is meant for it.
+            await session.Selection.Save.WaitAsync(token);
+            var selection = Picker.TakeForSending(session);
             await _apiClient.SendStreamingAsync(
                 workspace,
                 text,
@@ -706,6 +685,8 @@ public class ChatViewModel : ViewModelBase, IDisposable
                 streamEvent => _uiDispatcher(() => HandleEvent(session, turn, streamEvent)),
                 turn.IsAuto ? "auto" : "ask",
                 isShown,
+                selection?.ProviderId,
+                selection?.Model,
                 token);
             if (!turn.IsCompleted && turn.Failure is null)
             {
@@ -729,12 +710,18 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
         if (turn.IsCompleted)
         {
-            SetStatus(session, turn.ToolCount > 0 ? $"Selesai — {turn.ToolCount} tool call(s)" : "");
+            SetStatus(session, turn.ToolCount switch
+            {
+                0 => "",
+                1 => "Done — 1 tool call",
+                _ => $"Done — {turn.ToolCount} tool calls"
+            });
         }
         else if (turn.Failure is { } failure)
         {
             _logger.LogError("Chat turn failed: {Message}", failure);
             session.RetryText = text;
+            session.FailureCode = turn.FailureCode;
             session.RetryIsShown = !turn.EndsWithAnswer;
             SetStatus(session, $"Send failed: {failure}");
         }
@@ -749,6 +736,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
             SettlePendingChatRow(session, null);
             MarkWaitingChats();
         });
+        Picker.OnTurnEnded(session);
         _ = RefreshSidebarAsync();
         return turn.IsCompleted;
     }
@@ -818,6 +806,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
         AskApprovalCommand.Dispose();
         AutoApprovalCommand.Dispose();
         RetryCommand.Dispose();
+        OpenProvidersCommand.Dispose();
         NewChatCommand.Dispose();
         NewChatInWorkspaceCommand.Dispose();
         PromptDeleteChatCommand.Dispose();
@@ -828,6 +817,9 @@ public class ChatViewModel : ViewModelBase, IDisposable
     private bool _isDeletePromptOpen;
     private SidebarRow? _pendingDeleteRow;
 
+    /// <summary>What stays behind after the delete, or empty.</summary>
+    private string _deleteNote = "";
+
     public bool IsDeletePromptOpen
     {
         get => _isDeletePromptOpen;
@@ -836,7 +828,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
     public string DeletePromptText => _pendingDeleteRow is null
         ? ""
-        : $"Delete chat “{_pendingDeleteRow.DisplayName}”? This can’t be undone.";
+        : $"Delete chat “{_pendingDeleteRow.DisplayName}”? This can’t be undone.{_deleteNote}";
 
     private void PromptDeleteChat(SidebarRow? row)
     {
@@ -846,9 +838,32 @@ public class ChatViewModel : ViewModelBase, IDisposable
         }
 
         _pendingDeleteRow = row;
+        var selection = _sessions.GetValueOrDefault(row.ChatId)?.Selection;
+        // Only a locked kind is final. Until the backend answers, the question must not promise that nothing stays.
+        _deleteNote = selection is { IsLocked: true }
+            ? DeleteNoteFor(selection.Kind)
+            : " If it uses Claude Code, Claude Code keeps its own copy of the conversation on the machine it ran on.";
         IsDeletePromptOpen = true;
         this.RaisePropertyChanged(nameof(DeletePromptText));
+        if (selection is not { IsLocked: true }) _ = LoadDeleteNoteAsync(row, row.ChatId);
     }
+
+    private async Task LoadDeleteNoteAsync(SidebarRow row, string chatId)
+    {
+        var result = await _apiClient.GetChatSelectionAsync(chatId);
+        // A backend without the route has no Claude Code chats. After any other failure the kind stays unknown.
+        if (!result.IsSuccess && result.Failure is not (ApiFailure.NotFound or ApiFailure.Unsupported)) return;
+        _uiDispatcher(() =>
+        {
+            if (!ReferenceEquals(_pendingDeleteRow, row)) return;
+            _deleteNote = DeleteNoteFor(result.Value?.Kind);
+            this.RaisePropertyChanged(nameof(DeletePromptText));
+        });
+    }
+
+    private static string DeleteNoteFor(string? kind) => kind == ChatProviderKind.ClaudeCode
+        ? " Claude Code keeps its own copy of the conversation on the machine it ran on."
+        : "";
 
     private async Task ConfirmDeleteChatAsync()
     {

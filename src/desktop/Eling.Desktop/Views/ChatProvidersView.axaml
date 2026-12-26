@@ -1,0 +1,242 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.ChatProvidersView"
+             x:DataType="vm:ChatProvidersViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Button.kind">
+            <Setter Property="Background" Value="#181818"/>
+            <Setter Property="BorderBrush" Value="#2f2f2f"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Width" Value="240"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.kind TextBlock.hint">
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Button.move">
+            <Setter Property="Padding" Value="8,5"/>
+        </Style>
+        <Style Selector="Button.move:disabled">
+            <Setter Property="Opacity" Value="0.7"/>
+        </Style>
+        <Style Selector="Button.move:disabled /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="StackPanel.field">
+            <Setter Property="Spacing" Value="4"/>
+        </Style>
+    </UserControl.Styles>
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="SetupCommandTemplate" x:DataType="models:SetupCommand">
+            <StackPanel Spacing="2" Margin="0,0,0,6">
+                <TextBlock Classes="hint" Text="{Binding Label}" IsVisible="{Binding HasLabel}"/>
+                <Grid ColumnDefinitions="*,Auto">
+                    <Border Background="#0f0f11" BorderBrush="#2d2d32" BorderThickness="1" CornerRadius="4" Padding="8,5">
+                        <SelectableTextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Foreground="#e2e8f0"
+                                             FontFamily="Cascadia Code,Consolas,Menlo,monospace"/>
+                    </Border>
+                    <Button Grid.Column="1" Content="{Binding CopyText}" Click="OnCopyCommand" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="RowTemplate" x:DataType="vm:ChatProviderRowViewModel">
+            <StackPanel>
+                <Border Height="2" Background="#60a5fa" IsVisible="{Binding IsDropBefore}"/>
+                <Border Classes="setting-row">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border x:Name="DragHandle" Background="Transparent" Cursor="SizeAll" Padding="0,0,10,0"
+                                    IsVisible="{Binding IsStored}" ToolTip.Tip="Drag to reorder"
+                                    PointerPressed="OnDragPressed">
+                                <TextBlock Text="⠿" FontSize="15" Foreground="#6b7280" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="6">
+                            <controls:SettingRow>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <WrapPanel ItemSpacing="8">
+                                        <TextBlock Classes="setting" Text="{Binding Name}" FontWeight="SemiBold"/>
+                                        <Border Background="#1e3a5f" CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
+                                                IsVisible="{Binding IsDefault}" ToolTip.Tip="Used for new chats">
+                                            <TextBlock Text="Default" FontSize="11" Foreground="#bfdbfe"/>
+                                        </Border>
+                                    </WrapPanel>
+                                    <TextBlock Classes="hint">
+                                        <Run Text="{Binding Summary, Mode=OneWay}"/><Run Text="{Binding StatusText, Mode=OneWay}" Foreground="{Binding StatusColor}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsStored}" VerticalAlignment="Center">
+                                    <controls:SettingSwitch x:Name="EnabledSwitch" IsChecked="{Binding Enabled, Mode=OneWay}"
+                                                            Command="{Binding ToggleEnabled}" Margin="0,0,4,0"
+                                                            AutomationProperties.Name="{Binding EnabledLabel}"
+                                                            ToolTip.Tip="{Binding EnabledLabel}"/>
+                                    <Button x:Name="MoveUpButton" Classes="move" Content="↑" Click="OnMoveUp" IsEnabled="{Binding CanMoveUp}"
+                                            AutomationProperties.Name="{Binding MoveUpLabel}" ToolTip.Tip="{Binding MoveUpLabel}"/>
+                                    <Button x:Name="MoveDownButton" Classes="move" Content="↓" Click="OnMoveDown" IsEnabled="{Binding CanMoveDown}"
+                                            AutomationProperties.Name="{Binding MoveDownLabel}" ToolTip.Tip="{Binding MoveDownLabel}"/>
+                                    <Button x:Name="EditButton" Content="{Binding EditLabel}" Command="{Binding ToggleEdit}"
+                                            AutomationProperties.Name="{Binding EditAutomationLabel}"/>
+                                </StackPanel>
+                            </controls:SettingRow>
+                            <controls:MessageText Message="{Binding RowMessage}"/>
+                            <controls:SettingRow IsVisible="{Binding HasStatusHelp}">
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Classes="hint" Text="{Binding StatusHelp}"/>
+                                    <TextBlock Classes="hint" Text="{Binding SignIn.TerminalText}" IsVisible="{Binding SignIn.CanRun}"
+                                               Foreground="#d1d5db" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock Classes="hint" Text="{Binding Install.HintText}" IsVisible="{Binding IsInstallOffered}"
+                                               Foreground="#d1d5db" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button x:Name="InstallButton" Classes="primary" Content="{Binding Install.ButtonText}" Command="{Binding Install.Start}">
+                                        <Button.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                <Binding Path="IsInstallOffered"/>
+                                                <Binding Path="Install.CanStart"/>
+                                            </MultiBinding>
+                                        </Button.IsVisible>
+                                    </Button>
+                                    <Button x:Name="SignInButton" Classes="primary" Content="Sign in" Command="{Binding SignIn.Run}"
+                                            IsVisible="{Binding SignIn.CanRun}"/>
+                                    <Button Content="Check again" Command="{Binding CheckAgain}"/>
+                                </StackPanel>
+                            </controls:SettingRow>
+                            <StackPanel Spacing="6" IsVisible="{Binding HasStatusHelp}">
+                                <controls:MessageText Message="{Binding SignIn.Problem}"/>
+                                <ItemsControl ItemsSource="{Binding SignIn.Commands}" ItemTemplate="{StaticResource SetupCommandTemplate}"/>
+                                <StackPanel Spacing="6" IsVisible="{Binding IsInstallOffered}">
+                                    <ProgressBar IsIndeterminate="True" Height="3" MinHeight="3" IsVisible="{Binding Install.IsRunning}"
+                                                 AutomationProperties.Name="Installing Claude Code"/>
+                                    <controls:MessageText Message="{Binding Install.Message}"/>
+                                    <Button x:Name="InstallDetailsButton" Classes="subtle" Content="{Binding Install.DetailsLabel}" Command="{Binding Install.ToggleDetails}"
+                                            IsVisible="{Binding Install.HasOutput}" HorizontalAlignment="Left"/>
+                                    <Border Background="#0f0f11" BorderBrush="#2d2d32" BorderThickness="1" CornerRadius="4" IsVisible="{Binding Install.IsOutputShown}">
+                                        <ScrollViewer MaxHeight="160" Padding="8,5">
+                                            <SelectableTextBlock Text="{Binding Install.Output}" FontSize="12" TextWrapping="Wrap" Foreground="#e2e8f0"
+                                                                 FontFamily="Cascadia Code,Consolas,Menlo,monospace"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                    <ItemsControl ItemsSource="{Binding Install.Commands}" ItemTemplate="{StaticResource SetupCommandTemplate}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                </Border>
+
+                <Border Background="#181818" CornerRadius="8" Padding="12" Margin="0,0,0,11" IsVisible="{Binding IsEditing}">
+                    <StackPanel Spacing="10">
+                        <StackPanel Classes="field">
+                            <TextBlock Classes="hint" Text="Name"/>
+                            <TextBox x:Name="NameBox" Text="{Binding EditName}" MaxLength="64" AutomationProperties.Name="Name"/>
+                        </StackPanel>
+                        <StackPanel Classes="field" IsVisible="{Binding IsApi}">
+                            <TextBlock Classes="hint" Text="Base URL"/>
+                            <TextBox Text="{Binding EditBaseUrl}" PlaceholderText="http://127.0.0.1:11434/v1" AutomationProperties.Name="Base URL"/>
+                        </StackPanel>
+                        <StackPanel Classes="field" IsVisible="{Binding IsApi}">
+                            <TextBlock Classes="hint" Text="API key"/>
+                            <TextBox Text="{Binding ApiKey}" PasswordChar="•" PlaceholderText="{Binding ApiKeyHint}" AutomationProperties.Name="API key"/>
+                            <TextBlock Classes="hint" Text="{Binding LosesKeyText}" IsVisible="{Binding LosesKey}" Foreground="#fbbf24"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                        <StackPanel Classes="field" IsVisible="{Binding IsClaudeCode}">
+                            <TextBlock Classes="hint" Text="Program path"/>
+                            <TextBox Text="{Binding EditProgramPath}" PlaceholderText="Automatic" AutomationProperties.Name="Program path"/>
+                            <TextBlock Classes="hint" Text="{Binding ProgramFoundText}" IsVisible="{Binding HasProgramFound}"/>
+                        </StackPanel>
+                        <StackPanel Classes="field">
+                            <TextBlock Classes="hint" Text="Model"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <controls:ModelBox Text="{Binding EditModel}" Models="{Binding Models}" Placeholder="{Binding ModelHint}"
+                                                   Command="{Binding SetModelCommand}"/>
+                                <Button Grid.Column="1" Content="Load models" Command="{Binding FetchModels}" Margin="6,0,0,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center"/>
+                            </Grid>
+                            <controls:MessageText Message="{Binding ModelsMessage}"/>
+                        </StackPanel>
+                        <TextBlock Classes="hint" IsVisible="{Binding IsClaudeCode}"
+                                   Text="Uses the sign-in of the claude program on that machine. To sign in, run claude in your own terminal."/>
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                            <Button x:Name="SaveButton" Content="Save" Classes="primary" Command="{Binding Save}"/>
+                            <Button Content="Test" Command="{Binding Test}" IsVisible="{Binding IsStored}"/>
+                            <Button Content="Cancel" Command="{Binding ToggleEdit}" IsVisible="{Binding IsDraft}"/>
+                            <controls:MessageText Message="{Binding SaveMessage}" MaxWidth="430"/>
+                        </WrapPanel>
+                        <Border Classes="setting-row" Padding="0,10,0,0" IsVisible="{Binding IsStored}">
+                            <StackPanel Spacing="8">
+                                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                    <Button x:Name="RemoveButton" Content="Remove…" Command="{Binding AskRemove}"/>
+                                    <controls:MessageText Message="{Binding RemoveMessage}" MaxWidth="430"/>
+                                </WrapPanel>
+                                <StackPanel Spacing="8" IsVisible="{Binding IsRemoveAsked}">
+                                    <TextBlock Classes="setting" Text="{Binding RemoveQuestion}"/>
+                                    <WrapPanel ItemSpacing="8">
+                                        <Button Content="Remove" Classes="danger" Command="{Binding ConfirmRemove}"/>
+                                        <Button Content="Keep" Click="OnKeep"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+                <Border Height="2" Background="#60a5fa" IsVisible="{Binding IsDropAfter}"/>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <StackPanel IsVisible="{Binding IsUnsupported}" Margin="0,0,0,12">
+            <Border Background="#2a2113" BorderBrush="#b45309" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                <TextBlock Classes="setting" Text="{Binding UnsupportedText}"/>
+            </Border>
+        </StackPanel>
+        <WrapPanel ItemSpacing="10" LineSpacing="6" IsVisible="{Binding LoadMessage.HasText}" Margin="0,0,0,12">
+            <controls:MessageText Message="{Binding LoadMessage}" MaxWidth="430"/>
+            <Button Content="Try again" Command="{Binding Load}"/>
+        </WrapPanel>
+        <TextBlock Classes="hint" Text="Loading…" Margin="0,0,0,12">
+            <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsLoading"/>
+                    <Binding Path="!IsLoaded"/>
+                </MultiBinding>
+            </TextBlock.IsVisible>
+        </TextBlock>
+
+        <StackPanel IsVisible="{Binding IsLoaded}">
+            <TextBlock Classes="hint" Text="No provider yet. Add one to start chatting." IsVisible="{Binding IsEmpty}" Margin="0,0,0,12"/>
+            <TextBlock Classes="hint" Text="No provider is turned on, so chats cannot get an answer." Foreground="#fbbf24"
+                       IsVisible="{Binding HasNoUsable}" Margin="0,0,0,12"/>
+            <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource RowTemplate}"/>
+            <ContentControl x:Name="DraftHost" Content="{Binding Draft}" ContentTemplate="{StaticResource RowTemplate}"
+                            IsVisible="{Binding HasDraft}" HorizontalContentAlignment="Stretch"/>
+            <controls:MessageText Message="{Binding ListMessage}" Margin="0,0,0,8"/>
+
+            <Border Classes="setting-row">
+                <StackPanel Spacing="10">
+                    <Button x:Name="AddButton" Content="Add provider" Command="{Binding ToggleAdd}" IsEnabled="{Binding CanAdd}"/>
+                    <WrapPanel x:Name="KindPicker" IsVisible="{Binding IsChoosingKind}">
+                        <Button Classes="kind" Command="{Binding AddClaudeCode}" IsEnabled="{Binding IsClaudeCodeEnabled}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Claude Code" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Classes="hint" Text="{Binding ClaudeCodeKindText}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="kind" Command="{Binding AddApi}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="API" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Classes="hint" Text="Any OpenAI-compatible endpoint"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>
