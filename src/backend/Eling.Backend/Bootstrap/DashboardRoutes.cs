@@ -30,10 +30,11 @@ public static class DashboardRoutes
         // The envelope middleware runs first: every endpoint below it — static
         // files, the SPA fallback, the correlation middleware, routing — is
         // guaranteed a non-empty JSON body on errors and a uniform success shape.
-        // The OpenAPI document is the one exception: it must be the raw schema,
-        // not a { code, message, data } wrapper, so /openapi paths skip it.
+        // Two exceptions must not get a { code, message, data } wrapper: the OpenAPI
+        // document is a raw schema, and the permission tool of Claude Code speaks MCP.
         app.UseWhen(
-            context => !context.Request.Path.StartsWithSegments("/openapi"),
+            context => !context.Request.Path.StartsWithSegments("/openapi")
+                && !context.Request.Path.StartsWithSegments(ClaudePermissionEndpoints.Path),
             branch => branch.UseMiddleware<ApiEnvelopeMiddleware>());
 
         // Order matters: defaults/static BEFORE routing, MapFallbackToFile LAST
@@ -108,6 +109,8 @@ public static class DashboardRoutes
         app.MapAgentWorkspaceEndpoints();
         app.MapAgentHostEndpoints();
         app.MapAgentChatEndpoints();
+        app.MapClaudePermissionEndpoints();
+        app.MapClaudeInstallEndpoints();
         app.MapCodebaseRoutes();
         app.MapDatabaseEndpoints();
         app.MapSqlFileRoutes();

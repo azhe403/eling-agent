@@ -1,9 +1,14 @@
+using Eling.Backend.Agent.Infrastructure.ClaudeCode;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
+using Eling.Backend.Agent.Services.Claude;
 using Eling.Backend.Agent.Services.Tools;
 using Eling.Backend.Mcp;
 using Eling.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Eling.Backend.Tests;
@@ -25,14 +30,26 @@ internal sealed class AgentTurnHost : IDisposable
         Override(SkillCatalogPaths.SkillsDirEnvironmentVariable, Path.Combine(_tempDir, "agents"));
 
         var services = new ServiceCollection();
-        services.AddLogging();
+        services.AddLogging(logging => logging.AddProvider(Logs));
         services.AddElingCoreServices(new ScopeChain(BackendRoot, []), UserScope.Resolve(Path.Combine(_tempDir, "user")));
         services.AddElingAgentTools();
         services.AddSingleton<IChatGateway>(Gateway);
-        services.AddSingleton(new ProviderStore(Path.Combine(_tempDir, "provider"), NullLogger<ProviderStore>.Instance));
+        Providers = new ProviderStore(Path.Combine(_tempDir, "provider"), NullLogger<ProviderStore>.Instance);
+        Providers.Update("http://provider.test/v1", "model-1", null);
+        services.AddSingleton(Providers);
         services.AddSingleton(Chats = new BackendChatStore(Path.Combine(_tempDir, "chats"), NullLogger<BackendChatStore>.Instance));
         services.AddSingleton(Approvals);
         services.AddSingleton<AgentTurnGate>();
+        services.AddSingleton<IClaudeCodeProcess>(ClaudeStatus);
+        services.AddSingleton(new ClaudeCodeLocator(() => null, () => _tempDir));
+        services.AddSingleton<ClaudeCodeStatusReader>();
+        services.AddSingleton<IClaudeTurnRunner, ClaudeTurnRunner>();
+        services.AddSingleton<ClaudePermissionRegistry>();
+        services.AddSingleton<IClaudePermissionAddress>(ClaudeAddress);
+        ClaudeDataDirectory = CreateDirectory("claude-data");
+        services.AddSingleton(new ClaudeTurnFileStore(ClaudeDataDirectory, CreateDirectory("claude-fallback"), NullLogger<ClaudeTurnFileStore>.Instance));
+        services.AddSingleton<IHostApplicationLifetime>(Lifetime);
+        services.AddSingleton<IClaudeCodeEngine, ClaudeCodeEngine>();
         services.AddScoped<AgentTurnService>();
         _provider = services.BuildServiceProvider();
     }
@@ -43,7 +60,25 @@ internal sealed class AgentTurnHost : IDisposable
 
     public BackendChatStore Chats { get; }
 
+    /// <summary>Starts with one API provider, so that a turn can run.</summary>
+    public ProviderStore Providers { get; }
+
     public AgentApprovalBroker Approvals { get; } = new();
+
+    /// <summary>Answers the version and sign-in questions; the turns themselves start a real program.</summary>
+    public AgentFakeClaudeProcess ClaudeStatus { get; } = new();
+
+    /// <summary>Everything the services logged, to check what must not be in there.</summary>
+    public AgentLogCapture Logs { get; } = new();
+
+    public AgentClaudeAddress ClaudeAddress { get; } = new();
+
+    public string ClaudeDataDirectory { get; }
+
+    /// <summary>Stopping it stands for closing the backend.</summary>
+    public ApplicationLifetime Lifetime { get; } = new(NullLogger<ApplicationLifetime>.Instance);
+
+    public AgentTurnGate Gate => _provider.GetRequiredService<AgentTurnGate>();
 
     public IServiceProvider Services => _provider;
 
@@ -57,7 +92,9 @@ internal sealed class AgentTurnHost : IDisposable
         ApprovalMode mode = ApprovalMode.Auto,
         Func<TurnStreamEvent, Task>? onEvent = null,
         CancellationToken ct = default,
-        bool isRetry = false)
+        bool isRetry = false,
+        string? providerId = null,
+        string? model = null)
     {
         using var scope = _provider.CreateScope();
         var events = new List<TurnStreamEvent>();
@@ -72,7 +109,9 @@ internal sealed class AgentTurnHost : IDisposable
                 await (onEvent?.Invoke(ev) ?? Task.CompletedTask);
             },
             mode,
-            isRetry);
+            isRetry,
+            providerId,
+            model);
         return new TurnRun(response, events);
     }
 

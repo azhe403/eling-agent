@@ -38,13 +38,15 @@ public record ToolCallRequest(
 /// <summary>
 /// One provider round-trip. <paramref name="SessionId"/> is the chat's own id,
 /// carried through so the gateway can label the request to the provider — it is
-/// not a user setting and never comes from configuration.
+/// not a user setting and never comes from configuration. <paramref name="Provider"/> travels with
+/// the request, so chats that run at the same time never share one.
 /// </summary>
 public record SingleShotRequest(
     string Model,
     IReadOnlyList<AgentMessage> Messages,
     IReadOnlyList<ToolDefinition> Tools,
-    string? SessionId = null);
+    string? SessionId = null,
+    ProviderEndpoint? Provider = null);
 
 public record SingleShotResult(
     string? AssistantText,

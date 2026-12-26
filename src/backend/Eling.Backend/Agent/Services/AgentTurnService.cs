@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Eling.Backend.Agent.Ports;
+using Eling.Backend.Agent.Services.Claude;
 using Eling.Backend.Dtos;
 using Eling.Backend.Mcp;
 using Eling.Core.Exceptions;
@@ -15,6 +16,7 @@ public sealed class AgentTurnService(
     IAgentWorkspaceFactory workspaces,
     AgentApprovalBroker approvals,
     AgentTurnGate gate,
+    IClaudeCodeEngine claude,
     ILogger<AgentTurnService> logger)
 {
     public const int MaxToolCalls = 100;
@@ -36,8 +38,10 @@ public sealed class AgentTurnService(
         string? chatId,
         string message,
         CancellationToken ct,
-        ApprovalMode approvalMode = ApprovalMode.Ask) =>
-        RunTurnAsync(workspace, chatId, message, ct, onEvent: null, approvalMode);
+        ApprovalMode approvalMode = ApprovalMode.Ask,
+        string? providerId = null,
+        string? model = null) =>
+        RunTurnAsync(workspace, chatId, message, ct, onEvent: null, approvalMode, providerId: providerId, model: model);
 
     public async Task<TurnResponse> RunTurnAsync(
         string workspace,
@@ -46,11 +50,15 @@ public sealed class AgentTurnService(
         CancellationToken requestCt,
         Func<TurnStreamEvent, Task>? onEvent,
         ApprovalMode approvalMode = ApprovalMode.Ask,
-        bool isRetry = false)
+        bool isRetry = false,
+        string? providerId = null,
+        string? model = null)
     {
         requestCt.ThrowIfCancellationRequested();
         EnsureWorkspaceExists(workspace);
         using var requestedChat = string.IsNullOrEmpty(chatId) ? null : await gate.EnterAsync(chatId, requestCt);
+        // Before a new chat is created, so that a turn without a provider leaves no empty chat behind.
+        var resolved = ChatProviderResolver.Resolve(provider.GetList(), chats.Find(workspace, chatId), providerId, model);
         var chat = chats.GetOrCreate(workspace, chatId);
         using var createdChat = chat.Id == chatId ? null : await gate.EnterAsync(chat.Id, requestCt);
         var ct = (createdChat ?? requestedChat)!.Token;
@@ -60,13 +68,20 @@ public sealed class AgentTurnService(
         var turn = new AgentTurn(
             chat,
             tools.Select(tool => tool.BindTo(bound)).ToList(),
+            resolved,
             approvalMode,
             onEvent);
 
+        var selection = resolved.IsFallback ? null : resolved.ToSelection();
         // The client shows a retried message once, and the model continues from the tools that already ran.
-        if (!isRetry || !IsUnanswered(chat, message))
+        var isContinuation = isRetry && IsUnanswered(chat, message);
+        if (!isContinuation)
         {
-            chats.Append(chat, new AgentMessage(AgentRole.User, message));
+            chats.Append(chat, new AgentMessage(AgentRole.User, message), selection);
+        }
+        else if (selection is not null)
+        {
+            chats.SaveSelection(chat, selection);
         }
 
         await turn.EmitAsync(new TurnStarted(chat.Id));
@@ -74,13 +89,12 @@ public sealed class AgentTurnService(
         string finalText;
         try
         {
-            // Kept on the chat and saved with its next message, so later turns have it too.
-            if (string.IsNullOrEmpty(chat.RecalledContext))
+            finalText = resolved.Profile.Kind switch
             {
-                chat.RecalledContext = await AutoRecallContext.BuildAsync(bound, message, logger, ct);
-            }
-
-            finalText = await RunLoopAsync(turn, ct);
+                LlmProviderKind.Api => await RunApiAsync(turn, bound, message, ct),
+                LlmProviderKind.ClaudeCode => await claude.RunAsync(turn, bound, message, isContinuation, ct),
+                _ => throw new InvalidOperationException($"No engine for providers of kind {resolved.Profile.Kind}.")
+            };
         }
         catch (Exception ex)
         {
@@ -112,6 +126,17 @@ public sealed class AgentTurnService(
         return response;
     }
 
+    private async Task<string> RunApiAsync(AgentTurn turn, AgentWorkspace bound, string message, CancellationToken ct)
+    {
+        // Kept on the chat and saved with its next message, so later turns have it too.
+        if (string.IsNullOrEmpty(turn.Chat.RecalledContext))
+        {
+            turn.Chat.RecalledContext = await AutoRecallContext.BuildAsync(bound, message, logger, ct);
+        }
+
+        return await RunLoopAsync(turn, ct);
+    }
+
     private async Task<string> RunLoopAsync(AgentTurn turn, CancellationToken ct)
     {
         var chat = turn.Chat;
@@ -125,6 +150,10 @@ public sealed class AgentTurnService(
             .Select(t => new ToolDefinition(t.Name, t.Description, t.ParametersJsonSchema))
             .ToList();
 
+        var profile = turn.Provider.Profile;
+        var endpoint = new ProviderEndpoint(profile.BaseUrl!, profile.ApiKey);
+        var model = string.IsNullOrWhiteSpace(turn.Provider.Model) ? "default" : turn.Provider.Model;
+
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -136,7 +165,7 @@ public sealed class AgentTurnService(
                 messages.Add(new AgentMessage(AgentRole.User, LimitNotice));
             }
 
-            var request = new SingleShotRequest(ResolveModel(), messages, limitReached ? [] : definitions, chat.Id);
+            var request = new SingleShotRequest(model, messages, limitReached ? [] : definitions, chat.Id, endpoint);
             var completion = await completions.RunAsync(request, turn.StreamedText, turn.OnEvent, ct);
             var text = completion.AssistantText ?? string.Empty;
             var calls = limitReached ? [] : WithUniqueIds(completion.ToolCalls, chat);
@@ -364,11 +393,4 @@ public sealed class AgentTurnService(
     }
 
     private static long ElapsedMs(long started) => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-
-    private string ResolveModel()
-    {
-        return provider.TryGetConfig(out _, out var model, out _) && !string.IsNullOrWhiteSpace(model)
-            ? model
-            : "default";
-    }
 }

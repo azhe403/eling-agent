@@ -112,6 +112,7 @@ public class AgentChatStreamTests : IDisposable
         var files = new BackendFileTools(NullLogger<BackendFileTools>.Instance);
         var memory = new StubMemoryService();
         var provider = new ProviderStore(dataDir, NullLogger<ProviderStore>.Instance);
+        provider.Update("http://provider.test/v1", "m1", null);
         var chats = new BackendChatStore(Path.Combine(dataDir, "chats"), NullLogger<BackendChatStore>.Instance);
         var gateway = new FakeStreamingGateway();
         var services = new ServiceCollection();
@@ -134,6 +135,7 @@ public class AgentChatStreamTests : IDisposable
             new AgentStubWorkspaceFactory(recall, memory),
             new AgentApprovalBroker(),
             new AgentTurnGate(),
+            new AgentNoClaudeEngine(),
             NullLogger<AgentTurnService>.Instance);
         return new Harness(registry, turns, gateway);
     }

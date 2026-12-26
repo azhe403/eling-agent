@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Bootstrap;
+using Eling.Backend.Dtos;
+using Eling.Backend.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -191,6 +193,87 @@ public sealed class AgentChatEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, single.StatusCode);
     }
 
+    [Fact]
+    public async Task Selection_FollowsTheContract()
+    {
+        var providers = _app.Services.GetRequiredService<ProviderStore>();
+        var first = providers.GetList().Profiles[0];
+        var chatId = "";
+        using (var response = await StartAsync(new { workspace = _workspace, message = "go", approvalMode = "auto", providerId = first.Id.Value, model = "picked" }))
+        {
+            await foreach (var frame in ReadAsync(response))
+            {
+                if (frame.Event == "started") chatId = Text(frame, "chatId");
+            }
+        }
+
+        var path = $"/api/agent/chats/{chatId}/selection";
+        using var selection = JsonDocument.Parse(await _client.GetStringAsync(path));
+        var data = selection.RootElement.GetProperty("data");
+        Assert.Equal(first.Id.Value, data.GetProperty("providerId").GetString());
+        Assert.Equal("picked", data.GetProperty("model").GetString());
+        Assert.Equal("api", data.GetProperty("kind").GetString());
+        Assert.True(data.GetProperty("locked").GetBoolean());
+        Assert.False(data.GetProperty("missing").GetBoolean());
+
+        providers.SetClaudeCodeEnabled(true);
+        var claude = providers.Create(new CreateProviderProfileRequest("Claude", "claude-code"));
+        Assert.Equal(HttpStatusCode.OK, await SelectAsync(path, first.Id.Value));
+        Assert.Equal(HttpStatusCode.Conflict, await SelectAsync(path, claude.Id.Value));
+        Assert.Equal(HttpStatusCode.BadRequest, await SelectAsync(path, "unknown"));
+        Assert.Equal(HttpStatusCode.NotFound, await SelectAsync("/api/agent/chats/unknown/selection", first.Id.Value));
+        using var missing = await _client.GetAsync("/api/agent/chats/unknown/selection");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [UnixFact]
+    public async Task AClaudeCodeChat_AsksThroughTheRunningBackend_WithTheSameEvents()
+    {
+        var stub = new AgentClaudeStub(Directory.CreateDirectory(Path.Combine(_workspace, "stub")).FullName);
+        stub.SetScenario("""init s-1; say hello; call t1 Bash '{"command":"ls"}'; say bye; finish bye""");
+        var providers = _app.Services.GetRequiredService<ProviderStore>();
+        providers.SetClaudeCodeEnabled(true);
+        var claude = providers.Create(new CreateProviderProfileRequest("Claude", "claude-code", ProgramPath: stub.ProgramPath));
+
+        var frames = new List<Frame>();
+        using var response = await StartAsync(new { workspace = _workspace, message = "go", providerId = claude.Id.Value });
+        await foreach (var frame in ReadAsync(response))
+        {
+            frames.Add(frame);
+            if (frame.Event == "approval")
+            {
+                Assert.Equal(HttpStatusCode.NoContent, await AnswerAsync(Text(frames[0], "chatId"), Text(frame, "approvalId"), "allow"));
+            }
+        }
+
+        Assert.Equal(
+            ["started", "delta", "tool", "approval", "approval_resolved", "tool_result", "delta", "done"],
+            frames.Select(f => f.Event));
+        Assert.True(stub.Has(0, "ran-t1"));
+
+        // Its body is the one MCP expects, so not even an error gets the envelope of the API.
+        using var refused = await _client.PostAsync(ClaudePermissionEndpoints.Path, new StringContent("{}"));
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Empty(await refused.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(ClaudePermissionEndpoints.Path, await _client.GetStringAsync("/openapi/v1.json"));
+    }
+
+    [Fact]
+    public async Task WithoutAProvider_TheFailedEventHasACode()
+    {
+        var providers = _app.Services.GetRequiredService<ProviderStore>();
+        providers.Delete(providers.GetList().Profiles[0].Id);
+        using var response = await StartAsync(new { workspace = _workspace, message = "go" });
+        var frames = new List<Frame>();
+        await foreach (var frame in ReadAsync(response))
+        {
+            frames.Add(frame);
+        }
+
+        Assert.Equal("failed", Assert.Single(frames).Event);
+        Assert.Equal("no_provider", Text(frames[0], "code"));
+    }
+
     public async Task DisposeAsync()
     {
         _client.Dispose();
@@ -205,6 +288,12 @@ public sealed class AgentChatEndpointTests : IAsyncLifetime
         var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
         return response;
+    }
+
+    private async Task<HttpStatusCode> SelectAsync(string path, string providerId)
+    {
+        using var response = await _client.PutAsJsonAsync(path, new { providerId, model = "m" });
+        return response.StatusCode;
     }
 
     private async Task<HttpStatusCode> AnswerAsync(string chatId, string approvalId, string decision)

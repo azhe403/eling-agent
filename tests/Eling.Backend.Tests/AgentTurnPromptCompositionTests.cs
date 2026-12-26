@@ -35,6 +35,7 @@ public sealed class AgentTurnPromptCompositionTests
             var gateway = new CapturingGateway();
             var chats = new BackendChatStore(Path.Combine(tempDir, "chats"), NullLogger<BackendChatStore>.Instance);
             var provider = new ProviderStore(tempDir, NullLogger<ProviderStore>.Instance);
+            provider.Update("http://provider.test/v1", "m1", null);
             var recall = new StubRecallService();
 
             var svc = new AgentTurnService(
@@ -45,6 +46,7 @@ public sealed class AgentTurnPromptCompositionTests
                 new AgentStubWorkspaceFactory(recall, new AgentStubMemoryService()),
                 new AgentApprovalBroker(),
                 new AgentTurnGate(),
+                new AgentNoClaudeEngine(),
                 NullLogger<AgentTurnService>.Instance);
 
             await svc.RunTurnAsync(

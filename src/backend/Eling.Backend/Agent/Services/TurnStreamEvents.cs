@@ -34,4 +34,6 @@ public record TurnToolResult(
 
 public record TurnDone(TurnResponse Response) : TurnStreamEvent;
 
-public record TurnFailed(string Message) : TurnStreamEvent;
+public record TurnFailed(
+    string Message,
+    string? Code = null) : TurnStreamEvent;

@@ -20,7 +20,20 @@ public record SendMessageRequest(
     string Message,
     string? ChatId,
     string? ApprovalMode = null,
-    bool Retry = false);
+    bool Retry = false,
+    string? ProviderId = null,
+    string? Model = null);
+
+public record ChatSelectionView(
+    string? ProviderId,
+    string? Model,
+    string? Kind,
+    bool Locked,
+    bool Missing);
+
+public record ChatSelectionRequest(
+    string? ProviderId,
+    string? Model);
 
 public record ApprovalDecisionRequest(
     string? Decision,

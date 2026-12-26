@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Eling.Backend.Agent.Ports;
+using Eling.Backend.Agent.Services.Claude;
+using Eling.Backend.Converters;
 
 namespace Eling.Backend.Agent.Services;
 
@@ -18,6 +20,19 @@ public sealed class ChatRecord
 
     /// <summary>Context recalled for the system prompt on the first turn and reused by later ones.</summary>
     public string? RecalledContext { get; set; }
+
+    /// <summary>The chosen provider; null uses the default one.</summary>
+    [JsonConverter(typeof(StoredProviderIdJsonConverter))]
+    public LlmProviderId? ProviderId { get; set; }
+
+    /// <summary>Kept beside the id, because the profile it names can be removed.</summary>
+    public LlmProviderKind? ProviderKind { get; set; }
+
+    /// <summary>The chosen model; null uses the one of the provider.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>The Claude Code session with the messages of this chat; null for API providers and before the first turn.</summary>
+    public ClaudeSession? ClaudeSession { get; set; }
 
     public List<AgentMessage> Messages { get; set; } = [];
 

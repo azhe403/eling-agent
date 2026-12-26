@@ -50,6 +50,25 @@ public static class AgentChatEndpoints
                 ToolOutcome.Of(m) is not (null or ToolOutcome.Ok),
                 ToolOutcome.Of(m))).ToList());
         });
+        chats.MapGet("/{id}/selection", (BackendChatStore store, ProviderStore providers, string id) =>
+            store.Get(id) is { } chat
+                ? Results.Ok(ChatProviderResolver.Describe(providers.GetList(), chat))
+                : Results.NotFound("Chat not found."));
+        chats.MapPut("/{id}/selection", (BackendChatStore store, ProviderStore providers, string id, ChatSelectionRequest req) =>
+        {
+            var list = providers.GetList();
+            try
+            {
+                return store.ChangeSelection(id, chat => ChatProviderResolver.Select(list, chat, req.ProviderId, req.Model)) is { } changed
+                    ? Results.Ok(ChatProviderResolver.Describe(list, changed))
+                    : Results.NotFound("Chat not found.");
+            }
+            catch (ProviderRequestException ex)
+            {
+                logger.LogInformation("Provider choice of chat {Id} rejected: {Reason}", id, ex.Message);
+                return ex.IsConflict ? Results.Conflict(ex.Message) : Results.BadRequest(ex.Message);
+            }
+        });
         chats.MapPost("/", (AgentTurnService turns, SendMessageRequest req, CancellationToken ct) =>
             SendAsync(turns, req, req.ChatId, logger, ct));
         chats.MapPost("/{id}/messages", (AgentTurnService turns, string id, SendMessageRequest req, CancellationToken ct) =>
@@ -86,7 +105,7 @@ public static class AgentChatEndpoints
             try
             {
                 logger.LogInformation("Stream turn begin workspace={Workspace}", req.Workspace);
-                await turns.RunTurnAsync(req.Workspace, req.ChatId, req.Message, ct, Write, ApprovalWire.ParseMode(req.ApprovalMode), req.Retry);
+                await turns.RunTurnAsync(req.Workspace, req.ChatId, req.Message, ct, Write, ApprovalWire.ParseMode(req.ApprovalMode), req.Retry, req.ProviderId, req.Model);
             }
             catch (Exception ex) when (ct.IsCancellationRequested)
             {
@@ -96,7 +115,7 @@ public static class AgentChatEndpoints
             catch (InvalidOperationException ex)
             {
                 logger.LogWarning(ex, "Agent chat stream rejected");
-                await Write(new TurnFailed(ex.Message));
+                await Write(new TurnFailed(ex.Message, (ex as AgentTurnException)?.Code));
             }
             catch (Exception ex)
             {
@@ -117,7 +136,7 @@ public static class AgentChatEndpoints
     {
         try
         {
-            var turn = await turns.SendAsync(req.Workspace, chatId, req.Message, ct, ApprovalWire.ParseMode(req.ApprovalMode));
+            var turn = await turns.SendAsync(req.Workspace, chatId, req.Message, ct, ApprovalWire.ParseMode(req.ApprovalMode), req.ProviderId, req.Model);
             return Results.Ok(turn);
         }
         catch (Exception ex) when (ct.IsCancellationRequested)
@@ -167,7 +186,7 @@ public static class AgentChatEndpoints
             durationMs = result.DurationMs
         }),
         TurnDone done => new SSEEventFrame("done", done.Response),
-        TurnFailed failed => new SSEEventFrame("failed", new { message = failed.Message }),
+        TurnFailed failed => new SSEEventFrame("failed", new { message = failed.Message, code = failed.Code }),
         _ => new SSEEventFrame("message", new { })
     };
 }

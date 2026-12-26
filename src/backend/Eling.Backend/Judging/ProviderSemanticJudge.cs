@@ -14,7 +14,7 @@ namespace Eling.Backend.Judging;
 /// <summary>
 /// Calls a separate, user-configured OpenAI-compatible provider to judge memory
 /// relationships. Intentionally does not reuse the Desktop agent's gateway: that one
-/// takes the agent <c>ProviderStore</c> by concrete type, and coupling a memory-system
+/// serves the provider a chat has chosen, and coupling a memory-system
 /// decision to Desktop configuration is exactly what the separate setting avoids.
 /// </summary>
 /// <remarks>

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Eling.Backend.Agent.Ports;
+using Eling.Backend.Agent.Services.Claude;
 using Eling.Backend.Dtos;
 using Eling.Core.FileSystem;
 using Eling.Core.Serialization;
@@ -31,13 +32,9 @@ public sealed class BackendChatStore
     {
         lock (_gate)
         {
-            if (!string.IsNullOrEmpty(chatId))
+            if (Find(workspace, chatId) is { } existing)
             {
-                var existing = Load(chatId);
-                if (existing is not null && WorkspacePath.AreSame(existing.Workspace, workspace))
-                {
-                    return existing;
-                }
+                return existing;
             }
 
             var chat = new ChatRecord
@@ -49,6 +46,17 @@ public sealed class BackendChatStore
             };
             Save(chat);
             return chat;
+        }
+    }
+
+    /// <summary>The chat a message continues, or null when it starts a new one.</summary>
+    public ChatRecord? Find(string workspace, string? chatId)
+    {
+        lock (_gate)
+        {
+            return !string.IsNullOrEmpty(chatId) && Load(chatId) is { } chat && WorkspacePath.AreSame(chat.Workspace, workspace)
+                ? chat
+                : null;
         }
     }
 
@@ -125,11 +133,21 @@ public sealed class BackendChatStore
         }
     }
 
-    public void Append(ChatRecord chat, AgentMessage message)
+    /// <param name="chat">The chat of the running turn.</param>
+    /// <param name="message">The message to add.</param>
+    /// <param name="selection">What the chat uses from now on; null keeps the stored choice.</param>
+    public void Append(ChatRecord chat, AgentMessage message, ChatSelection? selection = null)
     {
         lock (_gate)
         {
+            ApplySelection(chat, selection);
             chat.Messages.Add(message);
+            if (message.Role == AgentRole.User && chat.ClaudeSession is { } session)
+            {
+                // In the same save, or a retry could believe that the session already has this message.
+                chat.ClaudeSession = session with { HasLastMessage = false };
+            }
+
             if (ShouldRenameToUserMessage(chat, message))
             {
                 chat.Title = AutoTitle(message.Text);
@@ -137,6 +155,77 @@ public sealed class BackendChatStore
 
             chat.UpdatedAt = DateTimeOffset.UtcNow;
             Save(chat);
+        }
+    }
+
+    /// <summary>Saves the choice of a running turn that adds no message.</summary>
+    public void SaveSelection(ChatRecord chat, ChatSelection selection)
+    {
+        lock (_gate)
+        {
+            ApplySelection(chat, selection);
+            Save(chat);
+        }
+    }
+
+    public void SaveClaudeSession(ChatRecord chat, ClaudeSession? session)
+    {
+        lock (_gate)
+        {
+            ApplySelection(chat, null);
+            chat.ClaudeSession = session;
+            Save(chat);
+        }
+    }
+
+    /// <summary>Changes a stored chat, also while its turn runs. Returns null when there is no such chat.</summary>
+    /// <param name="id">The chat.</param>
+    /// <param name="choose">Checks and returns the new choice, with no other change to the chat in between.</param>
+    public ChatRecord? ChangeSelection(string id, Func<ChatRecord, ChatSelection> choose)
+    {
+        lock (_gate)
+        {
+            if (Load(id) is not { } chat)
+            {
+                return null;
+            }
+
+            ApplySelection(chat, choose(chat));
+            return Save(chat) ? chat : throw new IOException("The choice could not be saved.");
+        }
+    }
+
+    /// <summary>
+    /// A running turn holds its own copy of the chat. Without a new choice it takes the stored one, so
+    /// that it does not undo what the user picked meanwhile.
+    /// </summary>
+    private void ApplySelection(ChatRecord chat, ChatSelection? selection)
+    {
+        if (selection is null && ReadStored(chat) is { } stored)
+        {
+            selection = new ChatSelection(stored.ProviderId, stored.ProviderKind, stored.Model);
+        }
+
+        if (selection is not null)
+        {
+            chat.ProviderId = selection.ProviderId;
+            chat.ProviderKind = selection.Kind;
+            chat.Model = selection.Model;
+        }
+    }
+
+    private ChatRecord? ReadStored(ChatRecord chat)
+    {
+        try
+        {
+            return File.Exists(chat.StoredPath)
+                ? JsonSerializer.Deserialize<ChatRecord>(File.ReadAllText(chat.StoredPath), JsonOptions)
+                : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read the stored provider of chat {Id}; the one of the turn is kept", chat.Id);
+            return null;
         }
     }
 
@@ -157,7 +246,7 @@ public sealed class BackendChatStore
         return collapsed.Length > 60 ? collapsed[..60] + "…" : collapsed;
     }
 
-    private void Save(ChatRecord chat)
+    private bool Save(ChatRecord chat)
     {
         try
         {
@@ -165,7 +254,7 @@ public sealed class BackendChatStore
             if (chat.StoredPath is not null && !File.Exists(chat.StoredPath))
             {
                 _logger.LogInformation("Chat {Id} was deleted; its last messages are not saved", chat.Id);
-                return;
+                return false;
             }
 
             Directory.CreateDirectory(_dir);
@@ -175,10 +264,12 @@ public sealed class BackendChatStore
             File.WriteAllText(temp, JsonSerializer.Serialize(chat, JsonOptions));
             File.Move(temp, path, overwrite: true);
             chat.StoredPath = path;
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to save chat {Id}", chat.Id);
+            return false;
         }
     }
 

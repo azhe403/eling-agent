@@ -2,11 +2,13 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Eling.Backend.Agent.Infrastructure.Ai;
+using Eling.Backend.Agent.Infrastructure.ClaudeCode;
 using Eling.Backend.Apiker;
 using Eling.Backend.Approval;
 using Eling.Backend.Backup;
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
+using Eling.Backend.Agent.Services.Claude;
 using Eling.Backend.Agent.Services.Tools;
 using Eling.Backend.Converters;
 using Eling.Backend.Database;
@@ -274,6 +276,22 @@ public static class DashboardServices
         services.AddHttpClient();
         services.AddScoped<IProviderClient, HttpProviderClient>();
         services.AddScoped<IChatGateway, MeaiChatGateway>();
+        services.AddSingleton<IClaudeCodeProcess, ClaudeCodeProcess>();
+        services.AddSingleton(new ClaudeCodeLocator(
+            () => Environment.GetEnvironmentVariable("PATH"),
+            () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        services.AddSingleton<ClaudeCodeStatusReader>();
+        services.AddSingleton<IClaudeTurnRunner, ClaudeTurnRunner>();
+        services.AddSingleton<ClaudePermissionRegistry>();
+        services.AddSingleton<IClaudePermissionAddress, ClaudePermissionAddress>();
+        services.AddSingleton(sp => new ClaudeTurnFileStore(
+            globalAgentDir,
+            Path.GetTempPath(),
+            sp.GetRequiredService<ILogger<ClaudeTurnFileStore>>()));
+        services.AddSingleton<IClaudeCodeEngine, ClaudeCodeEngine>();
+        services.AddSingleton<ClaudeCodeInstaller>();
+        // Ends a running installer when the backend closes.
+        services.AddHostedService(sp => sp.GetRequiredService<ClaudeCodeInstaller>());
         services.AddElingAgentTools();
         // Process-wide: the request that answers an approval is not the one that waits for it.
         services.AddSingleton<AgentApprovalBroker>();
@@ -282,6 +300,8 @@ public static class DashboardServices
 
         if (isOwnerMode)
         {
+            services.AddHostedService<ClaudeTurnCleanupService>();
+
             services.AddSingleton(sp => new SqlFileBroadcaster(
                 sp.GetRequiredService<ISqlFileStore>()));
 

@@ -1,14 +1,13 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using Eling.Backend.Agent.Ports;
-using Eling.Backend.Agent.Services;
 using Microsoft.Extensions.Logging;
 using OpenAI;
 using OpenAI.Chat;
 
 namespace Eling.Backend.Agent.Infrastructure.Ai;
 
-public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway> logger) : IChatGateway
+public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger) : IChatGateway
 {
     /// <summary>
     /// How long a streaming turn may go without its first byte before falling back to
@@ -35,7 +34,7 @@ public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway
     /// cached or shared: the session id is a default header on it, so one shared
     /// instance would pin the first chat's id onto every later request.
     /// </summary>
-    private static ChatClient CreateChatClient(SingleShotRequest request, string baseUrl, string? apiKey)
+    private static ChatClient CreateChatClient(SingleShotRequest request, ProviderEndpoint provider)
     {
         var httpClient = new HttpClient();
         if (!string.IsNullOrWhiteSpace(request.SessionId))
@@ -45,10 +44,10 @@ public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway
 
         return new ChatClient(
             request.Model,
-            new ApiKeyCredential(string.IsNullOrEmpty(apiKey) ? "no-key" : apiKey),
+            new ApiKeyCredential(string.IsNullOrEmpty(provider.ApiKey) ? "no-key" : provider.ApiKey),
             new OpenAIClientOptions
             {
-                Endpoint = new Uri(baseUrl.TrimEnd('/') + "/"),
+                Endpoint = new Uri(provider.BaseUrl.TrimEnd('/') + "/"),
                 Transport = new HttpClientPipelineTransport(httpClient)
             });
     }
@@ -116,14 +115,11 @@ public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway
 
     public async Task<SingleShotResult> CompleteAsync(SingleShotRequest request, CancellationToken ct)
     {
-        if (!store.TryGetConfig(out var baseUrl, out _, out var apiKey))
-        {
-            throw new InvalidOperationException("Provider is not configured.");
-        }
+        var provider = request.Provider ?? throw new InvalidOperationException("Provider is not configured.");
 
         try
         {
-            var client = CreateChatClient(request, baseUrl, apiKey);
+            var client = CreateChatClient(request, provider);
             var messages = BuildMessages(request);
             var options = BuildOptions(request);
 
@@ -142,6 +138,10 @@ public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway
 
             return new SingleShotResult(string.IsNullOrEmpty(text) ? null : text, toolCalls, finishReason);
         }
+        catch (Exception ex) when (SecretText.IsIn(ex.ToString(), provider.ApiKey))
+        {
+            throw WithoutKey(ex, provider);
+        }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
             logger.LogWarning(ex, "Agent chat completion failed");
@@ -153,12 +153,9 @@ public sealed class MeaiChatGateway(ProviderStore store, ILogger<MeaiChatGateway
         SingleShotRequest request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        if (!store.TryGetConfig(out var baseUrl, out _, out var apiKey))
-        {
-            throw new InvalidOperationException("Provider is not configured.");
-        }
+        var provider = request.Provider ?? throw new InvalidOperationException("Provider is not configured.");
 
-        var client = CreateChatClient(request, baseUrl, apiKey);
+        var client = CreateChatClient(request, provider);
         var messages = BuildMessages(request);
         var options = BuildOptions(request);
 
@@ -175,6 +172,10 @@ using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 try
                 {
                     moved = await enumerator.MoveNextAsync();
+                }
+                catch (Exception ex) when (SecretText.IsIn(ex.ToString(), provider.ApiKey))
+                {
+                    throw WithoutKey(ex, provider);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -254,6 +255,14 @@ using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         {
             yield return new ChatToolRequest(new ToolCallRequest(pair.Key, pair.Value.Name, pair.Value.Args.ToString()));
         }
+    }
+
+    /// <summary>The original exception is not attached, because its text would reach the logs.</summary>
+    private IOException WithoutKey(Exception ex, ProviderEndpoint provider)
+    {
+        var message = SecretText.Redact(ex.Message, provider.ApiKey);
+        logger.LogWarning("Agent chat completion failed, and the provider repeated the API key: {Message}", message);
+        return new IOException(message);
     }
 
     /// <summary>

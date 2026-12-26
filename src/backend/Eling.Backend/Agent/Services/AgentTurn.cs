@@ -5,15 +5,18 @@ using Eling.Backend.Dtos;
 namespace Eling.Backend.Agent.Services;
 
 /// <summary>The state of one running turn. A null <see cref="OnEvent"/> means nobody is listening, so nothing can be asked.</summary>
-internal sealed class AgentTurn(
+public sealed class AgentTurn(
     ChatRecord chat,
     IReadOnlyList<IAgentTool> tools,
+    ResolvedProvider provider,
     ApprovalMode approvalMode,
     Func<TurnStreamEvent, Task>? onEvent)
 {
     public ChatRecord Chat { get; } = chat;
 
     public IReadOnlyList<IAgentTool> Tools { get; } = tools;
+
+    public ResolvedProvider Provider { get; } = provider;
 
     public ApprovalMode ApprovalMode { get; } = approvalMode;
 

@@ -22,7 +22,7 @@ public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClie
             var body = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                throw new HttpRequestException($"Provider models fetch failed with {(int)response.StatusCode}. Excerpt: {Excerpt(body)}");
+                throw new HttpRequestException($"Provider models fetch failed with {(int)response.StatusCode}. Excerpt: {Excerpt(SecretText.Redact(body, apiKey))}");
             }
 
             try
@@ -82,7 +82,7 @@ public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClie
             }
 
             using var response = await http.SendAsync(request, linked.Token);
-            var excerpt = await SafeExcerptAsync(response, ct);
+            var excerpt = await SafeExcerptAsync(response, apiKey, ct);
             if (!response.IsSuccessStatusCode)
             {
                 return new ProviderProbe(false, $"Provider returned {(int)response.StatusCode}. Excerpt: {excerpt}");
@@ -99,12 +99,11 @@ public sealed class HttpProviderClient(HttpClient http, ILogger<HttpProviderClie
 
     private static string Excerpt(string body) => body.Length > 200 ? body[..200] : body;
 
-    private static async Task<string> SafeExcerptAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<string> SafeExcerptAsync(HttpResponseMessage response, string? apiKey, CancellationToken ct)
     {
         try
         {
-            var body = await response.Content.ReadAsStringAsync(ct);
-            return body.Length > 200 ? body[..200] : body;
+            return Excerpt(SecretText.Redact(await response.Content.ReadAsStringAsync(ct), apiKey));
         }
         catch
         {

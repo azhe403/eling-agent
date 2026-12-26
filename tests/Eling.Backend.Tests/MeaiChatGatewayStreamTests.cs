@@ -62,7 +62,7 @@ public class MeaiChatGatewayStreamTests : IDisposable
         using var sp = services.BuildServiceProvider();
         var recall = sp.GetRequiredService<IRecallService>();
 
-        var gateway = new MeaiChatGateway(provider, NullLogger<MeaiChatGateway>.Instance)
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance)
         {
             // Short budget so the stalled first streaming call times out fast.
             StreamFirstByteTimeout = TimeSpan.FromMilliseconds(1500)
@@ -75,6 +75,7 @@ public class MeaiChatGatewayStreamTests : IDisposable
             new AgentStubWorkspaceFactory(recall, memory),
             new AgentApprovalBroker(),
             new AgentTurnGate(),
+            new AgentNoClaudeEngine(),
             NullLogger<AgentTurnService>.Instance);
 
         // Turn 1: the stub stalls the first streaming call, the gateway times out,

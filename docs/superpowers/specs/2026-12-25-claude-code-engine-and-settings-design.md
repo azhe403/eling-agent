@@ -34,25 +34,40 @@ A chat remembers its provider and model. It can switch freely between `api` prov
 
 ## Contract
 
-Storage is a new file, `agent-providers.json`: `{ version, claudeCodeEnabled, profiles: [...] }`, in list order. The first load without it imports the legacy `agent-provider.json` as one `api` profile named `Default` and leaves the old file unchanged, so an older Eling process sharing the directory cannot overwrite the list. Writes go to a temporary file first, then replace the old one.
+Storage is a new file, `agent-providers.json`: `{ version, revision, claudeCodeEnabled, profiles: [...] }`, in list order. The first load without it imports the legacy `agent-provider.json` as one `api` profile named `Default` and leaves the old file unchanged, so an older Eling process sharing the directory cannot overwrite the list. Writes go to a temporary file first, then replace the old one. A process holds `agent-providers.json.lock` from reading to saving, also during the import, and raises `revision` with every save, so two Eling processes cannot lose each other's changes. When the lock is not free within 3 seconds, the change fails with a clear error.
 
 All routes are under `/api/agent/provider`.
 
 | Method | Path | Body and result |
 |---|---|---|
-| GET | `/profiles` | Array of profiles, in order |
+| GET | `/profiles` | Array of profiles, in order; an error with the repair text while the file is damaged |
 | POST | `/profiles` | `{ name, kind, baseUrl?, model?, apiKey?, programPath?, enabled? }`; appended; returns the profile |
-| PUT | `/profiles/{id}` | `{ name?, baseUrl?, model?, apiKey?, programPath?, enabled? }`; omitted keeps, `""` clears `model` and `programPath`, empty `apiKey` keeps the key; `kind` cannot change |
+| PUT | `/profiles/{id}` | `{ name?, baseUrl?, model?, apiKey?, programPath?, enabled? }`; omitted keeps, `""` clears `model` and `programPath`, empty `apiKey` keeps the key, unless scheme, host or port of `baseUrl` change: then the stored key is removed and `hasKey` becomes false; `kind` cannot change |
 | DELETE | `/profiles/{id}` | 204; the list may become empty |
 | PUT | `/profiles/order` | `{ ids }`; returns the array; 409 unless `ids` holds every id once |
 | POST | `/profiles/{id}/models` | `{ models }`, cached; for `claude-code` the aliases the CLI accepts |
-| POST | `/profiles/{id}/test` | Optional unsaved values; `{ ok, message }` |
+| POST | `/profiles/{id}/test` | Optional unsaved values; `{ ok, message }`. The stored key is used only for the scheme, host and port it was stored with; for another address the message asks for the key again |
 | GET | `/profiles/{id}/status` | `{ state, message, version?, path? }`; state is `ok`, `not_configured`, `not_installed`, `not_signed_in` or `error` |
 | GET, PUT | `/settings` | `{ claudeCodeEnabled }` |
+
+Installing Claude Code happens on the machine the backend runs on, so it works the same for a remote instance:
+
+| Method | Path | Result |
+|---|---|---|
+| POST | `/claude-code/install` | 202 with the install state; starts Anthropic's official installer, or returns the running one; takes no input; 400 while `claudeCodeEnabled` is false; 415 without `Content-Type: application/json`, which a web page cannot send without a preflight |
+| GET | `/claude-code/install` | `{ state, message, output }`; state is `idle`, `running`, `succeeded` or `failed`; `output` is the last part of the installer's text |
+
+The commands are fixed. Linux and macOS: `curl -fsSL https://claude.ai/install.sh`, run with `bash`. Windows: PowerShell with `https://claude.ai/install.ps1`, stopping at the first error. The script is saved to a private folder first and only runs after a complete download, with a closed input and the same cleaned environment as a turn. When `bash` or `curl` is missing, the state is `failed` and the message names it.
+
+A backend runs one installation at a time, for at most 10 minutes. The time limit and closing the backend end the installer with its children; a child that outlives the installer is ended too. `succeeded` needs exit code 0 and a program that the search finds afterwards; otherwise the message says where it was expected. `output` holds at most 8000 characters, without colours and control characters, and with the home folder as `~`. The log gets only state, duration and exit code. The state is not kept across a restart.
+
+Signing in stays outside Eling, in a terminal on that machine.
 
 A profile is `{ id, name, kind, enabled, baseUrl, model, hasKey, programPath, modelsCached, isDefault }`. Unknown id: 404. Invalid value or duplicate name: 400 with a message. While `claudeCodeEnabled` is false, creating a `claude-code` profile returns 400 and an existing one counts as disabled.
 
 `programPath` starts a program, so it must be an absolute path to an existing file named `claude` (`claude.exe` or `claude.cmd` on Windows). It is started directly, never through a shell.
+
+An empty `programPath` means automatic: the backend looks in the absolute entries of `PATH`, then in `~/.local/bin`. It skips `node_modules/.bin`, files without an execute bit, and, for a chat, everything inside its workspace, also through links. `status` returns the path it found, or `not_installed`. A `programPath` that is set but unusable is also `not_installed`, without falling back to the search. While `claudeCodeEnabled` is false, `status` returns `not_configured` and starts nothing. Status of an `api` profile makes no network call: `ok` when `baseUrl` is set, otherwise `not_configured`.
 
 Chat routes:
 
@@ -71,7 +86,9 @@ Process:
 
 - `claude -p --output-format stream-json --verbose --include-partial-messages --strict-mcp-config --mcp-config <file> --permission-prompt-tool mcp__eling__approve --permission-mode manual`, plus `--resume <session_id>` after the first turn and `--model` when set.
 - Working directory is the chat's workspace. The user's message goes through stdin, not the command line, so other local users cannot read it in the process list.
-- `CLAUDE*` session variables inherited from a parent Claude Code are removed. `ANTHROPIC_API_KEY` is removed too: Claude Code would use it instead of the user's sign-in, and bill it.
+- `CLAUDE*` session variables inherited from a parent Claude Code are removed. `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` are removed too: Claude Code would use them instead of the user's sign-in, and bill them.
+- `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keeps Claude Code from using its own memory folder outside the workspace. Eling supplies the memories.
+- If the session no longer exists, a new one starts, and the answer begins with a paragraph that says so. The streamed text, the `done` event and the stored history all contain it.
 
 | Claude Code output | Eling event |
 |---|---|
@@ -90,14 +107,19 @@ Eling serves the permission tool on a loopback MCP endpoint. Each turn gets a ra
 
 - Allow: `{"behavior":"allow","updatedInput":<input>}`. Deny: `{"behavior":"deny","message":<note>}`.
 - Auto mode answers allow in the same endpoint, so both modes share one path. `bypassPermissions` is not used.
-- "Allow for this chat" keeps the existing exact-match rule.
+- "Allow for this chat" keeps the existing exact-match rule. For Bash, the `description` is left out of the comparison, because the model words it differently each time.
 - Claude Code does not ask for reads inside the workspace, read-only shell commands, or starting a subagent. The UI must not claim that everything is asked.
-- Allow rules in Claude settings files are applied before Eling is asked. The setting sources must be chosen so that a repository cannot silence the cards.
-- Tools that need Claude Code's own interface, or that outlive the turn (questions, plan mode, scheduling, worktrees), are disabled.
+- `--setting-sources ""` is always passed, so no user, project or local settings file is read. With `project`, a hook in the repository's `.claude/settings.json` ran without any question. Allow rules in such files would also be applied before Eling is asked.
+- That option also stops Claude Code from reading `CLAUDE.md`. Eling reads the workspace's own `CLAUDE.md`, or `AGENTS.md` when there is none, and passes it with the recalled memories through `--append-system-prompt-file`.
+- `--tools` lists what is available: Bash, Read, Edit, Write, NotebookEdit, Glob, Grep, WebSearch, WebFetch and Task. Tools that need Claude Code's own interface, or that outlive the turn (questions, plan mode, scheduling, worktrees), are left out.
 
 ## Stop and errors
 
 Stop sends SIGINT, waits briefly, then kills the process group. On Windows the process tree is killed. A pending approval is resolved as stopped.
+
+Claude Code records a call that was running at Stop as rejected by the user, and the model then believes that nothing happened. So when a turn was stopped or failed while a call was running, the next message to Claude Code starts with a note from Eling: the call may have run partly, and the state must be checked. The note is repeated until the model has answered, and it is neither shown nor stored as the user's message. A call that still waited for approval needs no note.
+
+The private files of a turn lie in a folder whose lock file the backend holds while the turn runs. At startup, folders with a free lock are leftovers: their processes are ended and the files deleted. On Linux every process of a turn carries a marker, which is checked again right before each kill; the process group is only ended while a member carries it.
 
 Not installed, not signed in, and usage limit reached each get their own message with the next step. `claude auth status` provides the sign-in state.
 
@@ -117,6 +139,11 @@ Today one column holds every setting, all feedback appears in a single line belo
 - Simple choices apply at once. Provider fields keep Save, because they are validated together.
 - Provider and log settings belong to the active instance; the section names that instance. App settings belong to this desktop.
 - A chat with no usable provider links straight to Chat providers.
+- The provider and model pickers in the chat header are plain drop-downs. The model list holds the provider's cached models, its preferred model and the chat's current one; a provider without a preferred model also offers "Default model". A missing list is loaded when the drop-down opens, never at startup, and "Refresh models" loads it again. Only the model field in Settings accepts typed names, because some endpoints have no list.
+- A Claude Code row that is not installed offers Install on every instance, unless a program path is set. The desktop follows the installation while Settings is open. For a backend without the install route the row shows the official commands with Copy.
+- A Claude Code row that is not signed in offers Sign in when the instance is This PC or has a loopback address. It opens the user's own terminal with `claude auth login`; Eling reads nothing from it and checks the status again when its window becomes active. Otherwise, and when no terminal opens, the row shows the command with Copy.
+- The sign-in terminal starts without `CLAUDE*` variables, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`, so it does not land in the profile of the tool that started the desktop. A backend with a deliberate `CLAUDE_CONFIG_DIR` needs a sign-in with that variable set, in the user's own terminal.
+- System notifications are opt-in and work on Windows, Linux (the session bus service `org.freedesktop.Notifications`) and macOS (`osascript`).
 
 ## Evidence
 
@@ -127,8 +154,9 @@ Checked on Linux with Claude Code 2.1.358 and a stub permission server:
 - `--resume` keeps the conversation, also after SIGINT or SIGTERM during a running command, and the child command is gone afterwards.
 - Without a sign-in, `claude auth status` exits 1 with `loggedIn: false`, and a turn exits 1.
 - An HTTP permission endpoint with an `Authorization` header works, and an approval answered after 330 seconds is still honoured with the per-server `timeout` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` both raised to 24 hours. Longer waits are not tested.
+- The message arrives through stdin. With `--strict-mcp-config`, a server in the repository's `.mcp.json` is not started.
 
-Still to check: Windows and macOS, prompt through stdin, and which `--setting-sources` value keeps `CLAUDE.md` while ignoring allow rules.
+Still to check: Windows and macOS.
 
 ## Release condition
 
