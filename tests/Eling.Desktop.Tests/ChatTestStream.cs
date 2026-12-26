@@ -11,7 +11,7 @@ internal sealed class ChatTestStream(Pipe pipe)
         await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(
             $"event: {eventName}\ndata: {JsonSerializer.Serialize(data)}\n\n"));
 
-    public Task StartedAsync(string chatId) => SendAsync("started", new { chatId });
+    public Task StartedAsync(string chatId, string? notice = null) => SendAsync("started", new { chatId, notice });
 
     public Task DeltaAsync(string delta) => SendAsync("delta", new { delta });
 

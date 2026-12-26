@@ -71,6 +71,9 @@ public sealed class ChatTurn(
         if (streamEvent is not (StreamDelta or StreamReasoning)) FlushText();
         switch (streamEvent)
         {
+            case StreamStarted { Notice: { Length: > 0 } notice }:
+                rows.Add(new ChatNoticeRow(notice));
+                break;
             case StreamReasoning reasoning:
                 AppendReasoning(reasoning.Delta);
                 break;

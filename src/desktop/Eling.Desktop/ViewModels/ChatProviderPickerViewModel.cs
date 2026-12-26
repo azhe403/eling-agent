@@ -125,7 +125,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
 
     public void ChooseProvider(ChatProviderOption option)
     {
-        if (!option.IsAvailable || Usable().FirstOrDefault(candidate => candidate.Id == option.Id) is not { } provider) return;
+        if (Usable().FirstOrDefault(candidate => candidate.Id == option.Id) is not { } provider) return;
         if (_session.Selection.ProviderId == provider.Id && !_session.Selection.IsMissing) return;
         Choose(provider, provider.Model);
     }
@@ -164,32 +164,34 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
 
     /// <summary>
     /// The choice a message has to carry: always for a new chat, afterwards only when it was
-    /// made before the chat had an id. From here on the chat's kind is fixed.
+    /// made before the chat had an id.
     /// </summary>
     public ChatSelectionDto? TakeForSending(ChatSession session)
     {
         var selection = session.Selection;
-        if (!_isLoaded || (!session.IsNewChat && !selection.IsUnsent)) return null;
-        if (Resolve(session) is not { } provider) return null;
+        if (!_isLoaded || Resolve(session) is not { } provider) return null;
+        var hasToTravel = session.IsNewChat || selection.IsUnsent;
         var model = ModelOf(session, provider);
-        selection.LockTo(provider, model);
+        if (hasToTravel) selection.Choose(provider, model, isUnsent: false);
+        selection.StartTurn(provider);
         RefreshFor(session);
+        if (!hasToTravel) return null;
         return new ChatSelectionDto(provider.Id, model.Length == 0 ? null : model);
     }
 
-    /// <summary>After a turn the backend knows whether the kind is fixed; without a chat id nothing is.</summary>
+    /// <summary>After a turn the backend knows what the chat used; without a chat id there is no chat.</summary>
     public void OnTurnEnded(ChatSession session)
     {
         if (session.IsNewChat)
         {
-            session.Selection.Unlock();
+            session.Selection.ForgetTurn();
             RefreshFor(session);
             return;
         }
 
         if (session.Selection.IsUnsent)
         {
-            if (Resolve(session) is { } provider) Save(session, provider);
+            Save(session);
             return;
         }
 
@@ -202,14 +204,14 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         _logger.LogInformation("Chat provider chosen id={Id} kind={Kind}", provider.Id, provider.Kind);
         session.Selection.Choose(provider, model, isUnsent: session.IsNewChat);
         Refresh();
-        if (!session.IsNewChat) Save(session, provider);
+        if (!session.IsNewChat) Save(session);
     }
 
     /// <summary>Saves run one after another, so the last choice is also the last one stored.</summary>
-    private void Save(ChatSession session, ChatProviderDto provider) =>
-        session.Selection.Save = SaveAsync(session, provider, session.Selection.Save);
+    private void Save(ChatSession session) =>
+        session.Selection.Save = SaveAsync(session, session.Selection.Save);
 
-    private async Task SaveAsync(ChatSession session, ChatProviderDto provider, Task previous)
+    private async Task SaveAsync(ChatSession session, Task previous)
     {
         await previous;
         var selection = session.Selection;
@@ -226,9 +228,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
             if (version != selection.Version) return;
             if (current.Value is { } actual) selection.Store(actual);
             else selection.Restore();
-            selection.Error = result.Failure == ApiFailure.Conflict
-                ? $"This chat cannot switch to {provider.Name}. {OtherKindReason(provider.Kind)}"
-                : $"The choice was not saved: {result.Error}";
+            selection.Error = $"The choice was not saved: {result.Error}";
         }
 
         RefreshFor(session);
@@ -241,16 +241,18 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
     private ChatProviderDto? Resolve(ChatSession session)
     {
         var selection = session.Selection;
-        var usable = Usable().Where(provider => IsAllowed(selection, provider)).ToList();
-        if (selection.ProviderId is null) return usable.FirstOrDefault();
+        var usable = Usable().ToList();
+        if (selection.ProviderId is null)
+        {
+            // A started chat only changes the kind of its provider when the user picks one.
+            return usable.FirstOrDefault(provider => session.IsNewChat || selection.Kind is null || IsClaude(selection.Kind) == IsClaude(provider.Kind));
+        }
+
         var chosen = usable.FirstOrDefault(provider => provider.Id == selection.ProviderId);
         if (chosen is not null && !selection.IsMissing) return chosen;
         if (session.IsNewChat) return usable.FirstOrDefault();
         return selection.Kind == ChatProviderKind.ClaudeCode ? null : usable.FirstOrDefault(provider => provider.Kind != ChatProviderKind.ClaudeCode);
     }
-
-    private static bool IsAllowed(ChatSelection selection, ChatProviderDto provider) =>
-        !selection.IsLocked || IsClaude(selection.Kind) == IsClaude(provider.Kind);
 
     private static bool IsClaude(string? kind) => kind == ChatProviderKind.ClaudeCode;
 
@@ -261,10 +263,6 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         var isOwn = selection.ProviderId is null || (selection.ProviderId == provider.Id && !selection.IsMissing);
         return (isOwn ? selection.Model : null) ?? provider.Model ?? "";
     }
-
-    private static string OtherKindReason(string providerKind) => IsClaude(providerKind)
-        ? "This chat started with an API provider. Start a new chat to use Claude Code."
-        : "This chat runs in Claude Code. Start a new chat to use an API provider.";
 
     private void RefreshFor(ChatSession session)
     {
@@ -287,12 +285,10 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         Options.Clear();
         foreach (var candidate in Usable())
         {
-            var isAllowed = IsAllowed(selection, candidate);
             Options.Add(new ChatProviderOption(
                 candidate.Id,
                 candidate.Name,
-                isAllowed ? ChatProviderKind.Label(candidate.Kind) : OtherKindReason(candidate.Kind),
-                isAllowed,
+                ChatProviderKind.Label(candidate.Kind),
                 candidate.Id == provider?.Id));
         }
 
@@ -303,7 +299,7 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(Models));
         }
 
-        NeedsSettings = _isLoaded && provider is null && !Usable().Any(candidate => IsAllowed(selection, candidate));
+        NeedsSettings = _isLoaded && provider is null && !Usable().Any();
         Notice = DescribeState(session, provider);
         this.RaisePropertyChanged(nameof(IsVisible));
         this.RaisePropertyChanged(nameof(HasProvider));
@@ -336,8 +332,8 @@ public sealed class ChatProviderPickerViewModel : ViewModelBase
         if (selection.Error.Length > 0) return selection.Error;
         if (provider is null)
         {
-            return !NeedsSettings ? "This chat's Claude Code provider was removed or turned off. Choose another one."
-                : selection.IsLocked && Usable().Any() ? $"This chat needs {(IsClaude(selection.Kind) ? "a Claude Code" : "an API")} provider, and none is turned on."
+            return !NeedsSettings
+                ? "This chat's provider was removed or turned off. Choose another one."
                 : "No chat provider is ready. Add one, or turn one on.";
         }
 

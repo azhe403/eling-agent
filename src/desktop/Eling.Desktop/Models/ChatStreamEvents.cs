@@ -2,7 +2,10 @@ namespace Eling.Desktop.Models;
 
 public abstract record ChatStreamEvent;
 
-public record StreamStarted(string ChatId) : ChatStreamEvent;
+/// <summary><c>Notice</c> says that another provider than before runs this turn.</summary>
+public record StreamStarted(
+    string ChatId,
+    string? Notice = null) : ChatStreamEvent;
 
 public record StreamReasoning(string Delta) : ChatStreamEvent;
 

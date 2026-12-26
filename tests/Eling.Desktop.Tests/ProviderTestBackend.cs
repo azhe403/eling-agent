@@ -158,11 +158,6 @@ internal sealed class ProviderTestBackend : HttpMessageHandler
             var next = Parse(body);
             var id = next["providerId"]?.GetValue<string>();
             var kind = Profiles.First(profile => Id(profile) == id)["kind"]!.GetValue<string>();
-            if (selection["locked"]!.GetValue<bool>() && selection["kind"]?.GetValue<string>() != kind)
-            {
-                return Failure(HttpStatusCode.Conflict, "The kind of this chat is fixed");
-            }
-
             selection["providerId"] = id;
             selection["model"] = next["model"]?.DeepClone();
             selection["kind"] = kind;

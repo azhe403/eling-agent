@@ -22,6 +22,12 @@ public static class ChatHistoryRows
                 continue;
             }
 
+            if (string.Equals(message.Role, "System", StringComparison.OrdinalIgnoreCase))
+            {
+                rows.Add(new ChatNoticeRow(message.Text ?? ""));
+                continue;
+            }
+
             if (!string.IsNullOrWhiteSpace(message.Text))
             {
                 rows.Add(new ChatMessageRow(message.Role, message.Text));

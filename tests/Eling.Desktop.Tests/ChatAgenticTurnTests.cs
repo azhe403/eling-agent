@@ -420,4 +420,11 @@ public class ChatAgenticTurnTests
         await stream.DoneAsync("cA", "ok");
         await send;
     }
+
+    [Fact]
+    public void History_ShowsANoticeOfElingAsItsOwnLine()
+    {
+        var row = Assert.Single(ChatHistoryRows.Build([new ChatMessageDto("System", "Continued with Gateway", null)]));
+        Assert.Equal("Continued with Gateway", Assert.IsType<ChatNoticeRow>(row).Text);
+    }
 }

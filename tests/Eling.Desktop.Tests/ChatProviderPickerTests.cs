@@ -42,8 +42,8 @@ public sealed class ChatProviderPickerTests : IDisposable
             ["providerId"] = providerId,
             ["model"] = model,
             ["kind"] = kind,
-            ["locked"] = true,
-            ["missing"] = missing
+            ["missing"] = missing,
+            ["usedClaudeCode"] = kind == "claude-code"
         };
 
     private async Task<ChatViewModel> OpenStoredChatAsync()
@@ -80,8 +80,6 @@ public sealed class ChatProviderPickerTests : IDisposable
         var body = Assert.Single(_backend.StreamRequests);
         Assert.Equal("b", body.GetProperty("providerId").GetString());
         Assert.Equal("my-model", body.GetProperty("model").GetString());
-        Assert.False(Option(vm, "Claude Code").IsAvailable);
-
         await stream.StartedAsync("n1");
         await stream.DoneAsync("n1", "ok");
         await send;
@@ -174,24 +172,27 @@ public sealed class ChatProviderPickerTests : IDisposable
     }
 
     [Fact]
-    public async Task StoredChat_RestoresItsChoice_AndExplainsTheOtherKind()
+    public async Task StoredChat_CanMoveToAnotherKind_AndShowsWhoContinues()
     {
         Store("b", "special");
         var vm = await OpenStoredChatAsync();
         await _backend.WaitAsync(() => vm.Picker.ProviderText == "Gateway");
 
         Assert.Equal("special", vm.Picker.Model);
-        Assert.True(Option(vm, "Ollama").IsAvailable);
-        var claude = Option(vm, "Claude Code");
-        Assert.False(claude.IsAvailable);
-        Assert.Contains("Start a new chat", claude.Description);
 
-        vm.Picker.ChooseProvider(claude);
-        Assert.Equal("Gateway", vm.Picker.ProviderText);
-
-        vm.Picker.ChooseProvider(Option(vm, "Ollama"));
+        vm.Picker.ChooseProvider(Option(vm, "Claude Code"));
         await _backend.WaitAsync(() => _providers.Count("PUT") == 1);
-        Assert.Contains("""PUT /api/agent/chats/c1/selection {"providerId":"a","model":"qwen3"}""", _providers.Requests);
+        Assert.Contains("""PUT /api/agent/chats/c1/selection {"providerId":"c","model":null}""", _providers.Requests);
+        Assert.Equal("Claude Code", vm.Picker.ProviderText);
+        Assert.False(vm.Picker.HasNotice);
+
+        var send = SendAsync(vm, "hi");
+        var stream = await _backend.StreamAsync(0);
+        await stream.StartedAsync("c1", "Continued with Claude Code");
+        await stream.DoneAsync("c1", "ok");
+        await send;
+        Assert.Equal(["hi", "Continued with Claude Code", "ok"], vm.Messages.TakeLast(3).Select(row => row.Text));
+        Assert.IsType<ChatNoticeRow>(vm.Messages[^2]);
     }
 
     [Fact]
@@ -207,7 +208,7 @@ public sealed class ChatProviderPickerTests : IDisposable
 
         Assert.Equal("Ollama", vm.Picker.ProviderText);
         Assert.Equal("llama3", vm.Picker.Model);
-        Assert.Contains("cannot switch to Gateway", vm.Picker.Notice);
+        Assert.Contains("The choice was not saved", vm.Picker.Notice);
     }
 
     [Fact]
@@ -243,11 +244,9 @@ public sealed class ChatProviderPickerTests : IDisposable
         await _backend.WaitAsync(() => !vm.Picker.HasProvider);
         Assert.Contains("Choose another one", vm.Picker.Notice);
         Assert.False(vm.Picker.NeedsSettings);
-        Assert.True(Option(vm, "Claude Code").IsAvailable);
 
-        _providers.IsClaudeCodeEnabled = false;
-        await vm.LoadAsync();
-        Assert.True(vm.Picker.NeedsSettings);
+        vm.Picker.ChooseProvider(Option(vm, "Gateway"));
+        Assert.Equal("Gateway", vm.Picker.ProviderText);
     }
 
     [Fact]
@@ -283,8 +282,6 @@ public sealed class ChatProviderPickerTests : IDisposable
 
         Assert.Equal(isOffered, vm.CanFixProvider);
         Assert.Contains("Something is missing.", vm.StatusText);
-        // The chat never started, so its kind is still free.
-        Assert.True(Option(vm, "Claude Code").IsAvailable);
     }
 
     [Fact]

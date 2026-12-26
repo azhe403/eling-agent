@@ -11,8 +11,8 @@ public sealed class ChatSelection
     /// <summary>The provider's kind, which stays known after the provider was removed.</summary>
     public string? Kind { get; private set; }
 
-    /// <summary>The chat has messages, so its kind can no longer change.</summary>
-    public bool IsLocked { get; private set; }
+    /// <summary>Claude Code ran in this chat, so it has its own copy of messages.</summary>
+    public bool UsedClaudeCode { get; private set; }
 
     /// <summary>The stored provider was removed or turned off.</summary>
     public bool IsMissing { get; private set; }
@@ -61,21 +61,18 @@ public sealed class ChatSelection
         ProviderId = _stored?.ProviderId;
         Model = string.IsNullOrWhiteSpace(_stored?.Model) ? null : _stored.Model;
         Kind = _stored?.Kind;
-        IsLocked = _stored?.Locked ?? false;
+        UsedClaudeCode = _stored?.UsedClaudeCode ?? false;
         IsMissing = _stored?.Missing ?? false;
     }
 
-    /// <summary>The first message is on its way with this provider.</summary>
-    public void LockTo(ChatProviderDto provider, string? model)
-    {
-        Choose(provider, model, isUnsent: false);
-        IsLocked = true;
-    }
+    /// <summary>A message is on its way with this provider.</summary>
+    public void StartTurn(ChatProviderDto provider) =>
+        UsedClaudeCode |= provider.Kind == ChatProviderKind.ClaudeCode;
 
-    /// <summary>The first message never became a chat, so nothing is fixed yet.</summary>
-    public void Unlock()
+    /// <summary>The first message never became a chat, so the choice has to travel again.</summary>
+    public void ForgetTurn()
     {
-        IsLocked = false;
+        UsedClaudeCode = false;
         IsUnsent = ProviderId is not null;
     }
 }

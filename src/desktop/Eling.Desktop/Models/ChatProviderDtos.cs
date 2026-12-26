@@ -41,13 +41,16 @@ public sealed record ClaudeInstallDto(
 
 public sealed record ChatProviderSettingsDto(bool ClaudeCodeEnabled);
 
-/// <summary>The provider and model one chat uses.</summary>
+/// <summary>
+/// The provider and model one chat uses. <c>UsedClaudeCode</c> means that Claude Code keeps its
+/// own copy of messages of the chat.
+/// </summary>
 public sealed record ChatSelectionDto(
     string? ProviderId,
     string? Model,
     string? Kind = null,
-    bool Locked = false,
-    bool Missing = false);
+    bool Missing = false,
+    bool UsedClaudeCode = false);
 
 public sealed record ModelListDto(List<string> Models);
 

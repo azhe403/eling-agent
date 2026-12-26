@@ -5,16 +5,6 @@
              x:Class="Eling.Desktop.Views.ChatProviderPickerView"
              x:DataType="vm:ChatProviderPickerViewModel">
 
-    <UserControl.Styles>
-        <!-- The theme fills a disabled button, which reads as selected in a list. -->
-        <Style Selector="Button.nav:disabled">
-            <Setter Property="Opacity" Value="0.6"/>
-        </Style>
-        <Style Selector="Button.nav:disabled /template/ ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-        </Style>
-    </UserControl.Styles>
-
     <StackPanel Spacing="6">
         <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding IsVisible}">
             <Button x:Name="ProviderButton" Padding="10,4" VerticalAlignment="Stretch" VerticalContentAlignment="Center" ToolTip.Tip="Provider of this chat" AutomationProperties.Name="Provider of this chat">
@@ -28,7 +18,7 @@
                             <ItemsControl x:Name="OptionList" ItemsSource="{Binding Options}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:ChatProviderOption">
-                                        <Button Classes="nav" Click="OnOptionClick" IsEnabled="{Binding IsAvailable}">
+                                        <Button Classes="nav" Click="OnOptionClick">
                                             <Grid ColumnDefinitions="18,*">
                                                 <TextBlock Text="{Binding Mark}" FontSize="12" Foreground="#60a5fa"/>
                                                 <StackPanel Grid.Column="1" Spacing="1">

@@ -315,6 +315,15 @@
                                 </Border>
                             </DataTemplate>
 
+                            <!-- A line of Eling between the messages -->
+                            <DataTemplate x:DataType="models:ChatNoticeRow">
+                                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="10" Margin="0,6">
+                                    <Border Height="1" Background="#2a2a2a" VerticalAlignment="Center"/>
+                                    <TextBlock Classes="hint" Grid.Column="1" Text="{Binding Text}" MaxWidth="420" TextAlignment="Center"/>
+                                    <Border Grid.Column="2" Height="1" Background="#2a2a2a" VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+
                             <!-- What the user and the assistant said -->
                             <DataTemplate x:DataType="models:ChatMessageRow">
                                 <Border Classes="chat-row" Margin="0,2,0,3"

@@ -839,29 +839,29 @@ public class ChatViewModel : ViewModelBase, IDisposable
 
         _pendingDeleteRow = row;
         var selection = _sessions.GetValueOrDefault(row.ChatId)?.Selection;
-        // Only a locked kind is final. Until the backend answers, the question must not promise that nothing stays.
-        _deleteNote = selection is { IsLocked: true }
-            ? DeleteNoteFor(selection.Kind)
+        // Until the backend answers, the question must not promise that nothing stays.
+        _deleteNote = selection is { IsLoaded: true } or { UsedClaudeCode: true }
+            ? DeleteNoteFor(selection.UsedClaudeCode)
             : " If it uses Claude Code, Claude Code keeps its own copy of the conversation on the machine it ran on.";
         IsDeletePromptOpen = true;
         this.RaisePropertyChanged(nameof(DeletePromptText));
-        if (selection is not { IsLocked: true }) _ = LoadDeleteNoteAsync(row, row.ChatId);
+        if (selection is not ({ IsLoaded: true } or { UsedClaudeCode: true })) _ = LoadDeleteNoteAsync(row, row.ChatId);
     }
 
     private async Task LoadDeleteNoteAsync(SidebarRow row, string chatId)
     {
         var result = await _apiClient.GetChatSelectionAsync(chatId);
-        // A backend without the route has no Claude Code chats. After any other failure the kind stays unknown.
+        // A backend without the route has no Claude Code chats. After any other failure it stays unknown.
         if (!result.IsSuccess && result.Failure is not (ApiFailure.NotFound or ApiFailure.Unsupported)) return;
         _uiDispatcher(() =>
         {
             if (!ReferenceEquals(_pendingDeleteRow, row)) return;
-            _deleteNote = DeleteNoteFor(result.Value?.Kind);
+            _deleteNote = DeleteNoteFor(result.Value?.UsedClaudeCode == true);
             this.RaisePropertyChanged(nameof(DeletePromptText));
         });
     }
 
-    private static string DeleteNoteFor(string? kind) => kind == ChatProviderKind.ClaudeCode
+    private static string DeleteNoteFor(bool usedClaudeCode) => usedClaudeCode
         ? " Claude Code keeps its own copy of the conversation on the machine it ran on."
         : "";
 
