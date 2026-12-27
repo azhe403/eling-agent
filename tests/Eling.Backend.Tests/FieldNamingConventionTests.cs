@@ -10,45 +10,42 @@ namespace Eling.Backend.Tests;
 /// </summary>
 public sealed class FieldNamingConventionTests
 {
+    // Matches a private field declaration (static, readonly and volatile allowed; const, methods,
+    // properties and expression-bodied members excluded). The type may hold spaces, nested generics
+    // and array brackets.
     private static readonly Regex PrivateFieldRegex = new(
-        @"^\s*private\s+(?:readonly\s+)?(?<type>[A-Za-z0-9_<>?]+)\s+(?<name>_[A-Za-z0-9_]+)\s*(?:=.*)?;\s*$",
+        @"^\s*private\s+(?!const\s)(?:(?:static|readonly|volatile)\s+)*(?<type>[A-Za-z_][A-Za-z0-9_.<>?,\[\] ]*?)\s+(?<name>_[A-Za-z0-9_]+)\s*(?:=(?!>).*)?;\s*$",
         RegexOptions.Compiled);
 
     private static readonly Regex PascalWordsRegex = new(
         @"[A-Z][a-z0-9]*",
         RegexOptions.Compiled);
 
-    private static readonly HashSet<string> IgnoredTypePrefixes = new(StringComparer.OrdinalIgnoreCase)
+    // BCL types of two or more PascalCase words whose first word would otherwise be required in the
+    // field name (e.g. TimeSpan would demand "_time...", SemaphoreSlim would demand "_semaphore...").
+    // Matched exactly against the base type name, after namespace, generic arguments, nullable and
+    // array markers are stripped. Do not add entries to silence a violation; rename the field.
+    private static readonly HashSet<string> IgnoredBclTypeNames = new(StringComparer.Ordinal)
     {
-        "ILogger",
-        "Action",
-        "Func",
-        "Task",
         "CancellationToken",
-        "List",
-        "Dictionary",
-        "HashSet",
-        "IEnumerable",
-        "IReadOnlyList",
-        "IReadOnlyCollection",
-        "IReadOnlySet",
+        "CancellationTokenSource",
+        "ConcurrentDictionary",
+        "ConcurrentQueue",
         "DateTime",
         "DateTimeOffset",
-        "TimeSpan",
-        "StringBuilder",
-        "StringComparison",
-        "SemaphoreSlim",
         "FileStream",
-        "StreamWriter",
-        "StreamReader",
-        "MemoryStream",
         "FileSystemWatcher",
+        "HashSet",
         "HttpClient",
         "HttpContext",
+        "IReadOnlyCollection",
+        "IReadOnlyList",
+        "MemoryStream",
         "RequestDelegate",
-        "ConcurrentQueue",
-        "ConcurrentDictionary",
-        "Timer",
+        "SemaphoreSlim",
+        "StringBuilder",
+        "StringComparison",
+        "TimeSpan",
     };
 
     private static readonly HashSet<string> PlumbingFieldNames = new(StringComparer.OrdinalIgnoreCase)
@@ -75,11 +72,23 @@ public sealed class FieldNamingConventionTests
     private static string Relative(string repoRoot, string fullPath)
         => Path.GetRelativePath(repoRoot, fullPath).Replace(Path.DirectorySeparatorChar, '/');
 
-    public static string CleanTypeName(string rawType)
+    /// <summary>
+    /// Reduces a field's declared type to its bare type name: drops nullable and array markers,
+    /// generic arguments and any namespace qualifier (e.g. "System.Threading.SemaphoreSlim?" -> "SemaphoreSlim").
+    /// </summary>
+    public static string BaseTypeName(string rawType)
     {
-        var name = rawType.TrimEnd('?');
+        var name = rawType.Trim().TrimEnd('?');
         var genericIdx = name.IndexOf('<');
         if (genericIdx > 0) name = name[..genericIdx];
+        name = name.Replace("[]", string.Empty).TrimEnd('?');
+        var dotIdx = name.LastIndexOf('.');
+        return dotIdx >= 0 ? name[(dotIdx + 1)..] : name;
+    }
+
+    public static string CleanTypeName(string rawType)
+    {
+        var name = BaseTypeName(rawType);
 
         // Strip interface prefix 'I' if followed by PascalCase (e.g. IDocsIndex -> DocsIndex)
         if (name.StartsWith('I') && name.Length > 2 && char.IsUpper(name[1]) && char.IsLower(name[2]))
@@ -113,7 +122,9 @@ public sealed class FieldNamingConventionTests
                 var fieldName = match.Groups["name"].Value;
 
                 if (PlumbingFieldNames.Contains(fieldName)) continue;
-                if (IgnoredTypePrefixes.Any(p => rawType.StartsWith(p, StringComparison.OrdinalIgnoreCase))) continue;
+
+                var baseType = BaseTypeName(rawType);
+                if (IgnoredBclTypeNames.Contains(baseType)) continue;
 
                 var cleanType = CleanTypeName(rawType);
                 var words = PascalWordsRegex.Matches(cleanType).Select(m => m.Value).ToList();

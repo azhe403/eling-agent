@@ -2,14 +2,14 @@ namespace Eling.Core.Audit;
 
 public static class AuditActorContext
 {
-    private static readonly AsyncLocal<AuditActor?> _current = new();
+    private static readonly AsyncLocal<AuditActor?> _asyncActor = new();
 
-    public static AuditActor Current => _current.Value ?? AuditActor.Unknown;
+    public static AuditActor Current => _asyncActor.Value ?? AuditActor.Unknown;
 
     public static IDisposable Begin(AuditActor actor)
     {
-        var previous = _current.Value;
-        _current.Value = actor;
+        var previous = _asyncActor.Value;
+        _asyncActor.Value = actor;
         return new Scope(previous);
     }
 
@@ -21,7 +21,7 @@ public static class AuditActorContext
         {
             if (_disposed) return;
             _disposed = true;
-            _current.Value = previous;
+            _asyncActor.Value = previous;
         }
     }
 }
