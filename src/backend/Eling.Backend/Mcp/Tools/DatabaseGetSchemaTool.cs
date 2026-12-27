@@ -11,8 +11,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class DatabaseGetSchemaTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IDatabaseReadService _readService;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IDatabaseReadService _databaseReadService;
     private readonly ILogger<DatabaseGetSchemaTool>? _logger;
     private readonly IAuditLogger? _audit;
 
@@ -22,8 +22,8 @@ public sealed class DatabaseGetSchemaTool
         ILogger<DatabaseGetSchemaTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _store = store;
-        _readService = readService;
+        _databaseConnectionStore = store;
+        _databaseReadService = readService;
         _logger = logger;
         _audit = audit;
     }
@@ -35,7 +35,7 @@ public sealed class DatabaseGetSchemaTool
         [Description("Optional database name. Required for a server-level connection (one registered without a database) - call this without it first to see the databases.")] string? database = null,
         CancellationToken cancellationToken = default)
     {
-        var row = await _store.FindAsync(connectionId, cancellationToken);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, cancellationToken);
         if (row is null)
         {
             throw new KeyNotFoundException("connection not found");
@@ -53,7 +53,7 @@ public sealed class DatabaseGetSchemaTool
         var sw = Stopwatch.StartNew();
         try
         {
-            var schema = await _readService.GetSchemaAsync(row, database, cancellationToken, preferCache: false);
+            var schema = await _databaseReadService.GetSchemaAsync(row, database, cancellationToken, preferCache: false);
 
             if (!string.IsNullOrWhiteSpace(tableName))
             {

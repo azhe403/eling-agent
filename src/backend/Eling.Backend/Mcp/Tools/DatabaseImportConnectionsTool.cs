@@ -9,14 +9,14 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class DatabaseImportConnectionsTool
 {
-    private readonly DatabaseConnectionImporter _importer;
+    private readonly DatabaseConnectionImporter _databaseConnectionImporter;
     private readonly ILogger<DatabaseImportConnectionsTool>? _logger;
 
     public DatabaseImportConnectionsTool(
         DatabaseConnectionImporter importer,
         ILogger<DatabaseImportConnectionsTool>? logger = null)
     {
-        _importer = importer;
+        _databaseConnectionImporter = importer;
         _logger = logger;
     }
 
@@ -25,6 +25,6 @@ public sealed class DatabaseImportConnectionsTool
         [Description("Settings keys to import.")] string[] settingsKeys,
         CancellationToken cancellationToken = default)
     {
-        return _importer.ImportAsync(settingsKeys ?? [], cancellationToken);
+        return _databaseConnectionImporter.ImportAsync(settingsKeys ?? [], cancellationToken);
     }
 }

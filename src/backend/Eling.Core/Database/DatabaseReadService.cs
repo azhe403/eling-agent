@@ -12,7 +12,7 @@ namespace Eling.Core.Database;
 /// </summary>
 public sealed class DatabaseReadService : IDatabaseReadService
 {
-    private readonly IDatabaseReadCache _cache;
+    private readonly IDatabaseReadCache _databaseReadCache;
     private readonly ILogger<DatabaseReadService>? _logger;
     private readonly DatabaseUnavailableLogThrottle _databaseUnavailableLog;
 
@@ -21,7 +21,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
         ILogger<DatabaseReadService>? logger = null,
         TimeProvider? timeProvider = null)
     {
-        _cache = cache;
+        _databaseReadCache = cache;
         _logger = logger;
         _databaseUnavailableLog = new DatabaseUnavailableLogThrottle(timeProvider);
     }
@@ -54,7 +54,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
         var key = QueryCacheKey.For(sql, parameters);
         var useCache = preferCache && connection.Provider != DatabaseProvider.Sqlite;
         if (useCache
-            && _cache.TryGetQuery(connection.Id, database, maxRows, key, out var snapshot, out var snapshotAt)
+            && _databaseReadCache.TryGetQuery(connection.Id, database, maxRows, key, out var snapshot, out var snapshotAt)
             && snapshot is not null)
         {
             return snapshot with
@@ -72,14 +72,14 @@ public sealed class DatabaseReadService : IDatabaseReadService
             var result = await adapter.QueryAsync(sql, maxRows, cancellationToken, parameters);
             if (connection.Provider != DatabaseProvider.Sqlite)
             {
-                _cache.SetQuery(connection.Id, database, maxRows, key, result);
+                _databaseReadCache.SetQuery(connection.Id, database, maxRows, key, result);
             }
             return result with { FromCache = false };
         }
         catch (DatabaseUnavailableException ex)
         {
             sw.Stop();
-            if (_cache.TryGetQuery(connection.Id, database, maxRows, key, out var cached, out var cachedAt)
+            if (_databaseReadCache.TryGetQuery(connection.Id, database, maxRows, key, out var cached, out var cachedAt)
                 && cached is not null)
             {
                 LogUnavailable(ex, "Database unavailable; serving cached query result for {Id}", connection.Id);
@@ -119,7 +119,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
         // round trip on the first paint.
         if (!skipCache
             && preferCache
-            && _cache.TryGetSchema(connection.Id, database, out var cached, out var cachedAt)
+            && _databaseReadCache.TryGetSchema(connection.Id, database, out var cached, out var cachedAt)
             && cached is not null && cachedAt is not null)
         {
             return Decorate(cached, cachedAt.Value, CacheSources.Cached);
@@ -132,13 +132,13 @@ public sealed class DatabaseReadService : IDatabaseReadService
             var schema = await adapter.GetSchemaAsync(database, cancellationToken);
             if (connection.Provider != DatabaseProvider.Sqlite)
             {
-                _cache.SetSchema(connection.Id, database, schema);
+                _databaseReadCache.SetSchema(connection.Id, database, schema);
             }
             return schema with { Source = CacheSources.Live };
         }
         catch (DatabaseUnavailableException ex)
         {
-            if (_cache.TryGetSchema(connection.Id, database, out var stale, out var staleAt)
+            if (_databaseReadCache.TryGetSchema(connection.Id, database, out var stale, out var staleAt)
                 && stale is not null && staleAt is not null)
             {
                 LogUnavailable(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
@@ -158,7 +158,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
 
         var useCache = preferCache && connection.Provider != DatabaseProvider.Sqlite;
         if (useCache
-            && _cache.TryGetDatabaseList(connection.Id, out var cached, out var cachedAt)
+            && _databaseReadCache.TryGetDatabaseList(connection.Id, out var cached, out var cachedAt)
             && cached is not null)
         {
             return cached;
@@ -170,13 +170,13 @@ public sealed class DatabaseReadService : IDatabaseReadService
             var databases = await adapter.ListDatabasesAsync(cancellationToken);
             if (connection.Provider != DatabaseProvider.Sqlite)
             {
-                _cache.SetDatabaseList(connection.Id, databases);
+                _databaseReadCache.SetDatabaseList(connection.Id, databases);
             }
             return databases;
         }
         catch (DatabaseUnavailableException ex)
         {
-            if (_cache.TryGetDatabaseList(connection.Id, out var cachedList, out var cachedListAt)
+            if (_databaseReadCache.TryGetDatabaseList(connection.Id, out var cachedList, out var cachedListAt)
                 && cachedList is not null)
             {
                 LogUnavailable(ex, "Database unavailable; serving cached database list for {Id}", connection.Id);
@@ -198,7 +198,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
         bool preferCache)
     {
         if (preferCache
-            && _cache.TryGetDatabaseList(connection.Id, out var databases, out var databasesAt)
+            && _databaseReadCache.TryGetDatabaseList(connection.Id, out var databases, out var databasesAt)
             && databases is not null && databasesAt is not null)
         {
             var schema = new DatabaseSchemaInfo([]) { Databases = databases };
@@ -211,7 +211,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
         }
         catch (DatabaseUnavailableException ex)
         {
-            if (_cache.TryGetDatabaseList(connection.Id, out var cached, out var cachedAt)
+            if (_databaseReadCache.TryGetDatabaseList(connection.Id, out var cached, out var cachedAt)
                 && cached is not null && cachedAt is not null)
             {
                 var schema = new DatabaseSchemaInfo([]) { Databases = cached };
@@ -219,7 +219,7 @@ public sealed class DatabaseReadService : IDatabaseReadService
                 return Decorate(schema, cachedAt.Value, CacheSources.Offline);
             }
 
-            if (_cache.TryGetSchema(connection.Id, null, out var cachedSchema, out var schemaCachedAt)
+            if (_databaseReadCache.TryGetSchema(connection.Id, null, out var cachedSchema, out var schemaCachedAt)
                 && cachedSchema is not null && schemaCachedAt is not null)
             {
                 LogUnavailable(ex, "Database unavailable; serving cached schema for {Id}", connection.Id);
@@ -237,8 +237,8 @@ public sealed class DatabaseReadService : IDatabaseReadService
         var adapter = DatabaseAdapterFactory.CreateAdapter(connection);
         var databases = await adapter.ListDatabasesAsync(cancellationToken);
         var schema = new DatabaseSchemaInfo([]) { Databases = databases };
-        _cache.SetDatabaseList(connection.Id, databases);
-        _cache.SetSchema(connection.Id, null, schema);
+        _databaseReadCache.SetDatabaseList(connection.Id, databases);
+        _databaseReadCache.SetSchema(connection.Id, null, schema);
         return schema with { Source = CacheSources.Live };
     }
 

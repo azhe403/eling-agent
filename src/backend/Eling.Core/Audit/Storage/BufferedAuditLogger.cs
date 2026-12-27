@@ -25,9 +25,9 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
         AuditEvent Entry,
         TaskCompletionSource Written);
 
-    private readonly AuditFileStore _store;
-    private readonly IAuditIndex? _index;
-    private readonly AuditOptions _options;
+    private readonly AuditFileStore _auditFileStore;
+    private readonly IAuditIndex? _auditIndex;
+    private readonly AuditOptions _auditOptions;
     private readonly TimeProvider _timeProvider;
     private readonly Channel<PendingEntry> _channel;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -56,9 +56,9 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
                 "FlushInterval must be shorter than FlushTimeout, so the accumulation window still leaves the flush confirmation budget time to complete.");
         }
 
-        _store = store;
-        _index = index;
-        _options = options;
+        _auditFileStore = store;
+        _auditIndex = index;
+        _auditOptions = options;
         _timeProvider = timeProvider;
         _logger = logger;
         _channel = Channel.CreateBounded<PendingEntry>(new BoundedChannelOptions(Capacity)
@@ -133,7 +133,7 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
         // bounded wait (amendment A6). One FlushTimeout budget covers the
         // enqueue and the confirmation alike, so a backed-up channel cannot
         // double the wait.
-        var budget = Task.Delay(_options.FlushTimeout, cancellationToken);
+        var budget = Task.Delay(_auditOptions.FlushTimeout, cancellationToken);
         if (await Task.WhenAny(write, budget) == write)
         {
             await SettleAsync(write, AuditTrail.Change);
@@ -153,8 +153,8 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
         var reader = _channel.Reader;
         while (await reader.WaitToReadAsync(_cts.Token))
         {
-            var batch = new List<PendingEntry>(_options.FlushBatchSize);
-            while (batch.Count < _options.FlushBatchSize && reader.TryRead(out var item))
+            var batch = new List<PendingEntry>(_auditOptions.FlushBatchSize);
+            while (batch.Count < _auditOptions.FlushBatchSize && reader.TryRead(out var item))
             {
                 batch.Add(item);
             }
@@ -164,7 +164,7 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
             // coalesces appends instead of paying one open/write/close per entry.
             // It never delays a full batch, and a 250ms window sits far inside
             // the change trail's 2s FlushTimeout.
-            if (batch.Count < _options.FlushBatchSize)
+            if (batch.Count < _auditOptions.FlushBatchSize)
             {
                 await AccumulateAsync(reader, batch);
             }
@@ -185,10 +185,10 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
     private async Task AccumulateAsync(ChannelReader<PendingEntry> reader, List<PendingEntry> batch)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-        budget.CancelAfter(_options.FlushInterval);
+        budget.CancelAfter(_auditOptions.FlushInterval);
         try
         {
-            while (batch.Count < _options.FlushBatchSize && await reader.WaitToReadAsync(budget.Token))
+            while (batch.Count < _auditOptions.FlushBatchSize && await reader.WaitToReadAsync(budget.Token))
             {
                 if (!reader.TryRead(out var item)) continue;
                 batch.Add(item);
@@ -208,13 +208,13 @@ public sealed class BufferedAuditLogger : IAuditLogger, IAsyncDisposable
         try
         {
             var now = _timeProvider.GetUtcNow();
-            await AuditRotation.RotateIfNeededAsync(_store, trail, now, _options.CompressOnRotate, _cts.Token);
-            await _store.AppendAsync(trail, batch.Select(b => b.Entry).ToList(), flushToDisk: trail == AuditTrail.Change, _cts.Token);
+            await AuditRotation.RotateIfNeededAsync(_auditFileStore, trail, now, _auditOptions.CompressOnRotate, _cts.Token);
+            await _auditFileStore.AppendAsync(trail, batch.Select(b => b.Entry).ToList(), flushToDisk: trail == AuditTrail.Change, _cts.Token);
 
-            if (_index is not null)
+            if (_auditIndex is not null)
             {
-                var file = Path.GetFileName(_store.GetCurrentFilePath(trail, now));
-                await _index.IndexAsync(
+                var file = Path.GetFileName(_auditFileStore.GetCurrentFilePath(trail, now));
+                await _auditIndex.IndexAsync(
                     batch.Select(b => new AuditRecord(file, 0, b.Entry)).ToList(),
                     _cts.Token);
             }

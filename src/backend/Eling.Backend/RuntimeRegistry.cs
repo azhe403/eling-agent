@@ -30,13 +30,13 @@ public sealed class RuntimeRegistry : IDisposable
     private int _pruning;
     private bool disposedValue;
     private readonly UserScope _userScope;
-    private IMemoryService? _globalService;
-    private readonly IMemoryMerger _merger = new MemoryMerger();
+    private IMemoryService? _globalMemoryService;
+    private readonly IMemoryMerger _memoryMerger = new MemoryMerger();
 
     public Action? ShutdownCallback { get; set; }
 
     private readonly string _runtimeDir;
-    private readonly MemoryChangeBroadcaster? _broadcaster;
+    private readonly MemoryChangeBroadcaster? _memoryBroadcaster;
     private readonly IWorkspacesRegistry? _workspaces;
 
     public RuntimeRegistry(
@@ -46,7 +46,7 @@ public sealed class RuntimeRegistry : IDisposable
         IWorkspacesRegistry? workspaces = null)
     {
         _logger = logger;
-        _broadcaster = broadcaster;
+        _memoryBroadcaster = broadcaster;
         _workspaces = workspaces;
         _userScope = userScope ?? UserScope.Resolve(Environment.GetEnvironmentVariable("ELING_USER_SCOPE"));
         _runtimeDir = _userScope.RuntimeDirectory;
@@ -619,11 +619,11 @@ public sealed class RuntimeRegistry : IDisposable
     {
         lock (_lock)
         {
-            if (_globalService is not null) return _globalService;
-            _globalService = new MemoryService(
+            if (_globalMemoryService is not null) return _globalMemoryService;
+            _globalMemoryService = new MemoryService(
                 new FileSystemMemoryStorage(_userScope.GlobalDataDirectory),
                 new SqliteMemoryIndex(Path.Combine(_userScope.GlobalDataDirectory, "memory.db")));
-            return _globalService;
+            return _globalMemoryService;
         }
     }
 
@@ -891,7 +891,7 @@ public sealed class RuntimeRegistry : IDisposable
         return deduped.AsReadOnly();
     }
 
-    public IMemoryMerger Merger => _merger;
+    public IMemoryMerger Merger => _memoryMerger;
     public UserScope UserScope => _userScope;
 
     private void Sweep()
@@ -980,7 +980,7 @@ public sealed class RuntimeRegistry : IDisposable
 
             if (prunedAny)
             {
-                _broadcaster?.Notify("runtimes");
+                _memoryBroadcaster?.Notify("runtimes");
             }
 
             _runtimes.RemoveAll(r => !r.IsAlive && now - r.LastHeartbeat > _removeGrace);
@@ -1137,7 +1137,7 @@ public sealed class RuntimeRegistry : IDisposable
             // re-read.
             if (missing + scratch > 0)
             {
-                _broadcaster?.Notify("runtimes");
+                _memoryBroadcaster?.Notify("runtimes");
             }
         }
         catch (Exception ex)

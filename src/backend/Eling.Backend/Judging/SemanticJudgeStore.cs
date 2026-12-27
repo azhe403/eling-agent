@@ -22,7 +22,7 @@ public sealed class SemanticJudgeStore
     private readonly string _filePath;
     private readonly ILogger<SemanticJudgeStore> _logger;
 
-    private SemanticJudgeConfig _config = new();
+    private SemanticJudgeConfig _semanticJudgeConfig = new();
 
     public SemanticJudgeStore(UserScope userScope, ILogger<SemanticJudgeStore> logger)
     {
@@ -71,7 +71,7 @@ public sealed class SemanticJudgeStore
     {
         lock (_gate)
         {
-            return ToView(_config);
+            return ToView(_semanticJudgeConfig);
         }
     }
 
@@ -88,17 +88,17 @@ public sealed class SemanticJudgeStore
     {
         lock (_gate)
         {
-            _config = _config with
+            _semanticJudgeConfig = _semanticJudgeConfig with
             {
-                Enabled = enabled ?? _config.Enabled,
-                BaseUrl = baseUrl is not null ? baseUrl : _config.BaseUrl,
-                Model = model is not null ? model : _config.Model,
-                ApiKey = !string.IsNullOrEmpty(apiKey) ? apiKey : _config.ApiKey,
-                TimeoutSeconds = timeoutSeconds ?? _config.TimeoutSeconds,
+                Enabled = enabled ?? _semanticJudgeConfig.Enabled,
+                BaseUrl = baseUrl is not null ? baseUrl : _semanticJudgeConfig.BaseUrl,
+                Model = model is not null ? model : _semanticJudgeConfig.Model,
+                ApiKey = !string.IsNullOrEmpty(apiKey) ? apiKey : _semanticJudgeConfig.ApiKey,
+                TimeoutSeconds = timeoutSeconds ?? _semanticJudgeConfig.TimeoutSeconds,
             };
 
             Save();
-            return ToView(_config);
+            return ToView(_semanticJudgeConfig);
         }
     }
 
@@ -121,7 +121,7 @@ public sealed class SemanticJudgeStore
     {
         lock (_gate)
         {
-            var view = ToView(_config);
+            var view = ToView(_semanticJudgeConfig);
             if (!view.IsConfigured)
             {
                 baseUrl = string.Empty;
@@ -131,10 +131,10 @@ public sealed class SemanticJudgeStore
                 return false;
             }
 
-            baseUrl = _config.BaseUrl!;
-            model = _config.Model!;
-            apiKey = _config.ApiKey ?? string.Empty;
-            timeoutSeconds = _config.TimeoutSeconds;
+            baseUrl = _semanticJudgeConfig.BaseUrl!;
+            model = _semanticJudgeConfig.Model!;
+            apiKey = _semanticJudgeConfig.ApiKey ?? string.Empty;
+            timeoutSeconds = _semanticJudgeConfig.TimeoutSeconds;
             return true;
         }
     }
@@ -169,7 +169,7 @@ public sealed class SemanticJudgeStore
 
             if (config is not null)
             {
-                _config = config;
+                _semanticJudgeConfig = config;
             }
         }
         catch (Exception ex)
@@ -180,7 +180,7 @@ public sealed class SemanticJudgeStore
         }
     }
 
-    private void Save() => Write(_config);
+    private void Save() => Write(_semanticJudgeConfig);
 
     private void Write(SemanticJudgeConfig config)
     {

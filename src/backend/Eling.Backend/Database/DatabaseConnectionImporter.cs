@@ -6,8 +6,8 @@ namespace Eling.Backend.Database;
 
 public sealed class DatabaseConnectionImporter
 {
-    private readonly AppSettingsConnectionScanner _scanner;
-    private readonly IDatabaseConnectionStore _store;
+    private readonly AppSettingsConnectionScanner _appSettingsConnectionScanner;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
     private readonly ILogger<DatabaseConnectionImporter>? _logger;
 
     public DatabaseConnectionImporter(
@@ -15,8 +15,8 @@ public sealed class DatabaseConnectionImporter
         IDatabaseConnectionStore store,
         ILogger<DatabaseConnectionImporter>? logger = null)
     {
-        _scanner = scanner;
-        _store = store;
+        _appSettingsConnectionScanner = scanner;
+        _databaseConnectionStore = store;
         _logger = logger;
     }
 
@@ -25,8 +25,8 @@ public sealed class DatabaseConnectionImporter
         CancellationToken ct = default)
     {
         var results = new List<ImportResultDto>();
-        var candidates = _scanner.Scan();
-        var existing = await _store.ListAsync(ct);
+        var candidates = _appSettingsConnectionScanner.Scan();
+        var existing = await _databaseConnectionStore.ListAsync(ct);
         var existingNames = new HashSet<string>(
             existing.Select(e => e.Name),
             StringComparer.OrdinalIgnoreCase);
@@ -67,7 +67,7 @@ public sealed class DatabaseConnectionImporter
                     requireApprovalForMutations: true,
                     readOnly: true);
 
-                await _store.UpsertAsync(conn, ct);
+                await _databaseConnectionStore.UpsertAsync(conn, ct);
                 existingNames.Add(name);
                 results.Add(new ImportResultDto(key, conn.Id, conn.Name, true, null));
             }

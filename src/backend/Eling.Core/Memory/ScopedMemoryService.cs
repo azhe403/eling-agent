@@ -9,14 +9,14 @@ namespace Eling.Core.Memory;
 public sealed class ScopedMemoryService : IScopedMemoryService
 {
     private readonly IReadOnlyList<ProjectLevel> _levels;
-    private readonly IMemoryService _globalService;
-    private readonly IMemoryService? _localService;
+    private readonly IMemoryService _globalMemoryService;
+    private readonly IMemoryService? _localMemoryService;
     private readonly string? _canonicalRoot;
-    private readonly IMemoryScopePolicy _policy;
-    private readonly IMemoryMerger _merger;
+    private readonly IMemoryScopePolicy _memoryScopePolicy;
+    private readonly IMemoryMerger _memoryMerger;
     private readonly string _cwd;
     private readonly SmartSaveOptions _smartSave;
-    private readonly MemoryAuditRecorder _audit;
+    private readonly MemoryAuditRecorder _memoryAuditRecorder;
     private readonly ILogger<ScopedMemoryService>? _logger;
 
     public IReadOnlyList<string> ChainRoots => _levels.Select(l => l.Scope.Root).ToList().AsReadOnly();
@@ -32,9 +32,9 @@ public sealed class ScopedMemoryService : IScopedMemoryService
 
     public string Cwd => _cwd;
 
-    public IMemoryService GlobalService => _globalService;
+    public IMemoryService GlobalService => _globalMemoryService;
 
-    public IMemoryService? LocalService => _localService;
+    public IMemoryService? LocalService => _localMemoryService;
 
     public string? CanonicalRoot => _canonicalRoot;
 
@@ -89,7 +89,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
     public async Task<ScopedMemorySaveResult> SaveToProjectAsync(Memory memory, string targetProjectRoot)
     {
         var result = await SaveToProjectCoreAsync(memory, targetProjectRoot);
-        await _audit.RecordSaveAsync(result);
+        await _memoryAuditRecorder.RecordSaveAsync(result);
         return result;
     }
 
@@ -128,7 +128,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 duplicateHints.Add($"project '{ProjectNameOf(otherLevel.Scope.Root)}' (memory '{otherMatch.Id}')");
         }
 
-        var globalDup = await _globalService.FindActiveSimilarAsync(memory, _smartSave.CrossScopeDuplicateThreshold);
+        var globalDup = await _globalMemoryService.FindActiveSimilarAsync(memory, _smartSave.CrossScopeDuplicateThreshold);
         if (globalDup is not null)
             duplicateHints.Add($"global scope (memory '{globalDup.Id}')");
 
@@ -205,26 +205,26 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         ArgumentNullException.ThrowIfNull(merger);
         ArgumentException.ThrowIfNullOrWhiteSpace(cwd);
         _levels = levels;
-        _globalService = globalService;
-        _policy = policy;
-        _merger = merger;
+        _globalMemoryService = globalService;
+        _memoryScopePolicy = policy;
+        _memoryMerger = merger;
         _cwd = Path.GetFullPath(cwd);
         _smartSave = smartSave ?? new SmartSaveOptions();
-        _localService = localService;
+        _localMemoryService = localService;
         _canonicalRoot = string.IsNullOrWhiteSpace(canonicalRoot) ? null : Path.GetFullPath(canonicalRoot);
         // Optional so every existing construction site keeps compiling: without a
         // logger the service records nothing (NullAuditLogger), which is the
         // same behaviour it had before the audit trail existed.
-        _audit = MemoryAuditRecorder.Create(auditLogger);
+        _memoryAuditRecorder = MemoryAuditRecorder.Create(auditLogger);
         _logger = logger;
     }
 
     private IMemoryService LocalOrThrow() =>
-        _localService ?? throw new InvalidOperationException(
+        _localMemoryService ?? throw new InvalidOperationException(
             "Project-local memory is not wired for this workspace. Wire an IMemoryService for the canonical shard.");
 
     private IMemoryService ResolveService(MemoryScopeKind kind) =>
-        kind == MemoryScopeKind.Project ? HeadOrThrow() : _globalService;
+        kind == MemoryScopeKind.Project ? HeadOrThrow() : _globalMemoryService;
 
     private IMemoryService HeadOrThrow() =>
         _levels.Count > 0
@@ -263,7 +263,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         if (reference.Scope == MemoryScopeKind.ProjectLocal)
         {
             projectRoot = reference.ProjectRoot ?? _canonicalRoot;
-            return _localService;
+            return _localMemoryService;
         }
 
         if (reference.Scope == MemoryScopeKind.Project)
@@ -275,7 +275,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         }
 
         projectRoot = null;
-        return _globalService;
+        return _globalMemoryService;
     }
 
     public async Task<ScopedMemorySaveResult> SaveAsync(Memory memory, string? scope = null)
@@ -283,14 +283,14 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var result = await SaveCoreAsync(memory, scope);
         // One entry per save, whatever path it took: a create, a smart-save
         // merge, or a cross-scope match that updated another tier (design §8).
-        await _audit.RecordSaveAsync(result);
+        await _memoryAuditRecorder.RecordSaveAsync(result);
         return result;
     }
 
     private async Task<ScopedMemorySaveResult> SaveCoreAsync(Memory memory, string? scope = null)
     {
         ArgumentNullException.ThrowIfNull(memory);
-        var kind = _policy.Resolve(scope);
+        var kind = _memoryScopePolicy.Resolve(scope);
         if (kind == MemoryScopeKind.ProjectLocal)
         {
             return await SaveToLocalAsync(memory);
@@ -300,7 +300,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
             throw new ProjectScopeNotInitializedException(_cwd);
         }
 
-        var primaryService = kind == MemoryScopeKind.Project ? _levels[0].Service : _globalService;
+        var primaryService = kind == MemoryScopeKind.Project ? _levels[0].Service : _globalMemoryService;
         var primaryRoot = kind == MemoryScopeKind.Project ? _levels[0].Scope.Root : null;
 
         var matchInPrimary = await primaryService.FindActiveSimilarAsync(memory, _smartSave.DuplicateThreshold);
@@ -328,10 +328,10 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 }
             }
 
-            var globalMatch = await _globalService.FindActiveSimilarAsync(memory, _smartSave.CrossScopeDuplicateThreshold);
+            var globalMatch = await _globalMemoryService.FindActiveSimilarAsync(memory, _smartSave.CrossScopeDuplicateThreshold);
             if (globalMatch is not null)
             {
-                var saveResult = await _globalService.SaveAsync(memory);
+                var saveResult = await _globalMemoryService.SaveAsync(memory);
                 var scoped = new ScopedMemory(saveResult.Memory, MemoryScopeKind.Global, null);
                 ScopedMemory? previous = saveResult.Previous is null ? null : new ScopedMemory(saveResult.Previous, MemoryScopeKind.Global, null);
                 var reason = $"cross-scope-match: updated existing active memory '{globalMatch.Id}' in global scope";
@@ -389,7 +389,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var found = await GetByIdCoreAsync(reference);
         // memory_get: the scope and root actually read (the reference's own when
         // the memory is not there to say).
-        await _audit.RecordGetAsync(
+        await _memoryAuditRecorder.RecordGetAsync(
             found?.Scope ?? reference.Scope,
             found?.ProjectRoot ?? reference.ProjectRoot,
             reference.Id,
@@ -408,8 +408,8 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         ArgumentNullException.ThrowIfNull(reference);
         if (reference.Scope == MemoryScopeKind.ProjectLocal)
         {
-            if (_localService is null) return null;
-            var local = await _localService.GetByIdAsync(reference.Id);
+            if (_localMemoryService is null) return null;
+            var local = await _localMemoryService.GetByIdAsync(reference.Id);
             return local is null ? null : new ScopedMemory(local, MemoryScopeKind.ProjectLocal, reference.ProjectRoot ?? _canonicalRoot);
         }
         if (reference.Scope == MemoryScopeKind.Project)
@@ -418,40 +418,40 @@ public sealed class ScopedMemoryService : IScopedMemoryService
             var memory = await service.GetByIdAsync(reference.Id);
             return memory is null ? null : new ScopedMemory(memory, MemoryScopeKind.Project, reference.ProjectRoot ?? _levels[0].Scope.Root);
         }
-        var global = await _globalService.GetByIdAsync(reference.Id);
+        var global = await _globalMemoryService.GetByIdAsync(reference.Id);
         return global is null ? null : new ScopedMemory(global, MemoryScopeKind.Global, null);
     }
 
     public async Task<ScopedMemory?> GetByIdAsync(MemoryId id, string? scope)
     {
-        var kind = _policy.Resolve(scope);
+        var kind = _memoryScopePolicy.Resolve(scope);
         var found = await GetByIdCoreAsync(id, scope);
         if (found is not null)
         {
-            await _audit.RecordGetAsync(found.Scope, found.ProjectRoot, id, found: true);
+            await _memoryAuditRecorder.RecordGetAsync(found.Scope, found.ProjectRoot, id, found: true);
             return found;
         }
 
         // Not found: the scope that was asked for is still what the read was
         // against, so the attempt is recorded rather than dropped.
-        await _audit.RecordGetAsync(kind, projectRoot: null, id, found: false);
+        await _memoryAuditRecorder.RecordGetAsync(kind, projectRoot: null, id, found: false);
         return null;
     }
 
     private async Task<ScopedMemory?> GetByIdCoreAsync(MemoryId id, string? scope)
     {
-        var kind = _policy.Resolve(scope);
+        var kind = _memoryScopePolicy.Resolve(scope);
         if (kind == MemoryScopeKind.ProjectLocal)
         {
-            if (_localService is null) return null;
-            var local = await _localService.GetByIdAsync(id);
+            if (_localMemoryService is null) return null;
+            var local = await _localMemoryService.GetByIdAsync(id);
             return local is null ? null : new ScopedMemory(local, kind, _canonicalRoot);
         }
         if (kind == MemoryScopeKind.Project && _levels.Count == 0)
         {
             return null;
         }
-        var service = kind == MemoryScopeKind.Project ? _levels[0].Service : _globalService;
+        var service = kind == MemoryScopeKind.Project ? _levels[0].Service : _globalMemoryService;
         var memory = await service.GetByIdAsync(id);
         return memory is null ? null : new ScopedMemory(memory, kind, kind == MemoryScopeKind.Project ? _levels[0].Scope.Root : null);
     }
@@ -484,7 +484,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var deleted = await service.DeleteAsync(reference.Id);
         if (deleted && removed is not null)
         {
-            await _audit.RecordDeleteAsync(new ScopedMemory(removed, kind, projectRoot));
+            await _memoryAuditRecorder.RecordDeleteAsync(new ScopedMemory(removed, kind, projectRoot));
         }
 
         return deleted;
@@ -494,7 +494,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
     {
         var result = await ListCoreAsync(scope, status);
         // memory_list: an access entry with the count, never the contents.
-        await _audit.RecordListAsync(result.Count);
+        await _memoryAuditRecorder.RecordListAsync(result.Count);
         return result;
     }
 
@@ -513,27 +513,27 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         // filtering by status before the merge (ListAsync(scope, Active)) can
         // pick a different copy than filtering after it. Read each store once
         // and build both views from those reads, so they match the old calls.
-        var localAll = _localService is null ? new List<Memory>() : (await _localService.ListAllAsync()).ToList();
+        var localAll = _localMemoryService is null ? new List<Memory>() : (await _localMemoryService.ListAllAsync()).ToList();
         var levelsAll = new List<List<Memory>>(_levels.Count);
         foreach (var level in _levels)
         {
             levelsAll.Add((await level.Service.ListAllAsync()).ToList());
         }
-        var globalAll = (await _globalService.ListAllAsync()).ToList();
+        var globalAll = (await _globalMemoryService.ListAllAsync()).ToList();
 
-        var allMerged = _merger.MergeLists(
+        var allMerged = _memoryMerger.MergeLists(
             _levels.Select((level, i) => new MemoryLevel(level.Scope.Root, levelsAll[i])).ToList(),
             localAll,
             _canonicalRoot,
             globalAll);
-        var activeMerged = _merger.MergeLists(
+        var activeMerged = _memoryMerger.MergeLists(
             _levels.Select((level, i) => new MemoryLevel(level.Scope.Root, levelsAll[i].Where(IsActive).ToList())).ToList(),
             localAll.Where(IsActive).ToList(),
             _canonicalRoot,
             globalAll.Where(IsActive).ToList());
 
         var allScoped = allMerged.ToList();
-        await _audit.RecordListAsync(allScoped.Count);
+        await _memoryAuditRecorder.RecordListAsync(allScoped.Count);
         return new ScopedMemoryListing
         {
             All = allScoped.AsReadOnly(),
@@ -563,7 +563,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
 
         if (normalized == "global")
         {
-            var globals = await _globalService.ListAllAsync();
+            var globals = await _globalMemoryService.ListAllAsync();
             if (status.HasValue)
             {
                 globals = globals.Where(m => m.Status == status.Value).ToList();
@@ -573,11 +573,11 @@ public sealed class ScopedMemoryService : IScopedMemoryService
 
         if (normalized == "project-local")
         {
-            if (_localService is null)
+            if (_localMemoryService is null)
             {
                 return Array.Empty<ScopedMemory>();
             }
-            var locals = await _localService.ListAllAsync();
+            var locals = await _localMemoryService.ListAllAsync();
             if (status.HasValue)
             {
                 locals = locals.Where(m => m.Status == status.Value).ToList();
@@ -591,9 +591,9 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         }
 
         var localMemories = new List<Memory>();
-        if (_localService is not null)
+        if (_localMemoryService is not null)
         {
-            var list = await _localService.ListAllAsync();
+            var list = await _localMemoryService.ListAllAsync();
             localMemories.AddRange(status.HasValue ? list.Where(m => m.Status == status.Value) : list);
         }
         var levels = new List<MemoryLevel>();
@@ -606,12 +606,12 @@ public sealed class ScopedMemoryService : IScopedMemoryService
             }
             levels.Add(new MemoryLevel(level.Scope.Root, list));
         }
-        var globalMemories = await _globalService.ListAllAsync();
+        var globalMemories = await _globalMemoryService.ListAllAsync();
         if (status.HasValue)
         {
             globalMemories = globalMemories.Where(m => m.Status == status.Value).ToList();
         }
-        return _merger.MergeLists(levels, localMemories, _canonicalRoot, globalMemories);
+        return _memoryMerger.MergeLists(levels, localMemories, _canonicalRoot, globalMemories);
     }
 
     public async Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null)
@@ -619,7 +619,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var result = await SearchCoreAsync(query, scope, limit);
         // memory_search: the query text and the hit count, never the hits
         // themselves — the access trail records event detail only (design §4).
-        await _audit.RecordSearchAsync(query, result.Count);
+        await _memoryAuditRecorder.RecordSearchAsync(query, result.Count);
         return result;
     }
 
@@ -643,33 +643,33 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         }
         else if (normalizedScope == "global")
         {
-            var results = await _globalService.SearchAsync(query);
+            var results = await _globalMemoryService.SearchAsync(query);
             merged = results.Select(r => new ScopedSearchResult(r.Id, r.Rank, MemoryScopeKind.Global, null, r.MatchedVia, r.PorterScore, r.TrigramScore, r.QueryMode)).ToList().AsReadOnly();
         }
         else if (normalizedScope == "project-local")
         {
-            if (_localService is null)
+            if (_localMemoryService is null)
             {
                 merged = Array.Empty<ScopedSearchResult>();
             }
             else
             {
-                var results = await _localService.SearchAsync(query);
+                var results = await _localMemoryService.SearchAsync(query);
                 merged = results.Select(r => new ScopedSearchResult(r.Id, r.Rank, MemoryScopeKind.ProjectLocal, _canonicalRoot, r.MatchedVia, r.PorterScore, r.TrigramScore, r.QueryMode)).ToList().AsReadOnly();
             }
         }
         else if (normalizedScope is "merged" or "all")
         {
-            var localResults = _localService is null
+            var localResults = _localMemoryService is null
                 ? new List<MemorySearchResult>()
-                : (await _localService.SearchAsync(query)).ToList();
+                : (await _localMemoryService.SearchAsync(query)).ToList();
             var levels = new List<SearchResultLevel>();
             foreach (var level in _levels)
             {
                 levels.Add(new SearchResultLevel(level.Scope.Root, await level.Service.SearchAsync(query)));
             }
-            var globalResults = await _globalService.SearchAsync(query);
-            merged = _merger.MergeSearchResults(levels, localResults, _canonicalRoot, globalResults);
+            var globalResults = await _globalMemoryService.SearchAsync(query);
+            merged = _memoryMerger.MergeSearchResults(levels, localResults, _canonicalRoot, globalResults);
         }
         else
         {
@@ -761,7 +761,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var after = new ScopedMemory(updated, kind, projectRoot);
         if (previous is not null)
         {
-            await _audit.RecordUpdateAsync(new ScopedMemory(previous, kind, projectRoot), after);
+            await _memoryAuditRecorder.RecordUpdateAsync(new ScopedMemory(previous, kind, projectRoot), after);
         }
 
         return after;
@@ -779,25 +779,25 @@ public sealed class ScopedMemoryService : IScopedMemoryService
                 }
                 break;
             case "project-local":
-                if (_localService is not null)
+                if (_localMemoryService is not null)
                 {
-                    await _localService.RebuildIndexAsync();
+                    await _localMemoryService.RebuildIndexAsync();
                 }
                 break;
             case "global":
-                await _globalService.RebuildIndexAsync();
+                await _globalMemoryService.RebuildIndexAsync();
                 break;
             case "merged":
             case "all":
-                if (_localService is not null)
+                if (_localMemoryService is not null)
                 {
-                    await _localService.RebuildIndexAsync();
+                    await _localMemoryService.RebuildIndexAsync();
                 }
                 foreach (var level in _levels)
                 {
                     await level.Service.RebuildIndexAsync();
                 }
-                await _globalService.RebuildIndexAsync();
+                await _globalMemoryService.RebuildIndexAsync();
                 break;
             default:
                 throw new ArgumentException($"Invalid scope '{scope}'. Valid: project, project-local, global, merged", nameof(scope));
@@ -851,17 +851,17 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var targetService = ResolveTargetService(targetProjectRoot);
         var saved = await targetService.SaveAsync(copy);
         var target = new ScopedMemory(saved, MemoryScopeKind.Project, targetProjectRoot);
-        await _audit.RecordCopiedAsync(MemoryAuditActions.CopyToProject, target);
+        await _memoryAuditRecorder.RecordCopiedAsync(MemoryAuditActions.CopyToProject, target);
         return target;
     }
 
     /// <summary>Resolves the read service for any scope, including project-local.</summary>
     private IMemoryService ResolveSourceService(MemoryReference source) => source.Scope switch
     {
-        MemoryScopeKind.ProjectLocal => _localService ?? throw new InvalidOperationException(
+        MemoryScopeKind.ProjectLocal => _localMemoryService ?? throw new InvalidOperationException(
             "Project-local memory is not wired for this workspace."),
         MemoryScopeKind.Project => ResolveProjectLevel(source.ProjectRoot),
-        _ => _globalService,
+        _ => _globalMemoryService,
     };
 
     public async Task<ScopedMemory?> CopyToGlobalAsync(MemoryReference source)
@@ -877,13 +877,13 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         if (memory is null) return null;
 
         var copy = new Memory(memory.Type, memory.Content, memory.Tags, memory.Source, memory.Status);
-        var saved = await _globalService.SaveAsync(copy);
+        var saved = await _globalMemoryService.SaveAsync(copy);
         var target = new ScopedMemory(saved, MemoryScopeKind.Global, null);
         // A promote records the source state as its before-side even when the
         // source survives: that row is design §4.2's contract for the promote
         // action, and the source tier is the half of the story the target alone
         // cannot tell.
-        await _audit.RecordMovedAsync(
+        await _memoryAuditRecorder.RecordMovedAsync(
             MemoryAuditActions.PromoteToGlobal,
             new ScopedMemory(memory, source.Scope, source.ProjectRoot),
             target);
@@ -903,9 +903,9 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         if (memory is null) return null;
 
         var copy = new Memory(memory.Type, memory.Content, memory.Tags, memory.Source, memory.Status);
-        var saved = await _globalService.SaveAsync(copy);
+        var saved = await _globalMemoryService.SaveAsync(copy);
         var target = new ScopedMemory(saved, MemoryScopeKind.Global, null);
-        await _audit.RecordMovedAsync(
+        await _memoryAuditRecorder.RecordMovedAsync(
             MemoryAuditActions.PromoteToGlobal,
             new ScopedMemory(memory, source.Scope, source.ProjectRoot),
             target);
@@ -939,7 +939,7 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         await sourceService.DeleteAsync(source.Id);
 
         var target = new ScopedMemory(saved, MemoryScopeKind.Project, targetProjectRoot);
-        await _audit.RecordMovedAsync(
+        await _memoryAuditRecorder.RecordMovedAsync(
             MemoryAuditActions.CopyToProject,
             new ScopedMemory(memory, source.Scope, source.ProjectRoot),
             target);
@@ -958,11 +958,11 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         var memory = await sourceService.GetByIdAsync(source.Id);
         if (memory is null) return null;
 
-        var saved = await _globalService.SaveAsync(MoveCopy(memory));
+        var saved = await _globalMemoryService.SaveAsync(MoveCopy(memory));
         await sourceService.DeleteAsync(source.Id);
 
         var target = new ScopedMemory(saved, MemoryScopeKind.Global, null);
-        await _audit.RecordMovedAsync(
+        await _memoryAuditRecorder.RecordMovedAsync(
             MemoryAuditActions.PromoteToGlobal,
             new ScopedMemory(memory, source.Scope, source.ProjectRoot),
             target);

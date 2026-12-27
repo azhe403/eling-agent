@@ -24,11 +24,11 @@ namespace Eling.Core.Codebase;
 /// </remarks>
 public sealed class CodebaseAuditRecorder
 {
-    private readonly IAuditLogger _logger;
+    private readonly IAuditLogger _auditLogger;
 
     private CodebaseAuditRecorder(IAuditLogger logger)
     {
-        _logger = logger;
+        _auditLogger = logger;
     }
 
     /// <summary>
@@ -52,7 +52,7 @@ public sealed class CodebaseAuditRecorder
         string projectRoot,
         int durationMs,
         AuditOutcome outcome = AuditOutcome.Success) =>
-        _logger.RecordAsync(new AuditEvent
+        _auditLogger.RecordAsync(new AuditEvent
         {
             Trail = AuditTrail.Change,
             Category = AuditCategory.Codebase,
@@ -73,7 +73,7 @@ public sealed class CodebaseAuditRecorder
         string projectRoot,
         int durationMs,
         AuditOutcome outcome = AuditOutcome.Success) =>
-        _logger.RecordAsync(new AuditEvent
+        _auditLogger.RecordAsync(new AuditEvent
         {
             Trail = AuditTrail.Access,
             Category = AuditCategory.Codebase,
@@ -91,7 +91,7 @@ public sealed class CodebaseAuditRecorder
     /// single target beyond the workspace itself.
     /// </summary>
     public ValueTask RecordStatusAsync(string projectRoot) =>
-        _logger.RecordAsync(new AuditEvent
+        _auditLogger.RecordAsync(new AuditEvent
         {
             Trail = AuditTrail.Access,
             Category = AuditCategory.Codebase,

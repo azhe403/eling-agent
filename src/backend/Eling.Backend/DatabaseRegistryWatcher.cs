@@ -31,7 +31,7 @@ public sealed class DatabaseRegistryWatcher : IDisposable
     private static readonly TimeSpan DebounceWindow = TimeSpan.FromMilliseconds(500);
 
     private readonly object _sync = new();
-    private readonly MemoryChangeBroadcaster _broadcaster;
+    private readonly MemoryChangeBroadcaster _memoryBroadcaster;
     private readonly ILogger<DatabaseRegistryWatcher> _logger;
     private FileSystemWatcher? _watcher;
     private CancellationTokenSource? _debounceCts;
@@ -49,7 +49,7 @@ public sealed class DatabaseRegistryWatcher : IDisposable
         }
         Directory.CreateDirectory(agentDirectory);
 
-        _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
+        _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _logger = logger ?? NullLogger<DatabaseRegistryWatcher>.Instance;
         _watcher = new FileSystemWatcher(agentDirectory)
         {
@@ -108,7 +108,7 @@ public sealed class DatabaseRegistryWatcher : IDisposable
                 if (_disposed) return;
             }
 
-            _broadcaster.Notify(Topic);
+            _memoryBroadcaster.Notify(Topic);
             _logger.LogDebug("Broadcast database registry change (debounced)");
         }
         catch (OperationCanceledException)
@@ -131,7 +131,7 @@ public sealed class DatabaseRegistryWatcher : IDisposable
             e.GetException(),
             "Database registry watcher error; broadcasting {Topic} as a fallback",
             Topic);
-        _broadcaster.Notify(Topic);
+        _memoryBroadcaster.Notify(Topic);
     }
 
     public void Dispose()

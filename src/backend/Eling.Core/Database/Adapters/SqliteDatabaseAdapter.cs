@@ -15,20 +15,20 @@ public sealed class SqliteDatabaseAdapter : IDatabaseAdapter
         string Name,
         bool Unique);
 
-    private readonly DatabaseConnection _connection;
+    private readonly DatabaseConnection _databaseConnection;
     private readonly ILogger<SqliteDatabaseAdapter>? _logger;
 
     public SqliteDatabaseAdapter(
         DatabaseConnection connection,
         ILogger<SqliteDatabaseAdapter>? logger = null)
     {
-        _connection = connection;
+        _databaseConnection = connection;
         _logger = logger;
     }
 
     private string ResolveConnectionString()
     {
-        var builder = new SqliteConnectionStringBuilder(_connection.ConnectionString);
+        var builder = new SqliteConnectionStringBuilder(_databaseConnection.ConnectionString);
         var dataSource = builder.DataSource;
         if (string.IsNullOrWhiteSpace(dataSource) ||
             string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase))

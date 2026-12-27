@@ -76,7 +76,7 @@ public sealed class CommitLeaseTool
     private static readonly StringComparer PathComparer
         = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    private readonly ICommitLeaseStore _leaseStore;
+    private readonly ICommitLeaseStore _commitLeaseStore;
     private readonly TimeProvider _timeProvider;
     private readonly string _cwd;
     private readonly ILogger<CommitLeaseTool>? _logger;
@@ -87,7 +87,7 @@ public sealed class CommitLeaseTool
         string? cwd = null,
         ILogger<CommitLeaseTool>? logger = null)
     {
-        _leaseStore = leaseStore;
+        _commitLeaseStore = leaseStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cwd = Path.GetFullPath(string.IsNullOrWhiteSpace(cwd) ? Directory.GetCurrentDirectory() : cwd);
         _logger = logger;
@@ -124,7 +124,7 @@ public sealed class CommitLeaseTool
             // ListActiveAsync. The branch comparison happens in memory - file
             // leases are not meaningfully branch-scoped, and the commit-lease
             // filter needs the discovered branch anyway.
-            var activeLeases = await _leaseStore.ListActiveAsync(checkout, null, cancellationToken);
+            var activeLeases = await _commitLeaseStore.ListActiveAsync(checkout, null, cancellationToken);
             var requestedPaths = NormalizeRequestedPaths(paths, checkout);
 
             CommitLeaseRecord? ownCommitLease = null;
@@ -211,7 +211,7 @@ public sealed class CommitLeaseTool
                 // expires. The freshly computed ttl is applied too - a second
                 // valid claim is the agent signalling it needs more time, so
                 // the lease's TTL is recalculated in the same write.
-                var refreshed = await _leaseStore.HeartbeatAsync(ownCommitLease.LeaseId, caller, ownCommitLease.LeaseToken, ttl, cancellationToken);
+                var refreshed = await _commitLeaseStore.HeartbeatAsync(ownCommitLease.LeaseId, caller, ownCommitLease.LeaseToken, ttl, cancellationToken);
                 if (refreshed)
                 {
                     return CommitLeaseToolHelpers.Serialize(new CommitLeaseSuccess
@@ -253,7 +253,7 @@ public sealed class CommitLeaseTool
                 });
             }
 
-            var existingLease = await _leaseStore.TryLeaseAsync(candidate, cancellationToken);
+            var existingLease = await _commitLeaseStore.TryLeaseAsync(candidate, cancellationToken);
             if (existingLease is null)
             {
                 return CommitLeaseToolHelpers.Serialize(new CommitLeaseSuccess
@@ -313,7 +313,7 @@ public sealed class CommitLeaseTool
         IReadOnlyList<CommitLeaseRecord> released;
         try
         {
-            released = await _leaseStore.ListRecentlyReleasedAsync(checkout, 50, ct).ConfigureAwait(false);
+            released = await _commitLeaseStore.ListRecentlyReleasedAsync(checkout, 50, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

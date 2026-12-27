@@ -6,8 +6,8 @@ namespace Eling.Backend.Bootstrap;
 
 public sealed class RuntimeRegistrationService : IHostedService
 {
-    private readonly RuntimeRegistry _registry;
-    private readonly ProjectContext _context;
+    private readonly RuntimeRegistry _runtimeRegistry;
+    private readonly ProjectContext _projectContext;
     private readonly ILogger<RuntimeRegistrationService> _logger;
 
     public RuntimeRegistrationService(
@@ -15,15 +15,15 @@ public sealed class RuntimeRegistrationService : IHostedService
         ProjectContext context,
         ILogger<RuntimeRegistrationService> logger)
     {
-        _registry = registry;
-        _context = context;
+        _runtimeRegistry = registry;
+        _projectContext = context;
         _logger = logger;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        var registration = RuntimeSelfRegistration.Build(_context);
-        _registry.Register(registration);
+        var registration = RuntimeSelfRegistration.Build(_projectContext);
+        _runtimeRegistry.Register(registration);
         _logger.LogInformation("Self-registered runtime for process {Pid}", Environment.ProcessId);
         return Task.CompletedTask;
     }
@@ -32,7 +32,7 @@ public sealed class RuntimeRegistrationService : IHostedService
     {
         try
         {
-            _registry.Unregister(Environment.ProcessId);
+            _runtimeRegistry.Unregister(Environment.ProcessId);
             _logger.LogInformation("Unregistered runtime for process {Pid}", Environment.ProcessId);
         }
         catch (Exception ex)

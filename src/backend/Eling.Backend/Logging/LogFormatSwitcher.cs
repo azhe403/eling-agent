@@ -43,7 +43,7 @@ public sealed class LogFormatSwitcher : IDisposable
     private const string ArchivePrefix = "backend";
 
     private readonly object _gate = new();
-    private readonly LogFormatForwardingSink _forwarder;
+    private readonly LogFormatForwardingSink _logFormatForwarder;
     private readonly string _logsDirectory;
     private readonly string? _projectId;
     private readonly int _processId;
@@ -62,7 +62,7 @@ public sealed class LogFormatSwitcher : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(logsDirectory);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _forwarder = forwarder;
+        _logFormatForwarder = forwarder;
         _logsDirectory = Path.GetFullPath(logsDirectory);
         _projectId = projectId;
         _processId = processId;
@@ -77,7 +77,7 @@ public sealed class LogFormatSwitcher : IDisposable
     {
         lock (_gate)
         {
-            var outgoing = _forwarder.Inner;
+            var outgoing = _logFormatForwarder.Inner;
             if (outgoing is not null && outgoing.Format == format)
             {
                 return;
@@ -91,7 +91,7 @@ public sealed class LogFormatSwitcher : IDisposable
                 RetainedDays,
                 format);
 
-            _forwarder.SetInner(newSink);
+            _logFormatForwarder.SetInner(newSink);
             InstallLogger(newSink);
 
             // The forwarder no longer routes anywhere near the outgoing sink, so

@@ -29,7 +29,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
     private static readonly ResiliencePropertyKey<int> BaseTimeoutKey = new("BaseTimeout");
     private static readonly ResiliencePropertyKey<int> AttemptIndexKey = new("AttemptIndex");
 
-    private readonly SemanticJudgeStore _store;
+    private readonly SemanticJudgeStore _semanticJudgeStore;
     private readonly ILogger<ProviderSemanticJudge> _logger;
     private readonly SmartSaveOptions _smartSave;
 
@@ -44,7 +44,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
     private const int CircuitOpenAfterConsecutiveFailures = 5;
     private static readonly TimeSpan CircuitBreakDuration = TimeSpan.FromSeconds(30);
 
-    private readonly ResiliencePipeline<ClientResult<ChatCompletion>> _pipeline;
+    private readonly ResiliencePipeline<ClientResult<ChatCompletion>> _resiliencePipeline;
 
     public ProviderSemanticJudge(
         SemanticJudgeStore store,
@@ -54,10 +54,10 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _store = store;
+        _semanticJudgeStore = store;
         _logger = logger;
         _smartSave = options ?? new SmartSaveOptions();
-        _pipeline = BuildPipeline();
+        _resiliencePipeline = BuildPipeline();
     }
 
     public async Task<SemanticJudgement> JudgeAsync(
@@ -68,7 +68,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
         ArgumentNullException.ThrowIfNull(incoming);
         ArgumentNullException.ThrowIfNull(candidates);
 
-        if (!_store.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
+        if (!_semanticJudgeStore.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
         {
             throw new InvalidOperationException("Semantic judge is not configured.");
         }
@@ -140,7 +140,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
             return new MemorySummary([], "judge");
         }
 
-        if (!_store.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
+        if (!_semanticJudgeStore.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
         {
             throw new InvalidOperationException("Semantic judge is not configured.");
         }
@@ -215,7 +215,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
         try
         {
             context.Properties.Set(BaseTimeoutKey, baseSeconds);
-            var completion = await _pipeline.ExecuteAsync(
+            var completion = await _resiliencePipeline.ExecuteAsync(
                 async ctx => await client.CompleteChatAsync(messages, cancellationToken: ctx.CancellationToken),
                 context);
 

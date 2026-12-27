@@ -61,13 +61,13 @@ public sealed class ShellTools
         ? Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe"
         : "/bin/sh";
 
-    private readonly ShellConfigStore _store;
+    private readonly ShellConfigStore _shellConfigStore;
     private readonly ILogger<ShellTools>? _logger;
     private readonly ShellGuard _shellGuard;
 
     public ShellTools(ShellConfigStore store, ILogger<ShellTools>? logger, ShellSessionRoot sessionRoot)
     {
-        _store = store;
+        _shellConfigStore = store;
         _logger = logger;
         _shellGuard = new ShellGuard(store, sessionRoot, logger);
     }
@@ -84,7 +84,7 @@ public sealed class ShellTools
         McpServer? server = null,
         RequestContext<CallToolRequestParams>? context = null)
     {
-        var config = _store.GetConfig();
+        var config = _shellConfigStore.GetConfig();
 
         // Unspecified parameters take the compiled-in fallback, overridden by the
         // user's configuration when present. The seconds-to-milliseconds product

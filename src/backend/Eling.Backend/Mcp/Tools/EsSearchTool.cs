@@ -11,8 +11,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class EsSearchTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IElasticsearchReadService _readService;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IElasticsearchReadService _elasticsearchReadService;
     private readonly ILogger<EsSearchTool> _logger;
     private readonly IAuditLogger _audit;
 
@@ -22,8 +22,8 @@ public sealed class EsSearchTool
         ILogger<EsSearchTool> logger,
         IAuditLogger audit)
     {
-        _store = store;
-        _readService = readService;
+        _databaseConnectionStore = store;
+        _elasticsearchReadService = readService;
         _logger = logger;
         _audit = audit;
     }
@@ -40,7 +40,7 @@ public sealed class EsSearchTool
         [Description("Source fields to return; omit for _source as-is.")] string[]? sourceIncludes = null,
         CancellationToken ct = default)
     {
-        var row = await _store.FindAsync(connectionId, ct);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, ct);
         if (row is null) throw new KeyNotFoundException("connection not found");
         if (row.Provider != DatabaseProvider.Elasticsearch)
         {
@@ -57,7 +57,7 @@ public sealed class EsSearchTool
         var sw = Stopwatch.StartNew();
         try
         {
-            var result = await _readService.SearchAsync(row, index, query, sort, aggs, size, from, sourceIncludes, ct);
+            var result = await _elasticsearchReadService.SearchAsync(row, index, query, sort, aggs, size, from, sourceIncludes, ct);
             sw.Stop();
             await _audit.RecordAsync(new AuditEvent
             {

@@ -9,8 +9,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class RedisScanTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IRedisKeyReadService _readService;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IRedisKeyReadService _redisKeyReadService;
     private readonly ILogger<RedisScanTool> _logger;
     private readonly IAuditLogger _audit;
 
@@ -20,8 +20,8 @@ public sealed class RedisScanTool
         ILogger<RedisScanTool> logger,
         IAuditLogger audit)
     {
-        _store = store;
-        _readService = readService;
+        _databaseConnectionStore = store;
+        _redisKeyReadService = readService;
         _logger = logger;
         _audit = audit;
     }
@@ -36,7 +36,7 @@ public sealed class RedisScanTool
         [Description("Page size (1-500).")] int pageSize = 200,
         CancellationToken cancellationToken = default)
     {
-        var row = await _store.FindAsync(connectionId, cancellationToken);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, cancellationToken);
         if (row is null) throw new KeyNotFoundException("connection not found");
         if (row.Provider != DatabaseProvider.Redis)
         {
@@ -53,7 +53,7 @@ public sealed class RedisScanTool
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var page = await _readService.ScanAsync(row, dbIndex, prefix, cursor, pageOffset, pageSize, cancellationToken, preferCache: false);
+            var page = await _redisKeyReadService.ScanAsync(row, dbIndex, prefix, cursor, pageOffset, pageSize, cancellationToken, preferCache: false);
             sw.Stop();
             await _audit.RecordAsync(new AuditEvent
             {

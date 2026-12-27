@@ -21,14 +21,14 @@ namespace Eling.Backend.Bootstrap;
 public sealed class StartupTimingHostedService : IHostedService
 {
     private readonly ILogger<StartupTimingHostedService> _logger;
-    private readonly IHostApplicationLifetime _lifetime;
+    private readonly IHostApplicationLifetime _hostLifetime;
 
     public StartupTimingHostedService(
         ILogger<StartupTimingHostedService> logger,
         IHostApplicationLifetime lifetime)
     {
         _logger = logger;
-        _lifetime = lifetime;
+        _hostLifetime = lifetime;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -39,7 +39,7 @@ public sealed class StartupTimingHostedService : IHostedService
         // ApplicationStarted is a CancellationToken (cancelled once every
         // IHostedService has started); register the mark against it rather
         // than subscribing to an event.
-        _lifetime.ApplicationStarted.Register(() => StartupStopwatch.Mark("app-started"));
+        _hostLifetime.ApplicationStarted.Register(() => StartupStopwatch.Mark("app-started"));
 
         return Task.CompletedTask;
     }

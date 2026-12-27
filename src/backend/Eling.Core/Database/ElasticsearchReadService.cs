@@ -50,20 +50,20 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         "^[A-Za-z0-9_.@-]{1,255}$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private readonly IElasticsearchClientCache _cache;
+    private readonly IElasticsearchClientCache _elasticsearchClientCache;
     private readonly ILogger<ElasticsearchReadService>? _logger;
 
     public ElasticsearchReadService(
         IElasticsearchClientCache cache,
         ILogger<ElasticsearchReadService>? logger = null)
     {
-        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _elasticsearchClientCache = cache ?? throw new ArgumentNullException(nameof(cache));
         _logger = logger;
     }
 
     public async Task<ElasticsearchPingResult> PingAsync(DatabaseConnection connection, CancellationToken ct)
     {
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
         var watch = Stopwatch.StartNew();
         InfoResponse response;
         try
@@ -97,7 +97,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         bool includeSystem,
         CancellationToken ct)
     {
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
 
         // Use the Cat API via low-level transport since the user may not have
         // permissions for the Indices Stats API (/_stats) but can access _cat/indices.
@@ -147,7 +147,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
     {
         EnsureIndexName(index);
 
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
 
         var mappingResponse = await SendAsync("get mapping", ct, () => client.Indices.GetMappingAsync((Indices)index, ct));
         EnsureValid("get mapping", mappingResponse.IsValidResponse, mappingResponse.ApiCallDetails, mappingResponse.ElasticsearchServerError);
@@ -202,7 +202,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         EnsureIndexName(index);
 
         var compiled = CompileFilters(filters, logic);
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
 
         // The on-demand rule (spec §4.4): the mapping is only consulted when the
         // caller supplied a time range or an explicit field. Browsing a dateless
@@ -249,7 +249,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
     {
         EnsureIndexName(index);
 
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
 
         // Validation order is deliberate: malformed filter rows fail before any
         // HTTP call (the handler must not see them), and a non-date field fails
@@ -313,7 +313,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
     {
         EnsureIndexName(index);
 
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
         var sizeClamped = Math.Clamp(size, 1, MaxSize);
         var fromClamped = Math.Max(0, from);
 
@@ -381,7 +381,7 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
     {
         EnsureIndexName(index);
 
-        var client = _cache.GetOrCreate(connection);
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
         var body = new JsonObject
         {
             ["query"] = query is { } countQueryElement

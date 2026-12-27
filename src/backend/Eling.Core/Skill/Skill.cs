@@ -69,11 +69,11 @@ public class Skill
         set { _relatedSnippets = CopyReferences(value); Touch(); }
     }
 
-    private SkillSource? _source;
+    private SkillSource? _skillSource;
     public SkillSource? Source
     {
-        get => _source;
-        set { _source = value; Touch(); }
+        get => _skillSource;
+        set { _skillSource = value; Touch(); }
     }
 
     /// <summary>Index-owned ownership metadata; setting it does not bump <see cref="UpdatedAt"/>.</summary>
@@ -114,7 +114,7 @@ public class Skill
         _tags = NormalizeTags(tags);
         _relatedMemories = CopyReferences(relatedMemories);
         _relatedSnippets = CopyReferences(relatedSnippets);
-        _source = source;
+        _skillSource = source;
         Origin = origin;
         CreatedAt = createdAt ?? DateTimeOffset.UtcNow;
         UpdatedAt = updatedAt ?? CreatedAt;

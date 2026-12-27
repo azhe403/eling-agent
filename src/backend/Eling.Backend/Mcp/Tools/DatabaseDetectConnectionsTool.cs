@@ -11,7 +11,7 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class DatabaseDetectConnectionsTool
 {
-    private readonly AppSettingsConnectionScanner _scanner;
+    private readonly AppSettingsConnectionScanner _appSettingsConnectionScanner;
     private readonly ILogger<DatabaseDetectConnectionsTool>? _logger;
     private readonly IAuditLogger? _audit;
 
@@ -20,7 +20,7 @@ public sealed class DatabaseDetectConnectionsTool
         ILogger<DatabaseDetectConnectionsTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _scanner = scanner;
+        _appSettingsConnectionScanner = scanner;
         _logger = logger;
         _audit = audit;
     }
@@ -31,7 +31,7 @@ public sealed class DatabaseDetectConnectionsTool
         var sw = Stopwatch.StartNew();
         try
         {
-            var detected = _scanner.Scan();
+            var detected = _appSettingsConnectionScanner.Scan();
             var result = detected.Select((d, i) => new McpDetectedCandidate(
                 i + 1,
                 d.SettingsKey,

@@ -46,7 +46,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     private static readonly Mutex Gate = new(initiallyOwned: false, MutexName);
 
     private readonly string _filePath;
-    private readonly ICommitLeaseChangeNotifier? _notifier;
+    private readonly ICommitLeaseChangeNotifier? _commitLeaseChangeNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<JsonCommitLeaseStore>? _logger;
     private readonly INotificationPublisher? _notifications;
@@ -60,7 +60,7 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = Path.GetFullPath(filePath);
-        _notifier = notifier;
+        _commitLeaseChangeNotifier = notifier;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _notifications = notifications;
@@ -312,10 +312,10 @@ public sealed class JsonCommitLeaseStore : ICommitLeaseStore, IDisposable
 
     private async Task NotifyChangedAsync(CancellationToken ct)
     {
-        if (_notifier is null) return;
+        if (_commitLeaseChangeNotifier is null) return;
         try
         {
-            await _notifier.NotifyAsync(ct);
+            await _commitLeaseChangeNotifier.NotifyAsync(ct);
         }
         catch (Exception ex)
         {

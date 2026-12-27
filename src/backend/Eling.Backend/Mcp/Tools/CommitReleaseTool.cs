@@ -16,14 +16,14 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class CommitReleaseTool
 {
-    private readonly ICommitLeaseStore _leaseStore;
+    private readonly ICommitLeaseStore _commitLeaseStore;
     private readonly ILogger<CommitReleaseTool>? _logger;
 
     public CommitReleaseTool(
         ICommitLeaseStore leaseStore,
         ILogger<CommitReleaseTool>? logger = null)
     {
-        _leaseStore = leaseStore;
+        _commitLeaseStore = leaseStore;
         _logger = logger;
     }
 
@@ -43,11 +43,11 @@ public sealed class CommitReleaseTool
 
         try
         {
-            var released = await _leaseStore.ReleaseAsync(caller_id.Trim(), CommitLeaseKind.Commit, lease_token, cancellationToken);
+            var released = await _commitLeaseStore.ReleaseAsync(caller_id.Trim(), CommitLeaseKind.Commit, lease_token, cancellationToken);
             if (!released)
             {
                 // Distinguish "nothing to release" from "caller holds token-carrying leases that were not released"
-                var mine = (await _leaseStore.ListActiveAcrossCheckoutsAsync(null, cancellationToken))
+                var mine = (await _commitLeaseStore.ListActiveAcrossCheckoutsAsync(null, cancellationToken))
                     .Where(l => string.Equals(l.CallerId, caller_id.Trim(), StringComparison.Ordinal)
                         && l.Kind == CommitLeaseKind.Commit
                         && !string.IsNullOrWhiteSpace(l.LeaseToken))

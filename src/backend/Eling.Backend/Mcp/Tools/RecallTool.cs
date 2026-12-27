@@ -34,12 +34,12 @@ public sealed class RecallTool
     private readonly ILogger<RecallTool>? _logger;
     private readonly string? _cwd;
     private readonly string? _userHomeDirectory;
-    private readonly IProjectScopePolicyStore? _policyStore;
+    private readonly IProjectScopePolicyStore? _projectScopePolicyStore;
     private readonly IUpdateChecker? _updateChecker;
-    private readonly ISemanticSummarizer? _summarizer;
+    private readonly ISemanticSummarizer? _semanticSummarizer;
     private readonly SmartSaveOptions? _smartSave;
     private readonly CodebaseIndexService? _codebaseIndex;
-    private readonly CodebaseWatcherService? _watcher;
+    private readonly CodebaseWatcherService? _codebaseWatcher;
     private readonly Func<string, CancellationToken, Task<string?>> _projectDigestReader;
 
 public RecallTool(
@@ -59,12 +59,12 @@ public RecallTool(
         _logger = logger;
         _cwd = cwd;
         _userHomeDirectory = userHomeDirectory;
-        _policyStore = policyStore;
+        _projectScopePolicyStore = policyStore;
         _updateChecker = updateChecker;
-        _summarizer = summarizer;
+        _semanticSummarizer = summarizer;
         _smartSave = smartSave;
         _codebaseIndex = codebaseIndex;
-        _watcher = watcher;
+        _codebaseWatcher = watcher;
         _projectDigestReader = projectDigestReader ?? DefaultProjectDigestReader;
     }
 
@@ -117,7 +117,7 @@ public RecallTool(
                 "recall returned {RecallCount} recalled, {StandingCount} standing, {OverflowCount} overflow, {RecentCount} recent, {SkillCount} skill(s), {IntentionCount} intention(s) (scope={Scope})",
                 result.RecallMemories.Count, result.StandingMemories?.Count ?? 0, result.OverflowMemories?.Count ?? 0, result.RecentMemories.Count, result.Skills?.Count ?? 0, result.Intentions.Count, scope);
 
-            var posture = await ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _policyStore);
+            var posture = await ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _projectScopePolicyStore);
 
             // Each memory is sent once, in the first list that has it.
             var sent = result.RecallMemories.Select(hit => hit.Memory.Id).ToHashSet();
@@ -190,7 +190,7 @@ public RecallTool(
             TypeGroups = RecallSummaryIndex.Build(items)
         };
 
-        if (_summarizer is null)
+        if (_semanticSummarizer is null)
         {
             summary.Note = "judge not configured; index only";
             return summary;
@@ -200,7 +200,7 @@ public RecallTool(
         try
         {
             using var timeout = new CancellationTokenSource(budget);
-            var digest = await _summarizer.SummarizeAsync(items, timeout.Token);
+            var digest = await _semanticSummarizer.SummarizeAsync(items, timeout.Token);
             if (digest.Paragraphs.Count > 0)
             {
                 summary.Source = digest.Source;
@@ -268,7 +268,7 @@ public RecallTool(
                 stats.LastIndexedAt,
                 stats.FileCount,
                 stats.ChunkCount,
-                WatcherActive: _watcher?.IsActive ?? false,
+                WatcherActive: _codebaseWatcher?.IsActive ?? false,
                 PendingFiles: 0,
                 stats.DbPath);
         }

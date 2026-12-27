@@ -13,7 +13,7 @@ namespace Eling.Backend.Mcp.Tools;
 public sealed class MemoryPromoteTool
 {
     private readonly IScopedMemoryService _scoped;
-    private readonly IMemoryChangeNotifier _notifier;
+    private readonly IMemoryChangeNotifier _memoryChangeNotifier;
     private readonly ILogger<MemoryPromoteTool>? _logger;
 
     public MemoryPromoteTool(
@@ -23,7 +23,7 @@ public sealed class MemoryPromoteTool
     {
         _scoped = scoped;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
     }
 
     [McpServerTool(Name = "memory_copy_to_project"), Description("Copy a memory to the current project. Use operation='copy' to keep source, 'move' to delete source. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
@@ -75,7 +75,7 @@ public sealed class MemoryPromoteTool
                 id, op, result is not null);
             if (result is not null)
             {
-                await _notifier.NotifyAsync("coordinator");
+                await _memoryChangeNotifier.NotifyAsync("coordinator");
                 if (hasProjectTarget)
                 {
                     await _scoped.RebuildProjectIndexAsync(targetRoot);
@@ -129,7 +129,7 @@ public sealed class MemoryPromoteTool
                 id, op, result is not null);
             if (result is not null)
             {
-                await _notifier.NotifyAsync("coordinator");
+                await _memoryChangeNotifier.NotifyAsync("coordinator");
                 await _scoped.RebuildIndexAsync("global");
             }
             return result?.Memory;

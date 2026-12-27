@@ -31,7 +31,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
 
     private static readonly IReadOnlySet<string> NoOccupiedNames = new HashSet<string>(StringComparer.Ordinal);
 
-    private readonly ISkillIndex _index;
+    private readonly ISkillIndex _skillIndex;
     private readonly string _skillsDir;
     private readonly ISkillSourceProvider? _skillSourceProvider;
     private readonly ILogger<SkillCatalogScanner>? _logger;
@@ -65,7 +65,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(index);
-        _index = index;
+        _skillIndex = index;
         _skillSourceProvider = sourceProvider;
         var root = Path.GetFullPath(catalogRoot ?? SkillCatalogPaths.CatalogDirectory);
         CatalogRoot = root;
@@ -82,7 +82,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         // Pre-scan snapshot of the active index. Drives rename detection (by
         // id), external id reuse (by name) and the Eling-name occupation check.
         // Trashed rows are deliberately excluded from the active set.
-        var active = await _index.ListAsync(includeTrashed: false, origin: null);
+        var active = await _skillIndex.ListAsync(includeTrashed: false, origin: null);
         var byId = new Dictionary<string, Skill>(active.Count, StringComparer.Ordinal);
         var byName = new Dictionary<string, Skill>(active.Count, StringComparer.Ordinal);
         foreach (var row in active)
@@ -97,7 +97,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         // is a failed adoption, never an external re-key that would delete the
         // trashed Eling row.
         var elingOccupied = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in await _index.ListAsync(includeTrashed: true, origin: null))
+        foreach (var row in await _skillIndex.ListAsync(includeTrashed: true, origin: null))
         {
             if (row.Origin == SkillOrigin.Eling)
             {
@@ -108,7 +108,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         // Every name in the index - any origin, active or trashed - is claimed:
         // a newly sourced skill is namespaced instead of ever overwriting one.
         var claimed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in await _index.ListAsync(includeTrashed: true, origin: null))
+        foreach (var row in await _skillIndex.ListAsync(includeTrashed: true, origin: null))
         {
             claimed.Add(row.Name);
         }
@@ -119,7 +119,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
         // never reuse each other's name.
         var existingByBodyPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var catalogRootForKey = Path.GetFullPath(CatalogRoot);
-        foreach (var pair in await _index.ListPathsAsync())
+        foreach (var pair in await _skillIndex.ListPathsAsync())
         {
             if (!string.IsNullOrEmpty(pair.Value.SourceUpstream))
             {
@@ -240,7 +240,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         case ExternalAdoption adoption:
                             try
                             {
-                                await _index.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? relativeBodyPath, root.RootPath);
+                                await _skillIndex.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? relativeBodyPath, root.RootPath);
                                 claimed.Add(displayName);
                                 if (adoption.IsNew)
                                 {
@@ -277,7 +277,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         case ExternalAdoption adoption:
                             try
                             {
-                                await _index.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? $"skills/{folderName}/SKILL.md");
+                                await _skillIndex.AdoptExternalScanResultAsync(adoption.Skill, externalBodyPath ?? $"skills/{folderName}/SKILL.md");
                                 claimed.Add(displayName);
                                 if (adoption.IsNew)
                                 {
@@ -314,7 +314,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                         discovered++;
                     }
 
-                    await _index.IndexAsync(eling);
+                    await _skillIndex.IndexAsync(eling);
                     claimed.Add(eling.Name);
                 }
                 catch (ArgumentException ex)
@@ -334,7 +334,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
             // A row is missing only when its stored path (body_path) is gone
             // AND its source root is present. An absent source root means the
             // owning tool is not mounted - never that its skills were deleted.
-            var paths = await _index.ListPathsAsync();
+            var paths = await _skillIndex.ListPathsAsync();
             var catalogRootAbs = Path.GetFullPath(CatalogRoot);
             foreach (var row in active)
             {
@@ -393,7 +393,7 @@ public sealed class SkillCatalogScanner : ISkillCatalogScanner
                 LogRepeated(
                     "vanished:" + row.Name,
                     "Skill '{Name}' folder vanished; removing its row from the active index.", row.Name);
-                await _index.RemoveAsync(row.Name);
+                await _skillIndex.RemoveAsync(row.Name);
                 lock (_missingGate) { _missingSince.Remove(row.Name); }
                 missing++;
             }

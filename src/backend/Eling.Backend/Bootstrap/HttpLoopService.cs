@@ -6,9 +6,9 @@ namespace Eling.Backend.Bootstrap;
 
 public sealed class HttpLoopService : BackgroundService
 {
-    private readonly AppServices _shared;
-    private readonly ProjectContext _context;
-    private readonly HttpLoopOptions _options;
+    private readonly AppServices _appServices;
+    private readonly ProjectContext _projectContext;
+    private readonly HttpLoopOptions _httpLoopOptions;
     private readonly ILoggerFactory _loggerFactory;
     private readonly IHostApplicationLifetime _hostLifetime;
     private readonly ILogger _logger;
@@ -20,9 +20,9 @@ public sealed class HttpLoopService : BackgroundService
         ILoggerFactory loggerFactory,
         IHostApplicationLifetime lifetime)
     {
-        _shared = shared;
-        _context = context;
-        _options = options;
+        _appServices = shared;
+        _projectContext = context;
+        _httpLoopOptions = options;
         _loggerFactory = loggerFactory;
         _hostLifetime = lifetime;
         _logger = loggerFactory.CreateLogger<HttpLoopService>();
@@ -36,9 +36,9 @@ public sealed class HttpLoopService : BackgroundService
         try
         {
             var exitCode = await HttpLoop.RunAsync(
-                _shared,
-                _context,
-                _options.DashboardPort,
+                _appServices,
+                _projectContext,
+                _httpLoopOptions.DashboardPort,
                 isDevMode,
                 _loggerFactory,
                 stoppingToken);

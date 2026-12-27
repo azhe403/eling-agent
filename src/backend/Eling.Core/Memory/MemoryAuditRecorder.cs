@@ -16,11 +16,11 @@ namespace Eling.Core.Memory;
 /// </summary>
 internal sealed class MemoryAuditRecorder
 {
-    private readonly IAuditLogger _logger;
+    private readonly IAuditLogger _auditLogger;
 
     private MemoryAuditRecorder(IAuditLogger logger)
     {
-        _logger = logger;
+        _auditLogger = logger;
     }
 
     /// <summary>
@@ -146,7 +146,7 @@ internal sealed class MemoryAuditRecorder
         MemoryId target,
         Memory? after,
         Memory? previous) =>
-        _logger.RecordAsync(new AuditEvent
+        _auditLogger.RecordAsync(new AuditEvent
         {
             Trail = AuditTrail.Change,
             Category = AuditCategory.Memory,
@@ -166,7 +166,7 @@ internal sealed class MemoryAuditRecorder
         MemoryId? target,
         string? query,
         int? resultCount) =>
-        _logger.RecordAsync(new AuditEvent
+        _auditLogger.RecordAsync(new AuditEvent
         {
             Trail = AuditTrail.Access,
             Category = AuditCategory.Memory,

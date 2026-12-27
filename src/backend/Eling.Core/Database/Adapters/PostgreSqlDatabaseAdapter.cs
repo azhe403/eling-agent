@@ -15,7 +15,7 @@ public sealed class PostgreSqlDatabaseAdapter : IDatabaseAdapter
         bool Unique,
         List<string> Cols);
 
-    private readonly DatabaseConnection _connection;
+    private readonly DatabaseConnection _databaseConnection;
     private readonly ILogger<PostgreSqlDatabaseAdapter>? _logger;
 
     // A connection that names no database is a server-level connection:
@@ -26,12 +26,12 @@ public sealed class PostgreSqlDatabaseAdapter : IDatabaseAdapter
     {
         get
         {
-            var builder = new NpgsqlConnectionStringBuilder(_connection.ConnectionString);
+            var builder = new NpgsqlConnectionStringBuilder(_databaseConnection.ConnectionString);
             if (string.IsNullOrWhiteSpace(builder.Database))
             {
                 builder.Database = "postgres";
             }
-            if (!_connection.ConnectionString.Contains("Timeout=", StringComparison.OrdinalIgnoreCase))
+            if (!_databaseConnection.ConnectionString.Contains("Timeout=", StringComparison.OrdinalIgnoreCase))
             {
                 builder.Timeout = 3;
             }
@@ -43,7 +43,7 @@ public sealed class PostgreSqlDatabaseAdapter : IDatabaseAdapter
         DatabaseConnection connection,
         ILogger<PostgreSqlDatabaseAdapter>? logger = null)
     {
-        _connection = connection;
+        _databaseConnection = connection;
         _logger = logger;
     }
 

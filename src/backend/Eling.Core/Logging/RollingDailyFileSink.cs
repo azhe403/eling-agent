@@ -20,8 +20,8 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
     private readonly string _activeFileName;
     private readonly string _archivePrefix;
     private readonly int _retainedDays;
-    private readonly ITextFormatter _formatter;
-    private readonly LogFormat _format;
+    private readonly ITextFormatter _textFormatter;
+    private readonly LogFormat _logFormat;
     private readonly object _syncRoot = new();
 
     private DateTime _currentDate;
@@ -44,8 +44,8 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         _activeFileName = activeFileName;
         _archivePrefix = archivePrefix;
         _retainedDays = retainedDays;
-        _formatter = formatter ?? new MessageTemplateTextFormatter(DefaultOutputTemplate);
-        _format = format;
+        _textFormatter = formatter ?? new MessageTemplateTextFormatter(DefaultOutputTemplate);
+        _logFormat = format;
         _currentDate = DateTime.Today;
 
         Directory.CreateDirectory(_logsDirectory);
@@ -57,7 +57,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
     /// The format this sink writes, which also selects the active file's
     /// extension and the date pattern used to split archived lines.
     /// </summary>
-    public LogFormat Format => _format;
+    public LogFormat Format => _logFormat;
 
     /// <summary>Absolute path of the active file this sink appends to.</summary>
     public string ActiveFilePath => Path.Combine(_logsDirectory, _activeFileName);
@@ -84,7 +84,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
                 // One write per event: other processes append to the same file,
                 // and a line written in pieces could be split by theirs.
                 using var line = new StringWriter();
-                _formatter.Format(logEvent, line);
+                _textFormatter.Format(logEvent, line);
                 _appendFile.Append(Encoding.UTF8.GetBytes(line.ToString()));
             }
         }
@@ -198,10 +198,10 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         {
             // Stream the file line by line: a multi-gigabyte active log must never be
             // held in memory (it once pushed the process past 2 GB at startup).
-            var dateRegex = _format == LogFormat.Jsonl ? JsonlDateRegex : TextDateRegex;
+            var dateRegex = _logFormat == LogFormat.Jsonl ? JsonlDateRegex : TextDateRegex;
             if (StartsOnOrAfter(activePath, dateRegex, today)) return;
 
-            var archiveExtension = _format == LogFormat.Jsonl ? ".jsonl" : ".log";
+            var archiveExtension = _logFormat == LogFormat.Jsonl ? ".jsonl" : ".log";
             var archiveWriters = new Dictionary<string, StreamWriter>();
             var movedPriorLines = false;
             try
@@ -217,7 +217,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
                         var match = dateRegex.Match(line);
                         if (match.Success)
                         {
-                            currentLineDate = _format == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
+                            currentLineDate = _logFormat == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
                         }
 
                         if (currentLineDate != null && DateTime.TryParse(currentLineDate, out var parsedDate) && parsedDate.Date < today.Date)
@@ -281,7 +281,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
         {
             var match = dateRegex.Match(line);
             if (!match.Success) continue;
-            var date = _format == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
+            var date = _logFormat == LogFormat.Jsonl ? match.Groups["date"].Value : match.Value;
             if (DateTime.TryParse(date, out var parsed)) return parsed.Date >= today.Date;
         }
 
@@ -295,7 +295,7 @@ public sealed class RollingDailyFileSink : ILogEventSink, IDisposable
             if (!Directory.Exists(_logsDirectory)) return;
 
             var cutoff = today.Date.AddDays(-_retainedDays);
-            var globs = _format == LogFormat.Jsonl
+            var globs = _logFormat == LogFormat.Jsonl
                 ? new[] { $"{_archivePrefix}-*.log", $"{_archivePrefix}-*.jsonl" }
                 : new[] { $"{_archivePrefix}-*.log" };
             foreach (var glob in globs)

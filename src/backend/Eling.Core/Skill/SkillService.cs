@@ -28,9 +28,9 @@ public sealed class SkillService : ISkillService
     /// <summary>Marker in a trashed sourced folder recording where it came from.</summary>
     private const string ReturnMarkerName = ".eling-return.txt";
 
-    private readonly ISkillStorage _storage;
-    private readonly ISkillIndex _index;
-    private readonly ISkillChangeNotifier _notifier;
+    private readonly ISkillStorage _skillStorage;
+    private readonly ISkillIndex _skillIndex;
+    private readonly ISkillChangeNotifier _skillChangeNotifier;
     private readonly ISkillStoreService? _skillStore;
     private readonly ILogger<SkillService>? _logger;
 
@@ -41,9 +41,9 @@ public sealed class SkillService : ISkillService
         ILogger<SkillService>? logger = null,
         ISkillStoreService? skillStore = null)
     {
-        _storage = storage ?? throw new ArgumentNullException(nameof(storage));
-        _index = index ?? throw new ArgumentNullException(nameof(index));
-        _notifier = notifier ?? NullSkillChangeNotifier.Instance;
+        _skillStorage = storage ?? throw new ArgumentNullException(nameof(storage));
+        _skillIndex = index ?? throw new ArgumentNullException(nameof(index));
+        _skillChangeNotifier = notifier ?? NullSkillChangeNotifier.Instance;
         _logger = logger;
         _skillStore = skillStore;
     }
@@ -58,14 +58,14 @@ public sealed class SkillService : ISkillService
         // row but a folder on disk means the catalog has not been scanned
         // yet — writing would clobber content we cannot classify, so refuse
         // until a scan indexes it (as external) or the folder is gone.
-        var row = await _index.GetByNameAsync(input.Name);
+        var row = await _skillIndex.GetByNameAsync(input.Name);
         if (row is { Origin: SkillOrigin.External })
         {
             throw new SkillReadOnlyException(
                 $"Skill '{input.Name}' is externally supplied (owned by its creator's tooling); Eling never writes external skills.");
         }
 
-        if (row is null && await _storage.ExistsAsync(input.Name))
+        if (row is null && await _skillStorage.ExistsAsync(input.Name))
         {
             throw new SkillConflictException(
                 $"A folder named '{input.Name}' exists in the catalog but is not indexed. Run a catalog rescan so Eling can classify it before saving.");
@@ -82,10 +82,10 @@ public sealed class SkillService : ISkillService
             updatedAt: existing is null ? (DateTimeOffset?)null : DateTimeOffset.UtcNow,
             source: existing?.Source);
 
-        await _storage.SaveAsync(skill, input.SiblingFiles);
+        await _skillStorage.SaveAsync(skill, input.SiblingFiles);
         try
         {
-            await _index.IndexAsync(skill);
+            await _skillIndex.IndexAsync(skill);
         }
         catch (ArgumentException ex)
         {
@@ -98,7 +98,7 @@ public sealed class SkillService : ISkillService
         // the trashed_at marker of any row that already held the id (reachable
         // once the trash folder was deleted out of band). Clear it explicitly —
         // a no-op when the row was never trashed. Mirrors RestoreAsync's clear.
-        await _index.MarkTrashedAsync(skill.Name, trashed: false);
+        await _skillIndex.MarkTrashedAsync(skill.Name, trashed: false);
 
         await NotifyAsync("saved");
         return new SkillSaveResult(skill, existing is null ? SkillSaveAction.Created : SkillSaveAction.Updated);
@@ -111,7 +111,7 @@ public sealed class SkillService : ISkillService
 
         await EnsureElingOwnedAsync(oldName);
 
-        var target = await _index.GetByNameAsync(newName);
+        var target = await _skillIndex.GetByNameAsync(newName);
         if (target is { Origin: SkillOrigin.External })
         {
             throw new SkillReadOnlyException(
@@ -125,7 +125,7 @@ public sealed class SkillService : ISkillService
 
         try
         {
-            await _storage.RenameAsync(oldName, newName);
+            await _skillStorage.RenameAsync(oldName, newName);
         }
         catch (SkillConflictException)
         {
@@ -133,7 +133,7 @@ public sealed class SkillService : ISkillService
         }
         catch (SkillStorageException ex)
         {
-            if (!await _storage.ExistsAsync(oldName))
+            if (!await _skillStorage.ExistsAsync(oldName))
             {
                 throw new SkillNotFoundException($"No active skill named '{oldName}' exists to rename.", ex);
             }
@@ -141,14 +141,14 @@ public sealed class SkillService : ISkillService
             throw;
         }
 
-        var renamed = await _storage.GetByNameAsync(newName)
+        var renamed = await _skillStorage.GetByNameAsync(newName)
             ?? throw new SkillStorageException($"Skill '{newName}' vanished after rename.");
         try
         {
             // The upsert removes the pre-rename row (matched by id) and inserts
             // under the new name; createdAt is preserved via the id lookup
             // inside the index.
-            await _index.IndexAsync(renamed);
+            await _skillIndex.IndexAsync(renamed);
         }
         catch (ArgumentException ex)
         {
@@ -158,7 +158,7 @@ public sealed class SkillService : ISkillService
         // Same clear as the save path: a renamed row inherits the preserved
         // trashed_at marker of the pre-rename row — a live rename must not
         // resurrect it.
-        await _index.MarkTrashedAsync(newName, trashed: false);
+        await _skillIndex.MarkTrashedAsync(newName, trashed: false);
 
         await NotifyAsync("renamed");
         return renamed;
@@ -168,7 +168,7 @@ public sealed class SkillService : ISkillService
     {
         ValidateNameOrThrow(name, nameof(name));
 
-        var row = await _index.GetByNameAsync(name);
+        var row = await _skillIndex.GetByNameAsync(name);
         if (row is null)
         {
             return null;
@@ -181,7 +181,7 @@ public sealed class SkillService : ISkillService
                 // Trashed/missing folders read as null — the active view must
                 // not serve them. A readable file wins (full fidelity, incl.
                 // Source, ULID matching the index row).
-                return await _storage.GetByNameAsync(name);
+                return await _skillStorage.GetByNameAsync(name);
             }
             catch (SkillStorageException)
             {
@@ -197,21 +197,21 @@ public sealed class SkillService : ISkillService
         // unsourced external rows.
         if (row.Source is { Upstream.Length: > 0 })
         {
-            var paths = await _index.ListPathsAsync();
+            var paths = await _skillIndex.ListPathsAsync();
             var absolute = paths.TryGetValue(name, out var pathInfo)
                 ? SkillPathResolver.Resolve(pathInfo.SourceUpstream, pathInfo.SourceRoot, pathInfo.BodyPath)
                 : null;
             return absolute is not null && File.Exists(absolute) ? row : null;
         }
 
-        return await _storage.ExistsAsync(name) ? row : null;
+        return await _skillStorage.ExistsAsync(name) ? row : null;
     }
 
     public async Task<Skill?> GetByIdAsync(SkillId id)
     {
         // The index mirror is authoritative for identity; active rows only.
         // O(catalog size) — resolve by name when it is known.
-        var active = await _index.ListAsync(includeTrashed: false, origin: null);
+        var active = await _skillIndex.ListAsync(includeTrashed: false, origin: null);
         return active.FirstOrDefault(s => s.Id == id);
     }
 
@@ -221,18 +221,18 @@ public sealed class SkillService : ISkillService
 
         // The index stores where each row really lives: sourced rows point at
         // another tool's folder, everything else at the catalog.
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         if (paths.TryGetValue(name, out var info))
         {
             var resolved = SkillPathResolver.Resolve(
-                info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _storage.CatalogRoot);
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _skillStorage.CatalogRoot);
             if (resolved is not null)
             {
                 return resolved;
             }
         }
 
-        return _storage.FilePath(name);
+        return _skillStorage.FilePath(name);
     }
 
     public async Task<Skill> EditExternalAsync(
@@ -260,7 +260,7 @@ public sealed class SkillService : ISkillService
             throw new SkillValidationException("Body is required.");
         }
 
-        var row = await _index.GetByNameAsync(name)
+        var row = await _skillIndex.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         if (row.Origin != SkillOrigin.External)
         {
@@ -268,10 +268,10 @@ public sealed class SkillService : ISkillService
                 $"Skill '{name}' is Eling-managed; use the normal save path instead.");
         }
 
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         if (!paths.TryGetValue(name, out var info)
             || SkillPathResolver.Resolve(
-                info.SourceUpstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, _skillStorage.CatalogRoot) is not { } markdown)
         {
             throw new SkillValidationException(
                 $"Skill '{name}' has no resolvable path; rescan the skill sources first.");
@@ -324,7 +324,7 @@ public sealed class SkillService : ISkillService
 
         // Same row identity and stored location: only the content snapshot is
         // refreshed, so a sourced row keeps pointing at its source root.
-        await _index.AdoptExternalScanResultAsync(updated, info.BodyPath, info.SourceRoot);
+        await _skillIndex.AdoptExternalScanResultAsync(updated, info.BodyPath, info.SourceRoot);
         await NotifyAsync("saved");
         return updated;
     }
@@ -334,7 +334,7 @@ public sealed class SkillService : ISkillService
         ValidateNameOrThrow(name, nameof(name));
         ValidateNameOrThrow(newName, nameof(newName));
 
-        var row = await _index.GetByNameAsync(name)
+        var row = await _skillIndex.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         if (row.Origin != SkillOrigin.External)
         {
@@ -347,10 +347,10 @@ public sealed class SkillService : ISkillService
             return row;
         }
 
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         if (!paths.TryGetValue(name, out var info)
             || SkillPathResolver.Resolve(
-                info.SourceUpstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+                info.SourceUpstream, info.SourceRoot, info.BodyPath, _skillStorage.CatalogRoot) is not { } markdown)
         {
             throw new SkillValidationException(
                 $"Skill '{name}' has no resolvable path; rescan the skill sources first.");
@@ -430,7 +430,7 @@ public sealed class SkillService : ISkillService
             : null;
         var candidate = newName;
         var ordinal = 2;
-        while (await _index.IsNameTakenAsync(candidate)
+        while (await _skillIndex.IsNameTakenAsync(candidate)
                && !string.Equals(candidate, name, StringComparison.Ordinal))
         {
             candidate = sourceKey is null
@@ -438,7 +438,7 @@ public sealed class SkillService : ISkillService
                 : $"{newName}-{sourceKey}-{ordinal++}";
         }
 
-        var root = info.SourceRoot ?? _storage.CatalogRoot;
+        var root = info.SourceRoot ?? _skillStorage.CatalogRoot;
         var relativeFolder = Path.GetRelativePath(root, newFolder).Replace('\\', '/');
         var relativeBody = $"{relativeFolder}/{fileName}";
 
@@ -455,7 +455,7 @@ public sealed class SkillService : ISkillService
             createdAt: row.CreatedAt,
             updatedAt: DateTimeOffset.UtcNow);
 
-        await _index.AdoptExternalScanResultAsync(updated, relativeBody, info.SourceRoot);
+        await _skillIndex.AdoptExternalScanResultAsync(updated, relativeBody, info.SourceRoot);
         await NotifyAsync("renamed");
         return updated;
     }
@@ -511,7 +511,7 @@ public sealed class SkillService : ISkillService
 
         try
         {
-            return await _index.SearchAsync(query, origin, limit, tag: tag, source: source);
+            return await _skillIndex.SearchAsync(query, origin, limit, tag: tag, source: source);
         }
         catch (ArgumentException ex)
         {
@@ -535,7 +535,7 @@ public sealed class SkillService : ISkillService
         IReadOnlyList<Skill> matching;
         try
         {
-            matching = await _index.ListAsync(includeTrashed, origin, sort, source);
+            matching = await _skillIndex.ListAsync(includeTrashed, origin, sort, source);
         }
         catch (ArgumentException ex)
         {
@@ -546,7 +546,7 @@ public sealed class SkillService : ISkillService
         // is part of it) before the origin filter is applied; Matching = rows
         // passing the request's origin filter, before the window is applied.
         // With filters absent, Total == Matching == the selection size.
-        var total = (await _index.ListAsync(includeTrashed, origin: null)).Count;
+        var total = (await _skillIndex.ListAsync(includeTrashed, origin: null)).Count;
         var offset = (page - 1) * pageSize;
         List<Skill> items = matching.Skip(offset).Take(pageSize).ToList();
         return new SkillListResult(items, total, matching.Count);
@@ -568,7 +568,7 @@ public sealed class SkillService : ISkillService
         var offset = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         try
         {
-            return await _index.ListPageAsync(includeTrashed, origin, sort, source, tag, query, offset, pageSize);
+            return await _skillIndex.ListPageAsync(includeTrashed, origin, sort, source, tag, query, offset, pageSize);
         }
         catch (ArgumentException ex)
         {
@@ -578,7 +578,7 @@ public sealed class SkillService : ISkillService
 
     public async Task<IReadOnlyDictionary<string, string>> GetMarkdownPathsAsync(IEnumerable<string> names)
     {
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in names)
         {
@@ -586,10 +586,10 @@ public sealed class SkillService : ISkillService
             if (paths.TryGetValue(name, out var info))
             {
                 resolved = SkillPathResolver.Resolve(
-                    info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _storage.CatalogRoot);
+                    info.SourceUpstream, info.SourceRoot, info.BodyPath, catalogRoot: _skillStorage.CatalogRoot);
             }
 
-            result[name] = resolved ?? _storage.FilePath(name);
+            result[name] = resolved ?? _skillStorage.FilePath(name);
         }
 
         return result;
@@ -602,7 +602,7 @@ public sealed class SkillService : ISkillService
         // Delete is the one mutating path open to external skills: moving the
         // folder to the trash touches none of its content and is restorable.
         // The existence check still applies; the origin gate does not.
-        var row = await _index.GetByNameAsync(name);
+        var row = await _skillIndex.GetByNameAsync(name);
         if (row is null)
         {
             throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
@@ -621,15 +621,15 @@ public sealed class SkillService : ISkillService
         // rescan must never observe an active row whose folder just vanished —
         // it would drop the row as "missing" and the next restore would find
         // nothing. The marker is reversed if the move fails.
-        await _index.MarkTrashedAsync(name, trashed: true);
+        await _skillIndex.MarkTrashedAsync(name, trashed: true);
 
         try
         {
-            await _storage.MoveToTrashAsync(name);
+            await _skillStorage.MoveToTrashAsync(name);
         }
         catch (SkillConflictException)
         {
-            await _index.MarkTrashedAsync(name, trashed: false);
+            await _skillIndex.MarkTrashedAsync(name, trashed: false);
             // The trash destination is occupied — the caller must restore or
             // purge that name first; never merge.
             throw;
@@ -637,7 +637,7 @@ public sealed class SkillService : ISkillService
         catch (SkillStorageException ex)
         {
             // Index row exists but the folder is gone (drift): nothing to move.
-            await _index.MarkTrashedAsync(name, trashed: false);
+            await _skillIndex.MarkTrashedAsync(name, trashed: false);
             throw new SkillNotFoundException(ex.Message, ex);
         }
 
@@ -656,10 +656,10 @@ public sealed class SkillService : ISkillService
     /// </summary>
     private async Task TrashSourcedAsync(string name, SkillSource provenance)
     {
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         if (!paths.TryGetValue(name, out var info)
             || SkillPathResolver.Resolve(
-                provenance.Upstream, info.SourceRoot, info.BodyPath, _storage.CatalogRoot) is not { } markdown)
+                provenance.Upstream, info.SourceRoot, info.BodyPath, _skillStorage.CatalogRoot) is not { } markdown)
         {
             throw new SkillValidationException(
                 $"Skill '{name}' has no resolvable source path; rescan the skill sources first.");
@@ -672,7 +672,7 @@ public sealed class SkillService : ISkillService
         }
 
         var trashFolder = Path.Combine(
-            _storage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
+            _skillStorage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
         if (Directory.Exists(trashFolder))
         {
             throw new SkillConflictException(
@@ -681,7 +681,7 @@ public sealed class SkillService : ISkillService
 
         // Same ordering rule as the catalog path: mark first, so a concurrent
         // rescan never sees an active row whose folder just vanished.
-        await _index.MarkTrashedAsync(name, trashed: true);
+        await _skillIndex.MarkTrashedAsync(name, trashed: true);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(trashFolder)!);
@@ -690,7 +690,7 @@ public sealed class SkillService : ISkillService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await _index.MarkTrashedAsync(name, trashed: false);
+            await _skillIndex.MarkTrashedAsync(name, trashed: false);
             throw new SkillStorageException(
                 $"Failed to move '{folder}' into the catalog trash: {ex.Message}", ex);
         }
@@ -706,10 +706,10 @@ public sealed class SkillService : ISkillService
         // GetByNameAsync returns trashed rows too; only the active set counts
         // as "exists". A row that is not active is trashed — adoption of a
         // trashed skill is refused before anything is read or written.
-        var row = await _index.GetByNameAsync(name);
+        var row = await _skillIndex.GetByNameAsync(name);
         if (row is not null)
         {
-            var active = await _index.ListAsync(includeTrashed: false, origin: null);
+            var active = await _skillIndex.ListAsync(includeTrashed: false, origin: null);
             if (active.All(s => !string.Equals(s.Name, name, StringComparison.Ordinal)))
             {
                 throw new SkillValidationException(
@@ -749,7 +749,7 @@ public sealed class SkillService : ISkillService
         string? raw;
         try
         {
-            raw = await _storage.ReadRawAsync(name);
+            raw = await _skillStorage.ReadRawAsync(name);
         }
         catch (SkillStorageException ex)
         {
@@ -800,11 +800,11 @@ public sealed class SkillService : ISkillService
         {
             // Atomic in-place rewrite of SKILL.md; the folder and every
             // sibling file are untouched.
-            await _storage.RewriteAsync(adopted);
+            await _skillStorage.RewriteAsync(adopted);
         }
         catch (SkillStorageException ex)
         {
-            if (!await _storage.ExistsAsync(name))
+            if (!await _skillStorage.ExistsAsync(name))
             {
                 throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.", ex);
             }
@@ -816,7 +816,7 @@ public sealed class SkillService : ISkillService
         {
             // The upsert reuses the row's identity: same ULID in, one row out,
             // origin flipped to eling. A row that never existed is inserted.
-            await _index.IndexAsync(adopted);
+            await _skillIndex.IndexAsync(adopted);
         }
         catch (ArgumentException ex)
         {
@@ -829,13 +829,13 @@ public sealed class SkillService : ISkillService
         // A live adoption must not resurrect a stale trashed_at marker —
         // mirror the save path. The row is active here, so this is a no-op
         // unless an earlier out-of-band drift left the marker set.
-        await _index.MarkTrashedAsync(adopted.Name, trashed: false);
+        await _skillIndex.MarkTrashedAsync(adopted.Name, trashed: false);
 
         await NotifyAsync("adopted");
         return new AdoptResult(
             adopted.Id,
             adopted.Name,
-            _storage.FilePath(adopted.Name),
+            _skillStorage.FilePath(adopted.Name),
             adopted.Origin,
             WasExternal: true);
     }
@@ -874,11 +874,11 @@ public sealed class SkillService : ISkillService
         }
 
         var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
-        await _storage.SaveAsync(adopted, siblings);
-        await _index.IndexAsync(adopted);
-        await _index.MarkTrashedAsync(adopted.Name, trashed: false);
+        await _skillStorage.SaveAsync(adopted, siblings);
+        await _skillIndex.IndexAsync(adopted);
+        await _skillIndex.MarkTrashedAsync(adopted.Name, trashed: false);
         await NotifyAsync("adopted");
-        return new AdoptResult(adopted.Id, adopted.Name, _storage.FilePath(adopted.Name), adopted.Origin, WasExternal: true);
+        return new AdoptResult(adopted.Id, adopted.Name, _skillStorage.FilePath(adopted.Name), adopted.Origin, WasExternal: true);
     }
 
     public async Task<Skill> InstallFromStoreAsync(string name, CancellationToken ct = default)
@@ -887,15 +887,15 @@ public sealed class SkillService : ISkillService
 
         // Check the disk first: a failed earlier attempt can leave the copy
         // behind, and the source check below would then mislabel the retry.
-        if (await _storage.ExistsAsync(name))
+        if (await _skillStorage.ExistsAsync(name))
         {
-            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_storage.FilePath(name))!);
+            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_skillStorage.FilePath(name))!);
             throw new SkillConflictException(marker is null
                 ? $"A catalog skill named '{name}' already exists; delete or rename it before installing."
                 : $"'{name}' is already installed from the store '{marker.RepoKey}'; update or uninstall it from the Updates view.");
         }
 
-        var row = await _index.GetByNameAsync(name)
+        var row = await _skillIndex.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         if (row.Source is not { Upstream: { Length: > 0 } upstream }
             || !upstream.StartsWith("store:", StringComparison.Ordinal))
@@ -929,14 +929,14 @@ public sealed class SkillService : ISkillService
             updatedAt: DateTimeOffset.UtcNow);
 
         var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
-        await _storage.InstallExternalAsync(installed, siblings);
+        await _skillStorage.InstallExternalAsync(installed, siblings);
         await WriteStoreMarkerAsync(name, repoKey, read.SourceRoot, read.Folder, ct);
 
         // The copy lives in the catalog, so its index row must carry no source
         // upstream - otherwise path resolution would point back at the store
         // cache. Its store identity lives in the tags and in the frontmatter.
         installed.Source = null;
-        await _index.AdoptExternalScanResultAsync(installed, $"skills/{name}/SKILL.md");
+        await _skillIndex.AdoptExternalScanResultAsync(installed, $"skills/{name}/SKILL.md");
         await NotifyAsync("installed");
         return installed;
     }
@@ -949,7 +949,7 @@ public sealed class SkillService : ISkillService
             throw new SkillValidationException("The skill store is not available in this host.");
         }
 
-        var folder = Path.GetDirectoryName(_storage.FilePath(name))!;
+        var folder = Path.GetDirectoryName(_skillStorage.FilePath(name))!;
         var marker = SkillStoreMarkerFile.Read(folder)
             ?? throw new SkillValidationException($"Skill '{name}' is not an installed store skill.");
         var head = await _skillStore.GetHeadCommitAsync(marker.RepoKey, ct)
@@ -986,12 +986,12 @@ public sealed class SkillService : ISkillService
             updatedAt: now);
 
         var siblings = await ReadSiblingFilesAsync(sourceFolder, ct);
-        await _storage.InstallExternalAsync(updated, siblings, overwrite: true);
+        await _skillStorage.InstallExternalAsync(updated, siblings, overwrite: true);
         // The replace consumed the old marker file; write the new commit after.
         SkillStoreMarkerFile.Write(folder, marker with { Commit = head, InstalledAt = now });
 
         updated.Source = null;
-        await _index.AdoptExternalScanResultAsync(updated, $"skills/{name}/SKILL.md");
+        await _skillIndex.AdoptExternalScanResultAsync(updated, $"skills/{name}/SKILL.md");
         await NotifyAsync("updated");
         return updated;
     }
@@ -1000,15 +1000,15 @@ public sealed class SkillService : ISkillService
     {
         ValidateNameOrThrow(name, nameof(name));
 
-        if (await _storage.ExistsAsync(name))
+        if (await _skillStorage.ExistsAsync(name))
         {
-            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_storage.FilePath(name))!);
+            var marker = SkillStoreMarkerFile.Read(Path.GetDirectoryName(_skillStorage.FilePath(name))!);
             throw new SkillConflictException(marker is null
                 ? $"A catalog skill named '{name}' already exists; delete or rename it before copying."
                 : $"'{name}' is already installed from the store '{marker.RepoKey}'; update or uninstall it from the Updates view.");
         }
 
-        var row = await _index.GetByNameAsync(name)
+        var row = await _skillIndex.GetByNameAsync(name)
             ?? throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
         if (row.Source is not { Upstream: { Length: > 0 } upstream })
         {
@@ -1038,13 +1038,13 @@ public sealed class SkillService : ISkillService
             updatedAt: DateTimeOffset.UtcNow);
 
         var siblings = await ReadSiblingFilesAsync(read.Folder, ct);
-        await _storage.InstallExternalAsync(copy, siblings);
+        await _skillStorage.InstallExternalAsync(copy, siblings);
 
         // Like a store install: the copy lives in the catalog, so its index row
         // carries no source upstream (that would resolve the path back to the
         // other tool's root). Provenance stays in the frontmatter.
         copy.Source = null;
-        await _index.AdoptExternalScanResultAsync(copy, $"skills/{name}/SKILL.md");
+        await _skillIndex.AdoptExternalScanResultAsync(copy, $"skills/{name}/SKILL.md");
 
         if (removeSource)
         {
@@ -1052,7 +1052,7 @@ public sealed class SkillService : ISkillService
             // can go. Guard against a source path that is really the catalog
             // (a bad index row must never delete our own copy).
             var sourceFolder = Path.GetFullPath(read.Folder);
-            var catalogPrefix = Path.GetFullPath(_storage.CatalogRoot) + Path.DirectorySeparatorChar;
+            var catalogPrefix = Path.GetFullPath(_skillStorage.CatalogRoot) + Path.DirectorySeparatorChar;
             if (sourceFolder.StartsWith(catalogPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 throw new SkillValidationException(
@@ -1118,7 +1118,7 @@ public sealed class SkillService : ISkillService
         }
 
         SkillStoreMarkerFile.Write(
-            Path.GetDirectoryName(_storage.FilePath(name))!,
+            Path.GetDirectoryName(_skillStorage.FilePath(name))!,
             new SkillStoreMarker(
                 repoKey,
                 Path.GetRelativePath(sourceRoot, sourceFolder).Replace('\\', '/'),
@@ -1138,7 +1138,7 @@ public sealed class SkillService : ISkillService
     /// </summary>
     private async Task<SourcedSkillRead> ReadSourcedSkillAsync(Skill row, CancellationToken ct)
     {
-        var paths = await _index.ListPathsAsync();
+        var paths = await _skillIndex.ListPathsAsync();
         if (!paths.TryGetValue(row.Name, out var pathInfo))
         {
             throw new SkillValidationException(
@@ -1239,12 +1239,12 @@ public sealed class SkillService : ISkillService
     {
         ValidateNameOrThrow(name, nameof(name));
 
-        var row = await _index.GetByNameAsync(name);
+        var row = await _skillIndex.GetByNameAsync(name);
 
         // A sourced skill trashed from another tool's folder goes back to that
         // folder; the return marker is the only record of where it came from.
         var trashFolder = Path.Combine(
-            _storage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
+            _skillStorage.CatalogRoot, SkillCatalogPaths.TrashDirName, SkillCatalogPaths.SkillsSubdir, name);
         var returnMarker = Path.Combine(trashFolder, ReturnMarkerName);
         if (File.Exists(returnMarker))
         {
@@ -1270,7 +1270,7 @@ public sealed class SkillService : ISkillService
 
                 if (row is not null)
                 {
-                    await _index.MarkTrashedAsync(name, trashed: false);
+                    await _skillIndex.MarkTrashedAsync(name, trashed: false);
                 }
 
                 await NotifyAsync("restored");
@@ -1284,7 +1284,7 @@ public sealed class SkillService : ISkillService
 
         try
         {
-            await _storage.RestoreAsync(name);
+            await _skillStorage.RestoreAsync(name);
         }
         catch (SkillConflictException)
         {
@@ -1303,7 +1303,7 @@ public sealed class SkillService : ISkillService
             // is nothing to re-read or re-index here — the row that was marked
             // trashed at delete time is re-activated as-is. A catalog rescan
             // refreshes its content snapshot if the folder changed meanwhile.
-            await _index.MarkTrashedAsync(name, trashed: false);
+            await _skillIndex.MarkTrashedAsync(name, trashed: false);
             await NotifyAsync("restored");
             return;
         }
@@ -1311,7 +1311,7 @@ public sealed class SkillService : ISkillService
         Skill restored;
         try
         {
-            restored = await _storage.GetByNameAsync(name)
+            restored = await _skillStorage.GetByNameAsync(name)
                 ?? throw new SkillStorageException($"Skill '{name}' vanished after restore.");
         }
         catch (SkillStorageException ex)
@@ -1326,14 +1326,14 @@ public sealed class SkillService : ISkillService
             // IndexAsync re-applies the preserved trashed_at of any row that
             // already held the id, so the re-indexed skill could still read as
             // trashed — clear the marker explicitly afterwards.
-            await _index.IndexAsync(restored);
+            await _skillIndex.IndexAsync(restored);
         }
         catch (ArgumentException ex)
         {
             throw new SkillValidationException(ex.Message, ex);
         }
 
-        await _index.MarkTrashedAsync(name, trashed: false);
+        await _skillIndex.MarkTrashedAsync(name, trashed: false);
         await NotifyAsync("restored");
     }
 
@@ -1346,7 +1346,7 @@ public sealed class SkillService : ISkillService
         // the display name). Eling rows are re-created from storage, which is
         // authoritative; a storage folder always wins over a stale index row
         // of the same name.
-        var storageSkills = await _storage.ListAllAsync();
+        var storageSkills = await _skillStorage.ListAllAsync();
         var storageNames = new HashSet<string>(storageSkills.Select(s => s.Name), StringComparer.Ordinal);
 
         // Externally-owned rows whose folder still exists are carried over
@@ -1354,9 +1354,9 @@ public sealed class SkillService : ISkillService
         // a rebuild; display-name probes are useless for relaxed folders, so
         // the carried path is checked against the catalog root instead.
         var carryExternal = new HashSet<string>(StringComparer.Ordinal);
-        var paths = await _index.ListPathsAsync();
-        var root = Path.GetFullPath(_storage.CatalogRoot);
-        foreach (var row in await _index.ListAsync(includeTrashed: true, origin: null))
+        var paths = await _skillIndex.ListPathsAsync();
+        var root = Path.GetFullPath(_skillStorage.CatalogRoot);
+        foreach (var row in await _skillIndex.ListAsync(includeTrashed: true, origin: null))
         {
             if (storageNames.Contains(row.Name))
             {
@@ -1376,7 +1376,7 @@ public sealed class SkillService : ISkillService
         }
 
         var kept = new List<Skill>(storageSkills);
-        await _index.RebuildAsync(kept, carryExternalNames: carryExternal);
+        await _skillIndex.RebuildAsync(kept, carryExternalNames: carryExternal);
         await NotifyAsync("rebuilt");
     }
 
@@ -1384,7 +1384,7 @@ public sealed class SkillService : ISkillService
     {
         ValidateNameOrThrow(name, nameof(name));
 
-        var row = await _index.GetByNameAsync(name);
+        var row = await _skillIndex.GetByNameAsync(name);
         if (row is null)
         {
             throw new SkillNotFoundException($"No skill named '{name}' exists in the skill catalog.");
@@ -1401,7 +1401,7 @@ public sealed class SkillService : ISkillService
     {
         try
         {
-            var stored = await _storage.GetByNameAsync(name);
+            var stored = await _skillStorage.GetByNameAsync(name);
             if (stored is not null)
             {
                 return stored;
@@ -1414,7 +1414,7 @@ public sealed class SkillService : ISkillService
             _logger?.LogWarning(ex, "Skill file unparsable while reading '{Name}'; falling back to the index mirror.", name);
         }
 
-        return await _index.GetByNameAsync(name);
+        return await _skillIndex.GetByNameAsync(name);
     }
 
     private static Skill NewAggregate(
@@ -1478,7 +1478,7 @@ public sealed class SkillService : ISkillService
     {
         try
         {
-            await _notifier.NotifyAsync(reason);
+            await _skillChangeNotifier.NotifyAsync(reason);
         }
         catch (Exception ex)
         {

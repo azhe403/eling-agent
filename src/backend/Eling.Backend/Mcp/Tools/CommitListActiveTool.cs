@@ -27,7 +27,7 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class CommitListActiveTool
 {
-    private readonly ICommitLeaseStore _leaseStore;
+    private readonly ICommitLeaseStore _commitLeaseStore;
     private readonly TimeProvider _timeProvider;
     private readonly string _cwd;
     private readonly ILogger<CommitListActiveTool>? _logger;
@@ -38,7 +38,7 @@ public sealed class CommitListActiveTool
         string? cwd = null,
         ILogger<CommitListActiveTool>? logger = null)
     {
-        _leaseStore = leaseStore;
+        _commitLeaseStore = leaseStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cwd = Path.GetFullPath(string.IsNullOrWhiteSpace(cwd) ? Directory.GetCurrentDirectory() : cwd);
         _logger = logger;
@@ -57,7 +57,7 @@ public sealed class CommitListActiveTool
             var checkout = GitRepositoryResolver.ResolveWorkingCopyRoot(_cwd) ?? _cwd;
             var branchFilter = string.IsNullOrWhiteSpace(branch) ? null : branch.Trim();
             var now = _timeProvider.GetUtcNow();
-            var leases = await _leaseStore.ListActiveAsync(checkout, branchFilter, cancellationToken);
+            var leases = await _commitLeaseStore.ListActiveAsync(checkout, branchFilter, cancellationToken);
             var slotRows = leases
                 .Where(l => l.Kind == CommitLeaseKind.Commit)
                 .Select(l => new CommitListActiveItem

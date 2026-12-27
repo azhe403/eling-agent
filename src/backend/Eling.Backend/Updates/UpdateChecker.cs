@@ -17,8 +17,8 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
     /// <summary>Per-request timeout, shared by every host that registers the client.</summary>
     internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly GitHubReleaseClient _client;
-    private readonly FileUpdateCache _cache;
+    private readonly GitHubReleaseClient _githubReleaseClient;
+    private readonly FileUpdateCache _fileUpdateCache;
     private readonly ILogger<UpdateChecker> _logger;
     private readonly string _currentVersion;
     private readonly string _channel;
@@ -39,8 +39,8 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
         ArgumentNullException.ThrowIfNull(currentVersion);
         ArgumentNullException.ThrowIfNull(channel);
 
-        _client = client;
-        _cache = cache;
+        _githubReleaseClient = client;
+        _fileUpdateCache = cache;
         _logger = logger;
         _currentVersion = currentVersion;
         _channel = channel;
@@ -69,7 +69,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
             return Task.FromResult(DisabledStatus());
         }
 
-        return Task.FromResult(_cache.GetStatus() ?? UnknownStatus());
+        return Task.FromResult(_fileUpdateCache.GetStatus() ?? UnknownStatus());
     }
 
     /// <inheritdoc />
@@ -82,19 +82,19 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
 
         if (string.IsNullOrWhiteSpace(_currentVersion))
         {
-            return _cache.GetStatus() ?? UnknownStatus();
+            return _fileUpdateCache.GetStatus() ?? UnknownStatus();
         }
 
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var cached = _cache.GetStatus();
+            var cached = _fileUpdateCache.GetStatus();
             if (cached is not null && DateTimeOffset.UtcNow - cached.CheckedAt < CheckInterval)
             {
                 return cached;
             }
 
-            var candidate = await _client.GetLatestAsync(cancellationToken);
+            var candidate = await _githubReleaseClient.GetLatestAsync(cancellationToken);
             if (candidate is null)
             {
                 return cached ?? UnknownStatus();
@@ -114,7 +114,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
                 CheckedAt = DateTimeOffset.UtcNow,
                 Channel = _channel,
             };
-            _cache.SaveStatus(status);
+            _fileUpdateCache.SaveStatus(status);
             return status;
         }
         finally

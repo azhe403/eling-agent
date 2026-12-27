@@ -22,8 +22,8 @@ namespace Eling.Core.Database;
 /// </summary>
 public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
 {
-    private readonly CacheFileGate _schemaGate;
-    private readonly CacheFileGate _queryGate;
+    private readonly CacheFileGate _cacheSchemaGate;
+    private readonly CacheFileGate _cacheQueryGate;
     private readonly ILogger<JsonDatabaseReadCache>? _logger;
 
     public JsonDatabaseReadCache(
@@ -34,9 +34,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
         var dir = Path.GetFullPath(dataDirectory);
         _logger = logger;
         var lockName = CacheFileLock.NameFor(dir, "sql");
-        _schemaGate = new CacheFileGate(
+        _cacheSchemaGate = new CacheFileGate(
             Path.Combine(dir, "database-schema-cache.json"), lockName, logger);
-        _queryGate = new CacheFileGate(
+        _cacheQueryGate = new CacheFileGate(
             Path.Combine(dir, "database-query-cache.json"), lockName, logger);
     }
 
@@ -54,9 +54,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
             var found = false;
             DatabaseSchemaInfo? v = null;
             DateTimeOffset? ca = null;
-            _schemaGate.WithGate(() =>
+            _cacheSchemaGate.WithGate(() =>
             {
-                var file = _schemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
+                var file = _cacheSchemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
                 var entry = file.Schemas.FirstOrDefault(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal) &&
                     string.Equals(e.Database, database, StringComparison.Ordinal));
@@ -81,7 +81,7 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to read cached schema for {Id} from {Path}.", connectionId, _schemaGate.Path);
+            _logger?.LogWarning(ex, "Failed to read cached schema for {Id} from {Path}.", connectionId, _cacheSchemaGate.Path);
             return false;
         }
     }
@@ -95,9 +95,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
 
         try
         {
-            _schemaGate.WithGate(() =>
+            _cacheSchemaGate.WithGate(() =>
             {
-                var file = _schemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
+                var file = _cacheSchemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
                 var cachedAt = DateTimeOffset.UtcNow;
                 var entry = new CachedSchemaEntry(connectionId, database, cachedAt, value);
 
@@ -137,12 +137,12 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
                 }
 
                 PruneSchema(file);
-                _schemaGate.Save(file);
+                _cacheSchemaGate.Save(file);
             });
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to write cached schema for {Id} to {Path}.", connectionId, _schemaGate.Path);
+            _logger?.LogWarning(ex, "Failed to write cached schema for {Id} to {Path}.", connectionId, _cacheSchemaGate.Path);
         }
     }
 
@@ -164,9 +164,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
             var found = false;
             QueryResult? v = null;
             DateTimeOffset? ca = null;
-            _queryGate.WithGate(() =>
+            _cacheQueryGate.WithGate(() =>
             {
-                var file = _queryGate.Load(() => new DatabaseQueryCacheFile([]));
+                var file = _cacheQueryGate.Load(() => new DatabaseQueryCacheFile([]));
                 var hash = HashSql(sql);
                 var entry = file.Queries.FirstOrDefault(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal) &&
@@ -199,7 +199,7 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to read cached query for {Id} from {Path}.", connectionId, _queryGate.Path);
+            _logger?.LogWarning(ex, "Failed to read cached query for {Id} from {Path}.", connectionId, _cacheQueryGate.Path);
             return false;
         }
     }
@@ -215,9 +215,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
 
         try
         {
-            _queryGate.WithGate(() =>
+            _cacheQueryGate.WithGate(() =>
             {
-                var file = _queryGate.Load(() => new DatabaseQueryCacheFile([]));
+                var file = _cacheQueryGate.Load(() => new DatabaseQueryCacheFile([]));
                 var cachedAt = DateTimeOffset.UtcNow;
                 var rows = value.Rows
                     .Select(row => (IReadOnlyList<JsonElement>)row
@@ -267,12 +267,12 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
                 }
 
                 PruneQuery(file);
-                _queryGate.Save(file);
+                _cacheQueryGate.Save(file);
             });
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to write cached query for {Id} to {Path}.", connectionId, _queryGate.Path);
+            _logger?.LogWarning(ex, "Failed to write cached query for {Id} to {Path}.", connectionId, _cacheQueryGate.Path);
         }
     }
 
@@ -289,9 +289,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
             var found = false;
             IReadOnlyList<string>? v = null;
             DateTimeOffset? ca = null;
-            _schemaGate.WithGate(() =>
+            _cacheSchemaGate.WithGate(() =>
             {
-                var file = _schemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
+                var file = _cacheSchemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
                 var entry = file.DatabaseLists.FirstOrDefault(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal));
 
@@ -312,7 +312,7 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to read cached database list for {Id} from {Path}.", connectionId, _schemaGate.Path);
+            _logger?.LogWarning(ex, "Failed to read cached database list for {Id} from {Path}.", connectionId, _cacheSchemaGate.Path);
             return false;
         }
     }
@@ -325,9 +325,9 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
 
         try
         {
-            _schemaGate.WithGate(() =>
+            _cacheSchemaGate.WithGate(() =>
             {
-                var file = _schemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
+                var file = _cacheSchemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
                 var cachedAt = DateTimeOffset.UtcNow;
                 var entry = new CachedDatabaseListEntry(connectionId, cachedAt, value);
 
@@ -359,12 +359,12 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
                 }
 
                 PruneSchema(file);
-                _schemaGate.Save(file);
+                _cacheSchemaGate.Save(file);
             });
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to write cached database list for {Id} to {Path}.", connectionId, _schemaGate.Path);
+            _logger?.LogWarning(ex, "Failed to write cached database list for {Id} to {Path}.", connectionId, _cacheSchemaGate.Path);
         }
     }
 
@@ -377,21 +377,21 @@ public sealed class JsonDatabaseReadCache : IDatabaseReadCache, IDisposable
             // One lock, both files: forgetting a connection must either forget
             // it everywhere or fail loudly, never leave the query file still
             // holding entries for a connection that no longer exists.
-            _schemaGate.Lock.Run(() =>
+            _cacheSchemaGate.Lock.Run(() =>
             {
-                var schemaFile = _schemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
+                var schemaFile = _cacheSchemaGate.Load(() => new DatabaseSchemaCacheFile([], []));
                 var changed = false;
                 if (schemaFile.Schemas.RemoveAll(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal)) > 0) changed = true;
                 if (schemaFile.DatabaseLists.RemoveAll(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal)) > 0) changed = true;
-                if (changed) _schemaGate.Save(schemaFile);
+                if (changed) _cacheSchemaGate.Save(schemaFile);
 
-                var queryFile = _queryGate.Load(() => new DatabaseQueryCacheFile([]));
+                var queryFile = _cacheQueryGate.Load(() => new DatabaseQueryCacheFile([]));
                 if (queryFile.Queries.RemoveAll(e =>
                     string.Equals(e.ConnectionId, connectionId, StringComparison.Ordinal)) > 0)
                 {
-                    _queryGate.Save(queryFile);
+                    _cacheQueryGate.Save(queryFile);
                 }
             });
         }

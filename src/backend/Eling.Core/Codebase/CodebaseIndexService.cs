@@ -20,7 +20,7 @@ public sealed class CodebaseIndexService
     private const long MaxBytes = 512 * 1024;
 
     private readonly string _projectRoot;
-    private readonly ICodebaseIndex _index;
+    private readonly ICodebaseIndex _codebaseIndex;
     private readonly ILogger<CodebaseIndexService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -38,7 +38,7 @@ public sealed class CodebaseIndexService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
         _projectRoot = Path.GetFullPath(projectRoot);
-        _index = index;
+        _codebaseIndex = index;
         _logger = logger ?? NullLogger<CodebaseIndexService>.Instance;
     }
 
@@ -50,7 +50,7 @@ public sealed class CodebaseIndexService
     /// purely to echo a path can still fail on an index that has no schema
     /// yet, and no status response should go down for that.
     /// </summary>
-    public string DbPath => _index.DbPath;
+    public string DbPath => _codebaseIndex.DbPath;
 
     /// <summary>
     /// <see cref="CodebaseIndexResult.Status"/> value returned instead of
@@ -121,7 +121,7 @@ public sealed class CodebaseIndexService
 
     public async Task<CodebaseStats> GetStatsAsync(CancellationToken ct = default)
     {
-        return await _index.GetStatsAsync(ct);
+        return await _codebaseIndex.GetStatsAsync(ct);
     }
 
     /// <summary>
@@ -198,7 +198,7 @@ public sealed class CodebaseIndexService
                 CodebaseStats rootStats;
                 if (string.Equals(root, _projectRoot, StringComparison.OrdinalIgnoreCase))
                 {
-                    rootStats = await _index.GetStatsAsync(ct);
+                    rootStats = await _codebaseIndex.GetStatsAsync(ct);
                 }
                 else
                 {
@@ -261,7 +261,7 @@ public sealed class CodebaseIndexService
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            await _index.EnsureCreatedAsync(ct);
+            await _codebaseIndex.EnsureCreatedAsync(ct);
             var scopes = NormalizeScopes(pathPrefixes);
             var ignores = GitignoreFilter.Load(_projectRoot, _logger);
             _enumerationIncomplete = false;
@@ -292,7 +292,7 @@ public sealed class CodebaseIndexService
                     continue;
                 }
                 var mtime = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeSeconds();
-                var existing = full ? null : await _index.GetFileAsync(rel, ct);
+                var existing = full ? null : await _codebaseIndex.GetFileAsync(rel, ct);
                 // Unchanged by size and mtime: skip the read and the hash.
                 if (existing is not null && IsUnchangedByStat(existing, info, mtime)) { skipped++; continue; }
                 if (IsBinary(fullPath))
@@ -312,7 +312,7 @@ public sealed class CodebaseIndexService
                 var hash = Hash(content);
                 if (existing is not null && existing.Hash == hash && existing.MtimeUnix == mtime) { skipped++; continue; }
                 var chunks = CodebaseChunker.Chunk(rel, content);
-                await _index.ReplaceChunksAsync(rel, hash, mtime, info.Length, chunks, ct);
+                await _codebaseIndex.ReplaceChunksAsync(rel, hash, mtime, info.Length, chunks, ct);
                 _logger.LogDebug("Indexed file {Path}: {ChunkCount} chunk(s).", rel, chunks.Count);
                 fc++; cc += chunks.Count;
             }
@@ -325,7 +325,7 @@ public sealed class CodebaseIndexService
             // stale, leaving now-ignored paths in `seen`.
             ignores = GitignoreFilter.Load(_projectRoot, _logger);
 
-            var indexed = await _index.ListPathsAsync(ct);
+            var indexed = await _codebaseIndex.ListPathsAsync(ct);
             foreach (var dbPath in indexed)
             {
                 // Gitignored rows are always purged first, even when a stale
@@ -333,7 +333,7 @@ public sealed class CodebaseIndexService
                 if (ignores.IsIgnored(dbPath))
                 {
                     _logger.LogDebug("Purging ignored file {Path} from codebase index.", dbPath);
-                    await _index.DeleteFileAsync(dbPath, ct);
+                    await _codebaseIndex.DeleteFileAsync(dbPath, ct);
                     deleted++;
                     continue;
                 }
@@ -344,7 +344,7 @@ public sealed class CodebaseIndexService
                 if (links is not null && !links.Allows(absolute))
                 {
                     _logger.LogDebug("Purging {Path} from codebase index: it leads out of the workspace.", dbPath);
-                    await _index.DeleteFileAsync(dbPath, ct);
+                    await _codebaseIndex.DeleteFileAsync(dbPath, ct);
                     deleted++;
                     continue;
                 }
@@ -359,7 +359,7 @@ public sealed class CodebaseIndexService
                 if (File.Exists(absolute)) continue;
                 if (_enumerationIncomplete) continue;
                 _logger.LogDebug("Purging deleted file {Path} from codebase index.", dbPath);
-                await _index.DeleteFileAsync(dbPath, ct);
+                await _codebaseIndex.DeleteFileAsync(dbPath, ct);
                 deleted++;
             }
 
@@ -368,7 +368,7 @@ public sealed class CodebaseIndexService
                 "Codebase index pass completed on {Root}: files={Files} chunks={Chunks} skipped={Skipped} deleted={Deleted} full={Full} tookMs={TookMs}.",
                 _projectRoot, fc, cc, skipped, deleted, full, sw.ElapsedMilliseconds);
 
-            return new CodebaseIndexResult(fc, cc, skipped, deleted, _index.DbPath);
+            return new CodebaseIndexResult(fc, cc, skipped, deleted, _codebaseIndex.DbPath);
         }
         finally { _gate.Release(); }
     }
@@ -415,28 +415,28 @@ public sealed class CodebaseIndexService
         // would run all four passes to return a row or two.
         var minHits = Math.Min(MinHits, Math.Max(limit, 1));
 
-        var porterAnd = await _index.SearchPorterAsync(And(tokens), limit, pathPrefix, filePattern, pathContains, ct);
+        var porterAnd = await _codebaseIndex.SearchPorterAsync(And(tokens), limit, pathPrefix, filePattern, pathContains, ct);
         if (porterAnd.Count >= minHits)
         {
             _logger.LogDebug("Codebase search '{Query}': ladder step Porter AND satisfied with {Count} hit(s).", query, porterAnd.Count);
             return porterAnd;
         }
 
-        var porter = Merge(porterAnd, await _index.SearchPorterAsync(Or(tokens), limit, pathPrefix, filePattern, pathContains, ct));
+        var porter = Merge(porterAnd, await _codebaseIndex.SearchPorterAsync(Or(tokens), limit, pathPrefix, filePattern, pathContains, ct));
         if (porter.Count >= minHits)
         {
             _logger.LogDebug("Codebase search '{Query}': ladder step Porter OR satisfied with {Count} hit(s).", query, porter.Count);
             return porter.Take(limit).ToList();
         }
 
-        var withTrigram = Merge(porter, await _index.SearchTrigramAsync(And(tokens), limit, pathPrefix, filePattern, pathContains, ct));
+        var withTrigram = Merge(porter, await _codebaseIndex.SearchTrigramAsync(And(tokens), limit, pathPrefix, filePattern, pathContains, ct));
         if (withTrigram.Count >= minHits)
         {
             _logger.LogDebug("Codebase search '{Query}': ladder step Trigram AND satisfied with {Count} hit(s).", query, withTrigram.Count);
             return withTrigram.Take(limit).ToList();
         }
 
-        var trigramOr = await _index.SearchTrigramAsync(Or(tokens), limit, pathPrefix, filePattern, pathContains, ct);
+        var trigramOr = await _codebaseIndex.SearchTrigramAsync(Or(tokens), limit, pathPrefix, filePattern, pathContains, ct);
         var finalHits = Merge(withTrigram, trigramOr).Take(limit).ToList();
         _logger.LogDebug("Codebase search '{Query}': ladder step Trigram OR completed with {Count} hit(s).", query, finalHits.Count);
         return finalHits;
@@ -577,7 +577,7 @@ public sealed class CodebaseIndexService
             {
                 if (string.Equals(root, _projectRoot, StringComparison.OrdinalIgnoreCase))
                 {
-                    all.AddRange((await _index.ListRecentFilesAsync(limit, ct))
+                    all.AddRange((await _codebaseIndex.ListRecentFilesAsync(limit, ct))
                         .Select(f => new CodebaseFileSummary(root, f.Path, f.ChunkCount, f.LastIndexedAt)));
                 }
                 else
@@ -660,7 +660,7 @@ public sealed class CodebaseIndexService
                 IReadOnlyList<CodebaseFileEntry> files;
                 if (string.Equals(root, _projectRoot, StringComparison.OrdinalIgnoreCase))
                 {
-                    files = await _index.SearchFilesAsync(needle, capped, match, ct);
+                    files = await _codebaseIndex.SearchFilesAsync(needle, capped, match, ct);
                 }
                 else
                 {
@@ -733,8 +733,8 @@ public sealed class CodebaseIndexService
                 IReadOnlyList<CodebaseChunk> chunks;
                 if (string.Equals(root, _projectRoot, StringComparison.OrdinalIgnoreCase))
                 {
-                    record = await _index.GetFileAsync(rel, ct);
-                    chunks = record is null ? [] : await _index.ListChunksAsync(rel, ct);
+                    record = await _codebaseIndex.GetFileAsync(rel, ct);
+                    chunks = record is null ? [] : await _codebaseIndex.ListChunksAsync(rel, ct);
                 }
                 else
                 {

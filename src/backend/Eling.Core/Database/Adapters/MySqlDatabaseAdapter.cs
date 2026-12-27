@@ -15,7 +15,7 @@ public sealed class MySqlDatabaseAdapter : IDatabaseAdapter
         bool Unique,
         List<string> Cols);
 
-    private readonly DatabaseConnection _connection;
+    private readonly DatabaseConnection _databaseConnection;
     private readonly ILogger<MySqlDatabaseAdapter>? _logger;
 
     // MySqlConnector maps CHAR(36) columns to System.Guid by default and throws
@@ -25,12 +25,12 @@ public sealed class MySqlDatabaseAdapter : IDatabaseAdapter
     {
         get
         {
-            var builder = new MySqlConnectionStringBuilder(_connection.ConnectionString);
+            var builder = new MySqlConnectionStringBuilder(_databaseConnection.ConnectionString);
             if (!builder.ConnectionString.Contains("GuidFormat", StringComparison.OrdinalIgnoreCase))
             {
                 builder.GuidFormat = MySqlGuidFormat.None;
             }
-            if (!_connection.ConnectionString.Contains("ConnectionTimeout", StringComparison.OrdinalIgnoreCase))
+            if (!_databaseConnection.ConnectionString.Contains("ConnectionTimeout", StringComparison.OrdinalIgnoreCase))
             {
                 builder.ConnectionTimeout = 3;
             }
@@ -42,7 +42,7 @@ public sealed class MySqlDatabaseAdapter : IDatabaseAdapter
         DatabaseConnection connection,
         ILogger<MySqlDatabaseAdapter>? logger = null)
     {
-        _connection = connection;
+        _databaseConnection = connection;
         _logger = logger;
     }
 

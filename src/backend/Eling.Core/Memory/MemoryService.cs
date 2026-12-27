@@ -7,10 +7,10 @@ public class MemoryService : IMemoryService
 {
     private const int MaxRecallCandidates = 5;
 
-    private readonly IMemoryStorage _storage;
-    private readonly IMemoryIndex _index;
+    private readonly IMemoryStorage _memoryStorage;
+    private readonly IMemoryIndex _memoryIndex;
     private readonly SmartSaveOptions _smartSave;
-    private readonly ISemanticJudge? _judge;
+    private readonly ISemanticJudge? _semanticJudge;
     private readonly ILogger<MemoryService>? _logger;
 
     public MemoryService(IMemoryStorage storage, IMemoryIndex index)
@@ -25,10 +25,10 @@ public class MemoryService : IMemoryService
         ISemanticJudge? judge = null,
         ILogger<MemoryService>? logger = null)
     {
-        _storage = storage;
-        _index = index;
+        _memoryStorage = storage;
+        _memoryIndex = index;
         _smartSave = smartSave;
-        _judge = judge;
+        _semanticJudge = judge;
         _logger = logger;
     }
 
@@ -46,7 +46,7 @@ public class MemoryService : IMemoryService
 
         // A judge, when configured, is the decider: the heuristic only narrowed the
         // field. Without one the historical heuristic behaviour is kept verbatim.
-        if (_judge is not null)
+        if (_semanticJudge is not null)
         {
             return await SaveJudgedAsync(memory, retrieval);
         }
@@ -87,7 +87,7 @@ public class MemoryService : IMemoryService
         try
         {
             using var timeout = new CancellationTokenSource(_smartSave.JudgeTimeout);
-            verdict = await _judge!.JudgeAsync(memory, candidates, timeout.Token);
+            verdict = await _semanticJudge!.JudgeAsync(memory, candidates, timeout.Token);
         }
         catch (OperationCanceledException)
         {
@@ -112,7 +112,7 @@ public class MemoryService : IMemoryService
             return new MemorySaveResult(memory, SaveAction.Created, null, retrieval.NearMatches, Describe(verdict, null), null);
         }
 
-        var target = await _storage.GetByIdAsync(verdict.TargetId!.Value);
+        var target = await _memoryStorage.GetByIdAsync(verdict.TargetId!.Value);
         if (target is null)
         {
             // The judge named a memory that is no longer there. Create rather than
@@ -201,7 +201,7 @@ public class MemoryService : IMemoryService
         IReadOnlyCollection<MemorySearchResult> hits;
         try
         {
-            hits = await _index.SearchAsync(incoming.Content);
+            hits = await _memoryIndex.SearchAsync(incoming.Content);
         }
         catch
         {
@@ -218,7 +218,7 @@ public class MemoryService : IMemoryService
                 continue;
             }
 
-            var memory = await _storage.GetByIdAsync(hit.Id);
+            var memory = await _memoryStorage.GetByIdAsync(hit.Id);
             if (memory is null)
             {
                 continue;
@@ -272,8 +272,8 @@ public class MemoryService : IMemoryService
 
     private async Task CreateAsync(Memory memory)
     {
-        await _storage.SaveAsync(memory);
-        await _index.IndexAsync(memory);
+        await _memoryStorage.SaveAsync(memory);
+        await _memoryIndex.IndexAsync(memory);
     }
 
     public async Task<Memory?> FindActiveSimilarAsync(Memory memory, double? threshold = null)
@@ -321,7 +321,7 @@ public class MemoryService : IMemoryService
     {
         var activeThreshold = duplicateThreshold ?? _smartSave.DuplicateThreshold;
         var normalized = NormalizeContent(incoming.Content);
-        var all = await _storage.ListAllAsync();
+        var all = await _memoryStorage.ListAllAsync();
         Memory? bestMatch = null;
         double bestScore = 0.0;
         bool isExactMatch = false;
@@ -430,16 +430,16 @@ public class MemoryService : IMemoryService
             existing.CreatedAt,
             DateTimeOffset.UtcNow);
 
-        await _storage.SaveAsync(merged);
-        await _index.IndexAsync(merged);
+        await _memoryStorage.SaveAsync(merged);
+        await _memoryIndex.IndexAsync(merged);
         return merged;
     }
 
-    public Task<Memory?> GetByIdAsync(MemoryId id) => _storage.GetByIdAsync(id);
+    public Task<Memory?> GetByIdAsync(MemoryId id) => _memoryStorage.GetByIdAsync(id);
 
     public async Task<Memory?> UpdateAsync(MemoryId id, string? content = null, MemoryType? type = null, string[]? tags = null, string? source = null, MemoryStatus? status = null)
     {
-        var existing = await _storage.GetByIdAsync(id);
+        var existing = await _memoryStorage.GetByIdAsync(id);
         if (existing is null)
         {
             return null;
@@ -462,29 +462,29 @@ public class MemoryService : IMemoryService
             existing.CreatedAt,
             DateTimeOffset.UtcNow);
 
-        await _storage.SaveAsync(updated);
-        await _index.IndexAsync(updated);
+        await _memoryStorage.SaveAsync(updated);
+        await _memoryIndex.IndexAsync(updated);
         return updated;
     }
 
     public async Task<bool> DeleteAsync(MemoryId id)
     {
-        if (!await _storage.DeleteAsync(id))
+        if (!await _memoryStorage.DeleteAsync(id))
         {
             return false;
         }
-        await _index.RemoveAsync(id);
+        await _memoryIndex.RemoveAsync(id);
         return true;
     }
 
-    public Task<IReadOnlyCollection<Memory>> ListAllAsync() => _storage.ListAllAsync();
+    public Task<IReadOnlyCollection<Memory>> ListAllAsync() => _memoryStorage.ListAllAsync();
 
-    public Task<IReadOnlyCollection<MemorySearchResult>> SearchAsync(string query) => _index.SearchAsync(query);
+    public Task<IReadOnlyCollection<MemorySearchResult>> SearchAsync(string query) => _memoryIndex.SearchAsync(query);
 
     public async Task RebuildIndexAsync()
     {
-        var memories = await _storage.ListAllAsync();
-        await _index.RebuildAsync(memories);
+        var memories = await _memoryStorage.ListAllAsync();
+        await _memoryIndex.RebuildAsync(memories);
     }
 }
 

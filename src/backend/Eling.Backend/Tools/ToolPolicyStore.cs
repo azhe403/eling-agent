@@ -33,10 +33,10 @@ public sealed class ToolPolicyStore
     private readonly string _filePath;
     private readonly ILogger<ToolPolicyStore> _logger;
 
-    private ToolPolicyConfig _config = new() { UpdatedAt = DateTimeOffset.UtcNow };
+    private ToolPolicyConfig _toolPolicyConfig = new() { UpdatedAt = DateTimeOffset.UtcNow };
 
     /// <summary>Stamp of the file as this store last saw it; null means "not yet stamped".</summary>
-    private FileStamp? _stamp;
+    private FileStamp? _fileStamp;
 
     public ToolPolicyStore(UserScope userScope, ILogger<ToolPolicyStore> logger)
     {
@@ -47,7 +47,7 @@ public sealed class ToolPolicyStore
         _filePath = Path.Combine(userScope.ConfigDirectory, FileName);
         Load();
         EnsureTemplate();
-        _stamp = ReadStamp();
+        _fileStamp = ReadStamp();
     }
 
     public static bool IsProtected(string? toolName)
@@ -58,7 +58,7 @@ public sealed class ToolPolicyStore
         lock (_gate)
         {
             RefreshIfStale();
-            return new HashSet<string>(_config.DisabledTools, StringComparer.OrdinalIgnoreCase);
+            return new HashSet<string>(_toolPolicyConfig.DisabledTools, StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class ToolPolicyStore
         lock (_gate)
         {
             RefreshIfStale();
-            return _config.DisabledTools.Contains(toolName.Trim(), StringComparer.OrdinalIgnoreCase);
+            return _toolPolicyConfig.DisabledTools.Contains(toolName.Trim(), StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -81,7 +81,7 @@ public sealed class ToolPolicyStore
         lock (_gate)
         {
             RefreshIfStale();
-            return _config with { DisabledTools = new List<string>(_config.DisabledTools) };
+            return _toolPolicyConfig with { DisabledTools = new List<string>(_toolPolicyConfig.DisabledTools) };
         }
     }
 
@@ -92,7 +92,7 @@ public sealed class ToolPolicyStore
         lock (_gate)
         {
             RefreshIfStale();
-            var next = new HashSet<string>(_config.DisabledTools, StringComparer.OrdinalIgnoreCase);
+            var next = new HashSet<string>(_toolPolicyConfig.DisabledTools, StringComparer.OrdinalIgnoreCase);
             foreach (var name in toolNames)
             {
                 var normalized = Normalize(name);
@@ -115,7 +115,7 @@ public sealed class ToolPolicyStore
         lock (_gate)
         {
             RefreshIfStale();
-            var next = new HashSet<string>(_config.DisabledTools, StringComparer.OrdinalIgnoreCase);
+            var next = new HashSet<string>(_toolPolicyConfig.DisabledTools, StringComparer.OrdinalIgnoreCase);
             foreach (var name in toolNames)
             {
                 var normalized = Normalize(name);
@@ -151,8 +151,8 @@ public sealed class ToolPolicyStore
         try
         {
             Write(next);
-            _config = next;
-            _stamp = ReadStamp();
+            _toolPolicyConfig = next;
+            _fileStamp = ReadStamp();
         }
         catch (Exception ex)
         {
@@ -163,7 +163,7 @@ public sealed class ToolPolicyStore
     }
 
     private ToolPolicyConfig GetSnapshotLocked()
-        => _config with { DisabledTools = new List<string>(_config.DisabledTools) };
+        => _toolPolicyConfig with { DisabledTools = new List<string>(_toolPolicyConfig.DisabledTools) };
 
     private static string? Normalize(string? toolName)
     {
@@ -184,7 +184,7 @@ public sealed class ToolPolicyStore
                 return;
             }
 
-            _config = ReadConfig();
+            _toolPolicyConfig = ReadConfig();
         }
         catch (Exception ex)
         {
@@ -204,7 +204,7 @@ public sealed class ToolPolicyStore
     private void RefreshIfStale()
     {
         var stamp = ReadStamp();
-        if (stamp is null || stamp == _stamp)
+        if (stamp is null || stamp == _fileStamp)
         {
             // Missing file or no change: keep the last good snapshot. A deleted
             // file must not silently re-enable every tool.
@@ -213,8 +213,8 @@ public sealed class ToolPolicyStore
 
         try
         {
-            _config = ReadConfig();
-            _stamp = stamp;
+            _toolPolicyConfig = ReadConfig();
+            _fileStamp = stamp;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -227,7 +227,7 @@ public sealed class ToolPolicyStore
             // does not re-log the warning, and keep the last good snapshot. A
             // repaired file changes the stamp and reloads normally.
             _logger.LogWarning(ex, "Tool policy at {Path} is corrupt; keeping the last good snapshot", _filePath);
-            _stamp = stamp;
+            _fileStamp = stamp;
         }
     }
 
@@ -287,7 +287,7 @@ public sealed class ToolPolicyStore
         try
         {
             Write(template);
-            _config = template;
+            _toolPolicyConfig = template;
             _logger.LogInformation("Created tool policy template at {Path}", _filePath);
         }
         catch (Exception ex)

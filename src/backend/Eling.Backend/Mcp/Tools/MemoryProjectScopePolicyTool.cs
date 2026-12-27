@@ -17,7 +17,7 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class MemoryProjectScopePolicyTool
 {
-    private readonly IProjectScopePolicyStore _store;
+    private readonly IProjectScopePolicyStore _projectScopePolicyStore;
     private readonly string _cwd;
     private readonly string _userHome;
     private readonly ILogger<MemoryProjectScopePolicyTool>? _logger;
@@ -28,7 +28,7 @@ public sealed class MemoryProjectScopePolicyTool
         string? userHomeDirectory = null,
         ILogger<MemoryProjectScopePolicyTool>? logger = null)
     {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _projectScopePolicyStore = store ?? throw new ArgumentNullException(nameof(store));
         _cwd = string.IsNullOrWhiteSpace(cwd) ? Directory.GetCurrentDirectory() : Path.GetFullPath(cwd);
         _userHome = string.IsNullOrWhiteSpace(userHomeDirectory)
             ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
@@ -68,8 +68,8 @@ public sealed class MemoryProjectScopePolicyTool
                     }
 
                     policy = normalizedDecision == "clear"
-                        ? await _store.ClearProjectAsync(_cwd)
-                        : await _store.SetProjectAsync(_cwd, Parse(normalizedDecision));
+                        ? await _projectScopePolicyStore.ClearProjectAsync(_cwd)
+                        : await _projectScopePolicyStore.SetProjectAsync(_cwd, Parse(normalizedDecision));
                     appliedTo = ProjectScopePolicy.NormalizeRoot(_cwd);
                     break;
 
@@ -82,8 +82,8 @@ public sealed class MemoryProjectScopePolicyTool
                     }
 
                     policy = normalizedDecision == "clear"
-                        ? await _store.ClearPatternAsync(pattern)
-                        : await _store.SetPatternAsync(pattern, Parse(normalizedDecision));
+                        ? await _projectScopePolicyStore.ClearPatternAsync(pattern)
+                        : await _projectScopePolicyStore.SetPatternAsync(pattern, Parse(normalizedDecision));
                     appliedTo = pattern;
                     break;
 
@@ -95,7 +95,7 @@ public sealed class MemoryProjectScopePolicyTool
                             "clear is not supported for target=default; set 'ask' or 'disabled'.");
                     }
 
-                    policy = await _store.SetDefaultAsync(Parse(normalizedDecision));
+                    policy = await _projectScopePolicyStore.SetDefaultAsync(Parse(normalizedDecision));
                     appliedTo = "default";
                     break;
 

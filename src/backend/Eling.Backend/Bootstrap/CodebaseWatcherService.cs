@@ -23,12 +23,12 @@ public sealed class CodebaseWatcherService : BackgroundService
 {
     private static readonly TimeSpan DebounceWindow = TimeSpan.FromMilliseconds(1200);
 
-    private readonly CodebaseIndexService _svc;
-    private readonly IMemoryChangeNotifier _notifier;
+    private readonly CodebaseIndexService _codebaseIndex;
+    private readonly IMemoryChangeNotifier _memoryChangeNotifier;
     private readonly ILogger<CodebaseWatcherService>? _logger;
     private readonly RepeatLogLimiter _repeatLogLimit;
     private readonly ConcurrentQueue<string> _queue = new();
-    private GitignoreFilter? _ignores;
+    private GitignoreFilter? _gitignoreFilter;
     private FileSystemWatcher? _watcher;
     private int _fullRescanRequested;
 
@@ -51,9 +51,9 @@ public sealed class CodebaseWatcherService : BackgroundService
         IMemoryChangeNotifier? notifier = null,
         TimeProvider? time = null)
     {
-        _svc = svc;
+        _codebaseIndex = svc;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
         _repeatLogLimit = new RepeatLogLimiter(time);
     }
 
@@ -82,7 +82,7 @@ public sealed class CodebaseWatcherService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var root = _svc.ProjectRoot;
+        var root = _codebaseIndex.ProjectRoot;
         try
         {
             _watcher = new FileSystemWatcher(root)
@@ -157,7 +157,7 @@ public sealed class CodebaseWatcherService : BackgroundService
     {
         try
         {
-            var stats = await _svc.GetStatsAsync(ct);
+            var stats = await _codebaseIndex.GetStatsAsync(ct);
             _logger?.LogInformation(
                 "Codebase index state at watcher startup: files={Files} chunks={Chunks} lastIndexedAt={LastIndexedAt} dbPath={DbPath}.",
                 stats.FileCount, stats.ChunkCount, stats.LastIndexedAt ?? "never", stats.DbPath);
@@ -180,7 +180,7 @@ public sealed class CodebaseWatcherService : BackgroundService
         string rel;
         try
         {
-            rel = Path.GetRelativePath(_svc.ProjectRoot, fullPath).Replace('\\', '/');
+            rel = Path.GetRelativePath(_codebaseIndex.ProjectRoot, fullPath).Replace('\\', '/');
         }
         catch (ArgumentException ex)
         {
@@ -218,7 +218,7 @@ public sealed class CodebaseWatcherService : BackgroundService
         {
             // If the index has never been created or approved, drop file changes.
             // The watcher only tracks changes for workspaces whose index already exists.
-            if (!await _svc.IsIndexInitializedAsync(ct))
+            if (!await _codebaseIndex.IsIndexInitializedAsync(ct))
             {
                 if (Interlocked.Exchange(ref _fullRescanRequested, 0) == 1)
                 {
@@ -252,10 +252,10 @@ public sealed class CodebaseWatcherService : BackgroundService
             // drop ignored paths: the batch must never index what a full
             // pass would skip.
             var gitignoreChanged = batch.Any(IsGitignoreName);
-            if (_ignores is null || gitignoreChanged)
-                _ignores = GitignoreFilter.Load(_svc.ProjectRoot, _logger);
+            if (_gitignoreFilter is null || gitignoreChanged)
+                _gitignoreFilter = GitignoreFilter.Load(_codebaseIndex.ProjectRoot, _logger);
             var beforeIgnoreCount = batch.Count;
-            batch.RemoveWhere(rel => _ignores.IsIgnored(rel));
+            batch.RemoveWhere(rel => _gitignoreFilter.IsIgnored(rel));
             if (beforeIgnoreCount != batch.Count)
             {
                 _logger?.LogDebug(
@@ -281,12 +281,12 @@ public sealed class CodebaseWatcherService : BackgroundService
             }
 
             var swBatch = Stopwatch.StartNew();
-            var batchResult = await _svc.IndexAsync(full: false, pathPrefixes: batch.ToList(), ct: ct);
+            var batchResult = await _codebaseIndex.IndexAsync(full: false, pathPrefixes: batch.ToList(), ct: ct);
             swBatch.Stop();
             _logger?.LogInformation(
                 "Codebase watcher batch indexed files={Files} chunks={Chunks} paths={Paths} tookMs={TookMs}.",
                 batchResult.Files, batchResult.Chunks, batch.Count, swBatch.ElapsedMilliseconds);
-            await _notifier.NotifyAsync("codebase", ct);
+            await _memoryChangeNotifier.NotifyAsync("codebase", ct);
         }
         catch (OperationCanceledException)
         {
@@ -311,12 +311,12 @@ public sealed class CodebaseWatcherService : BackgroundService
     /// </remarks>
     private async Task<bool> InheritRepositoryIndexAsync(CancellationToken ct)
     {
-        var decision = await WorktreeIndexPolicy.EvaluateAsync(_svc.ProjectRoot, null, ct);
+        var decision = await WorktreeIndexPolicy.EvaluateAsync(_codebaseIndex.ProjectRoot, null, ct);
         if (!decision.Inherits) return false;
 
         _logger?.LogInformation(
             "Worktree {Worktree} inherits the active codebase index of {Repository}; building its own index.",
-            _svc.ProjectRoot, decision.RepositoryRoot);
+            _codebaseIndex.ProjectRoot, decision.RepositoryRoot);
 
         await RunFullIncrementalPassAsync("worktree index inheritance", ct);
         return true;
@@ -326,16 +326,16 @@ public sealed class CodebaseWatcherService : BackgroundService
     {
         try
         {
-            _logger?.LogInformation("Codebase watcher {Reason}: starting full incremental pass on {Root}...", reason, _svc.ProjectRoot);
+            _logger?.LogInformation("Codebase watcher {Reason}: starting full incremental pass on {Root}...", reason, _codebaseIndex.ProjectRoot);
             var sw = Stopwatch.StartNew();
-            var result = await _svc.IndexAsync(full: false, ct: ct);
+            var result = await _codebaseIndex.IndexAsync(full: false, ct: ct);
             sw.Stop();
 
             _logger?.LogInformation(
                 "Codebase watcher {Reason}: completed files={Files} chunks={Chunks} skipped={Skipped} deleted={Deleted} tookMs={TookMs}.",
                 reason, result.Files, result.Chunks, result.Skipped, result.Deleted, sw.ElapsedMilliseconds);
 
-            await _notifier.NotifyAsync("codebase", ct);
+            await _memoryChangeNotifier.NotifyAsync("codebase", ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

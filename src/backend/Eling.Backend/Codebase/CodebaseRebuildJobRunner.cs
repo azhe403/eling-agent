@@ -22,15 +22,15 @@ namespace Eling.Backend.Codebase;
 public sealed class CodebaseRebuildJobRunner
 {
     private readonly object _lock = new();
-    private readonly CodebaseIndexService _local;
-    private readonly CodebaseRebuildBroadcaster _broadcaster;
-    private readonly IMemoryChangeNotifier _notifier;
+    private readonly CodebaseIndexService _codebaseIndex;
+    private readonly CodebaseRebuildBroadcaster _codebaseRebuildBroadcaster;
+    private readonly IMemoryChangeNotifier _memoryChangeNotifier;
     private readonly ILogger<CodebaseRebuildJobRunner> _logger;
     private readonly Func<string, bool, CancellationToken, Task<CodebaseIndexResult>> _reindex;
     private readonly CancellationToken _stopping;
     private readonly List<CodebaseRebuildProjectResult> _results = [];
 
-    private CodebaseRebuildRequest? _request;
+    private CodebaseRebuildRequest? _codebaseRebuildRequest;
     private string? _jobId;
     private string? _currentProject;
     private string? _error;
@@ -55,9 +55,9 @@ public sealed class CodebaseRebuildJobRunner
         IHostApplicationLifetime? lifetime = null,
         Func<string, bool, CancellationToken, Task<CodebaseIndexResult>>? reindex = null)
     {
-        _local = local;
-        _broadcaster = broadcaster;
-        _notifier = notifier;
+        _codebaseIndex = local;
+        _codebaseRebuildBroadcaster = broadcaster;
+        _memoryChangeNotifier = notifier;
         _logger = logger;
         _reindex = reindex ?? ReindexAsync;
         _stopping = lifetime?.ApplicationStopping ?? CancellationToken.None;
@@ -75,11 +75,11 @@ public sealed class CodebaseRebuildJobRunner
         CodebaseRebuildProgress snapshot;
         lock (_lock)
         {
-            if (_isRunning && _request is not null)
+            if (_isRunning && _codebaseRebuildRequest is not null)
                 return BuildSnapshot();
 
             _jobId = Guid.NewGuid().ToString("N");
-            _request = request;
+            _codebaseRebuildRequest = request;
             _currentProject = null;
             _error = null;
             _isRunning = true;
@@ -91,7 +91,7 @@ public sealed class CodebaseRebuildJobRunner
             "Codebase rebuild job {JobId} started: scope={Scope} full={Full} targets={Targets} skipped={Skipped}",
             snapshot.JobId, request.Scope, request.Full, snapshot.Total, request.Skipped.Count);
 
-        _broadcaster.Publish(snapshot);
+        _codebaseRebuildBroadcaster.Publish(snapshot);
         _ = Task.Run(() => RunAsync(snapshot.JobId, _stopping), CancellationToken.None);
         return snapshot;
     }
@@ -126,7 +126,7 @@ public sealed class CodebaseRebuildJobRunner
                     jobId, root, result.Ok, result.Files, result.Chunks, result.Error);
 
                 // Existing behaviour: every index write refreshes the tiles.
-                await _notifier.NotifyAsync("codebase", ct).ConfigureAwait(false);
+                await _memoryChangeNotifier.NotifyAsync("codebase", ct).ConfigureAwait(false);
                 Publish();
             }
         }
@@ -190,8 +190,8 @@ public sealed class CodebaseRebuildJobRunner
     /// </summary>
     private async Task<CodebaseIndexResult> ReindexAsync(string root, bool full, CancellationToken ct)
     {
-        if (string.Equals(Path.GetFullPath(root), _local.ProjectRoot, StringComparison.OrdinalIgnoreCase))
-            return await _local.IndexAsync(full: full, ct: ct).ConfigureAwait(false);
+        if (string.Equals(Path.GetFullPath(root), _codebaseIndex.ProjectRoot, StringComparison.OrdinalIgnoreCase))
+            return await _codebaseIndex.IndexAsync(full: full, ct: ct).ConfigureAwait(false);
 
         // Read-write on purpose, unlike the read paths in CodebaseIndexService:
         // a rebuild is the one operation that legitimately writes a sibling's
@@ -208,8 +208,8 @@ public sealed class CodebaseRebuildJobRunner
     {
         lock (_lock)
         {
-            if (!string.Equals(_jobId, jobId, StringComparison.Ordinal) || _request is null) return [];
-            return _request.Targets;
+            if (!string.Equals(_jobId, jobId, StringComparison.Ordinal) || _codebaseRebuildRequest is null) return [];
+            return _codebaseRebuildRequest.Targets;
         }
     }
 
@@ -217,8 +217,8 @@ public sealed class CodebaseRebuildJobRunner
     {
         lock (_lock)
         {
-            if (!string.Equals(_jobId, jobId, StringComparison.Ordinal) || _request is null) return false;
-            return _request.Full;
+            if (!string.Equals(_jobId, jobId, StringComparison.Ordinal) || _codebaseRebuildRequest is null) return false;
+            return _codebaseRebuildRequest.Full;
         }
     }
 
@@ -229,12 +229,12 @@ public sealed class CodebaseRebuildJobRunner
         {
             snapshot = BuildSnapshot();
         }
-        _broadcaster.Publish(snapshot);
+        _codebaseRebuildBroadcaster.Publish(snapshot);
     }
 
     private CodebaseRebuildProgress BuildSnapshot()
     {
-        var request = _request ?? new CodebaseRebuildRequest("project", [], [], false);
+        var request = _codebaseRebuildRequest ?? new CodebaseRebuildRequest("project", [], [], false);
         return new CodebaseRebuildProgress(
             _jobId ?? string.Empty,
             request.Scope,

@@ -19,17 +19,17 @@ namespace Eling.Backend.Logging;
 public sealed class LogFormatForwardingSink : ILogEventSink, IDisposable
 {
     private readonly object _gate = new();
-    private RollingDailyFileSink? _inner;
+    private RollingDailyFileSink? _rollingDailyFileSink;
 
     public LogFormatForwardingSink(RollingDailyFileSink? initialInner = null)
     {
-        _inner = initialInner;
+        _rollingDailyFileSink = initialInner;
     }
 
     /// <summary>The current inner sink, or <c>null</c> if none is set.</summary>
     public RollingDailyFileSink? Inner
     {
-        get { lock (_gate) { return _inner; } }
+        get { lock (_gate) { return _rollingDailyFileSink; } }
     }
 
     /// <summary>
@@ -38,20 +38,20 @@ public sealed class LogFormatForwardingSink : ILogEventSink, IDisposable
     /// </summary>
     public void SetInner(RollingDailyFileSink? inner)
     {
-        lock (_gate) { _inner = inner; }
+        lock (_gate) { _rollingDailyFileSink = inner; }
     }
 
     public void Emit(LogEvent evt)
     {
         RollingDailyFileSink? i;
-        lock (_gate) { i = _inner; }
+        lock (_gate) { i = _rollingDailyFileSink; }
         i?.Emit(evt);
     }
 
     public void Dispose()
     {
         RollingDailyFileSink? i;
-        lock (_gate) { i = _inner; _inner = null; }
+        lock (_gate) { i = _rollingDailyFileSink; _rollingDailyFileSink = null; }
         i?.Dispose();
     }
 }

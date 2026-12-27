@@ -36,8 +36,8 @@ public sealed class SkillCatalogDirWatcher : IDisposable
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(1);
 
     private readonly object _sync = new();
-    private readonly ISkillCatalogScanner _scanner;
-    private readonly MemoryChangeBroadcaster _broadcaster;
+    private readonly ISkillCatalogScanner _skillCatalogScanner;
+    private readonly MemoryChangeBroadcaster _memoryBroadcaster;
     private readonly Func<IReadOnlyList<string>> _rootsProvider;
     private readonly TimeSpan _interval;
     private readonly ILogger<SkillCatalogDirWatcher> _logger;
@@ -74,8 +74,8 @@ public sealed class SkillCatalogDirWatcher : IDisposable
         TimeSpan? interval = null,
         ILogger<SkillCatalogDirWatcher>? logger = null)
     {
-        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
-        _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
+        _skillCatalogScanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
+        _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _rootsProvider = rootsProvider ?? throw new ArgumentNullException(nameof(rootsProvider));
         if (interval is { } value && value <= TimeSpan.Zero)
         {
@@ -202,8 +202,8 @@ public sealed class SkillCatalogDirWatcher : IDisposable
 
                 try
                 {
-                    await _scanner.ScanAsync().ConfigureAwait(false);
-                    await _broadcaster.NotifyAsync(Topic).ConfigureAwait(false);
+                    await _skillCatalogScanner.ScanAsync().ConfigureAwait(false);
+                    await _memoryBroadcaster.NotifyAsync(Topic).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

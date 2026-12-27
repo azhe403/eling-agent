@@ -10,8 +10,8 @@ namespace Eling.Backend.Services;
 /// </summary>
 public sealed class RuntimeMetricsSampler
 {
-    private readonly RuntimeRegistry _registry;
-    private readonly ProcessMetricsTracker _metricsTracker;
+    private readonly RuntimeRegistry _runtimeRegistry;
+    private readonly ProcessMetricsTracker _processMetricsTracker;
     private readonly ILogger<RuntimeMetricsSampler>? _logger;
 
     public RuntimeMetricsSampler(
@@ -19,8 +19,8 @@ public sealed class RuntimeMetricsSampler
         ProcessMetricsTracker metricsTracker,
         ILogger<RuntimeMetricsSampler>? logger = null)
     {
-        _registry = registry;
-        _metricsTracker = metricsTracker;
+        _runtimeRegistry = registry;
+        _processMetricsTracker = metricsTracker;
         _logger = logger;
     }
 
@@ -36,11 +36,11 @@ public sealed class RuntimeMetricsSampler
         var sampledAt = DateTimeOffset.UtcNow;
         var batch = new List<RuntimeMetricsSnapshot>();
 
-        foreach (var runtime in _registry.Alive(allProcesses: true))
+        foreach (var runtime in _runtimeRegistry.Alive(allProcesses: true))
         {
             if (!runtime.IsAlive || runtime.ProcessId <= 0) continue;
 
-            var metrics = _metricsTracker.Sample(runtime.ProcessId);
+            var metrics = _processMetricsTracker.Sample(runtime.ProcessId);
             if (metrics is null) continue;
 
             batch.Add(new RuntimeMetricsSnapshot(

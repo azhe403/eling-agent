@@ -11,13 +11,13 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class MemoryMaintenanceTool
 {
-    private readonly IMemoryMaintenanceService _maintenance;
+    private readonly IMemoryMaintenanceService _memoryMaintenanceService;
     private readonly IScopedMemoryService? _scoped;
     private readonly ILogger<MemoryMaintenanceTool>? _logger;
 
     public MemoryMaintenanceTool(IMemoryMaintenanceService maintenance, ILogger<MemoryMaintenanceTool>? logger = null, IScopedMemoryService? scoped = null)
     {
-        _maintenance = maintenance;
+        _memoryMaintenanceService = maintenance;
         _scoped = scoped;
         _logger = logger;
     }
@@ -78,7 +78,7 @@ public sealed class MemoryMaintenanceTool
             }
 
             _logger?.LogInformation("Running memory maintenance (scope={Scope}, dryRun={DryRun})", scope, dryRun);
-            var report = await _maintenance.RunAsync(request, cancellationToken);
+            var report = await _memoryMaintenanceService.RunAsync(request, cancellationToken);
             if (!dryRun && _scoped is not null)
             {
                 await _scoped.RebuildIndexAsync(scope);

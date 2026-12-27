@@ -20,9 +20,9 @@ public sealed class HostingFailureDemotingSink : ILogEventSink
     private const string SourceContextName = "Microsoft.Extensions.Hosting.Internal.Host";
     private const string MessageTemplateText = "Hosting failed to start";
 
-    private readonly ILogEventSink _inner;
+    private readonly ILogEventSink _logEventSink;
 
-    public HostingFailureDemotingSink(ILogEventSink inner) => _inner = inner;
+    public HostingFailureDemotingSink(ILogEventSink inner) => _logEventSink = inner;
 
     public void Emit(LogEvent logEvent)
     {
@@ -34,11 +34,11 @@ public sealed class HostingFailureDemotingSink : ILogEventSink
                 exception: null,
                 logEvent.MessageTemplate,
                 logEvent.Properties.Select(pair => new LogEventProperty(pair.Key, pair.Value)));
-            _inner.Emit(demoted);
+            _logEventSink.Emit(demoted);
             return;
         }
 
-        _inner.Emit(logEvent);
+        _logEventSink.Emit(logEvent);
     }
 
     private static bool IsBindRaceDuplicate(LogEvent logEvent)

@@ -18,9 +18,9 @@ public sealed class MemoryWriteTool
 {
     private readonly IMemoryService _memory;
     private readonly IScopedMemoryService? _scoped;
-    private readonly IMemoryChangeNotifier _notifier;
+    private readonly IMemoryChangeNotifier _memoryChangeNotifier;
     private readonly ILogger<MemoryWriteTool>? _logger;
-    private readonly IProjectScopePolicyStore? _policyStore;
+    private readonly IProjectScopePolicyStore? _projectScopePolicyStore;
 
     private bool HasScoped => _scoped is not null;
 
@@ -28,7 +28,7 @@ public sealed class MemoryWriteTool
     {
         _memory = memory;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
     }
 
     public MemoryWriteTool(IScopedMemoryService scoped, ILogger<MemoryWriteTool>? logger = null, IMemoryChangeNotifier? notifier = null, IProjectScopePolicyStore? policyStore = null)
@@ -36,8 +36,8 @@ public sealed class MemoryWriteTool
         _scoped = scoped;
         _memory = scoped.ProjectService;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
-        _policyStore = policyStore;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _projectScopePolicyStore = policyStore;
     }
 
     public MemoryWriteTool(IMemoryService memory, IScopedMemoryService scoped, ILogger<MemoryWriteTool>? logger = null, IMemoryChangeNotifier? notifier = null, IProjectScopePolicyStore? policyStore = null)
@@ -45,8 +45,8 @@ public sealed class MemoryWriteTool
         _memory = memory;
         _scoped = scoped;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
-        _policyStore = policyStore;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _projectScopePolicyStore = policyStore;
     }
 
     [McpServerTool(Name = "memory_save"), Description("Save a memory to the knowledge store. Call this proactively whenever the turn contains something meant to outlive this conversation — either something the user states as durable (a standing rule or preference, a correction, a decision and its rationale, an explicit 'remember this') or a project/environment fact you observed while working that the tree does not already record. Do not wait for the words 'remember' or 'ingat', and never substitute a plain-text acknowledgement ('okay', 'noted', 'siap', 'sure') for the call: acknowledging without saving is a failure, and the acknowledgement and the save are additive. Skip transient task state, speculation, unverified claims, and anything already recorded in AGENTS.md, code, specs, or git history. The content is the main text to remember, and optional tags help with categorization. Provide 'project' with an explicit scope=\"project\" to target an existing ancestor scope; that combination requires the current workspace to already have its own .eling scope (never creates one), and pairing 'project' with the default 'project-local' or with 'global' throws. The content MUST carry the intent — the durable rule, decision, fact, and its reason — never a fragment of the user's message: no quotes or lightly reworded copies of their words, no narration of the exchange, no diary-style retell. Stranger test before saving: could a future session apply this memory without knowing this conversation? If not, rewrite it as the convention itself; if the only substance is the quote, do not save at all. When the response carries `reviewCandidates`, no semantic judge compared them with this memory: do it yourself right away and follow `reviewHint`.")]
@@ -93,16 +93,16 @@ public sealed class MemoryWriteTool
                     var targetRoot = _scoped.ResolveAncestorProjectRoot(project);
                     var targetSaved = await _scoped.SaveToProjectAsync(memory, targetRoot);
                     _logger?.LogInformation("Saved memory '{Id}' with action '{Action}' to ancestor project '{Project}'", targetSaved.Id, targetSaved.Action, project);
-                    await _notifier.NotifyAsync("coordinator");
+                    await _memoryChangeNotifier.NotifyAsync("coordinator");
                     await _scoped.RebuildProjectIndexAsync(targetRoot);
                     return SaveMemoryResponse.From(targetSaved);
                 }
 
                 var wantsGlobal = string.Equals(scope?.Trim(), "global", StringComparison.OrdinalIgnoreCase);
                 var projectScopeDisabled = false;
-                if (!wantsGlobal && _policyStore is not null)
+                if (!wantsGlobal && _projectScopePolicyStore is not null)
                 {
-                    var policy = await _policyStore.LoadAsync();
+                    var policy = await _projectScopePolicyStore.LoadAsync();
                     projectScopeDisabled = policy.Resolve(_scoped.Cwd) == ProjectScopeDecision.Disabled;
                 }
 
@@ -112,7 +112,7 @@ public sealed class MemoryWriteTool
                     // project-local shard — never global, never a shared scope.
                     var localSaved = await _scoped.SaveAsync(memory, "project-local");
                     _logger?.LogInformation("Saved memory '{Id}' with action '{Action}' to project-local (project scope disabled)", localSaved.Id, localSaved.Action);
-                    await _notifier.NotifyAsync("coordinator");
+                    await _memoryChangeNotifier.NotifyAsync("coordinator");
                     await _scoped.RebuildIndexAsync("project-local");
                     return SaveMemoryResponse.From(
                         localSaved,
@@ -124,7 +124,7 @@ public sealed class MemoryWriteTool
                 {
                     var scoped = await _scoped.SaveAsync(memory, scope);
                     _logger?.LogInformation("Saved memory '{Id}' with action '{Action}' scope '{Scope}' type '{Type}' ({Reason})", scoped.Id, scoped.Action, scoped.Memory.Type, scoped.Scope, scoped.Reason);
-                    await _notifier.NotifyAsync("coordinator");
+                    await _memoryChangeNotifier.NotifyAsync("coordinator");
 
                     if (scoped.Scope == MemoryScopeKind.Global)
                     {
@@ -159,7 +159,7 @@ public sealed class MemoryWriteTool
                         {
                             var localSaved = await _scoped.SaveAsync(memory, "project-local");
                             _logger?.LogInformation("Saved memory '{Id}' to project-local (no project scope initialized)", localSaved.Id);
-                            await _notifier.NotifyAsync("coordinator");
+                            await _memoryChangeNotifier.NotifyAsync("coordinator");
                             await _scoped.RebuildIndexAsync("project-local");
                             return SaveMemoryResponse.From(
                                 localSaved,
@@ -178,7 +178,7 @@ public sealed class MemoryWriteTool
 
             var saved = await _memory.SaveAsync(memory);
             _logger?.LogInformation("Saved memory '{Id}' with action '{Action}' type '{Type}' and {TagCount} tags ({Reason})", saved.Id, saved.Action, saved.Type, saved.Tags.Count, saved.Reason);
-            await _notifier.NotifyAsync("coordinator");
+            await _memoryChangeNotifier.NotifyAsync("coordinator");
             await _memory.RebuildIndexAsync();
             return SaveMemoryResponse.From(saved, scope);
         }
@@ -259,7 +259,7 @@ public sealed class MemoryWriteTool
         _logger?.LogInformation("Deleted memory '{Id}' scope '{Scope}' project '{Project}' (result: {Result})", id, scope, project, deleted);
         if (deleted)
         {
-            await _notifier.NotifyAsync("coordinator");
+            await _memoryChangeNotifier.NotifyAsync("coordinator");
             if (HasScoped && _scoped is not null)
             {
                 if (targetRoot is not null)
@@ -342,7 +342,7 @@ public sealed class MemoryWriteTool
         var indexRebuilt = false;
         if (results.Any(r => r.Deleted))
         {
-            await _notifier.NotifyAsync("coordinator");
+            await _memoryChangeNotifier.NotifyAsync("coordinator");
             if (HasScoped && _scoped is not null)
             {
                 if (targetRoot is not null)

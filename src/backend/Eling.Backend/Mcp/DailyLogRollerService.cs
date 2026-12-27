@@ -6,7 +6,7 @@ namespace Eling.Backend.Mcp;
 public sealed class DailyLogRollerService : BackgroundService
 {
     private readonly string _logsDirectory;
-    private readonly LogFormatForwardingSink? _sink;
+    private readonly LogFormatForwardingSink? _logFormatForwardingSink;
 
     /// <param name="sink">
     /// The DI-registered forwarder, not the inner sink: a format switch replaces
@@ -15,7 +15,7 @@ public sealed class DailyLogRollerService : BackgroundService
     public DailyLogRollerService(string logsDirectory, LogFormatForwardingSink? sink = null)
     {
         _logsDirectory = logsDirectory;
-        _sink = sink;
+        _logFormatForwardingSink = sink;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -38,7 +38,7 @@ public sealed class DailyLogRollerService : BackgroundService
                 }
             }
 
-            _sink?.Inner?.CheckRollover(DateTime.Today);
+            _logFormatForwardingSink?.Inner?.CheckRollover(DateTime.Today);
         }
     }
 }

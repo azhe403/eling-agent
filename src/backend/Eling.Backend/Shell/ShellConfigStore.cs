@@ -28,10 +28,10 @@ public sealed class ShellConfigStore
     private readonly string _filePath;
     private readonly ILogger<ShellConfigStore> _logger;
 
-    private ShellConfig _config = new();
+    private ShellConfig _shellConfig = new();
 
     /// <summary>Stamp of the file as this store last saw it; null means "not yet stamped".</summary>
-    private FileStamp? _stamp;
+    private FileStamp? _fileStamp;
 
     public ShellConfigStore(UserScope userScope, ILogger<ShellConfigStore> logger)
     {
@@ -42,7 +42,7 @@ public sealed class ShellConfigStore
         _filePath = Path.Combine(userScope.ConfigDirectory, FileName);
         Load();
         EnsureTemplate();
-        _stamp = ReadStamp();
+        _fileStamp = ReadStamp();
     }
 
     public ShellConfig GetConfig()
@@ -72,8 +72,8 @@ public sealed class ShellConfigStore
             var next = Sanitize(mutated with { UpdatedAt = DateTimeOffset.UtcNow });
 
             Write(next);
-            _config = next;
-            _stamp = ReadStamp();
+            _shellConfig = next;
+            _fileStamp = ReadStamp();
 
             return GetSnapshotLocked();
         }
@@ -120,10 +120,10 @@ public sealed class ShellConfigStore
             .ToList();
 
     private ShellConfig GetSnapshotLocked()
-        => _config with
+        => _shellConfig with
         {
-            AllowedDirectories = [.. _config.AllowedDirectories],
-            BlockedCommands = [.. _config.BlockedCommands],
+            AllowedDirectories = [.. _shellConfig.AllowedDirectories],
+            BlockedCommands = [.. _shellConfig.BlockedCommands],
         };
 
     private void Load()
@@ -135,7 +135,7 @@ public sealed class ShellConfigStore
                 return;
             }
 
-            _config = ReadConfig();
+            _shellConfig = ReadConfig();
         }
         catch (Exception ex)
         {
@@ -155,7 +155,7 @@ public sealed class ShellConfigStore
     private void RefreshIfStale()
     {
         var stamp = ReadStamp();
-        if (stamp is null || stamp == _stamp)
+        if (stamp is null || stamp == _fileStamp)
         {
             // Missing file or no change: keep the last good snapshot. A deleted
             // file must not silently switch the tool back to the template.
@@ -164,8 +164,8 @@ public sealed class ShellConfigStore
 
         try
         {
-            _config = ReadConfig();
-            _stamp = stamp;
+            _shellConfig = ReadConfig();
+            _fileStamp = stamp;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -178,7 +178,7 @@ public sealed class ShellConfigStore
             // does not re-log the warning, and keep the last good snapshot. A
             // repaired file changes the stamp and reloads normally.
             _logger.LogWarning(ex, "Shell configuration at {Path} is corrupt; keeping the last good snapshot", _filePath);
-            _stamp = stamp;
+            _fileStamp = stamp;
         }
     }
 
@@ -262,7 +262,7 @@ public sealed class ShellConfigStore
         try
         {
             Write(template);
-            _config = template;
+            _shellConfig = template;
             _logger.LogInformation("Created shell configuration template at {Path}", _filePath);
         }
         catch (Exception ex)

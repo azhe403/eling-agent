@@ -27,9 +27,9 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class CodebaseSearchTool
 {
-    private readonly CodebaseIndexService _svc;
-    private readonly RuntimeRegistry? _registry;
-    private readonly CodebaseAuditRecorder _audit;
+    private readonly CodebaseIndexService _codebaseIndex;
+    private readonly RuntimeRegistry? _runtimeRegistry;
+    private readonly CodebaseAuditRecorder _codebaseAuditRecorder;
     private readonly ILogger<CodebaseSearchTool>? _logger;
 
     public CodebaseSearchTool(
@@ -38,9 +38,9 @@ public sealed class CodebaseSearchTool
         ILogger<CodebaseSearchTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _svc = svc;
-        _registry = registry;
-        _audit = CodebaseAuditRecorder.Create(audit);
+        _codebaseIndex = svc;
+        _runtimeRegistry = registry;
+        _codebaseAuditRecorder = CodebaseAuditRecorder.Create(audit);
         _logger = logger;
     }
 
@@ -72,7 +72,7 @@ public sealed class CodebaseSearchTool
         {
             sw.Stop();
             _logger?.LogWarning("Rejected codebase search match: {Match}", match);
-            await _audit.RecordSearchAsync(query, 0, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
+            await _codebaseAuditRecorder.RecordSearchAsync(query, 0, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
             return new CodebaseSearchResponse([], new CodebaseSearchStats(0, sw.ElapsedMilliseconds, false, $"Invalid match '{match}'. Valid: content, path, file."));
         }
         // The content-mode path filter: a substring that can sit anywhere in
@@ -115,7 +115,7 @@ public sealed class CodebaseSearchTool
                     // files-mode request with content mode's shape.
                     sw.Stop();
                     var reason = $"No indexed workspace matches projectFilter '{projectFilter}'.";
-                    await _audit.RecordSearchAsync(query, 0, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds);
+                    await _codebaseAuditRecorder.RecordSearchAsync(query, 0, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds);
                     return filesMode
                         ? new CodebaseSearchResponse([], new CodebaseSearchStats(0, sw.ElapsedMilliseconds, false, reason), "files", [])
                         : new CodebaseSearchResponse([], new CodebaseSearchStats(0, sw.ElapsedMilliseconds, false, reason));
@@ -128,13 +128,13 @@ public sealed class CodebaseSearchTool
             IReadOnlyDictionary<string, int>? federatedTotals = null;
             if (searchedRoots is null)
             {
-                hits = (await _svc.SearchAsync(query, clamped, prefix, filePattern, contains, cancellationToken))
-                    .Select(h => new ScopedCodebaseHit(_svc.ProjectRoot, h.Path, h.StartLine, h.EndLine, h.Content, h.Score, h.TotalMatches))
+                hits = (await _codebaseIndex.SearchAsync(query, clamped, prefix, filePattern, contains, cancellationToken))
+                    .Select(h => new ScopedCodebaseHit(_codebaseIndex.ProjectRoot, h.Path, h.StartLine, h.EndLine, h.Content, h.Score, h.TotalMatches))
                     .ToList();
             }
             else
             {
-                var federated = await _svc.SearchAllWithTotalsAsync(query, clamped, searchedRoots, prefix, filePattern, contains, cancellationToken);
+                var federated = await _codebaseIndex.SearchAllWithTotalsAsync(query, clamped, searchedRoots, prefix, filePattern, contains, cancellationToken);
                 hits = federated.Hits;
                 federatedTotals = federated.TotalByRoot;
             }
@@ -146,13 +146,13 @@ public sealed class CodebaseSearchTool
             // exists to match against. Reporting fresh=true with no index on
             // disk would have the caller conclude the code is absent, so
             // derive it from the DB's presence.
-            var fresh = HasIndexOnDisk(searchedRoots, _svc.ProjectRoot);
+            var fresh = HasIndexOnDisk(searchedRoots, _codebaseIndex.ProjectRoot);
             var hint = filtered.Count == 0
                 ? fresh
                     ? "No hits matched the query and filters."
                     : "No index for this scope. Run codebase_index to build it."
                 : null;
-            await _audit.RecordSearchAsync(query, filtered.Count, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds);
+            await _codebaseAuditRecorder.RecordSearchAsync(query, filtered.Count, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds);
             // The total is the complete match count, not the page size: the
             // federated passes carry their own per-root totals; the local
             // pass stamps each hit with its complete match count.
@@ -170,14 +170,14 @@ public sealed class CodebaseSearchTool
             // correct its own arguments instead of retrying blindly.
             sw.Stop();
             _logger?.LogWarning("Rejected codebase search scope: {Reason}", ex.Message);
-            await _audit.RecordSearchAsync(query, 0, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
+            await _codebaseAuditRecorder.RecordSearchAsync(query, 0, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
             return new CodebaseSearchResponse([], new CodebaseSearchStats(0, sw.ElapsedMilliseconds, false, ex.Message));
         }
         catch (Exception ex)
         {
             sw.Stop();
             _logger?.LogError(ex, "Codebase search failed for query {Query} (scope={Scope}).", query, scope);
-            await _audit.RecordSearchAsync(query, 0, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
+            await _codebaseAuditRecorder.RecordSearchAsync(query, 0, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
             return new CodebaseSearchResponse([], new CodebaseSearchStats(0, sw.ElapsedMilliseconds, false, "Search failed or index missing. Run codebase_index first."));
         }
     }
@@ -189,20 +189,20 @@ public sealed class CodebaseSearchTool
     /// </summary>
     private async Task<IReadOnlyList<string>> SearchableRootsAsync(CancellationToken ct)
     {
-        if (_registry is null)
-            return [_svc.ProjectRoot];
+        if (_runtimeRegistry is null)
+            return [_codebaseIndex.ProjectRoot];
 
         // AliveOrRegisteredAsync already drops the excluded/never-indexed roots
         // and gives live processes precedence over remembered rows.
-        var all = await _registry.AliveOrRegisteredAsync(ct).ConfigureAwait(false);
+        var all = await _runtimeRegistry.AliveOrRegisteredAsync(ct).ConfigureAwait(false);
         var roots = all
             .Where(r => r.CodebaseEnabled && File.Exists(ElingPaths.ResolveCodebaseDbPath(r.CodebaseRoot())))
             .Select(r => r.CodebaseRoot())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        if (!roots.Any(r => string.Equals(Path.GetFullPath(r), _svc.ProjectRoot, StringComparison.OrdinalIgnoreCase)))
-            roots.Insert(0, _svc.ProjectRoot);
+        if (!roots.Any(r => string.Equals(Path.GetFullPath(r), _codebaseIndex.ProjectRoot, StringComparison.OrdinalIgnoreCase)))
+            roots.Insert(0, _codebaseIndex.ProjectRoot);
         return roots;
     }
 
@@ -218,7 +218,7 @@ public sealed class CodebaseSearchTool
 
         var needle = filter.Trim();
         var kept = roots
-            .Where(r => string.Equals(Path.GetFullPath(r), _svc.ProjectRoot, StringComparison.OrdinalIgnoreCase)
+            .Where(r => string.Equals(Path.GetFullPath(r), _codebaseIndex.ProjectRoot, StringComparison.OrdinalIgnoreCase)
                         || Path.GetFileName(Path.TrimEndingDirectorySeparator(r))
                             .Contains(needle, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -226,8 +226,8 @@ public sealed class CodebaseSearchTool
         // Only the current project survived: the filter matched nothing else,
         // which is worth saying out loud instead of searching anyway.
         return kept.Count == 1
-               && string.Equals(Path.GetFullPath(kept[0]), _svc.ProjectRoot, StringComparison.OrdinalIgnoreCase)
-               && !Path.GetFileName(Path.TrimEndingDirectorySeparator(_svc.ProjectRoot))
+               && string.Equals(Path.GetFullPath(kept[0]), _codebaseIndex.ProjectRoot, StringComparison.OrdinalIgnoreCase)
+               && !Path.GetFileName(Path.TrimEndingDirectorySeparator(_codebaseIndex.ProjectRoot))
                    .Contains(needle, StringComparison.OrdinalIgnoreCase)
             ? []
             : kept;
@@ -248,18 +248,18 @@ public sealed class CodebaseSearchTool
         Stopwatch sw,
         CancellationToken cancellationToken)
     {
-        var fileSearch = await _svc.SearchFilesWithTotalsAsync(query, limit, match, roots, cancellationToken);
+        var fileSearch = await _codebaseIndex.SearchFilesWithTotalsAsync(query, limit, match, roots, cancellationToken);
         var files = fileSearch.Files;
         sw.Stop();
         // An empty file list means "no match" only when an index actually
         // exists to match against — same rule the content branch applies.
-        var fresh = HasIndexOnDisk(roots, _svc.ProjectRoot);
+        var fresh = HasIndexOnDisk(roots, _codebaseIndex.ProjectRoot);
         var hint = files.Count == 0
             ? fresh
                 ? "No files matched the query and filters."
                 : "No index for this scope. Run codebase_index to build it."
             : null;
-        await _audit.RecordSearchAsync(query, files.Count, _svc.ProjectRoot, (int)sw.ElapsedMilliseconds);
+        await _codebaseAuditRecorder.RecordSearchAsync(query, files.Count, _codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds);
         var rows = files
             .Select(f => new CodebaseSearchFile(f.ProjectRoot, f.Path, f.ChunkCount, f.LastIndexedAt))
             .ToList();

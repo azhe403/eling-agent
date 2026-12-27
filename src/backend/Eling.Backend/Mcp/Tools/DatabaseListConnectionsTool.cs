@@ -11,8 +11,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class DatabaseListConnectionsTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly AppSettingsConnectionScanner? _scanner;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly AppSettingsConnectionScanner? _appSettingsConnectionScanner;
     private readonly ILogger<DatabaseListConnectionsTool>? _logger;
     private readonly IAuditLogger? _audit;
 
@@ -22,8 +22,8 @@ public sealed class DatabaseListConnectionsTool
         ILogger<DatabaseListConnectionsTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _store = store;
-        _scanner = scanner;
+        _databaseConnectionStore = store;
+        _appSettingsConnectionScanner = scanner;
         _logger = logger;
         _audit = audit;
     }
@@ -32,7 +32,7 @@ public sealed class DatabaseListConnectionsTool
     public async Task<McpConnectionsOverview> ListAsync(CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
-        var rows = await _store.ListAsync(cancellationToken);
+        var rows = await _databaseConnectionStore.ListAsync(cancellationToken);
         // Details is deliberately left null here: it carries the host and the
         // user name, and the agent boundary (see the DB connection design
         // spec, section 4.2) never carries credentials.
@@ -59,11 +59,11 @@ public sealed class DatabaseListConnectionsTool
             AllowAgentDrop: c.AllowAgentDrop)).ToList();
 
         var unimported = new List<McpDetectedCandidate>();
-        if (_scanner is not null)
+        if (_appSettingsConnectionScanner is not null)
         {
             try
             {
-                var detected = _scanner.Scan();
+                var detected = _appSettingsConnectionScanner.Scan();
                 var registeredNames = new HashSet<string>(rows.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
                 for (var i = 0; i < detected.Count; i++)
                 {

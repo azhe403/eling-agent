@@ -27,10 +27,10 @@ public sealed class LogConfigStore
     private readonly string _filePath;
     private readonly ILogger<LogConfigStore> _logger;
 
-    private LogFormat _format = LogFormat.Text;
+    private LogFormat _logFormat = LogFormat.Text;
 
     /// <summary>Stamp of the file as this store last saw it; null means "not yet stamped".</summary>
-    private FileStamp? _stamp;
+    private FileStamp? _fileStamp;
 
     public LogConfigStore(UserScope userScope, ILogger<LogConfigStore> logger)
     {
@@ -41,7 +41,7 @@ public sealed class LogConfigStore
         _filePath = Path.Combine(userScope.ConfigDirectory, FileName);
         Load();
         EnsureTemplate();
-        _stamp = ReadStamp();
+        _fileStamp = ReadStamp();
     }
 
     /// <summary>
@@ -53,7 +53,7 @@ public sealed class LogConfigStore
         lock (_gate)
         {
             RefreshIfStale();
-            return _format;
+            return _logFormat;
         }
     }
 
@@ -67,7 +67,7 @@ public sealed class LogConfigStore
             lock (_gate)
             {
                 RefreshIfStale();
-                return _format;
+                return _logFormat;
             }
         }
     }
@@ -87,15 +87,15 @@ public sealed class LogConfigStore
             try
             {
                 Write(dto);
-                _format = format;
-                _stamp = ReadStamp();
+                _logFormat = format;
+                _fileStamp = ReadStamp();
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Failed to write log config to {Path}", _filePath);
             }
 
-            return _format;
+            return _logFormat;
         }
     }
 
@@ -108,7 +108,7 @@ public sealed class LogConfigStore
                 return;
             }
 
-            _format = ResolveRead();
+            _logFormat = ResolveRead();
         }
         catch (Exception ex)
         {
@@ -147,7 +147,7 @@ public sealed class LogConfigStore
     private void RefreshIfStale()
     {
         var stamp = ReadStamp();
-        if (stamp is null || stamp == _stamp)
+        if (stamp is null || stamp == _fileStamp)
         {
             // Missing file or no change: keep the last good snapshot. A deleted
             // file must not silently reset the format.
@@ -156,8 +156,8 @@ public sealed class LogConfigStore
 
         try
         {
-            _format = ResolveRead();
-            _stamp = stamp;
+            _logFormat = ResolveRead();
+            _fileStamp = stamp;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -170,7 +170,7 @@ public sealed class LogConfigStore
             // does not re-log the warning, and keep the last good snapshot. A
             // repaired file changes the stamp and reloads normally.
             _logger.LogWarning(ex, "Log config at {Path} is corrupt; keeping the last good snapshot", _filePath);
-            _stamp = stamp;
+            _fileStamp = stamp;
         }
     }
 

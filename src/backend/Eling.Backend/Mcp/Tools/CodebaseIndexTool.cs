@@ -22,9 +22,9 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class CodebaseIndexTool
 {
-    private readonly CodebaseIndexService _svc;
-    private readonly IMemoryChangeNotifier _notifier;
-    private readonly CodebaseAuditRecorder _audit;
+    private readonly CodebaseIndexService _codebaseIndex;
+    private readonly IMemoryChangeNotifier _memoryChangeNotifier;
+    private readonly CodebaseAuditRecorder _codebaseAuditRecorder;
     private readonly ILogger<CodebaseIndexTool>? _logger;
     private readonly IWorkspacesRegistry? _workspaces;
     private readonly ILoggerFactory? _loggerFactory;
@@ -37,12 +37,12 @@ public sealed class CodebaseIndexTool
         ILoggerFactory? loggerFactory = null,
         IAuditLogger? audit = null)
     {
-        _svc = svc;
+        _codebaseIndex = svc;
         _logger = logger;
-        _notifier = notifier ?? NullMemoryChangeNotifier.Instance;
+        _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
         _workspaces = workspaces;
         _loggerFactory = loggerFactory;
-        _audit = CodebaseAuditRecorder.Create(audit);
+        _codebaseAuditRecorder = CodebaseAuditRecorder.Create(audit);
     }
 
     [McpServerTool(Name = "codebase_index"), Description("Build or refresh the codebase FTS index (incremental by default, cache in the global codebase store).")]
@@ -79,7 +79,7 @@ public sealed class CodebaseIndexTool
                 if (!Directory.Exists(normalized))
                     throw new DirectoryNotFoundException($"Directory not found: '{normalized}'.");
 
-                if (!WorkspacePath.AreSame(normalized, _svc.ProjectRoot))
+                if (!WorkspacePath.AreSame(normalized, _codebaseIndex.ProjectRoot))
                 {
                     var dbPath = ElingPaths.ResolveCodebaseDbPath(normalized);
                     using var index = new SqliteCodebaseIndex(dbPath);
@@ -90,8 +90,8 @@ public sealed class CodebaseIndexTool
                     if (result.Status is not null)
                     {
                         _logger?.LogInformation("codebase_index skipped: a pass is already running (status={Status}).", result.Status);
-                        await _audit.RecordIndexAsync(normalized, (int)sw.ElapsedMilliseconds);
-                        await _notifier.NotifyAsync("codebase", cancellationToken);
+                        await _codebaseAuditRecorder.RecordIndexAsync(normalized, (int)sw.ElapsedMilliseconds);
+                        await _memoryChangeNotifier.NotifyAsync("codebase", cancellationToken);
                         return new CodebaseIndexResponse(
                             result.Files, result.Chunks, result.Skipped, result.Deleted,
                             sw.ElapsedMilliseconds, false, result.DbPath, result.Status);
@@ -110,8 +110,8 @@ public sealed class CodebaseIndexTool
                         FirstSeenAt: now,
                         LastSeenAt: now));
 
-                    await _audit.RecordIndexAsync(normalized, (int)sw.ElapsedMilliseconds);
-                    await _notifier.NotifyAsync("codebase", cancellationToken);
+                    await _codebaseAuditRecorder.RecordIndexAsync(normalized, (int)sw.ElapsedMilliseconds);
+                    await _memoryChangeNotifier.NotifyAsync("codebase", cancellationToken);
                     return new CodebaseIndexResponse(result.Files, result.Chunks, result.Skipped, result.Deleted, sw.ElapsedMilliseconds, true, result.DbPath, null);
                 }
 
@@ -119,14 +119,14 @@ public sealed class CodebaseIndexTool
                 root = null;
             }
 
-            var localResult = await _svc.IndexAsync(full, paths, cancellationToken, confineLinks);
+            var localResult = await _codebaseIndex.IndexAsync(full, paths, cancellationToken, confineLinks);
             sw.Stop();
 
             if (localResult.Status is not null)
             {
                 _logger?.LogInformation("codebase_index skipped: a pass is already running (status={Status}).", localResult.Status);
-                await _audit.RecordIndexAsync(_svc.ProjectRoot, (int)sw.ElapsedMilliseconds);
-                await _notifier.NotifyAsync("codebase", cancellationToken);
+                await _codebaseAuditRecorder.RecordIndexAsync(_codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds);
+                await _memoryChangeNotifier.NotifyAsync("codebase", cancellationToken);
                 return new CodebaseIndexResponse(
                     localResult.Files, localResult.Chunks, localResult.Skipped, localResult.Deleted,
                     sw.ElapsedMilliseconds, false, localResult.DbPath, localResult.Status);
@@ -135,15 +135,15 @@ public sealed class CodebaseIndexTool
             _logger?.LogInformation(
                 "codebase_index completed files={Files} chunks={Chunks} skipped={Skipped} deleted={Deleted} full={Full} tookMs={TookMs}",
                 localResult.Files, localResult.Chunks, localResult.Skipped, localResult.Deleted, full, sw.ElapsedMilliseconds);
-            await _audit.RecordIndexAsync(_svc.ProjectRoot, (int)sw.ElapsedMilliseconds);
-            await _notifier.NotifyAsync("codebase", cancellationToken);
+            await _codebaseAuditRecorder.RecordIndexAsync(_codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds);
+            await _memoryChangeNotifier.NotifyAsync("codebase", cancellationToken);
             return new CodebaseIndexResponse(localResult.Files, localResult.Chunks, localResult.Skipped, localResult.Deleted, sw.ElapsedMilliseconds, true, localResult.DbPath, null);
         }
         catch (Exception ex)
         {
             sw.Stop();
             _logger?.LogError(ex, "codebase_index failed (full={Full}).", full);
-            await _audit.RecordIndexAsync(_svc.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
+            await _codebaseAuditRecorder.RecordIndexAsync(_codebaseIndex.ProjectRoot, (int)sw.ElapsedMilliseconds, AuditOutcome.Error);
             throw;
         }
     }

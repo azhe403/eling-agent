@@ -31,7 +31,7 @@ namespace Eling.Backend.Services;
 /// </remarks>
 public sealed class ProjectScopeCatalog(RuntimeRegistry registry)
 {
-    private readonly RuntimeRegistry _registry = registry;
+    private readonly RuntimeRegistry _runtimeRegistry = registry;
 
     /// <summary>
     /// The scopes for <paramref name="cwd"/>: this workspace's chain first,
@@ -44,12 +44,12 @@ public sealed class ProjectScopeCatalog(RuntimeRegistry registry)
             : Path.GetFullPath(cwd);
 
         var chain = ScopeChain.Discover(fullCwd);
-        var known = await _registry.ListWorkspacesAsync(cancellationToken).ConfigureAwait(false);
+        var known = await _runtimeRegistry.ListWorkspacesAsync(cancellationToken).ConfigureAwait(false);
 
         // Relation is computed here and never stored: it depends on which
         // workspace is asking, so persisting it would be wrong from any other.
         var liveRoots = new HashSet<string>(
-            _registry.Alive()
+            _runtimeRegistry.Alive()
                 .Where(r => !string.IsNullOrWhiteSpace(r.WorkspaceRoot))
                 .Select(r => RootKeys.Of(r.WorkspaceRoot)),
             StringComparer.Ordinal);

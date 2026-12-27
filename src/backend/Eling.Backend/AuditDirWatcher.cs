@@ -35,7 +35,7 @@ public sealed class AuditDirWatcher : IDisposable
     private static readonly TimeSpan DebounceWindow = TimeSpan.FromMilliseconds(300);
 
     private readonly object _sync = new();
-    private readonly MemoryChangeBroadcaster _broadcaster;
+    private readonly MemoryChangeBroadcaster _memoryBroadcaster;
     private readonly ILogger<AuditDirWatcher> _logger;
     private readonly FileSystemWatcher _changes;
     private readonly FileSystemWatcher _access;
@@ -59,7 +59,7 @@ public sealed class AuditDirWatcher : IDisposable
         Directory.CreateDirectory(changesDir);
         Directory.CreateDirectory(accessDir);
 
-        _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
+        _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _logger = logger ?? NullLogger<AuditDirWatcher>.Instance;
         _changes = TrailWatcher(changesDir);
         _access = TrailWatcher(accessDir);
@@ -139,7 +139,7 @@ public sealed class AuditDirWatcher : IDisposable
                 if (_disposed) return;
             }
 
-            _broadcaster.Notify(topic);
+            _memoryBroadcaster.Notify(topic);
             _logger.LogDebug("Broadcast audit trail change ({Topic}, debounced)", topic);
         }
         catch (OperationCanceledException)
@@ -161,8 +161,8 @@ public sealed class AuditDirWatcher : IDisposable
         _logger.LogWarning(
             e.GetException(),
             "Audit directory watcher error; broadcasting both trails as a fallback");
-        _broadcaster.Notify(ChangesTopic);
-        _broadcaster.Notify(AccessTopic);
+        _memoryBroadcaster.Notify(ChangesTopic);
+        _memoryBroadcaster.Notify(AccessTopic);
     }
 
     public void Dispose()

@@ -35,7 +35,7 @@ public sealed class CommitLeaseBroadcaster : ICommitLeaseChangeNotifier
     private readonly object _lock = new();
     private readonly List<Channel<CommitLeaseSnapshotDto>> _subscribers = [];
     private readonly Func<CancellationToken, Task<CommitLeaseSnapshotDto>> _snapshotFactory;
-    private readonly MemoryChangeBroadcaster? _topics;
+    private readonly MemoryChangeBroadcaster? _memoryBroadcaster;
     private readonly ILogger<CommitLeaseBroadcaster> _logger;
     private CancellationTokenSource? _bridgeCts;
 
@@ -47,7 +47,7 @@ public sealed class CommitLeaseBroadcaster : ICommitLeaseChangeNotifier
         ArgumentNullException.ThrowIfNull(snapshotFactory);
         _snapshotFactory = snapshotFactory;
         _logger = logger;
-        _topics = topicsBridge;
+        _memoryBroadcaster = topicsBridge;
     }
 
     /// <summary>Publishes a prebuilt snapshot to every current subscriber.</summary>
@@ -95,7 +95,7 @@ public sealed class CommitLeaseBroadcaster : ICommitLeaseChangeNotifier
         lock (_lock)
         {
             _subscribers.Add(channel);
-            if (_subscribers.Count == 1 && _topics is not null) StartBridge();
+            if (_subscribers.Count == 1 && _memoryBroadcaster is not null) StartBridge();
         }
 
         try
@@ -165,7 +165,7 @@ public sealed class CommitLeaseBroadcaster : ICommitLeaseChangeNotifier
     {
         try
         {
-            await foreach (var topic in _topics!.SubscribeAsync(cancellationToken))
+            await foreach (var topic in _memoryBroadcaster!.SubscribeAsync(cancellationToken))
             {
                 if (!string.Equals(topic, HttpCoordinatorCommitLeaseChangeNotifier.LeaseTopic, StringComparison.Ordinal))
                     continue;

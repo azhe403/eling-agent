@@ -11,8 +11,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class EsIndicesTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IElasticsearchReadService _readService;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IElasticsearchReadService _elasticsearchReadService;
     private readonly ILogger<EsIndicesTool> _logger;
     private readonly IAuditLogger _audit;
 
@@ -22,8 +22,8 @@ public sealed class EsIndicesTool
         ILogger<EsIndicesTool> logger,
         IAuditLogger audit)
     {
-        _store = store;
-        _readService = readService;
+        _databaseConnectionStore = store;
+        _elasticsearchReadService = readService;
         _logger = logger;
         _audit = audit;
     }
@@ -34,7 +34,7 @@ public sealed class EsIndicesTool
         [Description("Include system indices (names starting with '.') (default false).")] bool includeSystem = false,
         CancellationToken ct = default)
     {
-        var row = await _store.FindAsync(connectionId, ct);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, ct);
         if (row is null) throw new KeyNotFoundException("connection not found");
         if (row.Provider != DatabaseProvider.Elasticsearch)
         {
@@ -44,7 +44,7 @@ public sealed class EsIndicesTool
         var sw = Stopwatch.StartNew();
         try
         {
-            var indices = await _readService.ListIndicesAsync(row, includeSystem, ct);
+            var indices = await _elasticsearchReadService.ListIndicesAsync(row, includeSystem, ct);
             sw.Stop();
             await _audit.RecordAsync(new AuditEvent
             {

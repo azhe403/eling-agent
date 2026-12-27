@@ -12,9 +12,9 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class DatabaseQueryTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IDatabaseReadService _readService;
-    private readonly AppSettingsConnectionScanner? _scanner;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IDatabaseReadService _databaseReadService;
+    private readonly AppSettingsConnectionScanner? _appSettingsConnectionScanner;
     private readonly ILogger<DatabaseQueryTool>? _logger;
     private readonly IAuditLogger? _audit;
 
@@ -25,9 +25,9 @@ public sealed class DatabaseQueryTool
         ILogger<DatabaseQueryTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _store = store;
-        _readService = readService;
-        _scanner = scanner;
+        _databaseConnectionStore = store;
+        _databaseReadService = readService;
+        _appSettingsConnectionScanner = scanner;
         _logger = logger;
         _audit = audit;
     }
@@ -40,7 +40,7 @@ public sealed class DatabaseQueryTool
         [Description("Optional database name, for a server-level connection (one registered without a database).")] string? database = null,
         CancellationToken cancellationToken = default)
     {
-        var row = await _store.FindAsync(connectionId, cancellationToken);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, cancellationToken);
         if (row is null)
         {
             var hint = await BuildMissingConnectionHintAsync(cancellationToken);
@@ -73,7 +73,7 @@ public sealed class DatabaseQueryTool
             IReadOnlyList<string>? databases = null;
             try
             {
-                databases = await _readService.ListDatabasesAsync(row, cancellationToken, preferCache: true);
+                databases = await _databaseReadService.ListDatabasesAsync(row, cancellationToken, preferCache: true);
             }
             catch (Exception ex)
             {
@@ -117,7 +117,7 @@ public sealed class DatabaseQueryTool
             // failure escaping to the agent.
             if (maxRows < 1) maxRows = 1;
             if (maxRows > 1000) maxRows = 1000;
-            var result = await _readService.QueryAsync(row, database, sql, maxRows, cancellationToken, preferCache: false);
+            var result = await _databaseReadService.QueryAsync(row, database, sql, maxRows, cancellationToken, preferCache: false);
             sw.Stop();
             await (_audit?.RecordAsync(new AuditEvent
             {
@@ -170,13 +170,13 @@ public sealed class DatabaseQueryTool
 
     private async Task<string> BuildMissingConnectionHintAsync(CancellationToken cancellationToken)
     {
-        if (_scanner is null) return string.Empty;
+        if (_appSettingsConnectionScanner is null) return string.Empty;
         try
         {
-            var detected = _scanner.Scan();
+            var detected = _appSettingsConnectionScanner.Scan();
             if (detected.Count == 0) return string.Empty;
 
-            var registered = await _store.ListAsync(cancellationToken);
+            var registered = await _databaseConnectionStore.ListAsync(cancellationToken);
             var registeredNames = new HashSet<string>(registered.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
 
             var unimported = detected

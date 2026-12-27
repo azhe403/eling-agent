@@ -9,8 +9,8 @@ namespace Eling.Backend.Mcp.Tools;
 [McpServerToolType]
 public sealed class RedisInspectTool
 {
-    private readonly IDatabaseConnectionStore _store;
-    private readonly IRedisKeyReadService _readService;
+    private readonly IDatabaseConnectionStore _databaseConnectionStore;
+    private readonly IRedisKeyReadService _redisKeyReadService;
     private readonly ILogger<RedisInspectTool> _logger;
     private readonly IAuditLogger _audit;
 
@@ -20,8 +20,8 @@ public sealed class RedisInspectTool
         ILogger<RedisInspectTool> logger,
         IAuditLogger audit)
     {
-        _store = store;
-        _readService = readService;
+        _databaseConnectionStore = store;
+        _redisKeyReadService = readService;
         _logger = logger;
         _audit = audit;
     }
@@ -33,7 +33,7 @@ public sealed class RedisInspectTool
         [Description("Logical database index (0-15).")] int database = 0,
         CancellationToken cancellationToken = default)
     {
-        var row = await _store.FindAsync(connectionId, cancellationToken);
+        var row = await _databaseConnectionStore.FindAsync(connectionId, cancellationToken);
         if (row is null) throw new KeyNotFoundException("connection not found");
         if (row.Provider != DatabaseProvider.Redis)
         {
@@ -48,7 +48,7 @@ public sealed class RedisInspectTool
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var result = await _readService.InspectAsync(row, dbIndex, key, cancellationToken);
+            var result = await _redisKeyReadService.InspectAsync(row, dbIndex, key, cancellationToken);
             sw.Stop();
             await _audit.RecordAsync(new AuditEvent
             {

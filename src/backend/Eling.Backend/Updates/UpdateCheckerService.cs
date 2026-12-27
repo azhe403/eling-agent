@@ -13,7 +13,7 @@ public sealed class UpdateCheckerService : BackgroundService
 {
     private static readonly TimeSpan StartupJitterMax = TimeSpan.FromMinutes(10);
 
-    private readonly IUpdateChecker _checker;
+    private readonly IUpdateChecker _updateChecker;
     private readonly ILogger<UpdateCheckerService> _logger;
     private readonly INotificationPublisher? _notificationPublisher;
 
@@ -25,7 +25,7 @@ public sealed class UpdateCheckerService : BackgroundService
         ArgumentNullException.ThrowIfNull(checker);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _checker = checker;
+        _updateChecker = checker;
         _logger = logger;
         _notificationPublisher = notifications;
     }
@@ -43,7 +43,7 @@ public sealed class UpdateCheckerService : BackgroundService
         {
             try
             {
-                var status = await _checker.CheckNowAsync(stoppingToken);
+                var status = await _updateChecker.CheckNowAsync(stoppingToken);
                 if (status.UpdateAvailable)
                 {
                     _logger.LogInformation(

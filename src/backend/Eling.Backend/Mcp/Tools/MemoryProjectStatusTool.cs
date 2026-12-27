@@ -17,7 +17,7 @@ public sealed class MemoryProjectStatusTool
 {
     private readonly string _cwd;
     private readonly string? _userHomeDirectory;
-    private readonly IProjectScopePolicyStore? _policyStore;
+    private readonly IProjectScopePolicyStore? _projectScopePolicyStore;
 
     public MemoryProjectStatusTool(
         string? cwd = null,
@@ -28,10 +28,10 @@ public sealed class MemoryProjectStatusTool
         _userHomeDirectory = string.IsNullOrWhiteSpace(userHomeDirectory)
             ? null
             : Path.GetFullPath(userHomeDirectory);
-        _policyStore = policyStore;
+        _projectScopePolicyStore = policyStore;
     }
 
     [McpServerTool(Name = "memory_project_status"), Description("Report the project-scope posture of the current working directory: own-scope, ancestor-scope, uninitialized, or user-home, the resolved project-scope policy (ask | disabled), whether this project can be adopted (needs memory_init_project consent), and the policy decision's dates. 'Initialized' describes only the committed .eling tier — project-local and global saves work regardless.")]
     public Task<ProjectStatusDto> GetStatusAsync()
-        => ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _policyStore);
+        => ProjectScopePosture.EvaluateAsync(_cwd, _userHomeDirectory, _projectScopePolicyStore);
 }

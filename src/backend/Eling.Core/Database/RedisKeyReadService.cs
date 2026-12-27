@@ -11,8 +11,8 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     /// <summary>Spec 4.2's default page size, also the scan budget for a console SCAN.</summary>
     private const int DefaultPageSize = 200;
 
-    private readonly IRedisConnectionPool _pool;
-    private readonly IRedisReadCache _cache;
+    private readonly IRedisConnectionPool _redisConnectionPool;
+    private readonly IRedisReadCache _redisReadCache;
     private readonly ILogger<RedisKeyReadService>? _logger;
 
     public RedisKeyReadService(
@@ -20,8 +20,8 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         IRedisReadCache cache,
         ILogger<RedisKeyReadService>? logger = null)
     {
-        _pool = pool;
-        _cache = cache;
+        _redisConnectionPool = pool;
+        _redisReadCache = cache;
         _logger = logger;
     }
 
@@ -29,7 +29,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         DatabaseConnection connection, CancellationToken ct = default, bool preferCache = true)
     {
         if (preferCache
-            && _cache.TryGetDatabases(connection.Id, out var snapshot, out var snapshotAt)
+            && _redisReadCache.TryGetDatabases(connection.Id, out var snapshot, out var snapshotAt)
             && snapshot is not null)
         {
             return snapshot
@@ -40,12 +40,12 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         try
         {
             var live = await ListDatabasesLiveAsync(connection, ct);
-            _cache.SetDatabases(connection.Id, live);
+            _redisReadCache.SetDatabases(connection.Id, live);
             return live;
         }
         catch (Exception ex) when (IsUnreachable(ex))
         {
-            if (_cache.TryGetDatabases(connection.Id, out var cached, out var cachedAt)
+            if (_redisReadCache.TryGetDatabases(connection.Id, out var cached, out var cachedAt)
                 && cached is not null)
             {
                 _logger?.LogWarning(ex, "Redis unavailable; serving cached database list for {Id}", connection.Id);
@@ -86,7 +86,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
 
     private bool TryServeCachedInspection(string connectionId, RedisDatabaseIndex database, string key, out KeyInspectResult cached)
     {
-        if (_cache.TryGetKey(connectionId, database, key, out var snapshot, out var snapshotAt)
+        if (_redisReadCache.TryGetKey(connectionId, database, key, out var snapshot, out var snapshotAt)
             && snapshot is not null)
         {
             cached = snapshot with
@@ -124,7 +124,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     private async Task<IReadOnlyList<RedisDatabaseInfo>> ListDatabasesLiveAsync(
         DatabaseConnection connection, CancellationToken ct = default)
     {
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         var server = GetServer(mux);
         EnsureStandalone(server);
 
@@ -169,7 +169,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         pageSize = Math.Clamp(pageSize, 1, 500);
 
         if (preferCache
-            && _cache.TryGetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, out var snapshot, out var snapshotAt)
+            && _redisReadCache.TryGetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, out var snapshot, out var snapshotAt)
             && snapshot is not null)
         {
             return PageWithCurrentTtl(snapshot) with { FromCache = true, CachedAt = snapshotAt };
@@ -181,12 +181,12 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
             // The live scan is what the reader gets, but it is not what the tree
             // may take blindly: a key that left the keyspace comes back flagged,
             // not erased, because the page is what the reader is watching.
-            var merged = _cache.SetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, live);
+            var merged = _redisReadCache.SetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, live);
             return merged;
         }
         catch (Exception ex) when (IsUnreachable(ex))
         {
-            if (_cache.TryGetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, out var cached, out var cachedAt)
+            if (_redisReadCache.TryGetPage(connection.Id, database, prefix, cursor, pageOffset, pageSize, out var cached, out var cachedAt)
                 && cached is not null)
             {
                 _logger?.LogWarning(ex, "Redis unavailable; serving cached scan page for {Id}", connection.Id);
@@ -201,7 +201,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         DatabaseConnection connection, RedisDatabaseIndex database, string prefix, long cursor, int pageOffset, int pageSize, CancellationToken ct = default)
     {
 
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         var server = GetServer(mux);
         EnsureStandalone(server);
 
@@ -335,7 +335,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         // the next refresh=true request re-reads live. Full cache-first, like
         // schema and query.
         if (preferCache
-            && _cache.TryGetKey(connection.Id, database, key, out var snapshot, out var snapshotAt)
+            && _redisReadCache.TryGetKey(connection.Id, database, key, out var snapshot, out var snapshotAt)
             && snapshot is not null)
         {
             return snapshot with
@@ -349,13 +349,13 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         try
         {
             var live = await InspectLiveAsync(connection, database, key, ct);
-            _cache.SetKey(connection.Id, database, live);
+            _redisReadCache.SetKey(connection.Id, database, live);
             return live;
         }
         catch (KeyNotFoundException)
         {
             // The key is gone: a cached answer for it is now a lie.
-            _cache.RemoveKey(connection.Id, database, key);
+            _redisReadCache.RemoveKey(connection.Id, database, key);
             throw;
         }
         catch (Exception ex) when (IsUnreachable(ex))
@@ -381,14 +381,14 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     public async Task<RedisKeyProbeResult> ProbeKeyAsync(
         DatabaseConnection connection, RedisDatabaseIndex database, string key, CancellationToken ct = default)
     {
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         EnsureStandalone(GetServer(mux));
         var db = mux.GetDatabase(database.Value);
 
         var exists = await db.KeyExistsAsync(key);
         if (!exists)
         {
-            _cache.RemoveKey(connection.Id, database, key);
+            _redisReadCache.RemoveKey(connection.Id, database, key);
             return new RedisKeyProbeResult(key, false, -1L, null);
         }
 
@@ -415,7 +415,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     {
         if (keys.Count == 0) return [];
 
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         EnsureStandalone(GetServer(mux));
         var db = mux.GetDatabase(database.Value);
 
@@ -439,7 +439,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
             if (!await existsTasks[key])
             {
                 // The row on screen describes a key nobody can open any more.
-                _cache.RemoveKey(connection.Id, database, key);
+                _redisReadCache.RemoveKey(connection.Id, database, key);
                 results.Add(new RedisKeyProbeResult(key, false, -1L, null));
                 continue;
             }
@@ -459,7 +459,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
     private async Task<KeyInspectResult> InspectLiveAsync(
         DatabaseConnection connection, RedisDatabaseIndex database, string key, CancellationToken ct = default)
     {
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         var server = GetServer(mux);
         EnsureStandalone(server);
         var db = mux.GetDatabase(database.Value);
@@ -622,7 +622,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
 
         try
         {
-            var mux = await _pool.GetAsync(connection, ct);
+            var mux = await _redisConnectionPool.GetAsync(connection, ct);
             var server = GetServer(mux);
             EnsureStandalone(server);
             var db = mux.GetDatabase(database.Value);
@@ -630,7 +630,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
             var deleted = await db.KeyDeleteAsync(key, CommandFlags.None);
             // A cached inspection of a gone key is a lie either way: evict on the
             // way out so an offline read cannot resurrect it.
-            _cache.RemoveKey(connection.Id, database, key);
+            _redisReadCache.RemoveKey(connection.Id, database, key);
             if (!deleted)
             {
                 throw new KeyNotFoundException("key not found");
@@ -658,7 +658,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
 
         try
         {
-            var mux = await _pool.GetAsync(connection, ct);
+            var mux = await _redisConnectionPool.GetAsync(connection, ct);
             var server = GetServer(mux);
             EnsureStandalone(server);
 
@@ -718,7 +718,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
 
         try
         {
-            var mux = await _pool.GetAsync(connection, ct);
+            var mux = await _redisConnectionPool.GetAsync(connection, ct);
             var server = GetServer(mux);
             EnsureStandalone(server);
             var db = mux.GetDatabase(database.Value);
@@ -738,7 +738,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
                 if (await db.KeyDeleteAsync(key, CommandFlags.None))
                 {
                     deleted++;
-                    _cache.RemoveKey(connection.Id, database, key);
+                    _redisReadCache.RemoveKey(connection.Id, database, key);
                 }
 
                 if (scanned >= 2000)
@@ -853,7 +853,7 @@ public sealed class RedisKeyReadService : IRedisKeyReadService
         if (cmd == "SCAN")
             return await ScanAsCommandAsync(connection, database, args, ct);
 
-        var mux = await _pool.GetAsync(connection, ct);
+        var mux = await _redisConnectionPool.GetAsync(connection, ct);
         var server = GetServer(mux);
 
         EnsureStandalone(server);

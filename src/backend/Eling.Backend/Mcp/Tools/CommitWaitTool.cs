@@ -64,7 +64,7 @@ public sealed class CommitWaitTool
     /// <summary>A wait shorter than this is normal contention, not worth a feed entry.</summary>
     private static readonly TimeSpan DefaultWaitNotificationThreshold = TimeSpan.FromSeconds(30);
 
-    private readonly ICommitLeaseStore _leaseStore;
+    private readonly ICommitLeaseStore _commitLeaseStore;
     private readonly TimeProvider _timeProvider;
     private readonly string _cwd;
     private readonly ILogger<CommitWaitTool>? _logger;
@@ -79,7 +79,7 @@ public sealed class CommitWaitTool
         INotificationPublisher? notifications = null,
         TimeSpan? waitNotificationThreshold = null)
     {
-        _leaseStore = leaseStore;
+        _commitLeaseStore = leaseStore;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _cwd = Path.GetFullPath(string.IsNullOrWhiteSpace(cwd) ? Directory.GetCurrentDirectory() : cwd);
         _logger = logger;
@@ -143,7 +143,7 @@ public sealed class CommitWaitTool
                 // One read per poll serves the whole decision; the store sweeps
                 // stale leases as part of ListActiveAsync. No gate is held across
                 // the Task.Delay below.
-                var activeLeases = await _leaseStore.ListActiveAsync(checkout, null, cancellationToken);
+                var activeLeases = await _commitLeaseStore.ListActiveAsync(checkout, null, cancellationToken);
                 var foreignCommitLeases = activeLeases
                     .Where(l => l.Kind == CommitLeaseKind.Commit
                         && !string.Equals(l.CallerId, caller, StringComparison.Ordinal)

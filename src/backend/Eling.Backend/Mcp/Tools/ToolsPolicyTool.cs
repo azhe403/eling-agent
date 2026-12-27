@@ -22,12 +22,12 @@ public sealed class ToolsPolicyTool
         WriteIndented = true
     };
 
-    private readonly ToolPolicyStore _store;
+    private readonly ToolPolicyStore _toolPolicyStore;
     private readonly ILogger<ToolsPolicyTool>? _logger;
 
     public ToolsPolicyTool(ToolPolicyStore store, ILogger<ToolsPolicyTool>? logger = null)
     {
-        _store = store;
+        _toolPolicyStore = store;
         _logger = logger;
     }
 
@@ -58,7 +58,7 @@ public sealed class ToolsPolicyTool
                 break;
 
             case "reset":
-                _store.Reset();
+                _toolPolicyStore.Reset();
                 _logger?.LogInformation("tools_policy: reset all tool enablement state");
                 break;
 
@@ -101,11 +101,11 @@ public sealed class ToolsPolicyTool
 
             if (enable)
             {
-                _store.EnableTools(requested);
+                _toolPolicyStore.EnableTools(requested);
             }
             else
             {
-                _store.DisableTools(requested);
+                _toolPolicyStore.DisableTools(requested);
             }
 
             _logger?.LogInformation(
@@ -126,11 +126,11 @@ public sealed class ToolsPolicyTool
 
             if (enable)
             {
-                _store.EnableTools(members);
+                _toolPolicyStore.EnableTools(members);
             }
             else
             {
-                _store.DisableTools(members);
+                _toolPolicyStore.DisableTools(members);
             }
 
             _logger?.LogInformation(
@@ -151,7 +151,7 @@ public sealed class ToolsPolicyTool
                 tool.Name,
                 tool.Group,
                 tool.Description,
-                !_store.IsToolDisabled(tool.Name),
+                !_toolPolicyStore.IsToolDisabled(tool.Name),
                 ToolPolicyStore.IsProtected(tool.Name)))
             .ToList();
 

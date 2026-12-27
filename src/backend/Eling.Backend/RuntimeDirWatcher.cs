@@ -27,7 +27,7 @@ public sealed class RuntimeDirWatcher : IDisposable
     private static readonly TimeSpan DebounceWindow = TimeSpan.FromMilliseconds(300);
 
     private readonly object _sync = new();
-    private readonly MemoryChangeBroadcaster _broadcaster;
+    private readonly MemoryChangeBroadcaster _memoryBroadcaster;
     private readonly ILogger<RuntimeDirWatcher> _logger;
     private FileSystemWatcher? _watcher;
     private CancellationTokenSource? _debounceCts;
@@ -45,7 +45,7 @@ public sealed class RuntimeDirWatcher : IDisposable
         }
         Directory.CreateDirectory(runtimeDirectory);
 
-        _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
+        _memoryBroadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _logger = logger ?? NullLogger<RuntimeDirWatcher>.Instance;
         _watcher = new FileSystemWatcher(runtimeDirectory)
         {
@@ -104,7 +104,7 @@ public sealed class RuntimeDirWatcher : IDisposable
                 if (_disposed) return;
             }
 
-            _broadcaster.Notify("runtimes");
+            _memoryBroadcaster.Notify("runtimes");
             _logger.LogDebug("Broadcast runtimes change (debounced)");
         }
         catch (OperationCanceledException)
@@ -126,7 +126,7 @@ public sealed class RuntimeDirWatcher : IDisposable
         _logger.LogWarning(
             e.GetException(),
             "Runtime directory watcher error; broadcasting runtimes as a fallback");
-        _broadcaster.Notify("runtimes");
+        _memoryBroadcaster.Notify("runtimes");
     }
 
     public void Dispose()

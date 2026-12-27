@@ -18,9 +18,9 @@ namespace Eling.Backend.Mcp.Tools;
 // retained for direct (in-process / test) use.
 public sealed class CodebaseStatusTool
 {
-    private readonly CodebaseIndexService _svc;
-    private readonly CodebaseWatcherService? _watcher;
-    private readonly CodebaseAuditRecorder _audit;
+    private readonly CodebaseIndexService _codebaseIndex;
+    private readonly CodebaseWatcherService? _codebaseWatcher;
+    private readonly CodebaseAuditRecorder _codebaseAuditRecorder;
     private readonly ILogger<CodebaseStatusTool>? _logger;
 
     public CodebaseStatusTool(
@@ -29,9 +29,9 @@ public sealed class CodebaseStatusTool
         ILogger<CodebaseStatusTool>? logger = null,
         IAuditLogger? audit = null)
     {
-        _svc = svc;
-        _watcher = watcher;
-        _audit = CodebaseAuditRecorder.Create(audit);
+        _codebaseIndex = svc;
+        _codebaseWatcher = watcher;
+        _codebaseAuditRecorder = CodebaseAuditRecorder.Create(audit);
         _logger = logger;
     }
 
@@ -40,14 +40,14 @@ public sealed class CodebaseStatusTool
     {
         try
         {
-            var stats = await _svc.GetStatsAsync(cancellationToken);
-            await _audit.RecordStatusAsync(_svc.ProjectRoot);
+            var stats = await _codebaseIndex.GetStatsAsync(cancellationToken);
+            await _codebaseAuditRecorder.RecordStatusAsync(_codebaseIndex.ProjectRoot);
             return new CodebaseStatusResponse(
-                _svc.ProjectRoot,
+                _codebaseIndex.ProjectRoot,
                 stats.LastIndexedAt,
                 stats.FileCount,
                 stats.ChunkCount,
-                WatcherActive: _watcher?.IsActive ?? false,
+                WatcherActive: _codebaseWatcher?.IsActive ?? false,
                 PendingFiles: 0,
                 stats.DbPath);
         }

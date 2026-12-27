@@ -17,7 +17,7 @@ public sealed class FileUpdateCache
     private readonly object _gate = new();
     private readonly string _filePath;
     private readonly ILogger<FileUpdateCache> _logger;
-    private UpdateStatus? _status;
+    private UpdateStatus? _updateStatus;
 
     public FileUpdateCache(UserScope userScope, ILogger<FileUpdateCache> logger)
     {
@@ -34,7 +34,7 @@ public sealed class FileUpdateCache
     {
         lock (_gate)
         {
-            return _status;
+            return _updateStatus;
         }
     }
 
@@ -47,7 +47,7 @@ public sealed class FileUpdateCache
         {
             if (Write(status))
             {
-                _status = status;
+                _updateStatus = status;
             }
         }
     }
@@ -66,7 +66,7 @@ public sealed class FileUpdateCache
                 FileUpdateJsonContext.Default.UpdateStatus);
             if (status is not null)
             {
-                _status = status;
+                _updateStatus = status;
             }
         }
         catch (Exception ex)
