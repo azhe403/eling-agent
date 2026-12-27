@@ -8,8 +8,11 @@ namespace Eling.Desktop.Models;
 /// </summary>
 public sealed class ApikerHeaderDraft
 {
+    private readonly ApikerHeaderDto _storedHeader;
+
     public ApikerHeaderDraft(ApikerHeaderDto? header = null)
     {
+        _storedHeader = header ?? new ApikerHeaderDto();
         Name = header?.Name ?? "";
         Value = header?.Value ?? "";
         Enabled = header?.Enabled ?? true;
@@ -21,5 +24,5 @@ public sealed class ApikerHeaderDraft
 
     public bool Enabled { get; set; }
 
-    public ApikerHeaderDto ToDto() => new() { Name = Name.Trim(), Value = Value.Trim(), Enabled = Enabled };
+    public ApikerHeaderDto ToDto() => _storedHeader with { Name = Name.Trim(), Value = Value.Trim(), Enabled = Enabled };
 }

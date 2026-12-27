@@ -54,6 +54,7 @@ public sealed class InstanceContextFactory(
             services.AddSingleton<DatabasesViewModel>();
             services.AddSingleton<LogsViewModel>();
             services.AddSingleton<CommitLeaseViewModel>();
+            services.AddSingleton<DocsViewModel>();
             services.AddSingleton<ShellSettingsViewModel>();
             services.AddSingleton<ShellJobsViewModel>();
             services.AddSingleton<ApikerViewModel>();
@@ -61,6 +62,7 @@ public sealed class InstanceContextFactory(
             services.AddSingleton<HostBrowseViewModel>();
             services.AddSingleton<MemoryViewModel>();
             services.AddSingleton<AuditTrailViewModel>();
+            services.AddSingleton<HomeViewModel>();
 
             var provider = services.BuildServiceProvider();
             var context = new InstanceContext(provider, loggerFactory.CreateLogger<InstanceContext>());

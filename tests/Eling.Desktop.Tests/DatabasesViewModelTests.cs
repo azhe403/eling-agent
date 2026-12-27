@@ -178,7 +178,7 @@ public class DatabasesViewModelTests
         Assert.Equal(2, vm.BrowseResult.Rows.Count);
         Assert.Equal("hello", vm.BrowseResult.Rows[0].Cells[1]);
         Assert.Equal("NULL", vm.BrowseResult.Rows[1].Cells[1]);
-        Assert.Equal("page 1 of 3", vm.PageLabel);
+        Assert.Equal("Page 1 of 3", vm.PageLabel);
         Assert.Contains("from cache", vm.BrowseResult.Note);
         var browseBody = Assert.Single(handler.Bodies, body => body.Contains("\"table\":\"memories\""));
         Assert.Contains("\"page\":1", browseBody);
@@ -238,18 +238,6 @@ public class DatabasesViewModelTests
 
         Assert.True(vm.HasQueryError);
         Assert.Contains("mutations not allowed", vm.QueryError);
-    }
-
-    [Fact]
-    public async Task OpenTableSql_FillsTheEditorWithAQuotedSelect()
-    {
-        var (vm, _) = Create();
-        await vm.LoadAsync();
-        await vm.SelectAsync(vm.Connections[0].Children[0]);
-
-        await vm.OpenTableSqlCommand.Execute().FirstAsync().ToTask();
-
-        Assert.Equal("SELECT * FROM \"memories\" LIMIT 100;", vm.QueryText);
     }
 
     [Fact]

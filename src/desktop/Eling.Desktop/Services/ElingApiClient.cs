@@ -1613,9 +1613,10 @@ public sealed partial class ElingApiClient
     // ----- Databases page -------------------------------------------------
 
     public async Task<IReadOnlyList<DatabaseConnectionDto>?> GetDatabaseConnectionsAsync(
+        string query = "",
         CancellationToken cancellationToken = default)
     {
-        const string url = "api/databases";
+        var url = "api/databases" + query;
         try
         {
             using var client = GetClient();
@@ -1754,7 +1755,9 @@ public sealed partial class ElingApiClient
         int limit = 100,
         string? manualCondition = null,
         bool refresh = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<object>? filters = null,
+        IReadOnlyList<object>? sort = null)
     {
         var url = $"api/databases/{Uri.EscapeDataString(connectionId)}/browse";
         try
@@ -1766,8 +1769,8 @@ public sealed partial class ElingApiClient
                 database,
                 page,
                 limit,
-                filters = Array.Empty<object>(),
-                sort = Array.Empty<object>(),
+                filters = filters ?? [],
+                sort = sort ?? [],
                 manualCondition,
                 refresh
             };
@@ -1935,9 +1938,9 @@ public sealed partial class ElingApiClient
     /// The global shell job registry. Jobs are started and ended by other
     /// processes, so callers poll this instead of waiting for a push.
     /// </summary>
-    public async Task<IReadOnlyList<ShellJobRecordDto>?> GetShellJobsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ShellJobRecordDto>?> GetShellJobsAsync(CancellationToken cancellationToken = default, string sortQuery = "")
     {
-        const string url = "api/shell/jobs";
+        var url = $"api/shell/jobs{sortQuery}";
         try
         {
             using var client = GetClient();
@@ -2076,9 +2079,9 @@ public sealed partial class ElingApiClient
     }
 
     /// <summary>The Apiker module tree, roots first; the tree carries each module's description.</summary>
-    public async Task<IReadOnlyList<ApikerModuleNodeDto>?> GetApikerTreeAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ApikerModuleNodeDto>?> GetApikerTreeAsync(bool isDescending = false, CancellationToken cancellationToken = default)
     {
-        const string url = "api/apiker/tree";
+        var url = $"api/apiker/tree?sort=name&order={(isDescending ? "desc" : "asc")}";
         try
         {
             using var client = GetClient();
@@ -2426,9 +2429,10 @@ public sealed partial class ElingApiClient
         string id,
         string pathOrUrl,
         string? method = null,
+        bool isPlayground = false,
         CancellationToken cancellationToken = default)
     {
-        var path = $"api/apiker/requests/{Uri.EscapeDataString(id)}/path";
+        var path = $"{RequestUrl(id, isPlayground)}/path";
         try
         {
             using var client = GetClient();
@@ -2443,39 +2447,6 @@ public sealed partial class ElingApiClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error saving the path of Apiker request {Request}", id);
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Executes a stored request. The body and query values are this run's
-    /// overrides; the environment is applied by the server and its headers are
-    /// never returned.
-    /// </summary>
-    public async Task<ApikerRunResult?> RunApikerRequestAsync(
-        string requestId,
-        string? body = null,
-        IReadOnlyDictionary<string, string>? query = null,
-        IReadOnlyDictionary<string, string>? variables = null,
-        string? environment = null,
-        CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            using var client = GetClient();
-            var response = await client.PostAsJsonAsync("api/apiker/run",
-                new { requestId, body, query, variables, env = environment }, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                return await ReadEnvelopeAsync<ApikerRunResult>(response, cancellationToken);
-            }
-
-            await WarnOnFailureAsync("RunApikerRequest", response, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error running Apiker request {Request}", requestId);
         }
 
         return null;

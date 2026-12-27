@@ -48,7 +48,7 @@ public class ShellJobRowTests
         });
 
         Assert.True(row.HasPolicyBadge);
-        Assert.Equal("↻ Unless stopped", row.PolicyBadge);
+        Assert.Equal("Unless stopped", row.PolicyBadge);
         Assert.Equal("Auto start: Unless stopped", row.PolicyTooltip);
         Assert.True(row.HasTag);
     }

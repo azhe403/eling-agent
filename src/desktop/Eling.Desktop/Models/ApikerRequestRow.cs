@@ -9,11 +9,12 @@ namespace Eling.Desktop.Models;
 /// </summary>
 public sealed class ApikerRequestRow
 {
-    public ApikerRequestRow(ApikerRequestDto request, bool hasSpecSource, bool hasUrlSource)
+    public ApikerRequestRow(ApikerRequestDto request, bool hasSpecSource, bool hasUrlSource, bool isTracked = false)
     {
         Request = request;
         HasSpecSource = hasSpecSource;
         HasUrlSource = hasUrlSource;
+        IsTracked = isTracked;
     }
 
     public ApikerRequestDto Request { get; }
@@ -23,6 +24,11 @@ public sealed class ApikerRequestRow
 
     /// <summary>True when the owning module is bound to a URL source.</summary>
     public bool HasUrlSource { get; }
+
+    /// <summary>The request belongs to a URL source, whose next reimport replaces its definition.</summary>
+    public bool IsTracked { get; }
+
+    public bool IsPlayground => Request.ModuleId.Length == 0;
 
     public string Id => Request.Id;
 
@@ -36,7 +42,7 @@ public sealed class ApikerRequestRow
         get
         {
             var prefix = Method + " ";
-            return Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && Name.Length > prefix.Length
+            return Name.StartsWith(prefix, StringComparison.Ordinal) && Name.Length > prefix.Length
                 ? Name[prefix.Length..]
                 : Name;
         }
@@ -53,6 +59,8 @@ public sealed class ApikerRequestRow
         _ => "#9ca3af"
     };
 
+    public string MethodBorder => "#4D" + MethodColor[1..];
+
     /// <summary>The same tone at low alpha, for the badge surface.</summary>
     public string MethodBackground => Method switch
     {
@@ -63,6 +71,12 @@ public sealed class ApikerRequestRow
         "DELETE" => "#1FF87171",
         _ => "#1F9CA3AF"
     };
+
+    /// <summary>The other row is the same request with nothing changed that its editor shows.</summary>
+    public bool HasSameContent(ApikerRequestRow other) =>
+        Id == other.Id && Method == other.Method && PathOrUrl == other.PathOrUrl && Body == other.Body;
+
+    public string? Body => Request.Steps.Count > 0 ? Request.Steps[0].Body : null;
 
     public string PathOrUrl => Request.Steps.Count > 0 ? Request.Steps[0].PathOrUrl : "";
 

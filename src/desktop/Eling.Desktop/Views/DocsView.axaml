@@ -1,0 +1,414 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="700"
+             x:Class="Eling.Desktop.Views.DocsView"
+             x:DataType="vm:DocsViewModel">
+
+    <UserControl.Resources>
+        <StreamGeometry x:Key="ScanSearchIcon">M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M9,12 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M16 16l-1.9-1.9</StreamGeometry>
+        <StreamGeometry x:Key="RefreshIcon">M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5</StreamGeometry>
+        <StreamGeometry x:Key="SearchIcon">M3,11 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 M21 21l-4.3-4.3</StreamGeometry>
+        <StreamGeometry x:Key="CopyIcon">M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2</StreamGeometry>
+        <StreamGeometry x:Key="AlertIcon">M2,12 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M12 8v4 M12 16h.01</StreamGeometry>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Button.copy">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Foreground" Value="#a1a1a1"/>
+        </Style>
+        <Style Selector="Border.pill controls|LineIcon">
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Height" Value="12"/>
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+        <Style Selector="Border.pill.live controls|LineIcon">
+            <Setter Property="Foreground" Value="#00d492"/>
+        </Style>
+        <Style Selector="Border.pill.warn controls|LineIcon">
+            <Setter Property="Foreground" Value="#ffb900"/>
+        </Style>
+        <Style Selector="Border.pill.bad controls|LineIcon">
+            <Setter Property="Foreground" Value="#ff6467"/>
+        </Style>
+        <Style Selector="Border.pill.blue">
+            <Setter Property="Background" Value="#1a2b7fff"/>
+        </Style>
+        <Style Selector="Border.pill.blue > TextBlock, Border.pill.blue TextBlock">
+            <Setter Property="Foreground" Value="#51a2ff"/>
+        </Style>
+        <Style Selector="Border.pill.blue controls|LineIcon">
+            <Setter Property="Foreground" Value="#51a2ff"/>
+        </Style>
+        <Style Selector="Border.pill.purple">
+            <Setter Property="Background" Value="#1aad46ff"/>
+        </Style>
+        <Style Selector="Border.pill.purple > TextBlock">
+            <Setter Property="Foreground" Value="#c27aff"/>
+        </Style>
+        <Style Selector="Border.pill StackPanel > TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+        <Style Selector="Border.pill.live StackPanel > TextBlock">
+            <Setter Property="Foreground" Value="#00d492"/>
+        </Style>
+        <Style Selector="Border.pill.warn StackPanel > TextBlock">
+            <Setter Property="Foreground" Value="#ffb900"/>
+        </Style>
+        <Style Selector="Border.pill.bad StackPanel > TextBlock">
+            <Setter Property="Foreground" Value="#ff6467"/>
+        </Style>
+        <Style Selector="TabItem">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="4,8"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+            <Setter Property="Background" Value="#fafafa"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+        <Style Selector="Button.underline">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0,0,0,2"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Foreground" Value="#a1a1a1"/>
+        </Style>
+        <Style Selector="Button.underline.selected">
+            <Setter Property="BorderBrush" Value="#fafafa"/>
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+        <Style Selector="Button.underline.selected /template/ ContentPresenter">
+            <Setter Property="BorderBrush" Value="#fafafa"/>
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+        <Style Selector="Button.card.selected /template/ ContentPresenter">
+            <Setter Property="BorderBrush" Value="#80fafafa"/>
+        </Style>
+        <Style Selector="SelectableTextBlock.mono">
+            <Setter Property="FontFamily" Value="Cascadia Code,Consolas,Menlo,monospace"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Panel>
+        <controls:WorkspacePage Scope="{Binding Scope}">
+            <DockPanel Margin="16,12,4,0">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,12,12">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="Workspaces" FontSize="12" FontWeight="Medium"/>
+                        <TextBlock Text="{Binding Scope.SummaryText}" FontSize="12" Foreground="#a1a1a1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Border Classes="pill" Classes.live="{Binding IsConnected}"><TextBlock Text="{Binding LiveText}"/></Border>
+                        <TextBlock Text="{Binding CountText}" Classes="hint" VerticalAlignment="Center"/>
+                        <Button x:Name="RescanButton" Command="{Binding RescanAsync}" IsEnabled="{Binding !IsRescanning}"
+                                AutomationProperties.Name="Rescan" ToolTip.Tip="Rescan the docs directories and refresh the index">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:LineIcon Data="{StaticResource ScanSearchIcon}" Width="14" Height="14"/>
+                                <TextBlock Text="Rescan"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding RefreshAsync}" AutomationProperties.Name="Refresh">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:LineIcon Data="{StaticResource RefreshIcon}" Width="14" Height="14"/>
+                                <TextBlock Text="Refresh"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="primary" Content="+ New Doc" Command="{Binding NewDoc}"/>
+                    </StackPanel>
+                </Grid>
+                <controls:MessageText DockPanel.Dock="Top" Message="{Binding Message}" Margin="0,0,12,12"/>
+
+                <Grid x:Name="Body" ColumnDefinitions="*,0*">
+                    <DockPanel x:Name="ListPane" Margin="0,0,12,0">
+                        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+                            <WrapPanel ItemSpacing="8" LineSpacing="8">
+                                <TextBox Text="{Binding Topic}" Width="200" PlaceholderText="Filter by topic..." AutomationProperties.Name="Filter by topic">
+                                    <TextBox.InnerLeftContent>
+                                        <controls:LineIcon Data="{StaticResource SearchIcon}" Width="14" Height="14" Foreground="#a1a1a1" Margin="10,0,0,0"/>
+                                    </TextBox.InnerLeftContent>
+                                </TextBox>
+                                <controls:SegmentedControl Group="{Binding Kind}"/>
+                                <controls:SegmentedControl Group="{Binding Sort}"/>
+                                <ComboBox ItemsSource="{Binding TopicChoices}" SelectedItem="{Binding TopicChoice}" PlaceholderText="Topic" Width="180"
+                                          IsVisible="{Binding HasTopics}" AutomationProperties.Name="Topic"/>
+                            </WrapPanel>
+                            <ProgressBar IsIndeterminate="True" Height="2" MinHeight="2" IsVisible="{Binding IsLoading}"/>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8"
+                                    IsVisible="{Binding HasPages}">
+                            <Button Content="‹ Previous" Command="{Binding PreviousPageAsync}" IsEnabled="{Binding CanGoBack}"/>
+                            <TextBlock Text="{Binding PageText}" Classes="hint" VerticalAlignment="Center"/>
+                            <Button Content="Next ›" Command="{Binding NextPageAsync}" IsEnabled="{Binding CanGoForward}"/>
+                        </StackPanel>
+
+                        <Panel>
+                            <TextBlock Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}" Foreground="#a1a1a1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="DocList" VerticalAlignment="Top" ItemsSource="{Binding Rows}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="1" ColumnSpacing="10" RowSpacing="10"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:DocRow">
+                                            <Button Classes="card" Classes.selected="{Binding IsSelected}" Padding="12" VerticalAlignment="Stretch" VerticalContentAlignment="Top"
+                                                    AutomationProperties.Name="{Binding Title, StringFormat='View document {0}'}"
+                                                    Command="{Binding $parent[UserControl].((vm:DocsViewModel)DataContext).SelectAsync}" CommandParameter="{Binding}">
+                                                <StackPanel Spacing="8">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                                            <Border Classes="pill" Classes.live="{Binding IsDocKind}" Classes.blue="{Binding IsSpec}" Classes.purple="{Binding IsPlan}">
+                                                                <TextBlock Text="{Binding KindText}"/>
+                                                            </Border>
+                                                            <Border Classes="pill outline" IsVisible="{Binding HasTime}" ToolTip.Tip="{Binding WorkspaceHelp}">
+                                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                    <controls:LineIcon Data="{StaticResource ClockIcon}"/>
+                                                                    <TextBlock Text="{Binding TimeText}"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <Border Classes="pill" IsVisible="{Binding IsArchived}"><TextBlock Text="Archived"/></Border>
+                                                        </WrapPanel>
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                                                            <Border Classes="pill" Classes.live="{Binding IsGood}" Classes.blue="{Binding IsDone}" Classes.warn="{Binding IsWaiting}" Classes.bad="{Binding IsRejected}">
+                                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                    <controls:LineIcon Data="{StaticResource CircleCheckIcon}" IsVisible="{Binding IsChecked}"/>
+                                                                    <controls:LineIcon Data="{StaticResource ClockIcon}" IsVisible="{Binding IsWaiting}"/>
+                                                                    <controls:LineIcon Data="{StaticResource AlertIcon}" IsVisible="{Binding IsRejected}"/>
+                                                                    <controls:LineIcon Data="{StaticResource ChevronRightIcon}" IsVisible="{Binding IsRetired}"/>
+                                                                    <TextBlock Text="{Binding StatusText}"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <TextBlock Classes="hint" Text="{Binding OrderText}" IsVisible="{Binding HasOrder}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Medium" Foreground="#fafafa" TextTrimming="CharacterEllipsis"/>
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                        <TextBlock FontSize="11" Foreground="#a1a1a1" Text="{Binding Path}" FontFamily="Cascadia Code,Consolas,Menlo,monospace" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="1" Classes="hint" Text="{Binding StepsText}" IsVisible="{Binding HasSteps}"/>
+                                                    </Grid>
+                                                    <ProgressBar Value="{Binding Progress}" Maximum="100" Height="5" MinHeight="5" MinWidth="0" IsVisible="{Binding HasSteps}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Panel>
+                    </DockPanel>
+
+                    <Border x:Name="Reader" Grid.Column="1" Classes="section" Margin="0,0,12,12" IsVisible="{Binding IsOpen}">
+                        <Panel>
+                            <DockPanel IsVisible="{Binding IsReading}">
+                                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8" DataContext="{Binding OpenRow}" x:DataType="models:DocRow">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                                        <TextBlock Classes="hint" Text="ID" VerticalAlignment="Center"/>
+                                        <SelectableTextBlock Grid.Column="1" Classes="mono" Foreground="#a1a1a1" Text="{Binding Id}" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="2" Classes="copy" Tag="{Binding Id}" Click="Copy_Click" AutomationProperties.Name="Copy document id" ToolTip.Tip="Copy document id">
+                                            <controls:LineIcon Data="{StaticResource CopyIcon}" Width="14" Height="14"/>
+                                        </Button>
+                                        <Button Grid.Column="3" Classes="copy" AutomationProperties.Name="Close document detail"
+                                                Command="{Binding $parent[UserControl].((vm:DocsViewModel)DataContext).Close}">
+                                            <controls:LineIcon Data="{StaticResource CloseIcon}" Width="14" Height="14"/>
+                                        </Button>
+                                    </Grid>
+                                    <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                        <Border Classes="pill outline"><TextBlock Text="{Binding KindText}"/></Border>
+                                        <Border Classes="pill" IsVisible="{Binding IsArchived}"><TextBlock Text="Archived"/></Border>
+                                        <Border Classes="pill" Classes.live="{Binding IsGood}" Classes.blue="{Binding IsDone}" Classes.warn="{Binding IsWaiting}" Classes.bad="{Binding IsRejected}">
+                                            <TextBlock Text="{Binding StatusText}"/>
+                                        </Border>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="2">
+                                            <TextBlock Classes="hint" Text="path" VerticalAlignment="Center"/>
+                                            <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding Path}" VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Classes="copy" Tag="{Binding Path}" Click="Copy_Click" AutomationProperties.Name="Copy document path">
+                                                <controls:LineIcon Data="{StaticResource CopyIcon}" Width="14" Height="14"/>
+                                            </Button>
+                                            <TextBlock Grid.Row="1" Classes="hint" Text="workspace" VerticalAlignment="Center"/>
+                                            <SelectableTextBlock Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding Workspace}" VerticalAlignment="Center"/>
+                                            <Button Grid.Row="1" Grid.Column="2" Classes="copy" Tag="{Binding Workspace}" Click="Copy_Click" AutomationProperties.Name="Copy document workspace">
+                                                <controls:LineIcon Data="{StaticResource CopyIcon}" Width="14" Height="14"/>
+                                            </Button>
+                                            <TextBlock Grid.Row="2" Classes="hint" Text="topic" IsVisible="{Binding HasTopic}" VerticalAlignment="Center"/>
+                                            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding Topic}" IsVisible="{Binding HasTopic}" VerticalAlignment="Center"/>
+                                            <Button Grid.Row="2" Grid.Column="2" Classes="copy" Tag="{Binding Topic}" Click="Copy_Click" IsVisible="{Binding HasTopic}" AutomationProperties.Name="Copy document topic">
+                                                <controls:LineIcon Data="{StaticResource CopyIcon}" Width="14" Height="14"/>
+                                            </Button>
+                                            <TextBlock Grid.Row="3" Classes="hint" Text="updated" IsVisible="{Binding HasTime}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Row="3" Grid.Column="1" FontSize="11" Text="{Binding TimeText}" IsVisible="{Binding HasTime}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Row="4" Classes="hint" Text="superseded by" IsVisible="{Binding IsSuperseded}" VerticalAlignment="Center"/>
+                                            <SelectableTextBlock Grid.Row="4" Grid.Column="1" Classes="mono" Text="{Binding SupersededBy}" IsVisible="{Binding IsSuperseded}" VerticalAlignment="Center"/>
+                                            <Button Grid.Row="4" Grid.Column="2" Classes="copy" Tag="{Binding SupersededBy}" Click="Copy_Click" IsVisible="{Binding IsSuperseded}" AutomationProperties.Name="Copy superseding document id">
+                                                <controls:LineIcon Data="{StaticResource CopyIcon}" Width="14" Height="14"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock Text="{Binding FrontMatterErrorText}" IsVisible="{Binding HasFrontMatterError}" Foreground="#ff6467" TextWrapping="Wrap"/>
+                                    <Button Content="Delete" HorizontalAlignment="Left"
+                                            Command="{Binding $parent[UserControl].((vm:DocsViewModel)DataContext).AskDelete}"/>
+                                </StackPanel>
+
+                                <Panel>
+                                    <TextBlock Classes="hint" Text="Loading document..." IsVisible="{Binding IsDetailLoading}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <StackPanel IsVisible="{Binding HasDetailError}" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DetailError}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                        <Button Content="Retry" Command="{Binding RetryDetailAsync}" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TabControl IsVisible="{Binding HasDetail}">
+                                        <TabControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1"/>
+                                            </ItemsPanelTemplate>
+                                        </TabControl.ItemsPanel>
+                                        <TabItem Header="Content">
+                                            <DockPanel>
+                                                <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding ViewMode.Choices}" Margin="0,0,0,8"
+                                                              AutomationProperties.Name="Content view mode">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:ChoiceViewModel">
+                                                            <Button Classes="underline" Classes.selected="{Binding IsSelected}" Content="{Binding Text}"
+                                                                    Command="{Binding Choose}" ToolTip.Tip="{Binding Help}"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <Panel>
+                                                    <TextBlock Classes="hint" Text="{Binding NoContentText}" IsVisible="{Binding !HasContent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <ScrollViewer IsVisible="{Binding HasContent}" HorizontalScrollBarVisibility="Disabled">
+                                                        <Panel>
+                                                            <controls:MarkdownMessageView x:Name="Preview" Source="{Binding PreviewText}" IsVisible="{Binding IsPreview}"/>
+                                                            <SelectableTextBlock Classes="mono" Text="{Binding SourceText}" IsVisible="{Binding !IsPreview}"/>
+                                                        </Panel>
+                                                    </ScrollViewer>
+                                                </Panel>
+                                            </DockPanel>
+                                        </TabItem>
+                                        <TabItem Header="{Binding SectionsTitle}">
+                                            <Panel>
+                                                <TextBlock Classes="hint" Text="No sections found" IsVisible="{Binding HasNoSections}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                                    <ItemsControl ItemsSource="{Binding Sections}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:DocSectionRow">
+                                                                <Expander IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" Margin="0,0,0,6">
+                                                                    <Expander.Header>
+                                                                        <WrapPanel ItemSpacing="8" LineSpacing="4" Margin="{Binding Indent}">
+                                                                            <Border Classes="pill outline"><TextBlock Text="{Binding StatusText}"/></Border>
+                                                                            <TextBlock Text="{Binding Heading}" FontWeight="Medium" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                                            <TextBlock Classes="hint" Text="{Binding LinesText}" VerticalAlignment="Center"/>
+                                                                            <Border Classes="pill" IsVisible="{Binding HasSteps}"><TextBlock Text="{Binding StepsText}"/></Border>
+                                                                        </WrapPanel>
+                                                                    </Expander.Header>
+                                                                    <StackPanel Spacing="6">
+                                                                        <TextBlock Text="{Binding AnnotationText}" IsVisible="{Binding HasAnnotation}" TextWrapping="Wrap"/>
+                                                                        <SelectableTextBlock Classes="mono" Text="{Binding AnchorText}"/>
+                                                                    </StackPanel>
+                                                                </Expander>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </Panel>
+                                        </TabItem>
+                                        <TabItem Header="{Binding ReferencesTitle}">
+                                            <Panel>
+                                                <TextBlock Classes="hint" Text="No references found" IsVisible="{Binding HasNoReferences}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                                    <ItemsControl ItemsSource="{Binding References}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="models:DocReferenceRow">
+                                                                <Border Classes="section" Margin="0,0,0,6">
+                                                                    <StackPanel Spacing="4">
+                                                                        <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                                                            <Border Classes="pill"><TextBlock Text="{Binding KindText}"/></Border>
+                                                                            <SelectableTextBlock Classes="mono" Text="{Binding RawText}" VerticalAlignment="Center"/>
+                                                                            <Border Classes="pill" Classes.live="{Binding IsResolved}" Classes.bad="{Binding !IsResolved}"><TextBlock Text="{Binding StateText}"/></Border>
+                                                                        </WrapPanel>
+                                                                        <SelectableTextBlock Classes="mono" Text="{Binding TargetText}" IsVisible="{Binding HasTarget}"/>
+                                                                        <TextBlock Classes="hint" Text="{Binding ResolvedAtText}" IsVisible="{Binding HasTarget}"/>
+                                                                        <TextBlock Classes="hint" Text="This reference could not be resolved against the codebase index." IsVisible="{Binding !IsResolved}" TextWrapping="Wrap"/>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </Panel>
+                                        </TabItem>
+                                    </TabControl>
+                                </Panel>
+                            </DockPanel>
+
+                            <DockPanel IsVisible="{Binding IsCreating}">
+                                <TextBlock DockPanel.Dock="Top" Text="New Document" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                                <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+                                    <TextBlock Text="{Binding DraftError}" IsVisible="{Binding HasDraftError}" Foreground="#ff6467" TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                        <Button Content="Cancel" Command="{Binding CancelDraft}" IsEnabled="{Binding !IsSaving}"/>
+                                        <Panel IsEnabled="{Binding Draft.IsComplete}">
+                                            <Button x:Name="SaveButton" Classes="primary" Content="Save" Command="{Binding SaveAsync}" IsEnabled="{Binding !IsSaving}"/>
+                                        </Panel>
+                                    </StackPanel>
+                                </StackPanel>
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Spacing="6" DataContext="{Binding Draft}" x:DataType="vm:DocDraftViewModel">
+                                        <TextBlock Text="Relative Path *"/>
+                                        <TextBox Text="{Binding Path}" PlaceholderText=".eling/docs/specs/my-spec.md"/>
+                                        <TextBlock Classes="hint" Text="{Binding $parent[UserControl].((vm:DocsViewModel)DataContext).SaveTargetText}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Kind"/>
+                                        <ComboBox ItemsSource="{Binding Kinds}" SelectedIndex="{Binding KindIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="Kind"/>
+                                        <TextBlock Text="Topic"/>
+                                        <TextBox Text="{Binding Topic}" PlaceholderText="e.g., superpowers, billing, etc."/>
+                                        <TextBlock Text="Status"/>
+                                        <NumericUpDown Value="{Binding Status}" Minimum="0" Maximum="100" FormatString="0"/>
+                                        <TextBlock Text="Order"/>
+                                        <NumericUpDown Value="{Binding Order}" Minimum="0" Maximum="100000" FormatString="0"/>
+                                        <TextBlock Text="Content (Markdown) *"/>
+                                        <TextBox Text="{Binding Content}" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" MinHeight="220"
+                                                 PlaceholderText="# Title" FontFamily="Cascadia Code,Consolas,Menlo,monospace"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Panel>
+                    </Border>
+                </Grid>
+            </DockPanel>
+        </controls:WorkspacePage>
+
+        <Border x:Name="Overlay" Classes="modal-overlay" IsVisible="{Binding IsDeleteAsked}">
+            <Border Classes="modal danger" MaxWidth="520">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Delete Document?" FontSize="18" FontWeight="SemiBold" Foreground="#ff6467"/>
+                    <TextBlock Text="This will archive the document. It can be restored from the trash if needed." Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DeleteRow.Title, FallbackValue=''}" FontWeight="Medium" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DeleteRow.Path, FallbackValue=''}" Classes="hint" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="CancelDeleteButton" Content="Cancel" Command="{Binding CancelDelete}"/>
+                        <Button Classes="danger" Content="Delete" Command="{Binding DeleteAsync}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Panel>
+</UserControl>

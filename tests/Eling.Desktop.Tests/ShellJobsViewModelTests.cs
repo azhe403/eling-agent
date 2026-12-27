@@ -164,7 +164,7 @@ public class ShellJobsViewModelTests
         Assert.Equal(["j1", "j2"], vm.Jobs.Select(job => job.Id));
         var always = vm.Jobs[0];
         Assert.True(always.HasPolicyBadge);
-        Assert.Equal("↻ Always", always.PolicyBadge);
+        Assert.Equal("Always", always.PolicyBadge);
         var off = vm.Jobs[1];
         Assert.False(off.HasPolicyBadge);
         Assert.Contains("1 running", vm.Summary);
@@ -195,7 +195,7 @@ public class ShellJobsViewModelTests
         Assert.Contains("PUT /api/shell/jobs/j1/policy", handler.Requests);
         Assert.Contains("\"policy\":\"OnFailure\"", Assert.Single(handler.Bodies));
         Assert.Equal("OnFailure", vm.SelectedJob!.RestartPolicy);
-        Assert.Equal("↻ On failure", vm.SelectedJob!.PolicyBadge);
+        Assert.Equal("On failure", vm.SelectedJob!.PolicyBadge);
     }
 
     [Fact]
@@ -209,6 +209,61 @@ public class ShellJobsViewModelTests
 
         Assert.Empty(handler.Bodies);
         Assert.Equal("Off", vm.SelectedPolicy!.Value);
+    }
+
+    [Fact]
+    public async Task LogFrames_ReplaceThenAppend_AndSelectionStartsFollowing()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+        vm.IsFollowing = false;
+        vm.SelectedJob = vm.Jobs[0];
+        await vm.PendingLogLoad!;
+        Assert.True(vm.IsFollowing);
+        var id = vm.Jobs[0].Id;
+
+        vm.OnLogFrame(id, """{"reset":true,"lines":["a"],"status":"Running"}""");
+        vm.OnLogFrame(id, """{"reset":false,"lines":["\u001b[32mb\u001b[0m"],"status":"Running"}""");
+        vm.OnLogFrame(id, """{"status":"Exited"}""");
+        vm.OnLogFrame("another", """{"reset":true,"lines":["x"],"status":"Running"}""");
+
+        Assert.Equal($"a{Environment.NewLine}b", vm.LogText);
+    }
+
+    [Fact]
+    public async Task LogSearch_Pause_Wrap_AndStart()
+    {
+        var (vm, _) = Create();
+        await vm.LoadAsync();
+        Assert.Null(vm.SelectedPolicy);
+        vm.SelectedJob = vm.Jobs[0];
+        await vm.PendingLogLoad!;
+
+        vm.LogQuery = "SECOND";
+        Assert.DoesNotContain("first line", vm.LogText);
+        Assert.Contains("second line", vm.LogText);
+        Assert.StartsWith("1 of", vm.LogMatchText);
+
+        vm.TogglePause();
+        vm.ToggleWrap();
+        Assert.True(vm.IsPaused);
+        Assert.False(vm.IsWrapped);
+        Assert.Equal(!vm.Jobs[0].IsRunning, vm.CanStart);
+    }
+
+    [Fact]
+    public async Task Sort_AsksTheBackendInTheChosenOrder()
+    {
+        var backend = new PageTestBackend();
+        backend.Answers["GET /api/shell/jobs"] = "[]";
+        var vm = new ShellJobsViewModel(backend.Api(), NullLogger<ShellJobsViewModel>.Instance);
+
+        vm.Sort.Choices[3].Choose();
+        vm.Sort.Reverse();
+        await vm.LoadAsync();
+
+        Assert.Contains("GET /api/shell/jobs?sort=started&order=desc", backend.Requests);
+        Assert.StartsWith("No jobs yet", vm.EmptyText);
     }
 
     [Fact]

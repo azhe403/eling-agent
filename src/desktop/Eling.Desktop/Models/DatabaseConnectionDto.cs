@@ -23,7 +23,12 @@ public sealed record DatabaseConnectionDto(
     bool AllowAgentInsert = false,
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
-    DatabaseConnectionDetailsDto? Details = null)
+    DatabaseConnectionDetailsDto? Details = null,
+    bool AllowRedisSet = false,
+    bool AllowRedisExpire = false,
+    bool AllowRedisDelete = false,
+    bool AllowAgentDdl = false,
+    bool AllowAgentDrop = false)
 {
     public bool IsSqlite => string.Equals(Provider, "Sqlite", StringComparison.OrdinalIgnoreCase);
 

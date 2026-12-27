@@ -26,25 +26,20 @@ Target: every page of the dashboard is on the desktop too, which adds the chat.
 | Logs | yes | yes | |
 | Commit Lease | yes | yes | |
 | Shell | yes | yes | |
-| Docs | yes | no | list, read, relations, reindex, promote |
-| Databases | yes | partly | editing connections, SQL completion, SQL files, Elasticsearch, Redis keys |
-| Apiker | yes | partly | scratchpad, curl import, approvals, source order, duplicate, rename, detach and revert of a request, headers |
-| Settings | yes | partly | backup and restore, updating Eling |
-| Audit Trail | yes | partly | suggestions in the filters, details of a change |
-| Shell Jobs | yes | partly | live log |
-| Home | yes | no | statistics |
+| Docs | yes | yes | links between docs |
+| Databases | yes | partly | Redis keys, Elasticsearch, open tabs after a restart |
+| Apiker | yes | partly | approvals, source order, conditions on headers, open tabs after a restart |
+| Settings | yes | yes | |
+| Audit Trail | yes | yes | |
+| Shell Jobs | yes | yes | |
+| Home | yes | yes | |
 | Skills | yes | no | postponed |
 
 ## 3. Order of work
 
-1. ~~Shell and Commit Lease~~ (done)
-2. Docs
-3. Databases, in stages
-4. Apiker
-5. Settings: backup and restore, updating Eling
-6. Audit Trail: filter suggestions and change details
-7. Shell Jobs: live log
-8. Home
+1. Databases: Redis keys and Elasticsearch
+2. Apiker: approvals, source order and conditions on headers
+3. Open tabs of Apiker and Databases after a restart, links between docs
 
 Skills is postponed.
 

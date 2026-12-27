@@ -6,9 +6,8 @@ using ReactiveUI.Reactive;
 namespace Eling.Desktop.Models;
 
 /// <summary>
-/// One row of the databases tree: a connection, a database on a server-level
-/// connection, or a table. Children load lazily when the node is selected, so
-/// opening the page costs one connection list and nothing else.
+/// One row of the databases tree: a group folder, a connection, a database on a
+/// server-level connection, or a table. Children load lazily when the node is selected.
 /// </summary>
 public sealed class DatabaseTreeNode : ReactiveObject
 {
@@ -19,14 +18,12 @@ public sealed class DatabaseTreeNode : ReactiveObject
     public DatabaseTreeNode(
         DatabaseNodeKind kind,
         string label,
-        string icon,
         DatabaseConnectionDto connection,
         string? database = null,
         TableSchema? table = null)
     {
         Kind = kind;
         Label = label;
-        Icon = icon;
         Connection = connection;
         Database = database;
         Table = table;
@@ -36,8 +33,7 @@ public sealed class DatabaseTreeNode : ReactiveObject
 
     public string Label { get; }
 
-    public string Icon { get; }
-
+    /// <summary>The connection of the row; a group folder holds the first one inside it.</summary>
     public DatabaseConnectionDto Connection { get; }
 
     /// <summary>The database this row belongs to, when one is known.</summary>
@@ -48,13 +44,18 @@ public sealed class DatabaseTreeNode : ReactiveObject
 
     public string? TableName => Table?.Name;
 
+    public bool IsView => string.Equals(Table?.Kind, "view", System.StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPlainTable => Kind == DatabaseNodeKind.Table && !IsView;
+
+    public bool IsDatabase => Kind == DatabaseNodeKind.Database;
+
+    public bool IsGroup => Kind == DatabaseNodeKind.Group;
+
     public ObservableCollection<DatabaseTreeNode> Children { get; } = [];
 
     /// <summary>True once the children were fetched; a failed fetch leaves it false so a retry re-asks.</summary>
     public bool IsLoaded { get; set; }
-
-    /// <summary>The tables of a database are only fetched on demand; a connection row knows if it has any.</summary>
-    public bool CanExpand => Kind != DatabaseNodeKind.Table;
 
     public bool IsExpanded
     {
@@ -83,6 +84,7 @@ public sealed class DatabaseTreeNode : ReactiveObject
     /// <summary>Identity that survives a tree rebuild, so the selection can be restored.</summary>
     public string Key => Kind switch
     {
+        DatabaseNodeKind.Group => $"group:{Label}",
         DatabaseNodeKind.Connection => $"conn:{Connection.Id}",
         DatabaseNodeKind.Database => $"db:{Connection.Id}:{Database}",
         _ => $"table:{Connection.Id}:{Database}:{TableName}",
@@ -90,6 +92,7 @@ public sealed class DatabaseTreeNode : ReactiveObject
 
     public string Tooltip => Kind switch
     {
+        DatabaseNodeKind.Group => Label,
         DatabaseNodeKind.Connection => Connection.Subtitle,
         DatabaseNodeKind.Database => $"{Connection.Name} \u00b7 {Database}",
         _ => $"{Connection.Name} \u00b7 {Database} \u00b7 {TableName}",

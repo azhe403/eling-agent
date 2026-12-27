@@ -2,301 +2,278 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
              xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
              xmlns:conv="using:Eling.Desktop.Converters"
+             xmlns:views="using:Eling.Desktop.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
              x:Class="Eling.Desktop.Views.ApikerView"
              x:DataType="vm:ApikerViewModel">
 
-    <Grid RowDefinitions="Auto,*" Margin="12,8">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
-            <StackPanel Grid.Column="0" Spacing="2">
-                <TextBlock Text="Apiker" FontSize="14" FontWeight="Bold"/>
-                <TextBlock Text="Modules, headers and environments." FontSize="11" Foreground="#9ca3af"/>
-                <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
-                           Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"/>
-            </StackPanel>
-            <Button Grid.Column="1" Content="↻ Refresh" Command="{Binding RefreshCommand}"
-                    IsEnabled="{Binding !Loading}" Padding="10,5" VerticalAlignment="Top"/>
-        </Grid>
+    <UserControl.Resources>
+        <StreamGeometry x:Key="MenuIcon">M4 6h16 M4 12h16 M4 18h16</StreamGeometry>
+        <StreamGeometry x:Key="FolderPlusIcon">M12 10v6 M9 13h6 M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z</StreamGeometry>
+        <StreamGeometry x:Key="SlidersIcon">M14 17H5 M19 7h-9 M14 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M4 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0</StreamGeometry>
+        <StreamGeometry x:Key="PlayIcon">M6 3l14 9-14 9z</StreamGeometry>
+        <StreamGeometry x:Key="CopyIcon">M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2</StreamGeometry>
+        <StreamGeometry x:Key="TrashIcon">M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2</StreamGeometry>
+        <StreamGeometry x:Key="PlusIcon">M5 12h14 M12 5v14</StreamGeometry>
+    </UserControl.Resources>
 
-        <Grid Grid.Row="1" ColumnDefinitions="320,*">
-            <!-- Module tree: name with the description in parentheses. -->
-            <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
-                    CornerRadius="10" Margin="0,0,8,0">
-                <ListBox ItemsSource="{Binding ModuleRows}"
-                         SelectedItem="{Binding SelectedTreeRow, Mode=TwoWay}"
-                         Background="Transparent" BorderThickness="0">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="models:ApikerTreeRow">
-                            <StackPanel Orientation="Horizontal" Spacing="5" Margin="{Binding Indent}">
-                                <Button Content="{Binding Chevron}" IsVisible="{Binding CanExpand}"
-                                        FontSize="9" Padding="2,0" MinWidth="16" Background="Transparent"
-                                        BorderThickness="0" VerticalAlignment="Center"
-                                        Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).ToggleModuleCommand}"
-                                        CommandParameter="{Binding}"/>
-                                <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center"
-                                           IsVisible="{Binding !IsRequest}"/>
-                                <Border Background="{Binding MethodBackground}" CornerRadius="3" Padding="5,0"
-                                        VerticalAlignment="Center" IsVisible="{Binding IsRequest}">
-                                    <TextBlock Text="{Binding Method}" FontSize="10" FontWeight="SemiBold"
-                                               FontFamily="Cascadia Code,Consolas,Menlo"
-                                               Foreground="{Binding MethodColor}"/>
-                                </Border>
-                                <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center"/>
-                                <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
-                                        VerticalAlignment="Center" IsVisible="{Binding Request.IsDetached}"
-                                        ToolTip.Tip="A manual request under a URL OpenAPI source: a reimport can leave it out of sync">
-                                    <TextBlock Text="detached" FontSize="9" Foreground="#f59e0b"/>
-                                </Border>
-                                <Border Background="#1f2937" CornerRadius="4" Padding="4,0"
-                                        VerticalAlignment="Center" IsVisible="{Binding Request.IsManualOnly}"
-                                        ToolTip.Tip="Not from the spec document">
-                                    <TextBlock Text="manual" FontSize="9" Foreground="#9ca3af"/>
-                                </Border>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </Border>
+    <UserControl.Styles>
+        <Style Selector="ListBox#Tree ListBoxItem">
+            <Setter Property="Padding" Value="6,0,4,0"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style Selector="ListBox#Tree ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#262626"/>
+        </Style>
+        <Style Selector="ListBox#Tree ListBoxItem Button.more">
+            <Setter Property="Opacity" Value="0"/>
+        </Style>
+        <Style Selector="ListBox#Tree ListBoxItem:pointerover Button.more, ListBox#Tree ListBoxItem:selected Button.more, ListBox#Tree Button.more:focus, ListBox#Tree Button.more:flyout-open">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
+        <Style Selector="ListBox#Tree TextBlock.request">
+            <Setter Property="Foreground" Value="#a1a1a1"/>
+        </Style>
+        <Style Selector="ListBox#Tree ListBoxItem:pointerover TextBlock.request, ListBox#Tree ListBoxItem:selected TextBlock.request">
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+        <Style Selector="Button.plain">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Button.soft-danger /template/ ContentPresenter">
+            <Setter Property="Background" Value="#33f87171"/>
+            <Setter Property="Foreground" Value="#f87171"/>
+        </Style>
+        <Style Selector="Border.tab">
+            <Setter Property="BorderThickness" Value="0,0,0,2"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="Border.tab.active">
+            <Setter Property="Background" Value="#262626"/>
+            <Setter Property="BorderBrush" Value="#fafafa"/>
+        </Style>
+    </UserControl.Styles>
 
-            <!-- Module settings: every section stays mounted so switching tabs keeps unsaved edits. -->
-            <Border Grid.Column="1" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1"
-                    CornerRadius="10" Padding="16">
-                <Grid RowDefinitions="Auto,Auto,Auto,*">
-                    <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,8">
-                        <TextBlock Text="{Binding SelectedTitle}" FontSize="13" FontWeight="SemiBold"
-                                   TextWrapping="Wrap"/>
-                        <TextBlock Text="Select a module in the tree to see its settings."
-                                   FontSize="11" Foreground="#6b7280" IsVisible="{Binding !HasSelection}"/>
-                    </StackPanel>
+    <Panel>
+    <Grid RowDefinitions="Auto,*" Margin="16,12">
+        <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}" Foreground="{Binding StatusForeground}"
+                   FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
 
-                    <!-- Manual endpoints: method + path (+ optional name/folder), with the out-of-sync warning -->
-                    <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasModule}">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="Requests" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Content="+ New endpoint" FontSize="11" Padding="8,2"
-                                    IsVisible="{Binding !IsNewEndpointOpen}"
-                                    Command="{Binding OpenNewEndpointCommand}"/>
+        <Grid Grid.Row="1" ColumnDefinitions="340,12,*">
+            <!-- The tree: the Playground, then the modules with their folders and requests. -->
+            <Border Grid.Column="0" Classes="section" Padding="12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="4,0,0,8">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <controls:LineIcon Data="{StaticResource SendIcon}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Modules" FontSize="16" FontWeight="Medium" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" Padding="8,6" ToolTip.Tip="Actions" AutomationProperties.Name="Actions">
+                                <controls:LineIcon Data="{StaticResource MenuIcon}"/>
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuItem Header="New module" Command="{Binding AskNewModule}"/>
+                                        <MenuItem Header="Import curl" Command="{Binding AskImportCurl}"/>
+                                        <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" IsEnabled="{Binding !Loading}"/>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
                         </Grid>
-                        <Border IsVisible="{Binding IsNewEndpointOpen}" Background="#1c1c1c"
-                                BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="8" Padding="8">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="{Binding NewEndpointWarning}"
-                                           IsVisible="{Binding HasNewEndpointWarning}"
-                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
-                                <Grid ColumnDefinitions="96,*,*,Auto,Auto">
-                                    <ComboBox ItemsSource="{Binding Methods}"
-                                              SelectedItem="{Binding NewEndpointMethod, Mode=TwoWay}"
-                                              FontSize="11" HorizontalAlignment="Stretch"/>
-                                    <TextBox Grid.Column="1" Text="{Binding NewEndpointPath, Mode=TwoWay}"
-                                             PlaceholderText="/v1/orders" FontSize="11" Padding="6,3"
-                                             FontFamily="Cascadia Code,Consolas,Menlo"/>
-                                    <TextBox Grid.Column="2" Text="{Binding NewEndpointName, Mode=TwoWay}"
-                                             PlaceholderText="Name (optional)" FontSize="11" Padding="6,3"/>
-                                    <Button Grid.Column="3" Content="Add" FontSize="11" Padding="8,2" Margin="4,0"
-                                            Command="{Binding CreateEndpointCommand}"/>
-                                    <Button Grid.Column="4" Content="Cancel" FontSize="11" Padding="8,2"
-                                            Command="{Binding CancelNewEndpointCommand}"/>
-                                </Grid>
-                                <TextBox Text="{Binding NewEndpointFolder, Mode=TwoWay}"
-                                         PlaceholderText="Folder (optional), e.g. a/b" FontSize="11" Padding="6,3"/>
+                        <TextBlock Text="Pick an endpoint to open it as a tab." Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                        <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="8,4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="Name" FontSize="12" Foreground="#a1a1a1" VerticalAlignment="Center"/>
+                                <Button Content="{Binding SortArrow}" Command="{Binding ToggleSortAsync}" Padding="8,1" ToolTip.Tip="Change the order of the modules" AutomationProperties.Name="Order"/>
                             </StackPanel>
                         </Border>
-                        <!-- Requests live in the module tree; a row there opens the editor. -->
-                        <TextBlock Text="Pick a request in the tree to open its editor."
-                                   FontSize="10" Foreground="#6b7280" IsVisible="{Binding !HasSelectedRequest}"/>
                     </StackPanel>
+                    <ListBox x:Name="Tree" ItemsSource="{Binding ModuleRows}"
+                             SelectedItem="{Binding SelectedTreeRow, Mode=TwoWay}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             Background="Transparent" BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="models:ApikerTreeRow">
+                                <Grid ColumnDefinitions="18,*,Auto" Margin="{Binding Indent}">
+                                    <Button Classes="plain" IsVisible="{Binding CanExpand}" Padding="2,4" VerticalAlignment="Center"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Open or close {0}'}"
+                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).ToggleModuleCommand}"
+                                            CommandParameter="{Binding}">
+                                        <Panel>
+                                            <controls:LineIcon Data="{StaticResource ChevronDownIcon}" Width="14" Height="14" Foreground="#a1a1a1" IsVisible="{Binding IsExpanded}"/>
+                                            <controls:LineIcon Data="{StaticResource ChevronRightIcon}" Width="14" Height="14" Foreground="#a1a1a1" IsVisible="{Binding !IsExpanded}"/>
+                                        </Panel>
+                                    </Button>
 
-                    <!-- Request panel: the selected request's method, path, query, body, send and response. -->
-                    <Border Grid.Row="2" IsVisible="{Binding HasSelectedRequest}" Background="#141414"
-                            BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="8" Padding="8" Margin="0,0,0,8">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="{Binding SelectedRequestTitle}" FontSize="12" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <Grid ColumnDefinitions="96,*,Auto,Auto">
-                                <ComboBox ItemsSource="{Binding Methods}"
-                                          SelectedItem="{Binding RequestMethodDraft, Mode=TwoWay}"
-                                          FontSize="11" HorizontalAlignment="Stretch"/>
-                                <TextBox Grid.Column="1" Text="{Binding RequestPathDraft, Mode=TwoWay}"
-                                         FontSize="11" Padding="6,3" Margin="4,0"
-                                         FontFamily="Cascadia Code,Consolas,Menlo">
-                                    <TextBox.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding SaveRequestPathCommand}"/>
-                                        <KeyBinding Gesture="Escape" Command="{Binding CancelRequestPathCommand}"/>
-                                    </TextBox.KeyBindings>
-                                </TextBox>
-                                <Button Grid.Column="2" Content="Save" FontSize="11" Padding="8,2" Margin="0,0,4,0"
-                                        IsVisible="{Binding RequestPathDirty}" Command="{Binding SaveRequestPathCommand}"/>
-                                <Button Grid.Column="3" Content="Cancel" FontSize="11" Padding="8,2"
-                                        IsVisible="{Binding RequestPathDirty}" Command="{Binding CancelRequestPathCommand}"/>
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <TextBlock Text="Base URL:" FontSize="10" Foreground="#6b7280"/>
-                                <TextBlock Text="{Binding ActiveBaseUrl}" FontSize="10" Foreground="#9ca3af"
-                                           FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"/>
-                            </StackPanel>
-                            <TextBlock Text="Query parameters" FontSize="10" Foreground="#6b7280"/>
-                            <ItemsControl ItemsSource="{Binding QueryRows}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="models:ApikerQueryRow">
-                                        <Grid ColumnDefinitions="Auto,140,*" Margin="0,1">
-                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                      VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="10"
-                                                       FontFamily="Cascadia Code,Consolas,Menlo"
-                                                       Foreground="#9ca3af" VerticalAlignment="Center"/>
-                                            <TextBox Grid.Column="2" Text="{Binding Value, Mode=TwoWay}"
-                                                     FontSize="10" Padding="5,2"
-                                                     FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                    <!-- A folder has nothing to show beside the tree, so a click opens it. -->
+                                    <Button Grid.Column="1" Classes="plain" IsVisible="{Binding IsFolder}" Padding="0,4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).ToggleModuleCommand}" CommandParameter="{Binding}">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                            <controls:LineIcon Data="{StaticResource PlainFolderIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="11" Foreground="#a1a1a1" VerticalAlignment="Center"/>
                                         </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Text="Body" FontSize="10" Foreground="#6b7280"/>
-                            <TextBox Text="{Binding RequestBodyDraft, Mode=TwoWay}" AcceptsReturn="True"
-                                     MinHeight="80" MaxHeight="160" FontSize="10" Padding="6,3"
-                                     FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                            <Button Content="Send" Command="{Binding SendRequestCommand}"
-                                    HorizontalAlignment="Left" FontSize="11" Padding="10,3"/>
-                            <TextBlock Text="Response" FontSize="10" Foreground="#6b7280"
-                                       IsVisible="{Binding HasResponse}"/>
-                            <TextBox Text="{Binding ResponseText}" IsReadOnly="True"
-                                     IsVisible="{Binding HasResponse}" AcceptsReturn="True"
-                                     MinHeight="100" MaxHeight="200" FontSize="10" Padding="6,3"
-                                     FontFamily="Cascadia Code,Consolas,Menlo" TextWrapping="Wrap"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                            <!-- Binary response: an image preview, the metadata of anything
-                                 else, and a save of the exact bytes. -->
-                            <StackPanel Spacing="4" IsVisible="{Binding HasBinaryResponse}">
-                                <Image Source="{Binding ResponseImageBytes, Converter={x:Static conv:BytesToBitmapConverter.Instance}}"
-                                       IsVisible="{Binding IsImageResponse}" MaxHeight="240"
-                                       Stretch="Uniform" HorizontalAlignment="Left"/>
-                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <TextBlock Text="Content type:" FontSize="10" Foreground="#6b7280"/>
-                                    <TextBlock Text="{Binding ResponseContentType}" FontSize="10"
-                                               Foreground="#9ca3af" FontFamily="Cascadia Code,Consolas,Menlo"/>
-                                    <TextBlock Text="· Size:" FontSize="10" Foreground="#6b7280"/>
-                                    <TextBlock Text="{Binding ResponseSizeText}" FontSize="10" Foreground="#9ca3af"/>
-                                </StackPanel>
-                                <TextBlock Text="Truncated: only the first part of the body was kept, so the download is partial."
-                                           IsVisible="{Binding ResponseBodyTruncated}"
-                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
-                                <Button Content="Download" FontSize="11" Padding="10,3"
-                                        HorizontalAlignment="Left" Click="DownloadResponse_Click"/>
-                            </StackPanel>
-                            <TextBlock Text="Presets" FontSize="10" Foreground="#6b7280"/>
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBox Text="{Binding NewPresetName, Mode=TwoWay}"
-                                         PlaceholderText="New preset name" FontSize="10" Padding="5,2"/>
-                                <Button Grid.Column="1" Content="Save preset" FontSize="10" Padding="8,2"
-                                        Margin="4,0,0,0" Command="{Binding SavePresetCommand}"/>
-                            </Grid>
-                            <ListBox ItemsSource="{Binding PresetRows}"
-                                     SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
-                                     MaxHeight="90" Background="Transparent" BorderThickness="0">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="models:ApikerPresetRow">
-                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,1">
-                                            <TextBlock Text="{Binding Name}" FontSize="10" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <Button Grid.Column="1" Content="Rename" FontSize="9" Padding="6,1"
-                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenRenamePresetCommand}"
-                                                    CommandParameter="{Binding}"/>
-                                            <Button Grid.Column="2" Content="Duplicate" FontSize="9" Padding="6,1" Margin="2,0"
-                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDuplicatePresetCommand}"
-                                                    CommandParameter="{Binding}"/>
-                                            <Button Grid.Column="3" Content="Delete" FontSize="9" Padding="6,1"
-                                                    Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDeletePresetCommand}"
-                                                    CommandParameter="{Binding}"/>
+                                    </Button>
+
+                                    <Border Grid.Column="1" IsVisible="{Binding IsPlayground}" Background="#262626" BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="8,4" Margin="0,2">
+                                        <TextBlock Text="{Binding PlaygroundText}" FontSize="13" FontWeight="Medium"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Column="1" IsVisible="{Binding IsModule}" Text="{Binding Label}" FontSize="13" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" ToolTip.Tip="{Binding Label}"/>
+
+                                    <DockPanel Grid.Column="1" IsVisible="{Binding IsRequest}" HorizontalSpacing="6">
+                                        <Border DockPanel.Dock="Left" Background="{Binding MethodBackground}" BorderBrush="{Binding MethodBorder}" BorderThickness="1" CornerRadius="4" Padding="4,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Method}" FontSize="10" FontWeight="SemiBold" FontFamily="Cascadia Code,Consolas,Menlo,monospace" Foreground="{Binding MethodColor}"/>
+                                        </Border>
+                                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+                                            <TextBlock Classes="request" Text="{Binding Label}" FontSize="12" MaxWidth="180" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}"/>
+                                            <Panel Grid.Column="1" VerticalAlignment="Center">
+                                                <Border BorderBrush="#4DFFB900" BorderThickness="1" Background="#1afe9a00" CornerRadius="4" Padding="4,0" IsVisible="{Binding Request.IsDetached, FallbackValue=False}"
+                                                        ToolTip.Tip="Added by hand: not tracked by the OpenAPI source, so a reimport does not update it">
+                                                    <TextBlock Text="detached" FontSize="10" Foreground="#ffb900"/>
+                                                </Border>
+                                                <Border BorderBrush="#33a1a1a1" BorderThickness="1" Background="#262626" CornerRadius="4" Padding="4,0" IsVisible="{Binding Request.IsManualOnly, FallbackValue=False}"
+                                                        ToolTip.Tip="Not from the spec document">
+                                                    <TextBlock Text="manual" FontSize="10" Foreground="#a1a1a1"/>
+                                                </Border>
+                                            </Panel>
                                         </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            <!-- Preset changed elsewhere -->
-                            <StackPanel IsVisible="{Binding HasPresetConflict}" Spacing="4">
-                                <TextBlock Text="This preset changed elsewhere." FontSize="10"
-                                           Foreground="#ef4444" TextWrapping="Wrap"/>
-                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <Button Content="Use the server version" FontSize="10" Padding="8,2"
-                                            Command="{Binding TakeServerPresetCommand}"/>
-                                    <Button Content="Keep mine" FontSize="10" Padding="8,2"
-                                            Command="{Binding KeepMinePresetCommand}"/>
-                                </StackPanel>
-                            </StackPanel>
-                            <!-- Rename or duplicate dialog -->
-                            <Border IsVisible="{Binding ShowPresetNameDialog}" Background="#1c1c1c"
-                                    BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="6" Padding="8">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding PresetNameDialogTitle}" FontSize="11" FontWeight="SemiBold"/>
-                                    <TextBox Text="{Binding PresetNameDraft, Mode=TwoWay}" FontSize="10" Padding="5,2"/>
-                                    <TextBlock Text="{Binding PresetNameDialogFailure}"
-                                               IsVisible="{Binding HasPresetNameDialogFailure}"
-                                               FontSize="10" Foreground="#ef4444" TextWrapping="Wrap"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                                        <Button Content="Cancel" FontSize="10" Padding="8,2"
-                                                Command="{Binding CancelPresetNameCommand}"/>
-                                        <Button Content="Save" FontSize="10" Padding="8,2"
-                                                IsEnabled="{Binding !PresetNameDialogBusy}"
-                                                Command="{Binding ConfirmPresetNameCommand}"/>
+                                    </DockPanel>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="7" Height="7" Fill="#ff6467" Margin="6,0,0,0" IsVisible="{Binding HasImportError}" ToolTip.Tip="The last import failed"/>
+                                        <Button Classes="plain" IsVisible="{Binding IsPlayground}" Padding="5,3" ToolTip.Tip="New folder" AutomationProperties.Name="New folder"
+                                                Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).AskNewPlaygroundFolder}">
+                                            <controls:LineIcon Data="{StaticResource FolderPlusIcon}" Width="14" Height="14"/>
+                                        </Button>
+                                        <Button Classes="plain more" IsVisible="{Binding !IsPlayground}" Padding="5,2" AutomationProperties.Name="{Binding MenuLabel}">
+                                            <Panel>
+                                                <controls:LineIcon Data="{StaticResource SlidersIcon}" Width="14" Height="14" IsVisible="{Binding IsModule}"/>
+                                                <TextBlock Text="⋯" IsVisible="{Binding !IsModule}"/>
+                                            </Panel>
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight" ItemsSource="{Binding Menu}">
+                                                    <MenuFlyout.ItemContainerTheme>
+                                                        <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="models:ApikerMenuItem">
+                                                            <Setter Property="Header" Value="{Binding Text}"/>
+                                                            <Setter Property="Command" Value="{Binding}"/>
+                                                            <Setter Property="Icon">
+                                                                <Template>
+                                                                    <controls:LineIcon Width="14" Height="14" Data="{Binding IconPath, Converter={x:Static conv:PathDataConverter.Instance}}"/>
+                                                                </Template>
+                                                            </Setter>
+                                                        </ControlTheme>
+                                                    </MenuFlyout.ItemContainerTheme>
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
-                            <!-- Delete confirmation -->
-                            <Border IsVisible="{Binding ShowDeletePresetDialog}" Background="#1c1c1c"
-                                    BorderBrush="#2c2c2c" BorderThickness="1" CornerRadius="6" Padding="8">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding DeletePresetText}" FontSize="11" TextWrapping="Wrap"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                                        <Button Content="Keep" FontSize="10" Padding="8,2"
-                                                Command="{Binding CancelDeletePresetCommand}"/>
-                                        <Button Content="Delete" FontSize="10" Padding="8,2"
-                                                Background="#dc2626" Foreground="White"
-                                                Command="{Binding ConfirmDeletePresetCommand}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"/>
+
+            <!-- The open tabs and what the active one shows; the whole side scrolls as one. -->
+            <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="16" Margin="0,0,8,0">
+                    <Border BorderBrush="#1affffff" BorderThickness="0,0,0,1" MinHeight="40" IsVisible="{Binding HasTabs}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding Tabs}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="models:ApikerTab">
+                                            <Border Classes="tab" Classes.active="{Binding IsActive}" Height="40" Padding="4,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Classes="plain" Padding="6,4" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}"
+                                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).ActivateTab}" CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <controls:LineIcon Data="{StaticResource SlidersIcon}" Width="14" Height="14" IsVisible="{Binding IsModule}"/>
+                                                            <Border IsVisible="{Binding IsRequest}" Background="{Binding Request.MethodBackground, FallbackValue={x:Null}}" BorderBrush="{Binding Request.MethodBorder, FallbackValue={x:Null}}"
+                                                                    BorderThickness="1" CornerRadius="4" Padding="4,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Request.Method, FallbackValue=''}" FontSize="10" FontWeight="SemiBold" FontFamily="Cascadia Code,Consolas,Menlo,monospace"
+                                                                           Foreground="{Binding Request.MethodColor, FallbackValue={x:Null}}"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button Classes="plain" Padding="4" VerticalAlignment="Center" AutomationProperties.Name="{Binding CloseLabel}"
+                                                            Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).CloseTab}" CommandParameter="{Binding}">
+                                                        <controls:LineIcon Data="{StaticResource CloseIcon}" Width="12" Height="12" Foreground="#a1a1a1"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <ComboBox Grid.Column="1" Width="160" VerticalAlignment="Center" IsVisible="{Binding HasSelectedRequest}" AutomationProperties.Name="Environment"
+                                      ItemsSource="{Binding EnvironmentChoices}" SelectedItem="{Binding SelectedEnvironment, Mode=TwoWay}"/>
+                        </Grid>
                     </Border>
 
-                    <Grid Grid.Row="3" ColumnDefinitions="150,*" IsVisible="{Binding HasModule}">
-                        <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,12,0">
-                            <Button Content="General" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding SetSectionCommand}" CommandParameter="general"/>
-                            <Button Content="Headers" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding SetSectionCommand}" CommandParameter="headers"/>
-                            <Button Content="Environments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding SetSectionCommand}" CommandParameter="environments"/>
-                            <Button Content="OpenAPI source" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding SetSectionCommand}" CommandParameter="source"/>
-                        </StackPanel>
+                    <TextBlock Text="No endpoint open. Pick one from the list." Foreground="#a1a1a1" IsVisible="{Binding ShowsNothing}"/>
 
-                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
-                            <Grid>
+                    <views:ApikerRequestPanel IsVisible="{Binding HasSelectedRequest}"/>
+                    <views:ApikerResponsePanel IsVisible="{Binding HasSelectedRequest}"/>
+
+                    <!-- Module settings: every section stays mounted so switching keeps unsaved edits. -->
+                    <Border Classes="section" Padding="16" IsVisible="{Binding ShowsModuleSettings}">
+                        <Grid ColumnDefinitions="160,Auto,*" ColumnSpacing="16">
+                            <StackPanel Spacing="4">
+                                    <Button Classes="nav" Classes.active="{Binding IsGeneralSection}" Content="General" Command="{Binding SetSectionCommand}" CommandParameter="general"/>
+                                    <Button Classes="nav" Classes.active="{Binding IsHeadersSection}" Content="Headers" Command="{Binding SetSectionCommand}" CommandParameter="headers"/>
+                                    <Button Classes="nav" Classes.active="{Binding IsSourceSection}" Content="OpenAPI source" Command="{Binding SetSectionCommand}" CommandParameter="source" IsVisible="{Binding HasSourceSection}"/>
+                                    <Button Classes="nav" Classes.active="{Binding IsEnvironmentsSection}" Content="Environments" Command="{Binding SetSectionCommand}" CommandParameter="environments"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" Width="1" Background="#1affffff"/>
+                            <!-- A column with a limit keeps the form at the left; MaxWidth on a panel would centre it. -->
+                            <Grid Grid.Column="2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MaxWidth="576"/>
+                                </Grid.ColumnDefinitions>
                                 <!-- General -->
                                 <StackPanel Spacing="6" IsVisible="{Binding IsGeneralSection}">
-                                    <TextBlock Text="Name" FontSize="11" Foreground="#9ca3af"/>
-                                    <TextBox Text="{Binding GeneralName, Mode=TwoWay}" FontSize="12" Padding="8,5"/>
-                                    <TextBlock Text="Parent" FontSize="11" Foreground="#9ca3af"/>
-                                    <ComboBox ItemsSource="{Binding ParentOptions}"
-                                              SelectedItem="{Binding GeneralParent, Mode=TwoWay}"
-                                              HorizontalAlignment="Stretch" FontSize="12"/>
-                                    <TextBlock Text="Description (optional)" FontSize="11" Foreground="#9ca3af"/>
-                                    <TextBox Text="{Binding GeneralDescription, Mode=TwoWay}" FontSize="12" Padding="8,5"/>
-                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
-                                        <Button Content="Cancel" Command="{Binding CancelGeneralCommand}" Padding="12,4"/>
-                                        <Button Content="Save" Command="{Binding SaveGeneralCommand}" Padding="12,4"
-                                                IsEnabled="{Binding IsIdle}"/>
+                                    <TextBlock Text="Name" Foreground="#a1a1a1"/>
+                                    <TextBox Text="{Binding GeneralName, Mode=TwoWay}" AutomationProperties.Name="Name"/>
+                                    <TextBlock Text="Parent" Foreground="#a1a1a1"/>
+                                    <ComboBox ItemsSource="{Binding ParentOptions}" SelectedItem="{Binding GeneralParent, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Parent"/>
+                                    <TextBlock Classes="hint" TextWrapping="Wrap" Text="Moving takes the child modules along. Environments inherited from a parent follow the new parent."/>
+                                    <TextBlock Text="Description (optional)" Foreground="#a1a1a1"/>
+                                    <TextBox Text="{Binding GeneralDescription, Mode=TwoWay}" AutomationProperties.Name="Description"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <Button Content="Cancel" Command="{Binding CancelGeneralCommand}" IsEnabled="{Binding IsGeneralDirty}"/>
+                                        <Button Classes="light" Content="Save" Command="{Binding SaveGeneralCommand}">
+                                            <Button.IsEnabled>
+                                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                    <Binding Path="IsGeneralDirty"/>
+                                                    <Binding Path="IsIdle"/>
+                                                </MultiBinding>
+                                            </Button.IsEnabled>
+                                        </Button>
                                     </StackPanel>
+                                    <Border Height="1" Background="#1affffff" Margin="0,16,0,8"/>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                        <TextBlock Classes="hint" TextWrapping="Wrap" VerticalAlignment="Center" Text="Deleting also removes everything inside this module. It cannot be undone."/>
+                                        <Button Grid.Column="1" Classes="soft-danger" Content="Delete module" Command="{Binding AskDeleteSelectedModule}"/>
+                                    </Grid>
                                 </StackPanel>
 
                                 <!-- Headers -->
                                 <StackPanel Spacing="6" IsVisible="{Binding IsHeadersSection}">
                                     <TextBlock Text="Module headers - sent with every request of this module."
-                                               FontSize="11" Foreground="#9ca3af"/>
+                                               Foreground="#a1a1a1"/>
                                     <ItemsControl ItemsSource="{Binding HeaderDrafts}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:ApikerHeaderDraft">
@@ -308,7 +285,7 @@
                                                     <CheckBox Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}"
                                                               VerticalAlignment="Center" Margin="6,0"
                                                               ToolTip.Tip="Send this header"/>
-                                                    <Button Grid.Column="3" Content="✕" Padding="8,2"
+                                                    <Button Grid.Column="3" Content="Remove" Padding="8,2"
                                                             ToolTip.Tip="Remove this header"
                                                             Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveHeaderCommand}"
                                                             CommandParameter="{Binding}"/>
@@ -320,7 +297,7 @@
                                             HorizontalAlignment="Left" Padding="10,3"/>
                                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
                                         <Button Content="Cancel" Command="{Binding CancelHeadersCommand}" Padding="12,4"/>
-                                        <Button Content="Save" Command="{Binding SaveHeadersCommand}" Padding="12,4"
+                                        <Button Classes="light" Content="Save" Command="{Binding SaveHeadersCommand}" Padding="12,4"
                                                 IsEnabled="{Binding IsIdle}"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -328,13 +305,13 @@
                                 <!-- Environments -->
                                 <StackPanel Spacing="6" IsVisible="{Binding IsEnvironmentsSection}">
                                     <TextBlock Text="Environments - the base URL is put in front of each relative request path."
-                                               FontSize="11" Foreground="#9ca3af"/>
-                                    <TextBlock Text="{Binding MutationGuardNotice}" FontSize="11" Foreground="#f59e0b"
+                                               Foreground="#a1a1a1"/>
+                                    <TextBlock Text="{Binding MutationGuardNotice}" Foreground="#f59e0b"
                                                TextWrapping="Wrap" IsVisible="{Binding IsMutationGuarded}"/>
                                     <ItemsControl ItemsSource="{Binding EnvironmentDrafts}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:ApikerEnvironmentDraft">
-                                                <Border Background="#1c1c1c" BorderBrush="#2c2c2c" BorderThickness="1"
+                                                <Border Background="Transparent" BorderBrush="#1affffff" BorderThickness="1"
                                                         CornerRadius="8" Padding="8" Margin="0,2">
                                                     <StackPanel Spacing="3">
                                                         <Grid ColumnDefinitions="*,*,Auto,Auto">
@@ -345,18 +322,18 @@
                                                                      FontSize="12" Padding="8,4"/>
                                                             <CheckBox Grid.Column="2" IsChecked="{Binding IsDefault, Mode=TwoWay}"
                                                                       Content="default" VerticalAlignment="Center" Margin="6,0"/>
-                                                            <Button Grid.Column="3" Content="✕" Padding="8,2"
+                                                            <Button Grid.Column="3" Content="Remove" Padding="8,2"
                                                                     ToolTip.Tip="Remove this environment"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).RemoveEnvironmentCommand}"
                                                                     CommandParameter="{Binding}"/>
                                                         </Grid>
                                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                                            <CheckBox IsChecked="{Binding BlocksMutations, Mode=TwoWay}" FontSize="11"
+                                                            <CheckBox IsChecked="{Binding BlocksMutations, Mode=TwoWay}"
                                                                       Content="Mutation guard - only GET requests can be sent"/>
                                                             <Border Background="#2a2013" CornerRadius="4" Padding="4,0"
                                                                     VerticalAlignment="Center"
                                                                     IsVisible="{Binding BlocksMutations}">
-                                                                <TextBlock Text="🛡 only GET" FontSize="9" Foreground="#f59e0b"/>
+                                                                <TextBlock Text="only GET" FontSize="12" Foreground="#f59e0b"/>
                                                             </Border>
                                                         </StackPanel>
                                                     </StackPanel>
@@ -368,7 +345,7 @@
                                             HorizontalAlignment="Left" Padding="10,3"/>
                                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,6,0,0">
                                         <Button Content="Cancel" Command="{Binding CancelEnvironmentsCommand}" Padding="12,4"/>
-                                        <Button Content="Save" Command="{Binding SaveEnvironmentsCommand}" Padding="12,4"
+                                        <Button Classes="light" Content="Save" Command="{Binding SaveEnvironmentsCommand}" Padding="12,4"
                                                 IsEnabled="{Binding IsIdle}"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -376,14 +353,14 @@
                                 <!-- OpenAPI source: inline URL and name edits, one shared schedule -->
                                 <StackPanel Spacing="6" IsVisible="{Binding IsSourceSection}">
                                     <TextBlock Text="Sources are tried top-down: the first that fetches and parses is used, the rest are skipped."
-                                               FontSize="11" Foreground="#9ca3af" TextWrapping="Wrap"/>
-                                    <Button Content="↻ Resolve chain" Command="{Binding ResolveSourcesCommand}"
+                                               Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                                    <Button Content="Resolve chain" Command="{Binding ResolveSourcesCommand}"
                                             HorizontalAlignment="Left" Padding="10,3" IsEnabled="{Binding IsIdle}"/>
 
                                     <ItemsControl ItemsSource="{Binding SourceRows}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="models:ApikerSourceRow">
-                                                <Border Background="#1c1c1c" BorderBrush="#2c2c2c" BorderThickness="1"
+                                                <Border Background="Transparent" BorderBrush="#1affffff" BorderThickness="1"
                                                         CornerRadius="8" Padding="8" Margin="0,2">
                                                     <StackPanel Spacing="3">
                                                         <Grid ColumnDefinitions="*,Auto">
@@ -391,12 +368,12 @@
                                                                 <TextBlock Text="{Binding EffectiveName}" FontSize="12"
                                                                            TextTrimming="CharacterEllipsis"/>
                                                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                                                    <TextBlock Text="{Binding KindText}" FontSize="10" Foreground="#6b7280"/>
-                                                                    <TextBlock Text="{Binding StatusText}" FontSize="10"
+                                                                    <TextBlock Text="{Binding KindText}" FontSize="12" Foreground="#a1a1a1"/>
+                                                                    <TextBlock Text="{Binding StatusText}" FontSize="12"
                                                                                Foreground="{Binding StatusColor}"/>
                                                                 </StackPanel>
                                                             </StackPanel>
-                                                            <Button Grid.Column="1" Content="✎ name" FontSize="10" Padding="6,1"
+                                                            <Button Grid.Column="1" Content="Edit name" FontSize="12" Padding="6,1"
                                                                     ToolTip.Tip="Override the source name; blank clears it"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).EditSourceNameCommand}"
                                                                     CommandParameter="{Binding}"/>
@@ -405,42 +382,42 @@
                                                         <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding EditingName}">
                                                             <TextBox Text="{Binding NameDraft, Mode=TwoWay}"
                                                                      PlaceholderText="{Binding GeneratedName}"
-                                                                     FontSize="11" Padding="6,3"/>
-                                                            <Button Grid.Column="1" Content="Save" FontSize="10" Padding="6,1" Margin="4,0"
+                                                                     Padding="6,3"/>
+                                                            <Button Grid.Column="1" Content="Save" FontSize="12" Padding="6,1" Margin="4,0"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).SaveSourceNameCommand}"
                                                                     CommandParameter="{Binding}"/>
-                                                            <Button Grid.Column="2" Content="✕" FontSize="10" Padding="6,1"
+                                                            <Button Grid.Column="2" Content="Remove" FontSize="12" Padding="6,1"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).CancelSourceNameCommand}"
                                                                     CommandParameter="{Binding}"/>
                                                         </Grid>
 
                                                         <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsUrlSource}">
-                                                            <TextBlock Grid.Column="0" Text="{Binding UrlText}" FontSize="10"
-                                                                       Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
+                                                            <TextBlock Grid.Column="0" Text="{Binding UrlText}" FontSize="12"
+                                                                       Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"
                                                                        FontFamily="Cascadia Code,Consolas,Menlo"
                                                                        VerticalAlignment="Center"/>
-                                                            <Button Grid.Column="1" Content="✎ url" FontSize="10" Padding="6,1"
+                                                            <Button Grid.Column="1" Content="Edit URL" FontSize="12" Padding="6,1"
                                                                     ToolTip.Tip="Edit the URL in place"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).EditSourceUrlCommand}"
                                                                     CommandParameter="{Binding}"/>
                                                         </Grid>
                                                         <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding EditingUrl}">
-                                                            <TextBox Text="{Binding UrlDraft, Mode=TwoWay}" FontSize="11"
+                                                            <TextBox Text="{Binding UrlDraft, Mode=TwoWay}"
                                                                      Padding="6,3" FontFamily="Cascadia Code,Consolas,Menlo"/>
-                                                            <Button Grid.Column="1" Content="Save" FontSize="10" Padding="6,1" Margin="4,0"
+                                                            <Button Grid.Column="1" Content="Save" FontSize="12" Padding="6,1" Margin="4,0"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).SaveSourceUrlCommand}"
                                                                     CommandParameter="{Binding}"/>
-                                                            <Button Grid.Column="2" Content="✕" FontSize="10" Padding="6,1"
+                                                            <Button Grid.Column="2" Content="Remove" FontSize="12" Padding="6,1"
                                                                     Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).CancelSourceUrlCommand}"
                                                                     CommandParameter="{Binding}"/>
                                                         </Grid>
 
                                                         <StackPanel Orientation="Horizontal" Spacing="6">
-                                                            <Button Content="Reimport file" FontSize="10" Padding="6,1"
+                                                            <Button Content="Reimport file" FontSize="12" Padding="6,1"
                                                                     IsVisible="{Binding CanReimportFile}"
                                                                     ToolTip.Tip="Replace this source's document; its position and name stay"
                                                                     Click="ReimportSourceFile_Click"/>
-                                                            <Button Content="Delete" FontSize="10" Padding="6,1"
+                                                            <Button Content="Delete" FontSize="12" Padding="6,1"
                                                                     ToolTip.Tip="Remove this source from the chain"
                                                                     Click="DeleteSource_Click"/>
                                                         </StackPanel>
@@ -449,39 +426,39 @@
                                                                 Padding="6">
                                                             <StackPanel Spacing="3">
                                                                 <TextBlock Text="This source has neither a URL nor a file, so nothing can be fetched."
-                                                                           FontSize="10" Foreground="#f59e0b" TextWrapping="Wrap"/>
-                                                                <Button Content="Choose file" FontSize="10" Padding="6,1"
+                                                                           FontSize="12" Foreground="#f59e0b" TextWrapping="Wrap"/>
+                                                                <Button Content="Choose file" FontSize="12" Padding="6,1"
                                                                         HorizontalAlignment="Left"
                                                                         Click="ReimportSourceFile_Click"/>
                                                             </StackPanel>
                                                         </Border>
 
                                                         <TextBlock Text="{Binding LastError}" IsVisible="{Binding HasError}"
-                                                                   FontSize="10" Foreground="#ef4444" TextWrapping="Wrap"/>
+                                                                   FontSize="12" Foreground="#ef4444" TextWrapping="Wrap"/>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
 
-                                    <TextBlock Text="No spec source yet." FontSize="11" Foreground="#6b7280"
+                                    <TextBlock Text="No spec source yet." Foreground="#a1a1a1"
                                                IsVisible="{Binding !HasSources}"/>
 
                                     <Border IsVisible="{Binding HasUrlSources}" BorderBrush="#2a2a2a"
                                             BorderThickness="0,1,0,0" Padding="0,8,0,0">
                                         <StackPanel Spacing="4">
-                                            <TextBlock Text="Auto reimport - all sources" FontSize="11" FontWeight="SemiBold"/>
-                                            <CheckBox Content="Auto reimport" FontSize="11"
+                                            <TextBlock Text="Auto reimport - all sources" FontWeight="SemiBold"/>
+                                            <CheckBox Content="Auto reimport"
                                                       IsChecked="{Binding ScheduleEnabled, Mode=TwoWay}"/>
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="Every" FontSize="11" Foreground="#9ca3af"
+                                                <TextBlock Text="Every" Foreground="#a1a1a1"
                                                            VerticalAlignment="Center"/>
                                                 <TextBox Text="{Binding ScheduleInterval, Mode=TwoWay}" Width="80"
-                                                         FontSize="11" Padding="6,3"
+                                                         Padding="6,3"
                                                          IsEnabled="{Binding ScheduleEnabled}"/>
-                                                <TextBlock Text="minutes (min 60)" FontSize="11" Foreground="#9ca3af"
+                                                <TextBlock Text="minutes (min 60)" Foreground="#a1a1a1"
                                                            VerticalAlignment="Center"/>
-                                                <Button Content="Save schedule" Padding="10,3"
+                                                <Button Classes="light" Content="Save schedule" Padding="10,3"
                                                         IsEnabled="{Binding ScheduleDirty}"
                                                         Command="{Binding SaveScheduleCommand}"/>
                                             </StackPanel>
@@ -489,10 +466,98 @@
                                     </Border>
                                 </StackPanel>
                             </Grid>
-                        </ScrollViewer>
-                    </Grid>
-                </Grid>
-            </Border>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
+
+    <!-- New endpoint, in a module or one of its folders -->
+    <Border x:Name="EndpointOverlay" Classes="modal-overlay" IsVisible="{Binding IsNewEndpointOpen}">
+        <Border Classes="modal" MaxWidth="560" Margin="24">
+            <StackPanel Spacing="10">
+                <TextBlock Text="New endpoint" FontSize="18" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding NewEndpointWarning}" IsVisible="{Binding HasNewEndpointWarning}" FontSize="12" Foreground="#ffb900" TextWrapping="Wrap"/>
+                <TextBlock Classes="hint" Text="Method and path"/>
+                <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
+                    <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding NewEndpointMethod, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="Method"/>
+                    <TextBox x:Name="EndpointPath" Grid.Column="1" Text="{Binding NewEndpointPath, Mode=TwoWay}" PlaceholderText="/v1/orders" FontFamily="Cascadia Code,Consolas,Menlo,monospace" AutomationProperties.Name="Path"/>
+                </Grid>
+                <TextBlock Classes="hint" Text="Name (optional)"/>
+                <TextBox Text="{Binding NewEndpointName, Mode=TwoWay}" AutomationProperties.Name="Name"/>
+                <TextBlock Classes="hint" Text="Folder (optional), such as a/b"/>
+                <TextBox Text="{Binding NewEndpointFolder, Mode=TwoWay}" AutomationProperties.Name="Folder"/>
+                <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding StatusIsError}" FontSize="12" Foreground="#ff6467" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
+                    <Button Content="Cancel" Command="{Binding CancelNewEndpointCommand}"/>
+                    <Button Classes="primary" Content="Add" Command="{Binding CreateEndpointCommand}" IsEnabled="{Binding IsIdle}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+
+    <!-- Every other question of the page -->
+    <Border x:Name="DialogOverlay" Classes="modal-overlay" IsVisible="{Binding Dialog.IsOpen}">
+        <Border Classes="modal" MaxWidth="560" Margin="24">
+            <StackPanel Spacing="10">
+                <TextBlock Text="{Binding Dialog.Spec.Title, FallbackValue=''}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Dialog.Spec.Message, FallbackValue=''}" IsVisible="{Binding Dialog.HasMessage}" Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                <StackPanel Spacing="4" IsVisible="{Binding Dialog.HasName}">
+                    <TextBlock Classes="hint" Text="{Binding Dialog.Spec.NameLabel, FallbackValue=''}"/>
+                    <TextBox x:Name="DialogName" Text="{Binding Dialog.Name, Mode=TwoWay}" AutomationProperties.Name="{Binding Dialog.Spec.NameLabel, FallbackValue=''}"/>
+                </StackPanel>
+                <StackPanel Spacing="4" IsVisible="{Binding Dialog.Spec.AsksCommand, FallbackValue=False}">
+                    <TextBlock Classes="hint" Text="curl command"/>
+                    <TextBox Text="{Binding Dialog.Command, Mode=TwoWay}" AcceptsReturn="True" Height="140" FontSize="12" TextWrapping="Wrap"
+                             FontFamily="Cascadia Code,Consolas,Menlo,monospace" PlaceholderText="curl https://api.example.com/v1/orders" AutomationProperties.Name="curl command"/>
+                </StackPanel>
+                <StackPanel Spacing="4" IsVisible="{Binding Dialog.HasTargets}">
+                    <TextBlock Classes="hint" Text="{Binding Dialog.Spec.TargetLabel, FallbackValue=''}"/>
+                    <ComboBox ItemsSource="{Binding Dialog.Spec.Targets, FallbackValue={x:Null}}" SelectedItem="{Binding Dialog.Target, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="{Binding Dialog.Spec.TargetLabel, FallbackValue=''}"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Dialog.Warning}" IsVisible="{Binding Dialog.HasWarning}" FontSize="12" Foreground="#ffb900" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Dialog.Error}" IsVisible="{Binding Dialog.HasError}" FontSize="12" Foreground="#ff6467" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
+                    <Button x:Name="DialogCancel" Content="Cancel" Command="{Binding Dialog.Close}"/>
+                    <Button Content="{Binding Dialog.Spec.AlternativeText, FallbackValue=''}" Command="{Binding Dialog.AlternativeAsync}" IsVisible="{Binding Dialog.HasAlternative}" IsEnabled="{Binding !Dialog.IsBusy}"/>
+                    <Button Classes.primary="{Binding !Dialog.Spec.IsDanger, FallbackValue=True}" Classes.danger="{Binding Dialog.Spec.IsDanger, FallbackValue=False}"
+                            Content="{Binding Dialog.Spec.ConfirmText, FallbackValue=''}" Command="{Binding Dialog.ConfirmAsync}" IsEnabled="{Binding !Dialog.IsBusy}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+    <Border x:Name="PresetNameOverlay" Classes="modal-overlay" IsVisible="{Binding ShowPresetNameDialog}">
+        <Border Classes="modal" MaxWidth="460" Margin="24">
+            <StackPanel Spacing="10">
+                <TextBlock Text="{Binding PresetNameDialogTitle}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBox x:Name="PresetName" Text="{Binding PresetNameDraft, Mode=TwoWay}" AutomationProperties.Name="Preset name">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding ConfirmPresetNameCommand}"/>
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <TextBlock Text="{Binding PresetNameDialogFailure}" IsVisible="{Binding HasPresetNameDialogFailure}" Foreground="#ff6467" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button Content="Cancel" Command="{Binding CancelPresetNameCommand}"/>
+                    <Button Classes="primary" Content="Save" Command="{Binding ConfirmPresetNameCommand}" IsEnabled="{Binding !PresetNameDialogBusy}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+
+    <Border x:Name="PresetDeleteOverlay" Classes="modal-overlay" IsVisible="{Binding ShowDeletePresetDialog}">
+        <Border Classes="modal danger" MaxWidth="460" Margin="24">
+            <StackPanel Spacing="10">
+                <TextBlock Text="{Binding DeletePresetText}" FontSize="16" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding StatusIsError}" Foreground="#ff6467" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="PresetKeep" Content="Keep" Command="{Binding CancelDeletePresetCommand}"/>
+                    <Button Classes="danger" Content="Delete" Command="{Binding ConfirmDeletePresetCommand}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+
+    </Panel>
 </UserControl>

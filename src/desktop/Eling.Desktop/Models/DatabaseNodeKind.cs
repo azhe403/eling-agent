@@ -6,4 +6,5 @@ public enum DatabaseNodeKind
     Connection,
     Database,
     Table,
+    Group,
 }

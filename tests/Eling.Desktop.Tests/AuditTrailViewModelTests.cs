@@ -94,8 +94,8 @@ public class AuditTrailViewModelTests
     private static AuditEventListDto Page(string? cursor, params AuditEventDto[] items) => new(
         items,
         cursor,
-        DateTimeOffset.Parse("2026-12-01T00:00:00Z", CultureInfo.InvariantCulture),
-        DateTimeOffset.Parse("2026-12-08T00:00:00Z", CultureInfo.InvariantCulture),
+        DateTime.Parse("2026-12-01", CultureInfo.InvariantCulture),
+        DateTime.Parse("2026-12-08", CultureInfo.InvariantCulture),
         50);
 
     private static void QueuePage(StubHandler handler, string trail, params AuditEventListDto[] pages)
@@ -126,8 +126,8 @@ public class AuditTrailViewModelTests
         };
         var vm = new AuditTrailViewModel(api, NullLogger<AuditTrailViewModel>.Instance)
         {
-            FromDate = DateTimeOffset.Parse("2026-12-01T00:00:00Z", CultureInfo.InvariantCulture),
-            ToDate = DateTimeOffset.Parse("2026-12-07T00:00:00Z", CultureInfo.InvariantCulture),
+            FromDate = DateTime.Parse("2026-12-01", CultureInfo.InvariantCulture),
+            ToDate = DateTime.Parse("2026-12-07", CultureInfo.InvariantCulture),
             Actor = "",
             Action = ""
         };
@@ -155,7 +155,7 @@ public class AuditTrailViewModelTests
     }
 
     [Fact]
-    public async Task LoadAsync_WindowIsTheWholeSelectedDaysInUtc()
+    public async Task LoadAsync_WindowIsTheWholeSelectedLocalDaysSentInUtc()
     {
         var (vm, handler) = Create();
 
@@ -164,12 +164,15 @@ public class AuditTrailViewModelTests
         Assert.Equal(2, handler.Requests.Count);
         Assert.All(handler.Requests, uri =>
         {
-            Assert.Equal("2026-12-01T00:00:00.0000000+00:00", QueryValue(uri, "from"));
-            Assert.Equal("2026-12-07T23:59:59.9990000+00:00", QueryValue(uri, "to"));
+            Assert.Equal(Utc(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Local)), QueryValue(uri, "from"));
+            Assert.Equal(Utc(new DateTime(2026, 12, 7, 23, 59, 59, 999, DateTimeKind.Local)), QueryValue(uri, "to"));
             Assert.Equal("50", QueryValue(uri, "limit"));
             Assert.Equal("", QueryValue(uri, "cursor"));
         });
     }
+
+    private static string Utc(DateTime local) =>
+        new DateTimeOffset(local).ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task LoadAsync_ActorAndActionAreTrimmedIntoTheQuery()
@@ -195,8 +198,8 @@ public class AuditTrailViewModelTests
         await vm.SetTrailCommand.Execute("changes").FirstAsync().ToTask();
 
         Assert.All(handler.Requests, uri => Assert.EndsWith("/api/audit/changes", uri.AbsolutePath));
-        Assert.Equal("#27272a", vm.ChangesTrailBackground);
-        Assert.Equal("Transparent", vm.AllTrailBackground);
+        Assert.True(vm.IsChangesTrail);
+        Assert.False(vm.IsAllTrail);
     }
 
     [Fact]
@@ -242,8 +245,8 @@ public class AuditTrailViewModelTests
     public async Task InvertedWindow_ShowsAnError_AndCallsNothing()
     {
         var (vm, handler) = Create();
-        vm.FromDate = DateTimeOffset.Parse("2026-12-10T00:00:00Z", CultureInfo.InvariantCulture);
-        vm.ToDate = DateTimeOffset.Parse("2026-12-01T00:00:00Z", CultureInfo.InvariantCulture);
+        vm.FromDate = DateTime.Parse("2026-12-10", CultureInfo.InvariantCulture);
+        vm.ToDate = DateTime.Parse("2026-12-01", CultureInfo.InvariantCulture);
 
         await vm.LoadAsync();
 
@@ -273,5 +276,69 @@ public class AuditTrailViewModelTests
         Assert.Equal("/w/file.cs", row.TargetText);
         Assert.Equal("\u2014", row.ScopeText);
         Assert.Equal("#38bdf8", row.TrailBrush);
+    }
+
+    [Fact]
+    public async Task Filters_SuggestNames_AndHalfTypedTextWaitsForCommit()
+    {
+        var backend = new PageTestBackend();
+        backend.Answers["GET /api/audit/filters"] = """{"actors":["agent"],"actions":["memory_save"]}""";
+        var page = new AuditTrailViewModel(backend.Api(), NullLogger<AuditTrailViewModel>.Instance);
+
+        await page.LoadFiltersAsync();
+        page.Actor = "ag";
+        await page.RefreshLiveAsync();
+
+        Assert.Equal(["agent"], page.ActorOptions);
+        Assert.Equal(["memory_save"], page.ActionOptions);
+        Assert.DoesNotContain(backend.Requests, request => request.Contains("actor=ag"));
+
+        await page.CommitFiltersAsync();
+
+        Assert.Contains(backend.Requests, request => request.Contains("actor=ag"));
+    }
+
+    [Fact]
+    public void Details_ShowStateBeforeAndAfterAChange()
+    {
+        var entry = new AuditEventDto(
+            DateTimeOffset.UnixEpoch, "change", "memory", "memory_save", "agent", "mcp", "success",
+            null, null, "note", null,
+            new AuditMetadataDto("new text", ["a"], null, null),
+            new AuditMetadataDto("old text", null, null, null),
+            null, null, null, null, null);
+        var page = new AuditTrailViewModel(new PageTestBackend().Api(), NullLogger<AuditTrailViewModel>.Instance);
+
+        page.Open(AuditRow.From(entry));
+
+        Assert.True(page.IsOpen);
+        var fields = page.OpenRow!.Fields.ToDictionary(field => field.Label, field => field.Value);
+        Assert.Equal("note", fields["Target"]);
+        Assert.Contains("old text", fields["Before"]);
+        Assert.Contains("new text", fields["After"]);
+        Assert.False(fields.ContainsKey("Scope"));
+        page.Close();
+        Assert.False(page.IsOpen);
+    }
+
+    [Fact]
+    public async Task Dates_AreLocalDaysOfThePickersType()
+    {
+        Assert.Equal(typeof(DateTime?), typeof(AuditTrailViewModel).GetProperty(nameof(AuditTrailViewModel.FromDate))!.PropertyType);
+        Assert.Equal(typeof(DateTime?), typeof(AuditTrailViewModel).GetProperty(nameof(AuditTrailViewModel.ToDate))!.PropertyType);
+        var backend = new PageTestBackend();
+        var page = new AuditTrailViewModel(backend.Api(), NullLogger<AuditTrailViewModel>.Instance)
+        {
+            FromDate = new DateTime(2026, 12, 1),
+            ToDate = new DateTime(2026, 12, 7)
+        };
+
+        await page.LoadAsync();
+
+        var query = Uri.UnescapeDataString(backend.Requests[0]);
+        var from = new DateTimeOffset(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Local)).ToUniversalTime();
+        var to = new DateTimeOffset(new DateTime(2026, 12, 7, 23, 59, 59, 999, DateTimeKind.Local)).ToUniversalTime();
+        Assert.Contains($"from={from.ToString("O", CultureInfo.InvariantCulture)}", query);
+        Assert.Contains($"to={to.ToString("O", CultureInfo.InvariantCulture)}", query);
     }
 }

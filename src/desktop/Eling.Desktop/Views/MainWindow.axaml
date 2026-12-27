@@ -77,6 +77,12 @@
                     <!-- Nav: scrolls when the window is too low for every page -->
                     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="2" Margin="8,0">
+                        <Button Click="SidebarHome_Click" Classes="nav" Classes.active="{Binding IsHomeActive}" ToolTip.Tip="Dashboard" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <controls:LineIcon Data="{StaticResource DashboardIcon}" Width="14" Height="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Dashboard" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <controls:LineIcon Data="{StaticResource ChatIcon}"/>
@@ -105,6 +111,12 @@
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <controls:LineIcon Data="{StaticResource MemoryIcon}"/>
                                 <TextBlock Text="Memories" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarDocs_Click" Classes="nav" Classes.active="{Binding IsDocsActive}" ToolTip.Tip="Docs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <controls:LineIcon Data="{StaticResource FilesIcon}" Width="14" Height="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Docs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarApprovals_Click" Classes="nav" Classes.active="{Binding IsApprovalsActive}" ToolTip.Tip="Approvals" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
@@ -200,7 +212,7 @@
                         </StackPanel>
                         <Button Grid.Column="3" Classes="subtle" VerticalAlignment="Center" Padding="6" Margin="0,0,8,0" ToolTip.Tip="Notifications">
                             <Grid>
-                                <TextBlock Text="🔔" FontSize="13"/>
+                                <controls:LineIcon Data="{StaticResource BellIcon}" Width="15" Height="15"/>
                                 <Border IsVisible="{Binding NotificationCenter.HasUnread}" Background="#dc2626"
                                         CornerRadius="7" MinWidth="14" Height="14" Padding="2,0"
                                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-7,0">
@@ -285,11 +297,13 @@
                     <views:CodebaseView x:Name="CodebasePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApprovalsView x:Name="ApprovalsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:DatabasesView x:Name="DatabasesPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:HomeView x:Name="HomePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:AuditTrailView x:Name="AuditTrailPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:JudgeView x:Name="JudgePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:LogsView x:Name="LogsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:CommitLeaseView x:Name="CommitLeasePanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:DocsView x:Name="DocsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ShellSettingsView x:Name="ShellPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ShellJobsView x:Name="ShellJobsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApikerView x:Name="ApikerPanel" IsVisible="False" DataContext="{x:Null}" />

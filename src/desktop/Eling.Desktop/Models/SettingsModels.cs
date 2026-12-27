@@ -8,7 +8,9 @@ public enum SettingsSection
     Approvals,
     Instances,
     App,
-    Logs
+    Logs,
+    Backup,
+    Updates
 }
 
 /// <summary>The instance whose settings are shown.</summary>

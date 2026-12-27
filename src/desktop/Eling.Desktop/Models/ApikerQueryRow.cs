@@ -1,32 +1,65 @@
-using System;
-using System.Collections.Generic;
+using System.Linq;
 using ReactiveUI;
 using ReactiveUI.Reactive;
 
 namespace Eling.Desktop.Models;
 
 /// <summary>
-/// One query parameter of the selected request, taken from the stored path's
-/// template (<c>?q={{q}}&amp;page=2</c>): the name is the template's, the value
-/// is editable and the switch decides whether the run sends it.
+/// One query parameter of the request panel: a placeholder of the stored path
+/// (<c>?p={{page}}</c> is shown as p and keyed page), or one added by hand.
 /// </summary>
 public sealed class ApikerQueryRow : ReactiveObject
 {
-    private string _value;
+    private readonly string _placeholderKey;
+    private string _nameText;
+    private string _valueText;
+    private string _descriptionText = "";
     private bool _isEnabled = true;
 
+    /// <summary>A parameter added by hand.</summary>
     public ApikerQueryRow(string name, string value)
+        : this("", name, value, isExtra: true)
     {
-        Name = name;
-        _value = value;
     }
 
-    public string Name { get; }
+    private ApikerQueryRow(string key, string name, string value, bool isExtra)
+    {
+        _placeholderKey = key;
+        _nameText = name;
+        _valueText = value;
+        IsExtra = isExtra;
+    }
+
+    public static ApikerQueryRow ForPlaceholder(ApikerQueryParameter parameter, string value) =>
+        new(parameter.Key, parameter.Label, value, isExtra: false);
+
+    public bool IsExtra { get; }
+
+    public bool IsFixed => !IsExtra;
+
+    public string Key => IsExtra ? Name.Trim() : _placeholderKey;
+
+    public string Name
+    {
+        get => _nameText;
+        set => this.RaiseAndSetIfChanged(ref _nameText, value ?? "");
+    }
 
     public string Value
     {
-        get => _value;
-        set => this.RaiseAndSetIfChanged(ref _value, value);
+        get => _valueText;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _valueText, value ?? "");
+            this.RaisePropertyChanged(nameof(TypeText));
+            this.RaisePropertyChanged(nameof(TypeColor));
+        }
+    }
+
+    public string Description
+    {
+        get => _descriptionText;
+        set => this.RaiseAndSetIfChanged(ref _descriptionText, value ?? "");
     }
 
     public bool IsEnabled
@@ -35,28 +68,22 @@ public sealed class ApikerQueryRow : ReactiveObject
         set => this.RaiseAndSetIfChanged(ref _isEnabled, value);
     }
 
-    /// <summary>
-    /// The query rows a stored path implies. A templated value (<c>{{name}}</c>)
-    /// starts empty: the placeholder is what the run fills, not text to send.
-    /// </summary>
-    public static IReadOnlyList<ApikerQueryRow> Parse(string? pathOrUrl)
+    /// <summary>The type the value reads as; it never changes what is sent.</summary>
+    public string TypeText
     {
-        var rows = new List<ApikerQueryRow>();
-        var at = pathOrUrl?.IndexOf('?') ?? -1;
-        if (pathOrUrl is null || at < 0 || at == pathOrUrl.Length - 1) return rows;
-
-        foreach (var part in pathOrUrl[(at + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        get
         {
-            var eq = part.IndexOf('=');
-            var name = (eq < 0 ? part : part[..eq]).Trim();
-            if (name.Length == 0) continue;
-            var value = eq < 0 ? "" : part[(eq + 1)..];
-            rows.Add(new ApikerQueryRow(name, IsTemplate(value) ? "" : value));
+            var text = Value.Trim();
+            if (bool.TryParse(text, out _)) return "boolean";
+            var digits = text.StartsWith('-') ? text[1..] : text;
+            return digits.Length > 0 && digits.All(char.IsAsciiDigit) ? "integer" : "string";
         }
-
-        return rows;
     }
 
-    private static bool IsTemplate(string value) =>
-        value.TrimStart().StartsWith("{{", StringComparison.Ordinal) && value.TrimEnd().EndsWith("}}", StringComparison.Ordinal);
+    public string TypeColor => TypeText switch
+    {
+        "integer" => "#a78bfa",
+        "boolean" => "#fbbf24",
+        _ => "#34d399"
+    };
 }

@@ -1,6 +1,11 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Eling.Desktop.Models;
 using Eling.Desktop.ViewModels;
 
@@ -11,29 +16,41 @@ public partial class ApikerView : UserControl
     public ApikerView()
     {
         InitializeComponent();
+        DialogOverlay.PropertyChanged += (_, e) => FocusOnOpen(e, () => DialogName.IsEffectivelyVisible ? DialogName : DialogCancel);
+        EndpointOverlay.PropertyChanged += (_, e) => FocusOnOpen(e, () => EndpointPath);
+        DialogName.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            _ = (DataContext as ApikerViewModel)?.Dialog.ConfirmAsync();
+        };
+        PresetNameOverlay.PropertyChanged += (_, e) => FocusOnOpen(e, () => PresetName);
+        PresetDeleteOverlay.PropertyChanged += (_, e) => FocusOnOpen(e, () => PresetKeep);
+        // A click on a module opens or closes it; its settings open from its menu.
+        Tree.Tapped += (_, e) =>
+        {
+            if (e.Source is not Visual source || source.FindAncestorOfType<Button>(includeSelf: true) is not null) return;
+            if ((source as StyledElement)?.DataContext is ApikerTreeRow { IsModule: true, CanExpand: true } row && DataContext is ApikerViewModel model)
+            {
+                model.ToggleModuleCommand.Execute(row).Subscribe();
+            }
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || DataContext is not ApikerViewModel page) return;
+            if (page.Dialog.IsOpen) page.Dialog.Close();
+            else if (page.IsNewEndpointOpen) page.CancelNewEndpoint();
+            else if (page.ShowPresetNameDialog || page.ShowDeletePresetDialog) page.ClosePresetDialogs();
+            else return;
+            e.Handled = true;
+        };
     }
 
-    /// <summary>
-    /// Saves the binary response body: the dialog picks the file, the page
-    /// writes the exact bytes it already holds.
-    /// </summary>
-    private async void DownloadResponse_Click(object? sender, RoutedEventArgs e)
+    /// <summary>A question without a text box gives Cancel the focus, so that Enter never deletes anything.</summary>
+    private static void FocusOnOpen(AvaloniaPropertyChangedEventArgs change, Func<Control> target)
     {
-        if (DataContext is not ApikerViewModel viewModel) return;
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (storage is null) return;
-
-        var extension = System.IO.Path.GetExtension(viewModel.DownloadFileName);
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save the response body",
-            SuggestedFileName = viewModel.DownloadFileName,
-            DefaultExtension = extension.Length > 1 ? extension[1..] : null,
-        });
-        var path = file?.TryGetLocalPath();
-        if (path is null) return;
-
-        await viewModel.SaveResponseToFileAsync(path);
+        if (change.Property != IsVisibleProperty || change.NewValue is not true) return;
+        Dispatcher.UIThread.Post(() => target().Focus(), DispatcherPriority.Loaded);
     }
 
     /// <summary>

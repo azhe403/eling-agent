@@ -43,14 +43,24 @@ public class AuditTrailViewModel : ViewModelBase
     private string _trail = AllTrail;
     private string _actor = "";
     private string _action = "";
-    private DateTimeOffset? _fromDate;
-    private DateTimeOffset? _toDate;
+    private DateTime? _fromDate;
+    private DateTime? _toDate;
+    private DateTime? _appliedFromDate;
+    private DateTime? _appliedToDate;
+    private bool _isToDateChosen;
+    private bool _isLive;
     private string? _changesCursor;
     private string? _accessCursor;
     private bool _loading;
     private string _statusMessage = "";
     private bool _statusIsError;
     private int _requestSeq;
+    private string _appliedActor = "";
+    private string _appliedAction = "";
+    private bool _isReloadWanted;
+    private AuditRow? _openRow;
+    private IReadOnlyList<string> _actorOptionList = [];
+    private IReadOnlyList<string> _actionOptionList = [];
 
     public AuditTrailViewModel(
         ElingApiClient apiClient,
@@ -59,21 +69,55 @@ public class AuditTrailViewModel : ViewModelBase
         _apiClient = apiClient;
         _logger = logger;
 
-        // The dashboard's default window: the last seven days, day-granular.
-        var now = DateTimeOffset.UtcNow;
-        _fromDate = StartOfDayUtc(now).AddDays(-7);
-        _toDate = now;
+        // The dashboard's default window: the last seven days, in local days.
+        _fromDate = DateTime.Today.AddDays(-7);
+        _toDate = DateTime.Today;
 
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
-        ApplyFiltersCommand = ReactiveCommand.CreateFromTask(LoadAsync);
         LoadMoreCommand = ReactiveCommand.CreateFromTask(LoadMoreAsync);
         SetTrailCommand = ReactiveCommand.CreateFromTask<string>(SetTrailAsync);
     }
 
     public ObservableCollection<AuditRow> Items { get; } = [];
 
+    public IReadOnlyList<string> ActorOptions { get => _actorOptionList; private set => this.RaiseAndSetIfChanged(ref _actorOptionList, value); }
+
+    public IReadOnlyList<string> ActionOptions { get => _actionOptionList; private set => this.RaiseAndSetIfChanged(ref _actionOptionList, value); }
+
+    /// <summary>The entry whose details are open, if any.</summary>
+    public AuditRow? OpenRow
+    {
+        get => _openRow;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _openRow, value);
+            this.RaisePropertyChanged(nameof(IsOpen));
+        }
+    }
+
+    public bool IsOpen => OpenRow is not null;
+
+    public void Open(AuditRow row) => OpenRow = row;
+
+    public void Close() => OpenRow = null;
+
+    /// <summary>The names the filters can match in the window. Optional: without them the fields still take text.</summary>
+    public async Task LoadFiltersAsync()
+    {
+        if (!TryBuildWindow(out var from, out var to)) return;
+        var result = await _apiClient.GetAuditFiltersAsync(_trail, from, to);
+        if (result.Value is not { } values) return;
+        ActorOptions = values.Actors;
+        ActionOptions = values.Actions;
+    }
+
+    /// <summary>Reads again when a filter field was left with another value than the list shows.</summary>
+    public Task CommitFiltersAsync() =>
+        Actor.Trim() == _appliedActor && Action.Trim() == _appliedAction && FromDate == _appliedFromDate && ToDate == _appliedToDate
+            ? Task.CompletedTask
+            : LoadAsync();
+
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
-    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ApplyFiltersCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadMoreCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SetTrailCommand { get; }
 
@@ -85,41 +129,60 @@ public class AuditTrailViewModel : ViewModelBase
         {
             if (_trail == value) return;
             this.RaiseAndSetIfChanged(ref _trail, value);
-            this.RaisePropertyChanged(nameof(AllTrailBackground));
-            this.RaisePropertyChanged(nameof(ChangesTrailBackground));
-            this.RaisePropertyChanged(nameof(AccessTrailBackground));
+            this.RaisePropertyChanged(nameof(IsAllTrail));
+            this.RaisePropertyChanged(nameof(IsChangesTrail));
+            this.RaisePropertyChanged(nameof(IsAccessTrail));
         }
     }
 
     public string Actor
     {
         get => _actor;
-        set => this.RaiseAndSetIfChanged(ref _actor, value);
+        set => this.RaiseAndSetIfChanged(ref _actor, value ?? "");
     }
 
     public string Action
     {
         get => _action;
-        set => this.RaiseAndSetIfChanged(ref _action, value);
+        set => this.RaiseAndSetIfChanged(ref _action, value ?? "");
     }
 
-    /// <summary>The window's first day; the request starts at its 00:00 UTC.</summary>
-    public DateTimeOffset? FromDate
+    /// <summary>The window's first day, a local date.</summary>
+    public DateTime? FromDate
     {
         get => _fromDate;
         set => this.RaiseAndSetIfChanged(ref _fromDate, value);
     }
 
-    /// <summary>The window's last day; the request ends at its 23:59:59.999 UTC.</summary>
-    public DateTimeOffset? ToDate
+    /// <summary>The window's last day, a local date. Until the user picks one it is today.</summary>
+    public DateTime? ToDate
     {
         get => _toDate;
-        set => this.RaiseAndSetIfChanged(ref _toDate, value);
+        set
+        {
+            _isToDateChosen |= value != _toDate;
+            this.RaiseAndSetIfChanged(ref _toDate, value);
+        }
     }
 
-    public string AllTrailBackground => TrailBackground(AllTrail);
-    public string ChangesTrailBackground => TrailBackground(ChangesTrail);
-    public string AccessTrailBackground => TrailBackground(AccessTrail);
+    public bool IsAllTrail => _trail == AllTrail;
+    public bool IsChangesTrail => _trail == ChangesTrail;
+    public bool IsAccessTrail => _trail == AccessTrail;
+
+    public bool IsLive
+    {
+        get => _isLive;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _isLive, value);
+            this.RaisePropertyChanged(nameof(LiveText));
+        }
+    }
+
+    public string LiveText => IsLive ? "Live" : "connecting";
+
+    /// <summary>The state of the instance's event stream.</summary>
+    public void SetStreamStatus(string status) => IsLive = status == "connected";
 
     public bool Loading
     {
@@ -149,7 +212,7 @@ public class AuditTrailViewModel : ViewModelBase
         }
     }
 
-    public string StatusForeground => StatusIsError ? "#ef4444" : "#4ade80";
+    public string StatusForeground => StatusIsError ? "#ef4444" : "#a1a1a1";
 
     public bool HasItems => Items.Count > 0;
 
@@ -163,16 +226,36 @@ public class AuditTrailViewModel : ViewModelBase
     /// when the page opens, on every filter change, and by the live audit SSE
     /// event - so a burst of writes just re-reads the top of the window.
     /// </summary>
-    public Task LoadAsync() => LoadPageAsync(reset: true);
+    public Task LoadAsync()
+    {
+        _appliedActor = Actor?.Trim() ?? "";
+        _appliedAction = Action?.Trim() ?? "";
+        if (!_isToDateChosen && _toDate != DateTime.Today)
+        {
+            _toDate = DateTime.Today;
+            this.RaisePropertyChanged(nameof(ToDate));
+        }
+
+        _appliedFromDate = FromDate;
+        _appliedToDate = ToDate;
+        return LoadPageAsync(reset: true);
+    }
+
+    /// <summary>A live refresh keeps the applied filters: a half typed name is not one.</summary>
+    public Task RefreshLiveAsync() => LoadPageAsync(reset: true);
 
     /// <summary>Appends the next page of every trail that still has one.</summary>
     public Task LoadMoreAsync() => HasMore ? LoadPageAsync(reset: false) : Task.CompletedTask;
 
     private async Task LoadPageAsync(bool reset)
     {
-        // One read at a time: a live event during a load is dropped rather than
-        // racing the collection writes of the request already in flight.
-        if (Loading) return;
+        // One read at a time, so the collection writes do not race. A new first
+        // page is asked for again when the running read is done.
+        if (Loading)
+        {
+            _isReloadWanted |= reset;
+            return;
+        }
 
         var seq = ++_requestSeq;
         Loading = true;
@@ -191,8 +274,8 @@ public class AuditTrailViewModel : ViewModelBase
 
             var pages = await Task.WhenAll(trails.Select(trail => _apiClient.GetAuditEventsAsync(
                 trail,
-                Actor,
-                Action,
+                _appliedActor,
+                _appliedAction,
                 from,
                 to,
                 PageSize,
@@ -235,7 +318,7 @@ public class AuditTrailViewModel : ViewModelBase
             SetStatus(
                 Items.Count == 0
                     ? "No entries in this window. Widen the dates or clear the filters."
-                    : $"{Items.Count} {(Items.Count == 1 ? "entry" : "entries")} in this window.",
+                    : $"{Items.Count} {(Items.Count == 1 ? "entry" : "entries")}",
                 false);
         }
         catch (Exception ex)
@@ -252,6 +335,12 @@ public class AuditTrailViewModel : ViewModelBase
             {
                 Loading = false;
             }
+        }
+
+        if (_isReloadWanted)
+        {
+            _isReloadWanted = false;
+            await LoadPageAsync(reset: true);
         }
     }
 
@@ -285,25 +374,18 @@ public class AuditTrailViewModel : ViewModelBase
             return false;
         }
 
-        var lower = StartOfDayUtc(fromDate);
-        var upper = EndOfDayUtc(toDate);
+        // The picked days are local ones, from the first moment to the last.
+        var lower = new DateTimeOffset(DateTime.SpecifyKind(fromDate.Date, DateTimeKind.Local));
+        var upper = new DateTimeOffset(DateTime.SpecifyKind(toDate.Date.AddDays(1).AddMilliseconds(-1), DateTimeKind.Local));
         if (upper < lower)
         {
             return false;
         }
 
-        from = lower.ToString("O", CultureInfo.InvariantCulture);
-        to = upper.ToString("O", CultureInfo.InvariantCulture);
+        from = lower.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        to = upper.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
         return true;
     }
-
-    private static DateTimeOffset StartOfDayUtc(DateTimeOffset value) =>
-        new DateTimeOffset(value.Year, value.Month, value.Day, 0, 0, 0, TimeSpan.Zero);
-
-    private static DateTimeOffset EndOfDayUtc(DateTimeOffset value) =>
-        new DateTimeOffset(value.Year, value.Month, value.Day, 23, 59, 59, TimeSpan.Zero).AddMilliseconds(999);
-
-    private string TrailBackground(string key) => _trail == key ? "#27272a" : "Transparent";
 
     private void SetStatus(string message, bool isError)
     {

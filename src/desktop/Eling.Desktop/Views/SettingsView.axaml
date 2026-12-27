@@ -18,6 +18,8 @@
             <Button Classes="nav" Classes.active="{Binding IsInstances}" Command="{Binding ShowInstances}" Content="Instances" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApp}" Command="{Binding ShowApp}" Content="App" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsLogs}" Command="{Binding ShowLogs}" Content="Logs" Margin="0,0,2,2"/>
+            <Button Classes="nav" Classes.active="{Binding IsBackup}" Command="{Binding ShowBackup}" Content="Data backup" Margin="0,0,2,2"/>
+            <Button Classes="nav" Classes.active="{Binding IsUpdates}" Command="{Binding ShowUpdates}" Content="Updates" Margin="0,0,2,2"/>
         </WrapPanel>
 
         <ScrollViewer x:Name="SectionScroll" Grid.Column="1" Grid.RowSpan="2" HorizontalScrollBarVisibility="Disabled">
@@ -172,6 +174,18 @@
                             <controls:MessageText Message="{Binding Message}"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
+
+                <!-- Data backup -->
+                <StackPanel IsVisible="{Binding IsBackup}" MaxWidth="660">
+                    <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>
+                    <views:DataBackupView DataContext="{Binding Backup}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasInstance}"/>
+                </StackPanel>
+
+                <!-- Updates -->
+                <StackPanel IsVisible="{Binding IsUpdates}" MaxWidth="660">
+                    <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>
+                    <views:UpdateView DataContext="{Binding Updates}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasInstance}"/>
                 </StackPanel>
             </Panel>
         </ScrollViewer>

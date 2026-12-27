@@ -1,0 +1,182 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             xmlns:converters="using:Eling.Desktop.Converters"
+             x:Class="Eling.Desktop.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+
+    <UserControl.Resources>
+        <converters:IconKeyConverter x:Key="IconKey"/>
+        <DataTemplate x:Key="HomeRowTemplate" x:DataType="models:HomeRow">
+            <Border Classes="line" BorderBrush="#1affffff">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,8">
+                    <Ellipse Width="6" Height="6" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontSize="13" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Classes="hint" Text="{Binding Detail}" IsVisible="{Binding HasDetail}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="hint" Text="{Binding Meta}" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Meta}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="HomeActivityTemplate" x:DataType="models:HomeRow">
+            <Border Classes="line" BorderBrush="#1affffff">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" Margin="0,8">
+                    <Ellipse Width="6" Height="6" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" FontFamily="Cascadia Code,Consolas,Menlo" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Classes="hint" Text="{Binding Detail}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="3" Classes="hint" Text="{Binding Meta}" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Meta}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="HomePlatformTemplate" x:DataType="models:HomeRow">
+            <Border Classes="line" BorderBrush="#1affffff">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,8">
+                    <TextBlock Text="{Binding Title}" FontSize="13" Foreground="#a1a1a1" VerticalAlignment="Center"/>
+                    <Ellipse Grid.Column="1" Width="6" Height="6" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Meta}" FontSize="13" VerticalAlignment="Center" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Meta}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="ItemsControl.lines > ContentPresenter:nth-child(n+2) Border.line">
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+        </Style>
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#a1a1a1"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter">
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+    </UserControl.Styles>
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" Margin="16,12,16,16">
+            <Button HorizontalAlignment="Right" Command="{Binding LoadAsync}" IsEnabled="{Binding !IsLoading}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <controls:LineIcon Data="{StaticResource RefreshIcon}" Width="14" Height="14"/>
+                    <TextBlock Text="Refresh"/>
+                </StackPanel>
+            </Button>
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding !IsLoaded}"/>
+
+            <ItemsControl x:Name="VitalList" ItemsSource="{Binding Vitals}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Columns="3" ColumnSpacing="12" RowSpacing="12"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:HomeVital">
+                        <Button Classes="card" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenPage}" CommandParameter="{Binding Section}">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Label}" FontSize="13" Foreground="#a1a1a1"/>
+                                    <controls:LineIcon Grid.Column="1" Data="{Binding Icon, Converter={StaticResource IconKey}}" Width="15" Height="15" Foreground="#a1a1a1"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Value}" FontSize="26" FontWeight="Bold"/>
+                                <TextBlock Classes="hint" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}"/>
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Grid x:Name="CardGrid" ColumnDefinitions="3*,2*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12" IsVisible="{Binding IsLoaded}">
+                <StackPanel Spacing="12">
+                    <Border Classes="section">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Recent memories" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="link" Command="{Binding OpenPage}" CommandParameter="memories">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="All memories" FontSize="12"/>
+                                            <controls:LineIcon Data="{StaticResource ArrowUpRightIcon}" Width="11" Height="11"/>
+                                        </StackPanel>
+                                    </Button>
+                            </Grid>
+                            <Panel IsVisible="{Binding MemoriesEmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <Rectangle Stroke="#33ffffff" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                                <TextBlock Classes="hint" Text="{Binding MemoriesEmptyText}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22" Margin="16,28"/>
+                            </Panel>
+                            <ItemsControl Classes="lines" ItemsSource="{Binding Memories}" ItemTemplate="{StaticResource HomeRowTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="section">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Recent activity" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="link" Command="{Binding OpenPage}" CommandParameter="audit">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="Audit trail" FontSize="12"/>
+                                            <controls:LineIcon Data="{StaticResource ArrowUpRightIcon}" Width="11" Height="11"/>
+                                        </StackPanel>
+                                    </Button>
+                            </Grid>
+                            <Panel IsVisible="{Binding ActivityEmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <Rectangle Stroke="#33ffffff" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                                <TextBlock Classes="hint" Text="{Binding ActivityEmptyText}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22" Margin="16,28"/>
+                            </Panel>
+                            <ItemsControl Classes="lines" ItemsSource="{Binding Activity}" ItemTemplate="{StaticResource HomeActivityTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="SideCards" Grid.Column="1" Spacing="12">
+                    <Border Classes="section">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Platform" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="link" Command="{Binding OpenPage}" CommandParameter="tools">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="Tools" FontSize="12"/>
+                                            <controls:LineIcon Data="{StaticResource ArrowUpRightIcon}" Width="11" Height="11"/>
+                                        </StackPanel>
+                                    </Button>
+                            </Grid>
+                            <ItemsControl Classes="lines" ItemsSource="{Binding Platform}" ItemTemplate="{StaticResource HomePlatformTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="section">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Workspaces" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="link" Command="{Binding OpenPage}" CommandParameter="workspaces">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="All workspaces" FontSize="12"/>
+                                            <controls:LineIcon Data="{StaticResource ArrowUpRightIcon}" Width="11" Height="11"/>
+                                        </StackPanel>
+                                    </Button>
+                            </Grid>
+                            <Panel IsVisible="{Binding WorkspacesEmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <Rectangle Stroke="#33ffffff" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="8" RadiusY="8"/>
+                                <TextBlock Classes="hint" Text="{Binding WorkspacesEmptyText}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22" Margin="16,28"/>
+                            </Panel>
+                            <ItemsControl Classes="lines" ItemsSource="{Binding Workspaces}" ItemTemplate="{StaticResource HomeRowTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="section">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Commit Lease" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Classes="link" Command="{Binding OpenPage}" CommandParameter="commitlease">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="Open panel" FontSize="12"/>
+                                            <controls:LineIcon Data="{StaticResource ArrowUpRightIcon}" Width="11" Height="11"/>
+                                        </StackPanel>
+                                    </Button>
+                            </Grid>
+                            <TextBlock Classes="hint" TextWrapping="Wrap" Text="Who holds the commit slot right now, and what was released recently. Force-release a wedged lease from the panel."/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

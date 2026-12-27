@@ -20,7 +20,7 @@ namespace Eling.Desktop.ViewModels;
 /// browsed here; Redis and Elasticsearch connections are listed, but their
 /// browsers are still dashboard-only.
 /// </summary>
-public class DatabasesViewModel : ViewModelBase
+public partial class DatabasesViewModel : ViewModelBase, IDisposable
 {
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<DatabasesViewModel> _logger;
@@ -59,7 +59,55 @@ public class DatabasesViewModel : ViewModelBase
         NextPageCommand = ReactiveCommand.CreateFromTask(() => BrowseAsync(resetPage: false, refresh: false, page: BrowsePage + 1));
         PrevPageCommand = ReactiveCommand.CreateFromTask(() => BrowseAsync(resetPage: false, refresh: false, page: BrowsePage - 1));
         OpenTableSqlCommand = ReactiveCommand.Create(OpenTableSql);
+        Manager = new DatabaseManagerViewModel(apiClient, logger, () => _connectionList, LoadConnectionsAsync);
+        Files = new SqlFilesViewModel(apiClient, logger, () => _connectionList, ShowSqlText);
+        Completion = new SqlCompletionViewModel(apiClient);
+        InitializeLayout(apiClient);
     }
+
+    public SqlFilesViewModel Files { get; }
+
+    public SqlCompletionViewModel Completion { get; }
+
+    /// <summary>Loads the SQL files and follows changes made to them elsewhere.</summary>
+    public async Task StartSqlFilesAsync()
+    {
+        await LoadAsync();
+        await Files.LoadAsync();
+        Files.StartLive();
+        await Manager.DetectAsync();
+    }
+
+    public void Dispose()
+    {
+        Files.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    public Task NewSqlFileAsync() =>
+        Files.NewAsync(SelectedConnection is { IsSql: true } connection ? connection.Id : null, SelectedDatabase);
+
+    /// <summary>Asks for suggestions at the caret.</summary>
+    public async Task CompleteAsync(int caret)
+    {
+        if (SqlTarget is not { } connection) return;
+        var database = Files.HasActive ? Files.Active!.Database : SelectedDatabase;
+        await Completion.RequestAsync(connection.Id, database, QueryText[..Math.Clamp(caret, 0, QueryText.Length)], [.. QueryResult.Columns]);
+    }
+
+    /// <summary>The open file's connection, or else the one picked in the tree.</summary>
+    private DatabaseConnectionDto? SqlTarget =>
+        Files.HasActive ? Files.Connection : SelectedConnection is { IsSql: true } selected ? selected : null;
+
+    private void ShowSqlText(string sql)
+    {
+        QueryError = "";
+        Completion.Close();
+        QueryText = sql;
+    }
+
+    /// <summary>Adding, editing, importing and deleting connections.</summary>
+    public DatabaseManagerViewModel Manager { get; }
 
     // ----- Tree -----------------------------------------------------------
 
@@ -196,7 +244,11 @@ public class DatabasesViewModel : ViewModelBase
     public string QueryText
     {
         get => _queryText;
-        set => this.RaiseAndSetIfChanged(ref _queryText, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _queryText, value ?? "");
+            Files.Edited(_queryText);
+        }
     }
 
     public string QueryLimit
@@ -232,13 +284,22 @@ public class DatabasesViewModel : ViewModelBase
     public string BrowseCondition
     {
         get => _browseCondition;
-        set => this.RaiseAndSetIfChanged(ref _browseCondition, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _browseCondition, value ?? "");
+            if (Data?.Tab is { } tab) tab.Condition = _browseCondition;
+        }
     }
 
     public string BrowsePageSize
     {
         get => _browsePageSize;
-        set => this.RaiseAndSetIfChanged(ref _browsePageSize, value);
+        set
+        {
+            if (value is null || value == _browsePageSize) return;
+            this.RaiseAndSetIfChanged(ref _browsePageSize, value);
+            if (IsTableSelected) _ = BrowseAsync(resetPage: true, refresh: false);
+        }
     }
 
     public int BrowsePage
@@ -267,7 +328,7 @@ public class DatabasesViewModel : ViewModelBase
 
     public bool CanGoNext => BrowsePage < PageCount;
 
-    public string PageLabel => $"page {BrowsePage} of {PageCount}";
+    public string PageLabel => $"Page {BrowsePage} of {PageCount}";
 
     public bool IsBrowsing
     {
@@ -311,7 +372,7 @@ public class DatabasesViewModel : ViewModelBase
         IsLoadingConnections = true;
         try
         {
-            var connections = await _apiClient.GetDatabaseConnectionsAsync();
+            var connections = await _apiClient.GetDatabaseConnectionsAsync(SortQuery());
             if (connections is null)
             {
                 SetStatus("The database connections failed to load.", true);
@@ -319,31 +380,26 @@ public class DatabasesViewModel : ViewModelBase
             }
 
             var previousKey = SelectedNode?.Key;
-            Connections.Clear();
-            foreach (var connection in connections)
-            {
-                Connections.Add(new DatabaseTreeNode(
-                    DatabaseNodeKind.Connection,
-                    connection.Name,
-                    IconFor(connection),
-                    connection));
-            }
-
-            this.RaisePropertyChanged(nameof(HasConnections));
+            _connectionList.Clear();
+            _connectionList.AddRange(connections);
+            BuildTree();
+            PruneTabs();
+            Files.RefreshConnectionOptions();
             _loaded = true;
 
             var restore = previousKey is null ? null : FindNode(previousKey);
             var first = restore
-                ?? Connections.FirstOrDefault(node => node.Connection.IsSql)
-                ?? Connections.FirstOrDefault();
+                ?? AllNodes(Connections).FirstOrDefault(node => node.Kind == DatabaseNodeKind.Connection && node.Connection.IsSql)
+                ?? AllNodes(Connections).FirstOrDefault(node => node.Kind == DatabaseNodeKind.Connection);
             if (first is null)
             {
+                ClearSelection();
                 SetStatus("No database connections are registered.", false);
                 return;
             }
 
             await SelectAsync(first);
-            SetStatus($"{Connections.Count} connection(s).", false);
+            SetStatus("", false);
         }
         catch (Exception ex)
         {
@@ -356,31 +412,26 @@ public class DatabasesViewModel : ViewModelBase
         }
     }
 
-    private DatabaseTreeNode? FindNode(string key)
+    /// <summary>Forgets the open connection, for when the last one was deleted.</summary>
+    private void ClearSelection()
     {
-        foreach (var connection in Connections)
-        {
-            if (connection.Key == key) return connection;
-            foreach (var database in connection.Children)
-            {
-                if (database.Key == key) return database;
-                foreach (var table in database.Children)
-                {
-                    if (table.Key == key) return table;
-                }
-            }
-
-            foreach (var table in connection.Children)
-            {
-                if (table.Key == key) return table;
-            }
-        }
-
-        return null;
+        _selectedNode = null;
+        this.RaisePropertyChanged(nameof(SelectedNode));
+        SelectedConnection = null;
+        SelectedDatabase = null;
+        SelectedTable = null;
+        IsTableSelected = false;
+        IsUnsupportedProvider = false;
+        foreach (var tab in Tabs) tab.IsActive = false;
+        Data.Attach(null);
+        RaiseTargetState();
     }
+
+    private DatabaseTreeNode? FindNode(string key) => AllNodes(Connections).FirstOrDefault(node => node.Key == key);
 
     private async Task OpenNodeAsync(DatabaseTreeNode node)
     {
+        if (node.IsGroup) return;
         SelectedConnection = node.Connection;
         SelectedDatabase = node.Database;
         SelectedTable = node.TableName;
@@ -388,6 +439,8 @@ public class DatabasesViewModel : ViewModelBase
         IsUnsupportedProvider = !node.Connection.IsSql;
         ApplyTableSchema(node.Kind == DatabaseNodeKind.Table ? node.Table : null);
         RaiseTargetState();
+        if (node.Kind == DatabaseNodeKind.Table) OpenTab(node);
+        else foreach (var tab in Tabs) tab.IsActive = false;
 
         if (IsUnsupportedProvider)
         {
@@ -408,6 +461,7 @@ public class DatabasesViewModel : ViewModelBase
                     await EnsureDatabaseChildrenAsync(node, refresh: false);
                     break;
                 case DatabaseNodeKind.Table:
+                    await ShowViewAsync("data");
                     await BrowseAsync(resetPage: true, refresh: false);
                     break;
             }
@@ -443,7 +497,6 @@ public class DatabasesViewModel : ViewModelBase
                     node.Children.Add(new DatabaseTreeNode(
                         DatabaseNodeKind.Database,
                         name,
-                        "\U0001F5C3",
                         node.Connection,
                         database: name));
                 }
@@ -464,7 +517,6 @@ public class DatabasesViewModel : ViewModelBase
                     node.Children.Add(new DatabaseTreeNode(
                         DatabaseNodeKind.Table,
                         table.Name,
-                        IconFor(table.Kind),
                         node.Connection,
                         database: null,
                         table: table));
@@ -501,7 +553,6 @@ public class DatabasesViewModel : ViewModelBase
                 node.Children.Add(new DatabaseTreeNode(
                     DatabaseNodeKind.Table,
                     table.Name,
-                    IconFor(table.Kind),
                     node.Connection,
                     database: node.Database,
                     table: table));
@@ -595,8 +646,10 @@ public class DatabasesViewModel : ViewModelBase
                 SelectedDatabase,
                 BrowsePage,
                 ParsedPageSize,
-                string.IsNullOrWhiteSpace(BrowseCondition) ? null : BrowseCondition.Trim(),
-                refresh);
+                string.IsNullOrWhiteSpace(BrowseCondition) || Data.Tab?.IsConditionEnabled == false ? null : BrowseCondition.Trim(),
+                refresh,
+                filters: Data.FilterPayload,
+                sort: Data.SortPayload);
 
             if (generation != _browseGeneration) return;
 
@@ -604,10 +657,12 @@ public class DatabasesViewModel : ViewModelBase
             {
                 BrowseStatus = "The table could not be read.";
                 BrowseResult.Set([], [], BrowseStatus);
+                Data.Fail(BrowseStatus);
                 return;
             }
 
             BrowseTotal = result.Total;
+            Data.Load(result);
             BrowseStatus = $"{result.Rows.Count} of {result.Total} rows \u00b7 page {BrowsePage} of {PageCount}";
             var note = result.FromCache
                 ? result.CachedAt is { } at ? $"from cache ({at.ToLocalTime():HH:mm:ss})" : "from cache"
@@ -619,6 +674,7 @@ public class DatabasesViewModel : ViewModelBase
             _logger.LogError(ex, "Failed to browse table {Table}", table);
             BrowseStatus = $"The table could not be read: {ex.Message}";
             BrowseResult.Set([], [], BrowseStatus);
+            Data.Fail(BrowseStatus);
         }
         finally
         {
@@ -640,12 +696,14 @@ public class DatabasesViewModel : ViewModelBase
     {
         if (SelectedTable is not { Length: > 0 } table) return;
         var limit = int.TryParse(QueryLimit, out var parsed) && parsed > 0 ? parsed : (int?)null;
-        QueryText = DatabaseSql.SelectFrom(SelectedConnection?.Provider, table, limit);
+        var sql = DatabaseSql.SelectFrom(SelectedConnection?.Provider, table, limit);
+        // An open file is left as it is; the table gets a file of its own, as on the dashboard.
+        _ = Files.CreateAsync(sql, SelectedConnection?.Id, SelectedDatabase, "table", open: true, table);
     }
 
     private async Task RunQueryAsync()
     {
-        if (SelectedConnection is not { IsSql: true } connection)
+        if (SqlTarget is not { } connection)
         {
             SetStatus("Select a SQL connection first.", true);
             return;
@@ -655,6 +713,7 @@ public class DatabasesViewModel : ViewModelBase
         if (sql.Length == 0) return;
         var maxRows = int.TryParse(QueryLimit, out var parsed) ? Math.Clamp(parsed, 1, 1000) : 100;
 
+        var database = Files.HasActive ? Files.Active!.Database : SelectedDatabase;
         IsRunningQuery = true;
         QueryError = "";
         var sw = Stopwatch.StartNew();
@@ -662,7 +721,7 @@ public class DatabasesViewModel : ViewModelBase
         {
             if (DatabaseSql.IsMutation(sql))
             {
-                var result = await _apiClient.RunDatabaseMutationAsync(connection.Id, sql, maxAffectedRows: 1000, SelectedDatabase);
+                var result = await _apiClient.RunDatabaseMutationAsync(connection.Id, sql, maxAffectedRows: 1000, database);
                 sw.Stop();
                 if (!result.IsSuccess || result.Data is null)
                 {
@@ -678,7 +737,7 @@ public class DatabasesViewModel : ViewModelBase
             }
             else
             {
-                var result = await _apiClient.RunDatabaseQueryAsync(connection.Id, sql, maxRows, SelectedDatabase);
+                var result = await _apiClient.RunDatabaseQueryAsync(connection.Id, sql, maxRows, database);
                 sw.Stop();
                 if (!result.IsSuccess || result.Data is null)
                 {
@@ -729,13 +788,5 @@ public class DatabasesViewModel : ViewModelBase
         StatusMessage = message;
     }
 
-    private static string IconFor(DatabaseConnectionDto connection) => connection.Provider switch
-    {
-        "Redis" => "\U0001F9F1",
-        "Elasticsearch" => "\U0001F50E",
-        _ => "\U0001F5C4",
-    };
-
-    private static string IconFor(string? tableKind) =>
-        string.Equals(tableKind, "view", StringComparison.OrdinalIgnoreCase) ? "\U0001F441" : "\U0001F4CB";
+    private void RaiseProperty(string name) => this.RaisePropertyChanged(name);
 }

@@ -1,0 +1,241 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.ApikerRequestPanel"
+             x:DataType="vm:ApikerViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Button.preset">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Button.preset.active /template/ ContentPresenter">
+            <Setter Property="Background" Value="#262626"/>
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+        <Style Selector="TextBlock.mono">
+            <Setter Property="FontFamily" Value="Cascadia Code,Consolas,Menlo,monospace"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="TextBox.mono">
+            <Setter Property="FontFamily" Value="Cascadia Code,Consolas,Menlo,monospace"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="Border.row">
+            <Setter Property="BorderBrush" Value="#1affffff"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Padding" Value="0,4"/>
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel Spacing="12">
+        <!-- Source actions of a tracked request -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsRequestLocked}">
+            <Button Classes="preset" Content="⋯" HorizontalAlignment="Left" Padding="8,2" AutomationProperties.Name="Source actions">
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                        <MenuItem Header="Detach from source" Command="{Binding DetachSelected}"/>
+                        <MenuItem Header="Revert to spec" Command="{Binding RevertSelected}"/>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+            <Border IsVisible="{Binding HasLocalEdits}" BorderBrush="#66f59e0b" BorderThickness="1" Background="#1af59e0b" CornerRadius="6" Padding="12,8">
+                <TextBlock FontSize="12" Foreground="#fbbf24" TextWrapping="Wrap" Text="This request comes from the OpenAPI source - changes can be overwritten on the next reimport."/>
+            </Border>
+        </StackPanel>
+
+        <!-- Presets: the request's own inputs, then the saved ones -->
+        <StackPanel Spacing="4">
+            <WrapPanel>
+                <Button Classes="preset" Classes.active="{Binding IsRequestInputsShown}" Content="Request" Click="ShowRequest_Click"/>
+                <ItemsControl ItemsSource="{Binding PresetRows}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:ApikerPresetRow">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Classes="preset" Classes.active="{Binding IsSelected}" Content="{Binding Name}" Click="SelectPreset_Click"/>
+                                <Button Classes="preset" Content="⋯" Padding="4,2" AutomationProperties.Name="{Binding Name, StringFormat='Actions for {0}'}">
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <StackPanel Spacing="2">
+                                                <Button Classes="preset" Content="Rename" HorizontalAlignment="Stretch" CommandParameter="{Binding}"
+                                                        Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenRenamePresetCommand}"/>
+                                                <Button Classes="preset" Content="Duplicate" HorizontalAlignment="Stretch" CommandParameter="{Binding}"
+                                                        Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDuplicatePresetCommand}"/>
+                                                <Button Classes="preset" Content="Delete" HorizontalAlignment="Stretch" CommandParameter="{Binding}" Foreground="#f87171"
+                                                        Command="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).OpenDeletePresetCommand}"/>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button x:Name="SavePresetButton" Classes="preset" Content="+ Save as preset" Foreground="#a1a1a1">
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox x:Name="NewPreset" Width="200" Text="{Binding NewPresetName, Mode=TwoWay}" PlaceholderText="Preset name" AutomationProperties.Name="Preset name"/>
+                                <Button Content="Save" Click="SavePreset_Click"/>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasSelectedPreset}">
+                <TextBlock Classes="hint" Text="{Binding PresetStatusText}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPresetConflict}">
+                    <TextBlock Text="This preset changed elsewhere." Foreground="#f87171" FontSize="12" VerticalAlignment="Center"/>
+                    <Button Classes="preset" Content="Use the server version" Command="{Binding TakeServerPresetCommand}"/>
+                    <Button Classes="preset" Content="Keep mine" Command="{Binding KeepMinePresetCommand}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasPresetSaveFailure}">
+                    <TextBlock Text="Could not save the preset." Foreground="#f87171" FontSize="12" VerticalAlignment="Center"/>
+                    <Button Classes="preset" Content="Retry" Command="{Binding RetryPresetSaveAsync}"/>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+
+        <Border Classes="section" Padding="16">
+            <StackPanel Spacing="16">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="hint" Text="{Binding RequestCaption}" TextWrapping="Wrap"/>
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="8,4">
+                            <Panel>
+                                <DockPanel HorizontalSpacing="8" IsVisible="{Binding IsRequestLocked}">
+                                    <Border DockPanel.Dock="Left" Background="{Binding SelectedRequest.MethodBackground, FallbackValue={x:Null}}" BorderBrush="{Binding SelectedRequest.MethodBorder, FallbackValue={x:Null}}"
+                                            BorderThickness="1" CornerRadius="4" Padding="4,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SelectedRequest.Method, FallbackValue=''}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding SelectedRequest.MethodColor, FallbackValue={x:Null}}"/>
+                                    </Border>
+                                    <SelectableTextBlock Classes="mono" FontFamily="Cascadia Code,Consolas,Menlo,monospace" FontSize="12" Text="{Binding SendUrl}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <StackPanel Spacing="4" IsVisible="{Binding !IsRequestLocked}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                                        <ComboBox ItemsSource="{Binding Methods}" SelectedItem="{Binding RequestMethodDraft, Mode=TwoWay}" MinWidth="96" AutomationProperties.Name="Method"/>
+                                        <TextBox Grid.Column="1" Classes="mono" Text="{Binding RequestPathDraft, Mode=TwoWay}" AutomationProperties.Name="Stored path">
+                                            <TextBox.KeyBindings>
+                                                <KeyBinding Gesture="Enter" Command="{Binding SaveRequestPathCommand}"/>
+                                                <KeyBinding Gesture="Escape" Command="{Binding CancelRequestPathCommand}"/>
+                                            </TextBox.KeyBindings>
+                                        </TextBox>
+                                        <Button Grid.Column="2" Content="Save" IsVisible="{Binding RequestPathDirty}" Command="{Binding SaveRequestPathCommand}"/>
+                                        <Button Grid.Column="3" Classes="preset" Content="Cancel" IsVisible="{Binding RequestPathDirty}" Command="{Binding CancelRequestPathCommand}"/>
+                                    </Grid>
+                                    <TextBlock Classes="mono" FontSize="11" Foreground="#a1a1a1" Text="{Binding BaseText}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Panel>
+                        </Border>
+                        <Button Grid.Column="1" Command="{Binding DuplicateSelected}" VerticalAlignment="Center" ToolTip.Tip="Save a copy as a separate request">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:LineIcon Data="{DynamicResource CopyIcon}" Width="14" Height="14"/>
+                                <TextBlock Text="Duplicate" FontSize="12"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="2" Classes="light" Command="{Binding SendRequestCommand}" IsEnabled="{Binding CanSend}" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:LineIcon Data="{DynamicResource PlayIcon}" Width="14" Height="14"/>
+                                <TextBlock Text="{Binding SendText}" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock IsVisible="{Binding IsBaseMissing}" Foreground="#f87171" TextWrapping="Wrap"
+                               Text="No base URL for this request. Open the module's settings in the sidebar, then Environments."/>
+                    <TextBlock Classes="hint" IsVisible="{Binding HasMissing}" Text="{Binding MissingText}" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <StackPanel Spacing="8" IsVisible="{Binding HasPathRows}">
+                    <TextBlock Classes="heading" Text="Path parameters"/>
+                    <ItemsControl ItemsSource="{Binding PathRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:ApikerPathRow">
+                                <StackPanel Spacing="4" Margin="0,0,0,6">
+                                    <TextBlock Classes="mono" Foreground="#a1a1a1" Text="{Binding Name, StringFormat='{}{0} *'}"/>
+                                    <TextBox Classes="mono" Text="{Binding Value, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel>
+                    <TextBlock Classes="heading" Text="Query parameters" Margin="0,0,0,8"/>
+                    <Border Classes="row">
+                        <Grid ColumnDefinitions="32,*,*,72,*,32" ColumnSpacing="8">
+                            <CheckBox IsChecked="{Binding AreAllQueryOn, Mode=TwoWay}" MinWidth="0" AutomationProperties.Name="Check all parameters"/>
+                            <TextBlock Grid.Column="1" Classes="hint" Text="Name" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Classes="hint" Text="Value" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Classes="hint" Text="Type" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Classes="hint" Text="Description" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding QueryRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:ApikerQueryRow">
+                                <Border Classes="row">
+                                    <Grid ColumnDefinitions="32,*,*,72,*,32" ColumnSpacing="8">
+                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" MinWidth="0" AutomationProperties.Name="{Binding Name, StringFormat='Send {0}'}"/>
+                                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}" IsVisible="{Binding IsFixed}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBox Grid.Column="1" Classes="mono" Text="{Binding Name, Mode=TwoWay}" IsVisible="{Binding IsExtra}" PlaceholderText="name" AutomationProperties.Name="Parameter name"/>
+                                        <TextBox Grid.Column="2" Classes="mono" Text="{Binding Value, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='{}{0} value'}"/>
+                                        <TextBlock Grid.Column="3" Classes="mono" Text="{Binding TypeText}" Foreground="{Binding TypeColor}" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="4" Text="{Binding Description, Mode=TwoWay}" PlaceholderText="-" AutomationProperties.Name="{Binding Name, StringFormat='{}{0} description'}"/>
+                                        <Button Grid.Column="5" Classes="preset" Padding="6" IsVisible="{Binding IsExtra}" Click="RemoveQuery_Click" AutomationProperties.Name="Remove parameter">
+                                            <controls:LineIcon Data="{DynamicResource TrashIcon}" Width="12" Height="12"/>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="preset" Content="+ Add a new param" Command="{Binding AddQueryParam}" Foreground="#a1a1a1" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <StackPanel Spacing="8" IsVisible="{Binding ShowsBody}">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+                        <TextBlock Classes="heading" Text="Body" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" Width="190" ItemsSource="{Binding BodyChoices}" SelectedItem="{Binding BodyChoice, Mode=TwoWay}" AutomationProperties.Name="Body type"/>
+                        <CheckBox Grid.Column="3" Content="Wrap" IsChecked="{Binding IsBodyWrapped, Mode=TwoWay}" IsVisible="{Binding !IsFormBody}"/>
+                        <Button Grid.Column="4" Content="{}{ } Beautify" Command="{Binding Beautify}" IsEnabled="{Binding CanBeautify}" IsVisible="{Binding !IsFormBody}"/>
+                    </Grid>
+
+                    <StackPanel IsVisible="{Binding IsFormBody}">
+                        <ItemsControl ItemsSource="{Binding FormRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="models:ApikerFormRow">
+                                    <Border Classes="row">
+                                        <Grid ColumnDefinitions="32,*,2*,Auto,32" ColumnSpacing="8">
+                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}" MinWidth="0" AutomationProperties.Name="Send field"/>
+                                            <TextBox Grid.Column="1" Classes="mono" Text="{Binding Name, Mode=TwoWay}" PlaceholderText="name" AutomationProperties.Name="Field name"/>
+                                            <TextBox Grid.Column="2" Classes="mono" Text="{Binding Value, Mode=TwoWay}" PlaceholderText="value" AutomationProperties.Name="Field value"/>
+                                            <CheckBox Grid.Column="3" Content="file" IsChecked="{Binding IsFile, Mode=TwoWay}" IsVisible="{Binding $parent[UserControl].((vm:ApikerViewModel)DataContext).AllowsFiles}"
+                                                      ToolTip.Tip="The value is the path of a file on the backend's machine"/>
+                                            <Button Grid.Column="4" Classes="preset" Padding="6" Click="RemoveField_Click" AutomationProperties.Name="Remove field">
+                                                <controls:LineIcon Data="{DynamicResource TrashIcon}" Width="12" Height="12"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Classes="preset" Content="+ Add a field" Command="{Binding AddFormField}" Foreground="#a1a1a1" Margin="0,4,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" IsVisible="{Binding ShowsRawBody}">
+                        <controls:CodeEditor Code="{Binding RequestBodyDraft, Mode=TwoWay}" Language=".json" WordWrap="{Binding IsBodyWrapped}" Height="240" AutomationProperties.Name="Request body"/>
+                        <TextBlock Classes="hint" Text="Ctrl+Enter sends."/>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,12 +17,11 @@ using ReactiveUI.Reactive;
 namespace Eling.Desktop.ViewModels;
 
 /// <summary>
-/// The Apiker page: the module tree on the left and the selected module's
-/// settings on the right (General, Headers, Environments). The dashboard page
-/// is the reference. Every settings form edits a draft and has a Cancel that
+/// The Apiker page: the tree on the left, and on the right the opened request or
+/// the settings of the selected module. The dashboard page is the reference. Every settings form edits a draft and has a Cancel that
 /// returns it to the stored values; a save reloads the detail.
 /// </summary>
-public class ApikerViewModel : ViewModelBase
+public partial class ApikerViewModel : ViewModelBase
 {
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<ApikerViewModel> _logger;
@@ -45,40 +45,9 @@ public class ApikerViewModel : ViewModelBase
     private string _scheduleInterval = "60";
     private bool _savedScheduleEnabled;
     private int _savedScheduleInterval = 60;
-    private ApikerRequestRow? _selectedRequest;
     private ApikerTreeRow? _selectedTreeRow;
     private IReadOnlyList<ApikerModuleNodeDto> _moduleTree = [];
-    private readonly HashSet<string> _collapsedModules = new(StringComparer.Ordinal);
     private bool _suppressTreeSelection;
-    private string _requestMethodDraft = "GET";
-    private string _requestPathDraft = "";
-    private string _requestBodyDraft = "";
-    private string _responseText = "";
-    private bool _hasResponse;
-    private bool _isBinaryResponse;
-    private bool _isImageResponse;
-    private bool _isPdfResponse;
-    private bool _responseBodyTruncated;
-    private string _responseContentType = "";
-    private string _downloadFileName = "";
-    private byte[]? _responseBytes;
-    private static readonly TimeSpan PresetAutosaveDelay = TimeSpan.FromMilliseconds(600);
-    private ApikerPresetRow? _selectedPreset;
-    private string _newPresetName = "";
-    private bool _suppressPresetAutosave;
-    private CancellationTokenSource? _presetAutosave;
-    private readonly SemaphoreSlim _presetSaveGate = new(1, 1);
-    private string? _conflictedPresetId;
-    private bool _showPresetNameDialog;
-    private string _presetNameDialogTitle = "";
-    private string _presetNameDraft = "";
-    private bool _presetNameDialogBusy;
-    private string? _presetNameDialogFailure;
-    private ApikerPresetRow? _presetDialogTarget;
-    private bool _presetDialogDuplicates;
-    private bool _showDeletePresetDialog;
-    private ApikerPresetRow? _presetToDelete;
-
     public ApikerViewModel(
         ElingApiClient apiClient,
         ILogger<ApikerViewModel> logger)
@@ -111,7 +80,7 @@ public class ApikerViewModel : ViewModelBase
         CreateEndpointCommand = ReactiveCommand.CreateFromTask(CreateEndpointAsync);
         CancelNewEndpointCommand = ReactiveCommand.Create(CancelNewEndpoint);
         SaveRequestPathCommand = ReactiveCommand.CreateFromTask(SaveRequestPathAsync);
-        CancelRequestPathCommand = ReactiveCommand.Create(ResetRequestDrafts);
+        CancelRequestPathCommand = ReactiveCommand.Create(ResetPathDrafts);
         SendRequestCommand = ReactiveCommand.CreateFromTask(SendRequestAsync);
         SavePresetCommand = ReactiveCommand.CreateFromTask(SavePresetAsync);
         TakeServerPresetCommand = ReactiveCommand.CreateFromTask(TakeServerPresetAsync);
@@ -190,10 +159,11 @@ public class ApikerViewModel : ViewModelBase
             this.RaiseAndSetIfChanged(ref _selectedModule, value);
             this.RaisePropertyChanged(nameof(HasSelection));
             this.RaisePropertyChanged(nameof(SelectedTitle));
-            if (value is not null)
-            {
-                PendingDetailLoad = LoadDetailAsync(value.Id);
-            }
+            this.RaisePropertyChanged(nameof(ShowsNothing));
+            PendingDetailLoad = Task.CompletedTask;
+            if (value is null) ClearModule();
+            else if (_moduleDetails.TryGetValue(value.Id, out var detail)) ApplyDetail(detail);
+            else PendingDetailLoad = LoadDetailAsync(value.Id);
         }
     }
 
@@ -210,13 +180,9 @@ public class ApikerViewModel : ViewModelBase
             if (ReferenceEquals(_selectedTreeRow, value)) return;
             this.RaiseAndSetIfChanged(ref _selectedTreeRow, value);
             if (_suppressTreeSelection || value is null) return;
-            if (value.IsRequest)
-            {
-                SelectedRequest = value.Request;
-                return;
-            }
-
-            SelectedModule = value;
+            // A module is only selected; the view opens or closes it on a click.
+            _highlightedModuleId = value.IsModule ? value.Id : null;
+            if (value.IsRequest) OpenRequest(value);
         }
     }
 
@@ -227,6 +193,7 @@ public class ApikerViewModel : ViewModelBase
         {
             if (_selectedSection == value) return;
             this.RaiseAndSetIfChanged(ref _selectedSection, value);
+            if (ActiveTab is { IsModule: true } tab && tab.Id == _module?.Id) tab.Section = value;
             this.RaisePropertyChanged(nameof(IsGeneralSection));
             this.RaisePropertyChanged(nameof(IsHeadersSection));
             this.RaisePropertyChanged(nameof(IsEnvironmentsSection));
@@ -242,20 +209,35 @@ public class ApikerViewModel : ViewModelBase
     public string GeneralName
     {
         get => _generalName;
-        set => this.RaiseAndSetIfChanged(ref _generalName, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _generalName, value);
+            this.RaisePropertyChanged(nameof(IsGeneralDirty));
+        }
     }
 
     public string GeneralDescription
     {
         get => _generalDescription;
-        set => this.RaiseAndSetIfChanged(ref _generalDescription, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _generalDescription, value);
+            this.RaisePropertyChanged(nameof(IsGeneralDirty));
+        }
     }
 
     public ApikerParentOption? GeneralParent
     {
         get => _generalParent;
-        set => this.RaiseAndSetIfChanged(ref _generalParent, value);
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _generalParent, value);
+            this.RaisePropertyChanged(nameof(IsGeneralDirty));
+        }
     }
+
+    public bool IsGeneralDirty => _module is { } module
+        && (GeneralName != module.Name || GeneralDescription != (module.Description ?? "") || GeneralParent?.Id != module.ParentId);
 
     /// <summary>Auto reimport for every URL source of the module, edited as one draft.</summary>
     public bool ScheduleEnabled
@@ -283,6 +265,9 @@ public class ApikerViewModel : ViewModelBase
     public bool HasUrlSources => SourceRows.Any(row => row.IsUrlSource);
 
     public bool HasSources => SourceRows.Count > 0;
+
+    /// <summary>A module that groups other modules takes no spec of its own, unless it already has one.</summary>
+    public bool HasSourceSection => HasSources || SelectedModule?.Node is not { Children.Count: > 0 };
 
     /// <summary>The methods a manual endpoint may choose.</summary>
     public IReadOnlyList<string> Methods => ApikerManualRequestRules.SupportedMethods;
@@ -322,241 +307,11 @@ public class ApikerViewModel : ViewModelBase
     /// The warning the dashboard shows: a manual endpoint under a URL OpenAPI
     /// source can go out of sync when the spec is reimported. Never blocks.
     /// </summary>
-    public string NewEndpointWarning => HasUrlSources
+    public string NewEndpointWarning => NewEndpointModuleId is { } id && HasUrlSource(id)
         ? "This module is linked to an OpenAPI URL source. A manual endpoint is not part of that document, so a reimport can leave it out of sync or remove it."
         : "";
 
     public bool HasNewEndpointWarning => NewEndpointWarning.Length > 0;
-
-    /// <summary>The request whose panel is open; null closes the panel.</summary>
-    public ApikerRequestRow? SelectedRequest
-    {
-        get => _selectedRequest;
-        set
-        {
-            if (ReferenceEquals(_selectedRequest, value)) return;
-            this.RaiseAndSetIfChanged(ref _selectedRequest, value);
-            this.RaisePropertyChanged(nameof(HasSelectedRequest));
-            this.RaisePropertyChanged(nameof(SelectedRequestTitle));
-            this.RaisePropertyChanged(nameof(ActiveBaseUrl));
-            SelectedPreset = null;
-            PresetRows.Clear();
-            ResetRequestDrafts();
-            if (value is not null) PendingPresetLoad = LoadPresetsAsync(value.Id);
-        }
-    }
-
-    public bool HasSelectedRequest => SelectedRequest is not null;
-
-    public string SelectedRequestTitle => SelectedRequest is null
-        ? ""
-        : $"{SelectedRequest.DisplayName} ({SelectedRequest.Method})";
-
-    /// <summary>The method being edited; Save writes it with the path.</summary>
-    public string RequestMethodDraft
-    {
-        get => _requestMethodDraft;
-        set
-        {
-            if (_requestMethodDraft == value) return;
-            this.RaiseAndSetIfChanged(ref _requestMethodDraft, value);
-            this.RaisePropertyChanged(nameof(RequestPathDirty));
-        }
-    }
-
-    public string RequestPathDraft
-    {
-        get => _requestPathDraft;
-        set
-        {
-            if (_requestPathDraft == value) return;
-            this.RaiseAndSetIfChanged(ref _requestPathDraft, value);
-            this.RaisePropertyChanged(nameof(RequestPathDirty));
-        }
-    }
-
-    /// <summary>The body sent by this run; seeded from the stored step.</summary>
-    public string RequestBodyDraft
-    {
-        get => _requestBodyDraft;
-        set
-        {
-            if (_requestBodyDraft == value) return;
-            this.RaiseAndSetIfChanged(ref _requestBodyDraft, value);
-            SchedulePresetAutosave();
-        }
-    }
-
-    /// <summary>True while the method or path draft differs from the stored step.</summary>
-    public bool RequestPathDirty => SelectedRequest is not null
-        && (RequestPathDraft != SelectedRequest.PathOrUrl || RequestMethodDraft != SelectedRequest.Method);
-
-    /// <summary>The base URL of the environment a run would use, read-only.</summary>
-    public string ActiveBaseUrl => ActiveEnvironment?.BaseUrl ?? "";
-
-    /// <summary>The query parameters of the stored path, with editable values.</summary>
-    public ObservableCollection<ApikerQueryRow> QueryRows { get; } = [];
-
-    public string ResponseText
-    {
-        get => _responseText;
-        private set => this.RaiseAndSetIfChanged(ref _responseText, value);
-    }
-
-    public bool HasResponse
-    {
-        get => _hasResponse;
-        private set => this.RaiseAndSetIfChanged(ref _hasResponse, value);
-    }
-
-    /// <summary>True when the run returned a binary body rather than text.</summary>
-    public bool IsBinaryResponse
-    {
-        get => _isBinaryResponse;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isBinaryResponse, value);
-            this.RaisePropertyChanged(nameof(HasBinaryResponse));
-        }
-    }
-
-    /// <summary>True when the binary body is there to preview or save.</summary>
-    public bool HasBinaryResponse => IsBinaryResponse && ResponseBytes is { Length: > 0 };
-
-    /// <summary>The image bytes the preview decodes; null for a non-image body.</summary>
-    public byte[]? ResponseImageBytes => IsImageResponse ? ResponseBytes : null;
-
-    /// <summary>The binary body's exact bytes, decoded from the base64 the run returned.</summary>
-    public byte[]? ResponseBytes
-    {
-        get => _responseBytes;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _responseBytes, value);
-            this.RaisePropertyChanged(nameof(HasBinaryResponse));
-            this.RaisePropertyChanged(nameof(ResponseImageBytes));
-            this.RaisePropertyChanged(nameof(ResponseSizeText));
-        }
-    }
-
-    /// <summary>The response's Content-Type as sent, parameters kept; empty when absent.</summary>
-    public string ResponseContentType
-    {
-        get => _responseContentType;
-        private set => this.RaiseAndSetIfChanged(ref _responseContentType, value);
-    }
-
-    public bool IsImageResponse
-    {
-        get => _isImageResponse;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isImageResponse, value);
-            this.RaisePropertyChanged(nameof(ResponseImageBytes));
-        }
-    }
-
-    public bool IsPdfResponse
-    {
-        get => _isPdfResponse;
-        private set => this.RaiseAndSetIfChanged(ref _isPdfResponse, value);
-    }
-
-    public bool ResponseBodyTruncated
-    {
-        get => _responseBodyTruncated;
-        private set => this.RaiseAndSetIfChanged(ref _responseBodyTruncated, value);
-    }
-
-    /// <summary>The body size a person can read: 12 B, 1.5 KB, 2.3 MB.</summary>
-    public string ResponseSizeText => ResponseBytes is { } bytes ? FormatBytes(bytes.Length) : "";
-
-    /// <summary>The name a download gets: the server's, else one made from the type and status.</summary>
-    public string DownloadFileName
-    {
-        get => _downloadFileName;
-        private set => this.RaiseAndSetIfChanged(ref _downloadFileName, value);
-    }
-
-    /// <summary>The selected request's saved presets; two requests never share them.</summary>
-    public ObservableCollection<ApikerPresetRow> PresetRows { get; } = [];
-
-    /// <summary>The preset whose inputs the panel is editing; null means the request's own.</summary>
-    public ApikerPresetRow? SelectedPreset
-    {
-        get => _selectedPreset;
-        set
-        {
-            if (ReferenceEquals(_selectedPreset, value)) return;
-            this.RaiseAndSetIfChanged(ref _selectedPreset, value);
-            this.RaisePropertyChanged(nameof(HasSelectedPreset));
-            // Selecting reloads the panel, so the edits in conflict are gone.
-            SetPresetConflict(null);
-            if (value is not null) ApplyPresetInputs(value.Preset);
-        }
-    }
-
-    public bool HasSelectedPreset => SelectedPreset is not null;
-
-    /// <summary>The selected preset was changed elsewhere, so the last save was refused.</summary>
-    public bool HasPresetConflict => _conflictedPresetId is not null && SelectedPreset?.Id == _conflictedPresetId;
-
-    /// <summary>The name typed for a new preset of the selected request.</summary>
-    public string NewPresetName
-    {
-        get => _newPresetName;
-        set => this.RaiseAndSetIfChanged(ref _newPresetName, value);
-    }
-
-    public bool ShowPresetNameDialog
-    {
-        get => _showPresetNameDialog;
-        private set => this.RaiseAndSetIfChanged(ref _showPresetNameDialog, value);
-    }
-
-    public string PresetNameDialogTitle
-    {
-        get => _presetNameDialogTitle;
-        private set => this.RaiseAndSetIfChanged(ref _presetNameDialogTitle, value);
-    }
-
-    public string PresetNameDraft
-    {
-        get => _presetNameDraft;
-        set => this.RaiseAndSetIfChanged(ref _presetNameDraft, value);
-    }
-
-    public bool PresetNameDialogBusy
-    {
-        get => _presetNameDialogBusy;
-        private set => this.RaiseAndSetIfChanged(ref _presetNameDialogBusy, value);
-    }
-
-    public string? PresetNameDialogFailure
-    {
-        get => _presetNameDialogFailure;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _presetNameDialogFailure, value);
-            this.RaisePropertyChanged(nameof(HasPresetNameDialogFailure));
-        }
-    }
-
-    public bool HasPresetNameDialogFailure => !string.IsNullOrEmpty(PresetNameDialogFailure);
-
-    public bool ShowDeletePresetDialog
-    {
-        get => _showDeletePresetDialog;
-        private set => this.RaiseAndSetIfChanged(ref _showDeletePresetDialog, value);
-    }
-
-    public string DeletePresetText => _presetToDelete is null ? "" : $"Delete the preset {_presetToDelete.Name}?";
-
-    /// <summary>The preset list read in flight, so callers can await it.</summary>
-    public Task? PendingPresetLoad { get; private set; }
-
-    /// <summary>The debounced autosave in flight, so tests can await the last edit.</summary>
-    public Task? PendingPresetAutosave { get; private set; }
 
     /// <summary>True while the draft differs from the schedule the server last returned.</summary>
     public bool ScheduleDirty =>
@@ -633,21 +388,15 @@ public class ApikerViewModel : ViewModelBase
         Loading = true;
         try
         {
-            var tree = await _apiClient.GetApikerTreeAsync();
+            var tree = await _apiClient.GetApikerTreeAsync(IsSortedDescending);
             if (tree is null)
             {
                 SetStatus("Failed to load the Apiker tree.", true);
                 return;
             }
 
-            var selectedId = SelectedModule?.Id;
-            _moduleTree = tree;
-            RebuildTreeRows();
-            SelectedModule = selectedId is null ? null : FindById(selectedId);
-            if (SelectedModule is not null)
-            {
-                await LoadDetailAsync(SelectedModule.Id);
-            }
+            await ReadWorkspaceAsync(tree);
+            ShowWorkspace();
         }
         catch (Exception ex)
         {
@@ -660,47 +409,52 @@ public class ApikerViewModel : ViewModelBase
         }
     }
 
-    private ApikerTreeRow? FindById(string id)
-    {
-        foreach (var row in ModuleRows)
-        {
-            if (!row.IsRequest && row.Id == id) return row;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Reads one module's detail (module, environments, source chain) and
-    /// rebuilds every form's draft from it. A slower answer for a module that
-    /// is no longer selected is dropped.
-    /// </summary>
+    /// <summary>Reads one module again. A slower answer for a module that is no longer selected only updates the tree.</summary>
     private async Task LoadDetailAsync(string moduleId)
     {
-        try
+        var detail = await _apiClient.GetApikerModuleAsync(moduleId);
+        if (detail is null)
         {
-            var detail = await _apiClient.GetApikerModuleAsync(moduleId);
-            if (!string.Equals(SelectedModule?.Id, moduleId, StringComparison.Ordinal)) return;
-            if (detail is null)
-            {
-                SetStatus("Failed to load the module.", true);
-                return;
-            }
+            SetStatus("Failed to load the module.", true);
+            return;
+        }
 
-            _module = detail.Module;
-            _environmentsSource = detail.Environments;
-            this.RaisePropertyChanged(nameof(HasModule));
-            RebuildParentOptions();
+        _moduleDetails[moduleId] = detail;
+        RefreshRequestRows();
+        if (string.Equals(SelectedModule?.Id, moduleId, StringComparison.Ordinal)) ApplyDetail(detail);
+        SyncTabs();
+        RebuildTreeRows();
+        RefreshEnvironments();
+    }
+
+    /// <summary>Shows a module's detail. Forms keep what is typed in them when nothing they show has changed.</summary>
+    private void ApplyDetail(ApikerModuleDetailDto detail)
+    {
+        var content = JsonSerializer.Serialize(detail with { Requests = [] });
+        var isUnchanged = _module?.Id == detail.Module.Id && content == _detailText;
+        // Read before the forms change: what was typed waits in its tab.
+        if (!isUnchanged) StashModuleDraft();
+        _detailText = content;
+        _module = detail.Module;
+        _environmentsSource = detail.Environments;
+        this.RaisePropertyChanged(nameof(HasModule));
+        this.RaisePropertyChanged(nameof(ShowsModuleSettings));
+        var parentId = isUnchanged ? GeneralParent?.Id : _module.ParentId;
+        RebuildParentOptions();
+        if (!isUnchanged)
+        {
             ResetGeneral();
             ResetHeaders();
             ResetEnvironments();
             ApplySources(detail.SpecSources);
-            RebuildRequestRows(detail.Requests);
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load Apiker module {Module}", moduleId);
-        }
+
+        GeneralParent = ParentOptions.FirstOrDefault(option => option.Id == parentId) ?? ParentOptions[0];
+        if (!isUnchanged) RestoreModuleDraft();
+        this.RaisePropertyChanged(nameof(IsGeneralDirty));
+        this.RaisePropertyChanged(nameof(HasSourceSection));
+        if (!HasSourceSection && IsSourceSection) SelectedSection = "general";
+        RebuildRequestRows(detail.Requests);
     }
 
     /// <summary>
@@ -710,15 +464,13 @@ public class ApikerViewModel : ViewModelBase
     private void RebuildParentOptions()
     {
         ParentOptions.Clear();
-        ParentOptions.Add(new ApikerParentOption(null, "(root)"));
+        ParentOptions.Add(new ApikerParentOption(null, "Root"));
         if (SelectedModule is null) return;
 
         var skipping = false;
         var skipDepth = 0;
-        foreach (var row in ModuleRows)
+        foreach (var row in ApikerTreeRow.Flatten(_moduleTree))
         {
-            // Request rows are not modules and cannot be a parent.
-            if (row.IsRequest) continue;
             if (skipping)
             {
                 if (row.Depth > skipDepth) continue;
@@ -753,6 +505,8 @@ public class ApikerViewModel : ViewModelBase
         {
             HeaderDrafts.Add(new ApikerHeaderDraft(header));
         }
+
+        _headersText = HeadersText();
     }
 
     /// <summary>The Environments form's Cancel: every row is rebuilt from the last server answer.</summary>
@@ -767,6 +521,7 @@ public class ApikerViewModel : ViewModelBase
             EnvironmentDrafts.Add(draft);
         }
 
+        _environmentsText = EnvironmentsText();
         RefreshMutationGuard();
     }
 
@@ -836,6 +591,8 @@ public class ApikerViewModel : ViewModelBase
                 return;
             }
 
+            _module = updated;
+
             SetStatus($"Saved {updated.Name}.", false);
         }
         finally
@@ -864,6 +621,7 @@ public class ApikerViewModel : ViewModelBase
                 return;
             }
 
+            _headersText = HeadersText();
             SetStatus("Headers saved.", false);
         }
         finally
@@ -898,6 +656,7 @@ public class ApikerViewModel : ViewModelBase
                 return;
             }
 
+            _environmentsText = EnvironmentsText();
             SetStatus("Environments saved.", false);
         }
         finally
@@ -987,597 +746,27 @@ public class ApikerViewModel : ViewModelBase
         // selected again by id afterwards, so the panel survives a reload.
         var selectedId = _selectedRequest?.Id;
         RequestRows.Clear();
-        var hasSpecSource = HasSources;
-        var hasUrlSource = HasUrlSources;
-        foreach (var request in requests)
-        {
-            RequestRows.Add(new ApikerRequestRow(request, hasSpecSource, hasUrlSource));
-        }
-
-        if (selectedId is not null)
-        {
-            SelectedRequest = RequestRows.FirstOrDefault(row => row.Id == selectedId);
-        }
-
-        // The selected module's requests live under its tree row.
-        RebuildTreeRows();
+        foreach (var request in requests) RequestRows.Add(_requestRowsById[request.Id]);
+        if (selectedId is not null && RequestRows.FirstOrDefault(row => row.Id == selectedId) is { } selected) SelectedRequest = selected;
     }
 
-    /// <summary>
-    /// Rebuilds the tree list from the last loaded module tree, nesting the
-    /// selected module's requests under it (the dashboard's layout) and keeping
-    /// the current module or request selected across the rebuild.
-    /// </summary>
-    private void RebuildTreeRows()
+    private void OpenNewEndpoint() => OpenNewEndpoint(_module?.Id, "");
+
+    private void OpenNewEndpoint(string? moduleId, string folder)
     {
-        _suppressTreeSelection = true;
-        try
-        {
-            ModuleRows.Clear();
-            foreach (var row in ApikerTreeRow.Flatten(_moduleTree))
-            {
-                row.IsExpanded = !_collapsedModules.Contains(row.Id);
-                row.CanExpand = row.Id == SelectedModule?.Id && RequestRows.Count > 0;
-                ModuleRows.Add(row);
-                if (!row.IsExpanded || !row.CanExpand) continue;
-                foreach (var request in RequestRows)
-                {
-                    ModuleRows.Add(ApikerTreeRow.ForRequest(request, row.Depth + 1));
-                }
-            }
-
-            SelectedTreeRow = SelectedRequest is { } selected
-                ? ModuleRows.FirstOrDefault(row => row.Request?.Id == selected.Id)
-                : ModuleRows.FirstOrDefault(row => !row.IsRequest && row.Id == SelectedModule?.Id);
-        }
-        finally
-        {
-            _suppressTreeSelection = false;
-        }
-    }
-
-    /// <summary>Opens or closes one module row; the requests under it follow.</summary>
-    private void ToggleModule(ApikerTreeRow? row)
-    {
-        if (row is null || row.IsRequest) return;
-        if (!_collapsedModules.Remove(row.Id))
-        {
-            _collapsedModules.Add(row.Id);
-        }
-
-        RebuildTreeRows();
-    }
-
-    /// <summary>The panel's drafts return to the stored step; Cancel and a reload use it.</summary>
-    private void ResetRequestDrafts()
-    {
-        _suppressPresetAutosave = true;
-        try
-        {
-            var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
-            RequestMethodDraft = step?.Method.ToUpperInvariant() ?? "GET";
-            RequestPathDraft = step?.PathOrUrl ?? "";
-            RequestBodyDraft = step?.Body ?? "";
-            ClearQueryRows();
-            foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl)) AddQueryRow(row);
-            ClearResponse();
-        }
-        finally
-        {
-            _suppressPresetAutosave = false;
-        }
-    }
-
-    private async Task SaveRequestPathAsync()
-    {
-        if (SelectedRequest is not { } request) return;
-        if (string.IsNullOrWhiteSpace(RequestPathDraft))
-        {
-            SetStatus("The path is required.", true);
-            return;
-        }
-
-        Busy = true;
-        try
-        {
-            var updated = await _apiClient.UpdateApikerRequestPathAsync(
-                request.Id, RequestPathDraft.Trim(), RequestMethodDraft);
-            if (updated is null)
-            {
-                SetStatus("Failed to save the path. A URL-sourced spec request is locked to its document.", true);
-                return;
-            }
-
-            SetStatus($"Saved {updated.Name}.", false);
-        }
-        finally
-        {
-            Busy = false;
-        }
-
-        if (_module is not null) await LoadDetailAsync(_module.Id);
-    }
-
-    private async Task SendRequestAsync()
-    {
-        if (SelectedRequest is not { } request) return;
-        // One value per name: the last row wins, like the URL the user sees.
-        var query = QueryRows
-            .Where(row => row.IsEnabled && row.Name.Length > 0)
-            .GroupBy(row => row.Name)
-            .ToDictionary(group => group.Key, group => group.Last().Value);
-        var environment = ActiveEnvironment?.Name;
-
-        Busy = true;
-        try
-        {
-            var result = await _apiClient.RunApikerRequestAsync(
-                request.Id,
-                RequestBodyDraft,
-                query,
-                variables: null,
-                string.IsNullOrWhiteSpace(environment) ? null : environment);
-            if (result is null)
-            {
-                SetStatus("Failed to send the request.", true);
-                return;
-            }
-
-            SetResponse(result);
-            SetStatus(
-                result.Error is null ? $"Sent: HTTP {result.StatusCode} {result.ReasonPhrase}." : result.Error,
-                result.Error is not null || !result.Ok);
-        }
-        finally
-        {
-            Busy = false;
-        }
-    }
-
-    /// <summary>
-    /// Writes the binary body's exact bytes to the file the user chose. The view
-    /// opens the save dialog; the page only writes what it already holds.
-    /// </summary>
-    public async Task<bool> SaveResponseToFileAsync(string filePath)
-    {
-        if (string.IsNullOrWhiteSpace(filePath)) return false;
-        if (ResponseBytes is not { Length: > 0 } bytes)
-        {
-            SetStatus("There is no binary response body to save.", true);
-            return false;
-        }
-
-        try
-        {
-            await File.WriteAllBytesAsync(filePath, bytes);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            _logger.LogError(ex, "Could not save the binary Apiker response to {Path}", filePath);
-            SetStatus($"Could not save the response: {ex.Message}", true);
-            return false;
-        }
-
-        SetStatus($"Saved {Path.GetFileName(filePath)}.", false);
-        return true;
-    }
-
-    /// <summary>The run result as text: the status line, the headers, then the body.</summary>
-    private static string FormatResponse(ApikerRunResult result)
-    {
-        var lines = new List<string>
-        {
-            $"HTTP {result.StatusCode} {result.ReasonPhrase} · {result.DurationMs} ms",
-        };
-        if (result.Error is not null) lines.Add($"Error: {result.Error}");
-        if (result.TimedOut) lines.Add("The request timed out.");
-        foreach (var header in result.Headers) lines.Add($"{header.Key}: {header.Value}");
-        lines.Add("");
-        if (result.IsBinary)
-        {
-            lines.Add(result.BodyBase64 is null
-                ? "Binary body, not shown."
-                : "Binary body - preview and download below.");
-        }
-        else
-        {
-            lines.Add(result.Body ?? "");
-        }
-
-        if (result.BodyTruncated) lines.Add("(the body was truncated at the response cap)");
-        return string.Join(Environment.NewLine, lines);
-    }
-
-    /// <summary>Stores one run's outcome: the text view plus the binary viewer's state.</summary>
-    private void SetResponse(ApikerRunResult result)
-    {
-        ResponseText = FormatResponse(result);
-        HasResponse = true;
-        ResponseBodyTruncated = result.BodyTruncated;
-        IsBinaryResponse = result.IsBinary;
-        if (!result.IsBinary)
-        {
-            ClearBinaryResponse();
-            return;
-        }
-
-        var contentType = HeaderValue(result.Headers, "content-type") ?? "";
-        ResponseContentType = contentType;
-        IsImageResponse = contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
-        IsPdfResponse = string.Equals(
-            contentType.Split(';')[0].Trim(), "application/pdf", StringComparison.OrdinalIgnoreCase);
-        DownloadFileName = DownloadFileNameFor(
-            HeaderValue(result.Headers, "content-disposition"), contentType, result.StatusCode);
-        ResponseBytes = DecodeBase64(result.BodyBase64);
-    }
-
-    /// <summary>Empties the response panel; a reload or Cancel of the request drafts uses it.</summary>
-    private void ClearResponse()
-    {
-        ResponseText = "";
-        HasResponse = false;
-        IsBinaryResponse = false;
-        ClearBinaryResponse();
-    }
-
-    private void ClearBinaryResponse()
-    {
-        ResponseBytes = null;
-        ResponseContentType = "";
-        IsImageResponse = false;
-        IsPdfResponse = false;
-        ResponseBodyTruncated = false;
-        DownloadFileName = "";
-    }
-
-    /// <summary>The exact bytes the base64 spells; null when absent or not valid base64.</summary>
-    private byte[]? DecodeBase64(string? bodyBase64)
-    {
-        if (string.IsNullOrEmpty(bodyBase64)) return null;
-        try
-        {
-            return Convert.FromBase64String(bodyBase64);
-        }
-        catch (FormatException ex)
-        {
-            _logger.LogWarning(ex, "Could not decode the binary Apiker response body");
-            return null;
-        }
-    }
-
-    /// <summary>One header's value, case-insensitive; null when absent or blank.</summary>
-    private static string? HeaderValue(IReadOnlyDictionary<string, string> headers, string name)
-    {
-        foreach (var pair in headers)
-        {
-            if (!string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
-            var trimmed = pair.Value.Trim();
-            return trimmed.Length == 0 ? null : trimmed;
-        }
-
-        return null;
-    }
-
-    /// <summary>A byte count a person can read: 12 B, 1.5 KB, 256 KB, 2.3 MB.</summary>
-    private static string FormatBytes(long count)
-    {
-        if (count < 1024) return $"{count} B";
-        string[] units = ["KB", "MB", "GB", "TB"];
-        double value = count / 1024d;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-
-        return value >= 100 ? $"{Math.Round(value)} {units[unit]}" : $"{value:0.#} {units[unit]}";
-    }
-
-    private static readonly Dictionary<string, string> DownloadExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["application/gzip"] = "gz",
-        ["application/json"] = "json",
-        ["application/pdf"] = "pdf",
-        ["application/x-gzip"] = "gz",
-        ["application/x-tar"] = "tar",
-        ["application/xml"] = "xml",
-        ["application/zip"] = "zip",
-        ["text/css"] = "css",
-        ["text/csv"] = "csv",
-        ["text/html"] = "html",
-        ["text/plain"] = "txt",
-    };
-
-    /// <summary>The name a download gets: the server's, else one made from the type and status.</summary>
-    private static string DownloadFileNameFor(string? contentDisposition, string? contentType, int statusCode)
-    {
-        var disposition = contentDisposition ?? "";
-        var star = Regex.Match(disposition, @"filename\*\s*=\s*(?:UTF-8'')?([^;]+)", RegexOptions.IgnoreCase);
-        var plain = Regex.Match(disposition, @"filename\s*=\s*""?([^"";]+)""?", RegexOptions.IgnoreCase);
-        var named = (star.Success ? star.Groups[1].Value : plain.Success ? plain.Groups[1].Value : "").Trim();
-        if (named.Length > 0) return Uri.UnescapeDataString(named);
-
-        var type = (contentType ?? "").Split(';')[0].Trim().ToLowerInvariant();
-        if (!DownloadExtensions.TryGetValue(type, out var extension))
-        {
-            extension = type.StartsWith("image/", StringComparison.Ordinal)
-                ? type["image/".Length..].Split('+')[0]
-                : "bin";
-        }
-
-        return $"response-{statusCode}.{extension}";
-    }
-
-    // ---- Presets -----------------------------------------------------------------
-
-    private void AddQueryRow(ApikerQueryRow row)
-    {
-        row.PropertyChanged += OnQueryRowChanged;
-        QueryRows.Add(row);
-    }
-
-    private void ClearQueryRows()
-    {
-        foreach (var row in QueryRows) row.PropertyChanged -= OnQueryRowChanged;
-        QueryRows.Clear();
-    }
-
-    private void OnQueryRowChanged(object? sender, PropertyChangedEventArgs args) => SchedulePresetAutosave();
-
-    /// <summary>Reads one request's presets; a slower answer for another request is dropped.</summary>
-    private async Task LoadPresetsAsync(string requestId)
-    {
-        var presets = await _apiClient.GetApikerPresetsAsync(requestId);
-        if (!string.Equals(SelectedRequest?.Id, requestId, StringComparison.Ordinal)) return;
-        var selectedId = _selectedPreset?.Id;
-        PresetRows.Clear();
-        foreach (var preset in presets ?? []) PresetRows.Add(new ApikerPresetRow(preset));
-        if (selectedId is not null)
-        {
-            SelectedPreset = PresetRows.FirstOrDefault(row => row.Id == selectedId);
-        }
-    }
-
-    /// <summary>Fills the panel drafts from a preset's saved inputs, without autosaving the fill itself.</summary>
-    private void ApplyPresetInputs(ApikerPresetDto preset)
-    {
-        _suppressPresetAutosave = true;
-        try
-        {
-            var inputs = ApikerPanelInputs.Parse(preset.Inputs);
-            RequestBodyDraft = inputs.Body ?? "";
-            var step = SelectedRequest is { Request.Steps.Count: > 0 } request ? request.Request.Steps[0] : null;
-            ClearQueryRows();
-            var names = new List<string>();
-            foreach (var row in ApikerQueryRow.Parse(step?.PathOrUrl))
-            {
-                names.Add(row.Name);
-                if (inputs.Query.TryGetValue(row.Name, out var value)) row.Value = value;
-                row.IsEnabled = !inputs.Off.Contains(row.Name);
-                AddQueryRow(row);
-            }
-
-            // A preset may name parameters the stored path no longer has.
-            foreach (var pair in inputs.Query.Where(pair => !names.Contains(pair.Key)))
-            {
-                AddQueryRow(new ApikerQueryRow(pair.Key, pair.Value) { IsEnabled = !inputs.Off.Contains(pair.Key) });
-            }
-        }
-        finally
-        {
-            _suppressPresetAutosave = false;
-        }
-    }
-
-    private string CurrentPresetInputs() => ApikerPanelInputs.ToJson(RequestBodyDraft, QueryRows);
-
-    /// <summary>Restarts the debounce: only the last edit of a burst reaches the server.</summary>
-    private void SchedulePresetAutosave()
-    {
-        if (_suppressPresetAutosave || SelectedPreset is not { } preset) return;
-        _presetAutosave?.Cancel();
-        _presetAutosave?.Dispose();
-        _presetAutosave = new CancellationTokenSource();
-        // Captured now: after the delay the panel may already show another preset.
-        PendingPresetAutosave = AutosavePresetAsync(preset, CurrentPresetInputs(), _presetAutosave.Token);
-    }
-
-    private async Task AutosavePresetAsync(ApikerPresetRow preset, string inputs, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(PresetAutosaveDelay, token);
-        }
-        catch (TaskCanceledException)
-        {
-            // A newer edit replaced this one; it saves instead.
-            return;
-        }
-
-        // One write at a time: overlapping saves would send the same version
-        // and make the second one conflict with the first.
-        await _presetSaveGate.WaitAsync();
-        try
-        {
-            if (token.IsCancellationRequested) return;
-            await WritePresetInputsAsync(preset, inputs, preset.Preset.UpdatedAt);
-        }
-        finally
-        {
-            _presetSaveGate.Release();
-        }
-    }
-
-    private async Task WritePresetInputsAsync(ApikerPresetRow preset, string inputs, DateTimeOffset? expectedUpdatedAt)
-    {
-        var result = await _apiClient.UpdateApikerPresetAsync(
-            preset.Id, inputs: inputs, expectedUpdatedAt: expectedUpdatedAt);
-        if (result.IsConflict)
-        {
-            SetPresetConflict(preset.Id);
-            SetStatus("This preset changed elsewhere.", true);
-            return;
-        }
-
-        if (result.Preset is null)
-        {
-            SetStatus("Failed to save the preset.", true);
-            return;
-        }
-
-        preset.Apply(result.Preset);
-        SetPresetConflict(null);
-        SetStatus("Preset saved.", false);
-    }
-
-    private void SetPresetConflict(string? presetId)
-    {
-        _conflictedPresetId = presetId;
-        this.RaisePropertyChanged(nameof(HasPresetConflict));
-    }
-
-    /// <summary>Resolves a conflict by dropping the local edits for the stored copy.</summary>
-    private async Task TakeServerPresetAsync()
-    {
-        if (SelectedPreset is not { } preset || SelectedRequest is not { } request) return;
-        _presetAutosave?.Cancel();
-        var presets = await _apiClient.GetApikerPresetsAsync(request.Id);
-        if (!ReferenceEquals(SelectedPreset, preset)) return;
-        if (presets?.FirstOrDefault(item => item.Id == preset.Id) is not { } server)
-        {
-            SetStatus("Failed to read the server version.", true);
-            return;
-        }
-
-        preset.Apply(server);
-        ApplyPresetInputs(server);
-        SetPresetConflict(null);
-        SetStatus("Loaded the server version.", false);
-    }
-
-    /// <summary>Resolves a conflict by overwriting the stored copy with the local edits.</summary>
-    private async Task KeepMinePresetAsync()
-    {
-        if (SelectedPreset is not { } preset) return;
-        _presetAutosave?.Cancel();
-        var inputs = CurrentPresetInputs();
-        await _presetSaveGate.WaitAsync();
-        try
-        {
-            await WritePresetInputsAsync(preset, inputs, expectedUpdatedAt: null);
-        }
-        finally
-        {
-            _presetSaveGate.Release();
-        }
-    }
-
-    private async Task SavePresetAsync()
-    {
-        if (SelectedRequest is not { } request) return;
-        var name = NewPresetName.Trim();
-        if (name.Length == 0)
-        {
-            SetStatus("Name the preset first.", true);
-            return;
-        }
-
-        var saved = await _apiClient.CreateApikerPresetAsync(request.Id, name, CurrentPresetInputs());
-        if (saved is null)
-        {
-            SetStatus("Failed to save the preset.", true);
-            return;
-        }
-
-        NewPresetName = "";
-        await LoadPresetsAsync(request.Id);
-        SelectedPreset = PresetRows.FirstOrDefault(row => row.Id == saved.Id);
-        SetStatus($"Saved the preset {saved.Name}.", false);
-    }
-
-    /// <summary>Opens the one name dialog; it renames or duplicates depending on the target.</summary>
-    private void OpenPresetNameDialog(ApikerPresetRow? preset, bool duplicates)
-    {
-        if (preset is null) return;
-        _presetDialogTarget = preset;
-        _presetDialogDuplicates = duplicates;
-        PresetNameDialogTitle = duplicates ? $"Duplicate {preset.Name}" : $"Rename {preset.Name}";
-        PresetNameDraft = duplicates ? $"{preset.Name} (copy)" : preset.Name;
-        PresetNameDialogFailure = null;
-        ShowPresetNameDialog = true;
-    }
-
-    private async Task ConfirmPresetNameAsync()
-    {
-        if (_presetDialogTarget is not { } preset) return;
-        var name = PresetNameDraft.Trim();
-        if (name.Length == 0)
-        {
-            PresetNameDialogFailure = "A preset needs a name.";
-            return;
-        }
-
-        PresetNameDialogBusy = true;
-        try
-        {
-            var updated = _presetDialogDuplicates
-                ? await _apiClient.DuplicateApikerPresetAsync(preset.Id, name)
-                : (await _apiClient.UpdateApikerPresetAsync(preset.Id, name: name)).Preset;
-            if (updated is null)
-            {
-                PresetNameDialogFailure = "Failed to save the preset.";
-                return;
-            }
-
-            ShowPresetNameDialog = false;
-            if (SelectedRequest is { } request) await LoadPresetsAsync(request.Id);
-            SetStatus(_presetDialogDuplicates ? $"Duplicated the preset as {updated.Name}." : "Preset renamed.", false);
-        }
-        finally
-        {
-            PresetNameDialogBusy = false;
-        }
-    }
-
-    private void OpenDeletePresetDialog(ApikerPresetRow? preset)
-    {
-        if (preset is null) return;
-        _presetToDelete = preset;
-        this.RaisePropertyChanged(nameof(DeletePresetText));
-        ShowDeletePresetDialog = true;
-    }
-
-    private async Task ConfirmDeletePresetAsync()
-    {
-        if (_presetToDelete is not { } preset) return;
-        if (!await _apiClient.DeleteApikerPresetAsync(preset.Id))
-        {
-            SetStatus("Failed to delete the preset.", true);
-            return;
-        }
-
-        ShowDeletePresetDialog = false;
-        _presetToDelete = null;
-        if (SelectedPreset?.Id == preset.Id) SelectedPreset = null;
-        if (SelectedRequest is { } request) await LoadPresetsAsync(request.Id);
-        SetStatus("Preset deleted.", false);
-    }
-
-    private void OpenNewEndpoint()
-    {
+        NewEndpointModuleId = moduleId;
         NewEndpointMethod = "GET";
         NewEndpointPath = "";
         NewEndpointName = "";
-        NewEndpointFolder = "";
+        NewEndpointFolder = folder;
         IsNewEndpointOpen = true;
     }
 
-    private void CancelNewEndpoint() => IsNewEndpointOpen = false;
+    public void CancelNewEndpoint() => IsNewEndpointOpen = false;
 
     private async Task CreateEndpointAsync()
     {
-        if (_module is not { } module) return;
+        if (NewEndpointModuleId is not { } moduleId) return;
         if (!ApikerManualRequestRules.IsSupportedMethod(NewEndpointMethod))
         {
             SetStatus("Choose a supported method.", true);
@@ -1595,7 +784,7 @@ public class ApikerViewModel : ViewModelBase
         try
         {
             var created = await _apiClient.CreateApikerManualRequestAsync(
-                module.Id,
+                moduleId,
                 NewEndpointMethod,
                 NewEndpointPath.Trim(),
                 string.IsNullOrWhiteSpace(NewEndpointName) ? null : NewEndpointName.Trim(),
@@ -1608,13 +797,14 @@ public class ApikerViewModel : ViewModelBase
 
             SetStatus($"Created {created.Name}.", false);
             IsNewEndpointOpen = false;
+            ShowFolder(moduleId, NewEndpointFolder);
         }
         finally
         {
             Busy = false;
         }
 
-        await LoadDetailAsync(module.Id);
+        await LoadDetailAsync(moduleId);
     }
 
     /// <summary>

@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.DataBackupView"
+             x:DataType="vm:DataBackupViewModel">
+
+    <StackPanel Spacing="10">
+        <controls:MessageText Message="{Binding Message}"/>
+        <Border Classes="section">
+            <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Data backup" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Classes="hint" Text="Mirrors Apiker and global memories into a git repository and restores them by id." TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Classes="pill" Classes.outline="{Binding !IsConfigured}" Classes.live="{Binding IsInSync}" Classes.bad="{Binding IsFailed}" VerticalAlignment="Top">
+                        <TextBlock Text="{Binding StateText}"/>
+                    </Border>
+                </Grid>
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="hint" Text="Remote repository (HTTPS)"/>
+                    <TextBox Text="{Binding RemoteUrl}" PlaceholderText="https://github.com/your-name/your-backup-repo.git" AutomationProperties.Name="Remote repository"/>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="hint" Text="Access token"/>
+                        <TextBox Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenHint}" AutomationProperties.Name="Access token"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Classes="hint" Text="Debounce (seconds)"/>
+                        <TextBox Text="{Binding DebounceSeconds}" AutomationProperties.Name="Debounce in seconds"/>
+                    </StackPanel>
+                </Grid>
+                <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="12">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <controls:SettingSwitch IsChecked="{Binding IsAutomatic, Mode=OneWay}" Command="{Binding ToggleAutomatic}" VerticalAlignment="Center" AutomationProperties.Name="Automatic backup"/>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Classes="setting" Text="Automatic backup"/>
+                            <TextBlock Classes="hint" TextWrapping="Wrap" Text="After Apiker or global-memory changes, sync once the data has been quiet for the debounce window."/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding IsTokenFromEnvironment}" Text="Using the token from ELING_DATA_BACKUP_TOKEN; the stored value is ignored while it is set."/>
+                <Border Background="#262626" CornerRadius="8" Padding="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding LastSyncText, StringFormat='Last sync: {0}'}"/>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <TextBlock Classes="hint" Text="Mirror" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1" Background="#171717" CornerRadius="4" Padding="6,2">
+                                <SelectableTextBlock Text="{Binding MirrorDirectory}" FontFamily="Cascadia Code,Consolas,Menlo" FontSize="11" TextWrapping="Wrap" Foreground="#a1a1a1"/>
+                            </Border>
+                            <Button Grid.Column="2" Click="OnCopyMirror" IsEnabled="{Binding IsLoaded}" Padding="6,4" ToolTip.Tip="Copy mirror path" AutomationProperties.Name="Copy mirror path">
+                                <controls:LineIcon Data="{StaticResource CopyIcon}" Width="12" Height="12"/>
+                            </Button>
+                        </Grid>
+                        <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding LatestCommitText, StringFormat='Latest commit: {0}'}"/>
+                        <TextBlock Foreground="#f87171" FontSize="12" TextWrapping="Wrap" Text="{Binding LastErrorText}" IsVisible="{Binding HasLastError}"/>
+                    </StackPanel>
+                </Border>
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSyncing}"/>
+                <WrapPanel>
+                    <Button Content="Save settings" Command="{Binding SaveAsync}" Classes="primary" IsEnabled="{Binding IsLoaded}" Margin="0,0,8,6"/>
+                    <Button Content="Backup now" Command="{Binding BackupNowAsync}" IsEnabled="{Binding IsConfigured}" Margin="0,0,8,6"/>
+                    <Button Content="Restore" Command="{Binding AskRestore}" IsEnabled="{Binding IsConfigured}" Margin="0,0,8,6"/>
+                    <Button Content="Log" Command="{Binding ToggleLogAsync}" Margin="0,0,8,6"/>
+                    <Button Command="{Binding LoadAsync}" Margin="0,0,8,6">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <controls:LineIcon Data="{StaticResource RefreshIcon}" Width="13" Height="13"/>
+                            <TextBlock Text="Refresh"/>
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+                <TextBlock Classes="hint" TextWrapping="Wrap" TextAlignment="Right" Text="Only Apiker and global memories; project memories never leave this machine."/>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding HasPendingDeletions}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="setting" Text="This backup would delete data" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="The backup has items this machine does not. On a new machine, restore first. Nothing has been pushed."/>
+                <ItemsControl ItemsSource="{Binding PendingDeletions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:BackupDeletionDto"><TextBlock FontSize="12" Text="{Binding Text}"/></DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <WrapPanel>
+                    <Button Classes="primary" Content="Restore first" Command="{Binding AskRestore}" Margin="0,0,8,0"/>
+                    <Button Classes="danger" Content="Delete them from the backup" Command="{Binding ConfirmDeletionsAsync}" Margin="0,0,8,0"/>
+                    <Button Content="Cancel" Command="{Binding CancelDeletions}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding IsRestoreAsked}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="setting" Text="Restore from backup" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="Fetches the latest backup from the remote and imports items the local store does not have, by id. Same-id items with different content are reported and the local value is kept."/>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <controls:SettingSwitch IsChecked="{Binding IsPruneChosen, Mode=OneWay}" Command="{Binding TogglePrune}" IsEnabled="{Binding !IsBusy}" AutomationProperties.Name="Prune"/>
+                    <TextBlock Text="Also delete local items missing from the backup (prune)" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock Foreground="#f87171" FontSize="12" TextWrapping="Wrap" Text="Destructive: anything created after the last backup and not in the remote is removed."/>
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}"/>
+                <WrapPanel>
+                    <Button Classes="primary" Content="{Binding RestoreActionText}" Command="{Binding RestoreAsync}" IsEnabled="{Binding !IsBusy}" Margin="0,0,8,0"/>
+                    <Button Content="Cancel" Command="{Binding CancelRestore}" IsEnabled="{Binding !IsBusy}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding HasRestoreReport}">
+            <StackPanel Spacing="4">
+                <TextBlock Classes="setting" Text="Last restore" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding RestoreReportText}"/>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding IsLogShown}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="setting" Text="Backup history" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" Text="No commits yet." IsVisible="{Binding HasNoCommits}"/>
+                <ItemsControl ItemsSource="{Binding Commits}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:BackupCommitDto">
+                            <StackPanel Margin="0,3">
+                                <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding Subject}"/>
+                                <TextBlock Classes="hint" Text="{Binding Detail}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

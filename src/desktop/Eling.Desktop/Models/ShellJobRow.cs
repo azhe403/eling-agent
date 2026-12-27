@@ -39,7 +39,7 @@ public sealed class ShellJobRow : ReactiveObject
 
     public string PolicyLabel => PolicyOptions.FirstOrDefault(option => option.Value == RestartPolicy)?.Label ?? RestartPolicy;
 
-    public string PolicyBadge => $"↻ {PolicyLabel}";
+    public string PolicyBadge => PolicyLabel;
 
     public string PolicyTooltip => $"Auto start: {PolicyLabel}";
 

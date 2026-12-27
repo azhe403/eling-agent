@@ -50,3 +50,8 @@ public sealed record AuditEventListDto(
     DateTimeOffset From,
     DateTimeOffset To,
     int Limit);
+
+/// <summary>The actor and action names that occur in a time window.</summary>
+public sealed record AuditFilterValuesDto(
+    IReadOnlyList<string> Actors,
+    IReadOnlyList<string> Actions);

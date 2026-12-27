@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:m="using:Eling.Desktop.Models"
+             xmlns:v="using:Eling.Desktop.Views"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.SqlFilesView"
+             x:DataType="vm:SqlFilesViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Button.plain">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Border.file">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="CornerRadius" Value="6"/>
+        </Style>
+        <Style Selector="Border.file.active, Border.file:pointerover">
+            <Setter Property="Background" Value="#262626"/>
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel Spacing="6" Margin="0,0,0,6">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Tabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="4"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="m:SqlFileTab">
+                            <Border Classes="file" Classes.active="{Binding IsActive}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Classes="plain" Padding="10,6,4,6" Click="OnOpenFile" DoubleTapped="OnRenameFile" ToolTip.Tip="Double-click to rename">
+                                        <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                                    </Button>
+                                    <Button Classes="plain" Padding="4,6,8,6" Click="OnDeleteFile" ToolTip.Tip="Delete this SQL file" AutomationProperties.Name="{Binding Name, StringFormat='Delete {0}'}">
+                                        <controls:LineIcon Data="{StaticResource CloseIcon}" Width="10" Height="10"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Button Grid.Column="1" x:Name="NewButton" Content="New SQL query" Padding="10,5" VerticalAlignment="Center"/>
+        </Grid>
+        <StackPanel x:Name="RenameRow" Orientation="Horizontal" Spacing="6" IsVisible="False">
+            <TextBox x:Name="RenameBox" Text="{Binding NameDraft}" Width="260" FontSize="12" AutomationProperties.Name="File name"/>
+            <Button Content="Rename" Click="OnConfirmRename" Padding="10,5"/>
+            <Button Content="Cancel" Click="OnCancelRename" Padding="10,5"/>
+        </StackPanel>
+        <WrapPanel IsVisible="{Binding HasActive}">
+            <ComboBox ItemsSource="{Binding ConnectionOptions}" SelectedItem="{Binding Connection, Mode=TwoWay}"
+                      PlaceholderText="Connection" MinWidth="170" FontSize="12" Margin="0,0,8,4">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="m:DatabaseConnectionDto">
+                        <TextBlock Text="{Binding Name}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox ItemsSource="{Binding DatabaseOptions}" SelectedItem="{Binding Database, Mode=TwoWay}" IsVisible="{Binding !!DatabaseOptions.Count}"
+                      PlaceholderText="db: default" MinWidth="130" FontSize="12" Margin="0,0,8,4"/>
+            <TextBlock Text="Limit" Classes="hint" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,4"/>
+            <TextBox Text="{Binding $parent[v:DatabasesView].((vm:DatabasesViewModel)DataContext).QueryLimit, Mode=TwoWay, FallbackValue=''}" Width="70" FontSize="12" Margin="0,0,8,4" AutomationProperties.Name="Limit"/>
+            <Border Classes="pill outline" VerticalAlignment="Center" Margin="0,0,8,4">
+                <TextBlock Text="{Binding Active.Status, FallbackValue=''}"/>
+            </Border>
+            <Button Content="Run" Classes="light" Padding="12,6" Margin="0,0,8,4" Command="{Binding $parent[v:DatabasesView].((vm:DatabasesViewModel)DataContext).RunQueryCommand, FallbackValue={x:Null}}"
+                    IsEnabled="{Binding !$parent[v:DatabasesView].((vm:DatabasesViewModel)DataContext).IsRunningQuery, FallbackValue=True}"/>
+            <TextBlock Text="Ctrl+Enter" Classes="hint" FontSize="11" VerticalAlignment="Center" Margin="0,0,0,4"/>
+        </WrapPanel>
+        <TextBlock Text="No SQL file open. Use New SQL query to create one." IsVisible="{Binding !HasActive}" Foreground="#a1a1a1" FontSize="13" Margin="0,8"/>
+        <Border Classes="pill warn" IsVisible="{Binding Active.HasConflict, FallbackValue=False}" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="File changed in another browser." VerticalAlignment="Center" FontSize="11"/>
+                <Button Content="Load remote" Command="{Binding LoadRemote}" Padding="8,2"/>
+                <Button Content="Keep mine" Command="{Binding KeepMineAsync}" Padding="8,2"/>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#ff6467" FontSize="11" TextWrapping="Wrap"/>
+    </StackPanel>
+</UserControl>

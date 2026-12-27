@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.UpdateView"
+             x:DataType="vm:UpdateViewModel">
+
+    <StackPanel Spacing="10">
+        <controls:MessageText Message="{Binding Message}"/>
+        <Border Classes="section">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="setting" Text="{Binding TitleText}" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" Text="{Binding VersionText}" IsVisible="{Binding IsLoaded}"/>
+                <Panel HorizontalAlignment="Left" IsVisible="{Binding IsRestartRequired}">
+                    <Border Classes="pill" Classes.warn="True"><TextBlock Text="restart required"/></Border>
+                </Panel>
+                <SelectableTextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding ReleaseUrl, StringFormat='Release notes: {0}'}" IsVisible="{Binding HasReleaseUrl}"/>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" IsVisible="{Binding IsRunning}"/>
+                <TextBlock Classes="hint" Text="{Binding ProgressText}" IsVisible="{Binding IsRunning}"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding ResultText}" IsVisible="{Binding HasResult}"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding IsUnsupported}" Text="This Eling runs from a source checkout, so it has no installed release to replace. The released build updates itself from here."/>
+                <WrapPanel>
+                    <Button Classes="primary" Content="Install" Command="{Binding AskInstall}" IsEnabled="{Binding CanInstall}" Margin="0,0,8,0"/>
+                    <Button Content="Check for updates" Command="{Binding CheckAsync}" IsEnabled="{Binding CanCheck}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="section" IsVisible="{Binding IsInstallAsked}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="setting" Text="{Binding InstallQuestion}" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap" Text="The backend binary and the dashboard UI on disk are replaced with the verified release. Running processes keep the old version until they restart, so the agent host has to restart afterwards to run the new one."/>
+                <WrapPanel>
+                    <Button Classes="primary" Content="Install update" Command="{Binding InstallAsync}" Margin="0,0,8,0"/>
+                    <Button Content="Cancel" Command="{Binding CancelInstall}"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

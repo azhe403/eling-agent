@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 
 namespace Eling.Desktop.Models;
 
@@ -32,6 +33,11 @@ public sealed record ApikerHeaderDto
     public string Name { get; init; } = "";
     public string Value { get; init; } = "";
     public bool Enabled { get; init; } = true;
+
+    /// <summary>In which environments the header is sent. Only the dashboard edits it; a save has to send it back.</summary>
+    public JsonElement? OnlyInEnvironments { get; init; }
+
+    public JsonElement? ExceptInEnvironments { get; init; }
 }
 
 /// <summary>A user-owned environment: its base URL and headers override the spec's.</summary>

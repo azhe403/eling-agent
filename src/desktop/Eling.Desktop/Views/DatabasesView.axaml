@@ -5,6 +5,8 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
+             xmlns:v="using:Eling.Desktop.Views"
+             xmlns:controls="using:Eling.Desktop.Controls"
              x:Class="Eling.Desktop.Views.DatabasesView"
              x:DataType="vm:DatabasesViewModel">
 
@@ -24,13 +26,13 @@
                         <ItemsControl ItemsSource="{Binding Columns}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal"/>
+                                    <controls:ColumnsPanel/>
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Width="180" Background="#1b1b1e" BorderBrush="#2a2a2e"
-                                            BorderThickness="0,0,1,1" Padding="6,4">
+                                    <Border MinWidth="150" Background="#262626" BorderBrush="#1affffff"
+                                            BorderThickness="0,0,0,1" Padding="8,6">
                                         <TextBlock Text="{Binding}" FontWeight="Bold" FontSize="11"
                                                    Foreground="#e5e7eb" TextTrimming="CharacterEllipsis"/>
                                     </Border>
@@ -43,13 +45,13 @@
                                     <ItemsControl ItemsSource="{Binding Cells}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal"/>
+                                                <controls:ColumnsPanel/>
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Width="180" Background="#151517" BorderBrush="#232326"
-                                                        BorderThickness="0,0,1,1" Padding="6,3">
+                                                <Border MinWidth="150" Background="#171717" BorderBrush="#1affffff"
+                                                        BorderThickness="0,0,0,1" Padding="8,5">
                                                     <TextBlock Text="{Binding}" FontSize="11"
                                                                FontFamily="Cascadia Code,Consolas,Menlo"
                                                                Foreground="#d1d5db" TextTrimming="CharacterEllipsis"
@@ -65,127 +67,213 @@
                 </ScrollViewer>
             </Grid>
         </DataTemplate>
+        <StreamGeometry x:Key="DbPlusIcon">M12 5v14 M5 12h14</StreamGeometry>
+        <StreamGeometry x:Key="DbRefreshIcon">M21 12a9 9 0 1 1-2.64-6.36L21 8 M21 3v5h-5</StreamGeometry>
+        <StreamGeometry x:Key="DbCloseIcon">M6 6l12 12 M18 6L6 18</StreamGeometry>
+        <StreamGeometry x:Key="DbTableIcon">M14 3H6v18h12V7z M14 3v4h4</StreamGeometry>
+        <StreamGeometry x:Key="DbViewIcon">M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0.01 0</StreamGeometry>
+        <StreamGeometry x:Key="DbDatabaseIcon">M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6 M4 12c0 4 16 4 16 0</StreamGeometry>
+        <StreamGeometry x:Key="DbCopyIcon">M9 9h11v11H9z M5 15H4V4h11v1</StreamGeometry>
     </UserControl.Resources>
 
-    <Grid ColumnDefinitions="300,5,*" Margin="12,8">
+    <UserControl.Styles>
+        <Style Selector="Button.view">
+            <Setter Property="Background" Value="#171717"/>
+            <Setter Property="BorderBrush" Value="#1affffff"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style Selector="Button.view.active">
+            <Setter Property="Background" Value="#e5e5e5"/>
+            <Setter Property="Foreground" Value="#171717"/>
+        </Style>
+        <Style Selector="Button.view.active:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#e5e5e5"/>
+            <Setter Property="Foreground" Value="#171717"/>
+        </Style>
+        <Style Selector="TreeViewItem">
+            <Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}"/>
+            <Setter Property="MinHeight" Value="24"/>
+        </Style>
+        <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#262626"/>
+        </Style>
+        <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot:pointerover">
+            <Setter Property="Background" Value="#262626"/>
+        </Style>
+        <!-- The shared segmented control, wrapping inside the narrow list column -->
+        <Style Selector="controls|SegmentedControl.wrap">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Classes="segments toolbar" HorizontalAlignment="Stretch" DataContext="{TemplateBinding Group}" x:DataType="vm:ChoiceGroupViewModel">
+                        <WrapPanel>
+                            <ItemsControl ItemsSource="{Binding Choices}" AutomationProperties.Name="{Binding Label}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ChoiceViewModel">
+                                        <Button Classes="segment" Classes.selected="{Binding IsSelected}" Command="{Binding Choose}" Content="{Binding Text}"
+                                                FontSize="12" Padding="8,3" Margin="1" ToolTip.Tip="{Binding Help}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Classes="segment arrow" Content="{Binding Arrow}" Command="{Binding Reverse}" IsVisible="{Binding IsReversible}"
+                                    FontSize="12" Padding="8,3" Margin="1" ToolTip.Tip="{Binding ArrowHelp}"/>
+                        </WrapPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+    </UserControl.Styles>
 
-        <!-- Connection tree -->
-        <Border Grid.Column="0" Background="#161616" BorderBrush="#262626" BorderThickness="1" CornerRadius="10">
-            <Grid RowDefinitions="Auto,*">
-                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="12,10,8,6">
-                    <StackPanel Grid.Column="0" Spacing="1">
-                        <TextBlock Text="Connections" FontSize="13" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding ConnectionSubtitle}" FontSize="10" Foreground="#6b7280"
-                                   TextTrimming="CharacterEllipsis"/>
+    <Panel>
+    <DockPanel Margin="16,10,16,12">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,0,0,10">
+            <Button Classes="light" Command="{Binding Manager.New}" Padding="12,5">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:LineIcon Data="{StaticResource DbPlusIcon}" Width="14" Height="14"/>
+                    <TextBlock Text="New connection" FontSize="12.5"/>
+                </StackPanel>
+            </Button>
+            <Button Command="{Binding NewSqlAsync}" Padding="12,5" ToolTip.Tip="Create a standalone SQL query">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:LineIcon Data="{StaticResource DbPlusIcon}" Width="14" Height="14"/>
+                    <TextBlock Text="New SQL" FontSize="12.5"/>
+                </StackPanel>
+            </Button>
+            <Button Command="{Binding RefreshAllAsync}" Padding="12,5">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:LineIcon Data="{StaticResource DbRefreshIcon}" Width="14" Height="14"/>
+                    <TextBlock Text="Refresh" FontSize="12.5"/>
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <!-- Connections found in the workspace's appsettings files -->
+        <Border DockPanel.Dock="Top" Classes="section" Padding="12" Margin="0,0,0,10" IsVisible="{Binding Manager.HasDetected}">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Detected connections" FontSize="14" FontWeight="SemiBold"/>
+                <TextBlock Classes="hint" FontSize="12" TextWrapping="Wrap" Text="Passwords masked. Select keys to import (read-only). Every appsettings*.json file in the workspace contributes its own keys."/>
+                <ScrollViewer MaxHeight="130">
+                    <ItemsControl ItemsSource="{Binding Manager.Detected}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:DetectedDatabaseRow">
+                                <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}">
+                                    <WrapPanel>
+                                        <TextBlock Text="{Binding SettingsKey}" FontSize="12" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                                        <TextBlock Text="{Binding Target}" Classes="hint" FontSize="12" Margin="0,0,10,0"/>
+                                        <TextBlock Text="{Binding Masked}" Classes="hint" FontSize="11" Margin="0,0,10,0"/>
+                                        <TextBlock Text="{Binding Rejection}" IsVisible="{Binding HasRejection}" Foreground="#ff6467" FontSize="11"/>
+                                    </WrapPanel>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <Button Content="Import selected" FontSize="12" HorizontalAlignment="Left" Command="{Binding Manager.AskImport}"/>
+            </StackPanel>
+        </Border>
+
+        <Grid ColumnDefinitions="282,16,*">
+            <!-- Connections -->
+            <Border Grid.Column="0" Classes="section" Padding="14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Connections" FontSize="15" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ConnectionCount}" Classes="hint" FontSize="12"/>
+                        </Grid>
+                        <controls:SegmentedControl Classes="wrap" Group="{Binding SortGroup}"/>
+                        <controls:SegmentedControl Classes="wrap" Group="{Binding GroupGroup}"/>
+                        <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding StatusIsError}" Foreground="#ff6467" FontSize="11" TextWrapping="Wrap"/>
+                        <TextBlock Text="No connections registered." Classes="hint" FontSize="12" IsVisible="{Binding !HasConnections}"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="↻" Classes="subtle" Padding="6,2"
-                            VerticalAlignment="Center" ToolTip.Tip="Refresh connections"
-                            Command="{Binding RefreshConnectionsCommand}"/>
-                </Grid>
-                <Grid Grid.Row="1">
-                    <TextBlock Text="No connections registered." FontSize="12" Foreground="#6b7280"
-                               Margin="14,10" HorizontalAlignment="Center"
-                               IsVisible="{Binding !HasConnections}"/>
-                    <TreeView ItemsSource="{Binding Connections}"
-                              SelectedItem="{Binding SelectedNode, Mode=TwoWay}"
-                              Background="Transparent" Margin="4,0,4,8">
-                        <TreeView.Styles>
-                            <Style Selector="TreeViewItem">
-                                <Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}"/>
-                            </Style>
-                        </TreeView.Styles>
+                    <TreeView ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedNode, Mode=TwoWay}" Background="Transparent">
                         <TreeView.ItemTemplate>
                             <TreeDataTemplate ItemsSource="{Binding Children}" DataType="m:DatabaseTreeNode">
-                                <StackPanel Spacing="1" Margin="0,1">
+                                <StackPanel Background="Transparent" ContextRequested="OnNodeContextRequested">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="{Binding Icon}" FontSize="12" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding Label}" FontSize="12" VerticalAlignment="Center"/>
-                                        <TextBlock Text="…" FontSize="11" Foreground="#9ca3af" VerticalAlignment="Center"
-                                                   IsVisible="{Binding IsLoading}"/>
+                                        <controls:LineIcon Data="{StaticResource DbTableIcon}" Width="13" Height="13" IsVisible="{Binding IsPlainTable}"/>
+                                        <controls:LineIcon Data="{StaticResource DbViewIcon}" Width="13" Height="13" IsVisible="{Binding IsView}"/>
+                                        <controls:LineIcon Data="{StaticResource DbDatabaseIcon}" Width="13" Height="13" IsVisible="{Binding IsDatabase}"/>
+                                        <controls:LineIcon Data="{StaticResource FolderIcon}" Width="13" Height="13" IsVisible="{Binding IsGroup}"/>
+                                        <TextBlock Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center"/>
+                                        <TextBlock Text="…" Classes="hint" FontSize="11" IsVisible="{Binding IsLoading}"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding LoadError}" IsVisible="{Binding HasLoadError}"
-                                               Foreground="#ef4444" FontSize="10" TextWrapping="Wrap" MaxWidth="230"/>
+                                    <TextBlock Text="{Binding LoadError}" IsVisible="{Binding HasLoadError}" Foreground="#ff6467" FontSize="10" TextWrapping="Wrap" MaxWidth="210"/>
                                 </StackPanel>
                             </TreeDataTemplate>
                         </TreeView.ItemTemplate>
                     </TreeView>
-                </Grid>
-            </Grid>
-        </Border>
-
-        <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"/>
-
-        <!-- Detail -->
-        <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,0,0,6">
-                <StackPanel Grid.Column="0" Spacing="2">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{Binding TargetTitle}" FontSize="16" FontWeight="Bold"
-                                   VerticalAlignment="Center"/>
-                        <Border Background="#262626" CornerRadius="8" Padding="7,1" VerticalAlignment="Center"
-                                IsVisible="{Binding ConnectionBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                            <TextBlock Text="{Binding ConnectionBadge}" FontSize="10" Foreground="#9ca3af"/>
-                        </Border>
-                        <Border Background="#2a2013" CornerRadius="8" Padding="7,1" VerticalAlignment="Center"
-                                IsVisible="{Binding IsReadOnlyConnection}">
-                            <TextBlock Text="read-only" FontSize="10" Foreground="#f59e0b"/>
-                        </Border>
-                        <Border Background="#331818" CornerRadius="8" Padding="7,1" VerticalAlignment="Center"
-                                IsVisible="{Binding IsProductionConnection}">
-                            <TextBlock Text="production" FontSize="10" Foreground="#ef4444"/>
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Text="{Binding TargetSubtitle}" FontSize="11" Foreground="#6b7280"/>
-                </StackPanel>
-                <TextBlock Grid.Column="1" Text="{Binding WritePolicyText}" FontSize="10" Foreground="#9ca3af"
-                           VerticalAlignment="Center" Margin="8,0,0,0"/>
-            </Grid>
-
-            <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" IsVisible="{Binding HasStatus}"
-                       Foreground="{Binding StatusForeground}" FontSize="11" TextWrapping="Wrap"
-                       Margin="4,0,0,6"/>
-
-            <Border Grid.Row="2" Background="#331818" BorderBrush="#ef4444" BorderThickness="1" CornerRadius="8"
-                    Padding="14" VerticalAlignment="Top" Margin="4,10,0,0"
-                    IsVisible="{Binding IsUnsupportedProvider}">
-                <TextBlock Text="Redis and Elasticsearch browsing is still on the dashboard. Pick a SQL connection on the left to browse tables and run SQL."
-                           FontSize="12" Foreground="#ef4444" TextWrapping="Wrap"/>
+                </DockPanel>
             </Border>
 
-            <TabControl Grid.Row="2" Margin="4,0,0,0" IsVisible="{Binding !IsUnsupportedProvider}">
-                <!-- Data -->
-                <TabItem Header="Data" IsEnabled="{Binding IsTableSelected}">
-                    <Grid RowDefinitions="Auto,*" Margin="0,6,0,0">
-                        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto"
-                              Margin="0,0,0,6">
-                            <Button Grid.Column="0" Content="‹ Prev" Padding="10,4"
-                                    Command="{Binding PrevPageCommand}" IsEnabled="{Binding CanGoPrev}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding PageLabel}" FontSize="11" Foreground="#9ca3af"
-                                       VerticalAlignment="Center" Margin="8,0"/>
-                            <Button Grid.Column="2" Content="Next ›" Padding="10,4"
-                                    Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNext}"/>
-                            <TextBox Grid.Column="4" Text="{Binding BrowseCondition}" FontSize="11" Padding="8,4"
-                                     PlaceholderText="Extra WHERE condition (optional)…" Margin="8,0"/>
-                            <Button Grid.Column="5" Content="Apply" Padding="10,4"
-                                    Command="{Binding ApplyBrowseCommand}"/>
-                            <TextBox Grid.Column="6" Text="{Binding BrowsePageSize}" Width="56" FontSize="11"
-                                     Padding="6,4" Margin="6,0" ToolTip.Tip="Rows per page (1-1000)"/>
-                            <Button Grid.Column="7" Content="↻" Padding="8,4" ToolTip.Tip="Refresh this page"
-                                    Command="{Binding RefreshBrowseCommand}"/>
-                        </Grid>
-                        <ContentControl Grid.Row="1" Content="{Binding BrowseResult}"
-                                        ContentTemplate="{StaticResource DatabaseResultTableTemplate}"/>
-                    </Grid>
-                </TabItem>
+            <DockPanel Grid.Column="2">
+                <!-- Explorer tabs -->
+                <Border DockPanel.Dock="Top" BorderBrush="#1affffff" BorderThickness="0,0,0,1" Padding="0,0,0,8" IsVisible="{Binding HasTabs}">
+                    <ItemsControl ItemsSource="{Binding Tabs}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:ExplorerTab">
+                                <Panel Margin="0,0,6,0">
+                                    <Border Background="#262626" CornerRadius="4" IsVisible="{Binding IsActive}"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Background="Transparent" BorderThickness="0" Padding="8,3" MinWidth="150" HorizontalContentAlignment="Left" Click="OnTabClicked">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding ConnectionName}" FontSize="10" Foreground="#a1a1a1"/>
+                                                <TextBlock Text="{Binding Title}" FontSize="12"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Background="Transparent" BorderThickness="0" Padding="8" Click="OnTabClosed" ToolTip.Tip="Close tab">
+                                            <controls:LineIcon Data="{StaticResource DbCloseIcon}" Width="13" Height="13"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Panel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
 
-                <!-- Schema -->
-                <TabItem Header="Schema" IsEnabled="{Binding IsTableSelected}">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="10" Margin="0,8,0,0">
-                            <TextBlock Text="Select a table in the tree to see its schema." FontSize="12"
-                                       Foreground="#6b7280" IsVisible="{Binding !IsTableSelected}"/>
+                <Border DockPanel.Dock="Top" BorderBrush="#1affffff" BorderThickness="0,0,0,1" Padding="0,12,0,12" Margin="0,0,0,14">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Classes="view" Classes.active="{Binding IsDataView}" Content="Data" Command="{Binding ShowData}"/>
+                        <Button Classes="view" Classes.active="{Binding IsSchemaView}" Content="Schema" Command="{Binding ShowSchema}"/>
+                        <Button Classes="view" Classes.active="{Binding IsSqlView}" Content="SQL" Command="{Binding ShowSql}"/>
+                        <Button Classes="view" Classes.active="{Binding IsDdlView}" Content="DDL" Command="{Binding ShowDdl}"/>
+                    </StackPanel>
+                </Border>
 
-                            <StackPanel Spacing="4" IsVisible="{Binding HasTableSchema}">
+                <Panel>
+                    <TextBlock Text="Redis and Elasticsearch browsing is still on the dashboard. Pick a SQL connection on the left to browse tables and run SQL."
+                               Classes="hint" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Top" IsVisible="{Binding IsUnsupportedProvider}"/>
+
+                    <Panel IsVisible="{Binding !IsUnsupportedProvider}">
+                        <!-- Data -->
+                        <Panel IsVisible="{Binding IsDataView}">
+                            <TextBlock Text="Select a table in the tree to see its data." Classes="hint" FontSize="13" IsVisible="{Binding !IsTableSelected}"/>
+                            <Border Classes="section" IsVisible="{Binding IsTableSelected}">
+                                <v:TableDataView DataContext="{Binding Data}"/>
+                            </Border>
+                        </Panel>
+
+                        <!-- Schema -->
+                        <Panel IsVisible="{Binding IsSchemaView}">
+                            <TextBlock Text="Select a table in the tree to see its schema." Classes="hint" FontSize="13" IsVisible="{Binding !IsTableSelected}"/>
+                            <Border Classes="section" IsVisible="{Binding IsTableSelected}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="{Binding SchemaTitle}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                                    <ScrollViewer>
+                                        <StackPanel Spacing="10">
+                                            <StackPanel Spacing="4" IsVisible="{Binding HasTableSchema}">
                                 <TextBlock Text="COLUMNS" FontSize="10" Foreground="#6b7280"/>
                                 <ItemsControl ItemsSource="{Binding TableColumns}">
                                     <ItemsControl.ItemTemplate>
@@ -234,46 +322,99 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
-                </TabItem>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Panel>
 
-                <!-- SQL -->
-                <TabItem Header="SQL">
-                    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="0,6,0,0">
-                        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="0,0,0,6">
-                            <Button Grid.Column="0" Content="▶ Run" Classes="primary" Padding="14,4"
-                                    Command="{Binding RunQueryCommand}" IsEnabled="{Binding !IsRunningQuery}"/>
-                            <TextBlock Grid.Column="1" Text="Limit" FontSize="11" Foreground="#9ca3af"
-                                       VerticalAlignment="Center" Margin="10,0,4,0"/>
-                            <TextBox Grid.Column="2" Text="{Binding QueryLimit}" Width="58" FontSize="11" Padding="6,4"/>
-                            <TextBlock Grid.Column="3" Text="Writes (INSERT/UPDATE/DELETE/DDL) run through the mutate endpoint under this connection's permissions; approval requests appear on the Approvals page."
-                                       FontSize="10" Foreground="#6b7280" VerticalAlignment="Center" Margin="10,0"
-                                       TextWrapping="Wrap"/>
-                            <Button Grid.Column="4" Content="Open table" Padding="10,4"
-                                    ToolTip.Tip="Put a SELECT for the selected table in the editor"
-                                    Command="{Binding OpenTableSqlCommand}" IsEnabled="{Binding IsTableSelected}"/>
+                        <!-- SQL -->
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" IsVisible="{Binding IsSqlView}">
+                            <v:SqlFilesView Grid.Row="0" DataContext="{Binding Files}" NewRequested="OnNewSqlFile"/>
+                            <controls:CodeEditor Grid.Row="2" x:Name="SqlEditorBox" IsVisible="{Binding Files.HasActive}" Code="{Binding QueryText, Mode=TwoWay}" Language=".sql"
+                                                 Height="200" AutomationProperties.Name="SQL query"/>
+                            <Popup IsOpen="{Binding Completion.IsOpen, Mode=OneWay}" PlacementTarget="{Binding #SqlEditorBox}" Placement="BottomEdgeAlignedLeft">
+                            <Border Classes="section" Background="#171717" Padding="4" Width="380" MaxHeight="220">
+                                <ListBox x:Name="SuggestionList" ItemsSource="{Binding Completion.Items}" SelectedIndex="{Binding Completion.SelectedIndex, Mode=TwoWay}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <TextBlock Text="{ReflectionBinding Label}" FontSize="12" FontFamily="Cascadia Code,Consolas,Menlo"/>
+                                                <TextBlock Grid.Column="1" Text="{ReflectionBinding Detail}" Classes="hint" FontSize="11"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                        </Popup>
+                            <Border Grid.Row="3" Background="#331818" CornerRadius="6" Padding="10,6" Margin="0,6,0,0" IsVisible="{Binding HasQueryError}">
+                                <TextBlock Text="{Binding QueryError}" FontSize="12" Foreground="#ff6467" TextWrapping="Wrap"/>
+                            </Border>
+                            <ContentControl Grid.Row="4" Margin="0,6,0,0" IsVisible="{Binding Files.HasActive}" Content="{Binding QueryResult}"
+                                            ContentTemplate="{StaticResource DatabaseResultTableTemplate}"/>
                         </Grid>
 
-                        <TextBox Grid.Row="1" Text="{Binding QueryText}" AcceptsReturn="True"
-                                 MinHeight="90" MaxHeight="170" FontSize="12"
-                                 FontFamily="Cascadia Code,Consolas,Menlo"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                 TextWrapping="NoWrap"/>
-
-                        <Border Grid.Row="2" Background="#331818" BorderBrush="#ef4444" BorderThickness="1"
-                                CornerRadius="6" Padding="10,6" Margin="0,6,0,0"
-                                IsVisible="{Binding HasQueryError}">
-                            <TextBlock Text="{Binding QueryError}" FontSize="11" Foreground="#ef4444"
-                                       TextWrapping="Wrap"/>
-                        </Border>
-
-                        <ContentControl Grid.Row="3" Margin="0,6,0,0" Content="{Binding QueryResult}"
-                                        ContentTemplate="{StaticResource DatabaseResultTableTemplate}"/>
-                    </Grid>
-                </TabItem>
-            </TabControl>
+                        <!-- DDL -->
+                        <Panel IsVisible="{Binding IsDdlView}">
+                            <TextBlock Text="Select a table in the tree to see its DDL." Classes="hint" FontSize="13" IsVisible="{Binding !IsTableSelected}"/>
+                            <Border Classes="section" IsVisible="{Binding IsTableSelected}">
+                                <DockPanel>
+                                    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding DdlTitle}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="1" Classes="pill outline" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DdlKind}"/>
+                                        </Border>
+                                        <Button Grid.Column="3" Padding="10,5" Click="OnCopyDdl" ToolTip.Tip="Copy the whole statement to the clipboard">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <controls:LineIcon Data="{StaticResource DbCopyIcon}" Width="13" Height="13"/>
+                                                <TextBlock Text="Copy" FontSize="12"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+                                    <controls:CodeEditor Code="{Binding DdlText, Mode=OneWay}" Language=".sql" IsReadOnly="True" AutomationProperties.Name="DDL"/>
+                                </DockPanel>
+                            </Border>
+                        </Panel>
+                    </Panel>
+                </Panel>
+            </DockPanel>
         </Grid>
-    </Grid>
+    </DockPanel>
+        <v:DatabaseManagerView DataContext="{Binding Manager}"/>
+        <Border Classes="modal-overlay" IsVisible="{Binding Files.IsDeleteAsked}">
+            <Border Classes="modal" MaxWidth="420" Margin="24" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Delete SQL file?" FontSize="18" FontWeight="SemiBold" Foreground="#ff6467"/>
+                    <TextBlock Text="This cannot be undone." Foreground="#a1a1a1"/>
+                    <CheckBox Content="Don't ask for 10 minutes" IsChecked="{Binding Files.IsQuestionSkipped}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="Cancel" Command="{Binding Files.CancelDelete}"/>
+                        <Button Classes="danger" Content="Delete" Command="{Binding Files.DeleteAsync}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+        <!-- The questions of the data card -->
+        <Border Classes="modal-overlay" IsVisible="{Binding Data.IsDeleteAsked}">
+            <Border Classes="modal" MaxWidth="440" Margin="24" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Delete row?" FontSize="18" FontWeight="SemiBold" Foreground="#ff6467"/>
+                    <TextBlock Text="{Binding Data.DeleteText}" Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="Cancel" Command="{Binding Data.CloseQuestion}"/>
+                        <Button Classes="danger" Content="Delete" Command="{Binding Data.DeleteAsync}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+        <Border Classes="modal-overlay" IsVisible="{Binding Data.IsReadOnlyNotice}">
+            <Border Classes="modal" MaxWidth="440" Margin="24" VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Read-only connection" FontSize="18" FontWeight="SemiBold"/>
+                    <TextBlock Text="This connection is read-only, so rows cannot be deleted." Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                    <Button Content="Close" HorizontalAlignment="Right" Command="{Binding Data.CloseQuestion}"/>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Panel>
 </UserControl>

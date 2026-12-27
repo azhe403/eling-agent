@@ -26,6 +26,8 @@ public sealed class SettingsViewModel : ViewModelBase
     private SettingsInstance? _instance;
     private ChatProvidersViewModel? _providers;
     private LogSettingsViewModel? _logs;
+    private DataBackupViewModel? _backupViewModel;
+    private UpdateViewModel? _updateViewModel;
     private bool _isShown;
     private bool _isCloseToTray;
     private bool _isOsToastEnabled;
@@ -66,6 +68,8 @@ public sealed class SettingsViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(IsApprovals));
             this.RaisePropertyChanged(nameof(IsApp));
             this.RaisePropertyChanged(nameof(IsLogs));
+            this.RaisePropertyChanged(nameof(IsBackup));
+            this.RaisePropertyChanged(nameof(IsUpdates));
         }
     }
 
@@ -74,6 +78,13 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool IsInstances => Section == SettingsSection.Instances;
     public bool IsApp => Section == SettingsSection.App;
     public bool IsLogs => Section == SettingsSection.Logs;
+
+    public bool IsBackup => Section == SettingsSection.Backup;
+    public bool IsUpdates => Section == SettingsSection.Updates;
+
+    public DataBackupViewModel? Backup { get => _backupViewModel; private set => this.RaiseAndSetIfChanged(ref _backupViewModel, value); }
+
+    public UpdateViewModel? Updates { get => _updateViewModel; private set => this.RaiseAndSetIfChanged(ref _updateViewModel, value); }
 
     /// <summary>Null until an instance is connected.</summary>
     public ChatProvidersViewModel? Providers { get => _providers; private set => this.RaiseAndSetIfChanged(ref _providers, value); }
@@ -114,6 +125,18 @@ public sealed class SettingsViewModel : ViewModelBase
     public void ShowApp() => Section = SettingsSection.App;
     public void ShowLogs() => Section = SettingsSection.Logs;
 
+    public Task ShowBackup()
+    {
+        Section = SettingsSection.Backup;
+        return LoadSectionAsync();
+    }
+
+    public Task ShowUpdates()
+    {
+        Section = SettingsSection.Updates;
+        return LoadSectionAsync();
+    }
+
     /// <summary>The page is on screen. A hidden page does not follow an installation.</summary>
     public void SetShown(bool isShown)
     {
@@ -136,13 +159,31 @@ public sealed class SettingsViewModel : ViewModelBase
             if (Providers is { } previous) previous.IsShown = false;
             Providers = active is null ? null : new ChatProvidersViewModel(active.Api, _logger, _terminal, active.IsOnThisComputer) { IsShown = _isShown };
             Logs = active is null ? null : new LogSettingsViewModel(active.Api, _logger);
+            Backup?.Dispose();
+            Updates?.Dispose();
+            Backup = active is null ? null : new DataBackupViewModel(active.Api, _logger);
+            Updates = active is null ? null : new UpdateViewModel(active.Api, _logger);
         }
 
         _instance = active;
         RaiseInstance();
         if (Providers is { } providers && Logs is { } logs)
         {
-            await Task.WhenAll(providers.Load(), logs.LoadAsync());
+            await Task.WhenAll(providers.Load(), logs.LoadAsync(), LoadSectionAsync());
+        }
+    }
+
+    /// <summary>Backup and updates are read only when their section is on screen.</summary>
+    private async Task LoadSectionAsync()
+    {
+        if (IsBackup && Backup is { } backup)
+        {
+            await backup.LoadAsync();
+        }
+        else if (IsUpdates && Updates is { } updates)
+        {
+            await updates.LoadAsync();
+            _ = updates.FollowAsync();
         }
     }
 

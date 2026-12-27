@@ -1,0 +1,118 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             x:Class="Eling.Desktop.Views.DatabaseManagerView"
+             x:DataType="vm:DatabaseManagerViewModel">
+
+    <Border x:Name="Overlay" Classes="modal-overlay" IsVisible="{Binding IsOpen}">
+        <Border Classes="modal" MaxWidth="560" Margin="24">
+            <Panel>
+                <!-- Add and edit -->
+                <DockPanel IsVisible="{Binding IsFormOpen}">
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding Form.Title, FallbackValue=''}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+                        <TextBlock Text="{Binding TestText}" IsVisible="{Binding HasTest}" Classes.ok="{Binding IsTestOk}" TextWrapping="Wrap" FontSize="12" x:Name="TestLine"/>
+                        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#ff6467" TextWrapping="Wrap" FontSize="12"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="FormCancel" Content="Cancel" Command="{Binding Close}"/>
+                            <Button Content="Test" Command="{Binding TestAsync}" IsEnabled="{Binding Form.IsReady, FallbackValue=False}"/>
+                            <Button Classes="primary" Content="Save" Command="{Binding SaveAsync}" IsEnabled="{Binding Form.IsReady, FallbackValue=False}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                        <ContentControl Content="{Binding Form}" Margin="0,0,12,0">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate x:DataType="vm:DatabaseConnectionFormViewModel">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="Name" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <TextBox Text="{Binding Name}" PlaceholderText="name"/>
+                                        <TextBlock Text="Provider" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <ComboBox ItemsSource="{x:Static vm:DatabaseConnectionFormViewModel.Providers}" SelectedItem="{Binding Provider}" IsEnabled="{Binding IsNew}" HorizontalAlignment="Stretch"/>
+                                        <CheckBox Content="Raw connection string" IsChecked="{Binding IsRaw}"/>
+                                        <TextBlock Text="Connection string" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4" IsVisible="{Binding ShowRawFields}"/>
+                                        <TextBox Text="{Binding ConnectionString}" IsVisible="{Binding ShowRawFields}" PlaceholderText="connection string" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Database file" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4" IsVisible="{Binding ShowFileField}"/>
+                                        <TextBox Text="{Binding FilePath}" IsVisible="{Binding ShowFileField}" PlaceholderText="database file (on the Eling host)"/>
+                                        <StackPanel Spacing="8" IsVisible="{Binding ShowServerFields}">
+                                            <Grid ColumnDefinitions="*,140" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                                                <TextBlock Text="Host" FontSize="12" Foreground="#a1a1a1"/>
+                                                <TextBlock Grid.Column="1" Text="Port" FontSize="12" Foreground="#a1a1a1"/>
+                                                <TextBox Grid.Row="1" Text="{Binding Host}" PlaceholderText="host"/>
+                                                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Port}" PlaceholderText="{Binding PortHint}"/>
+                                            </Grid>
+                                            <TextBlock Text="Port must be a number between 1 and 65535." IsVisible="{Binding IsPortInvalid}" Foreground="#ff6467" FontSize="12"/>
+                                            <TextBlock Text="Username" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <TextBox Text="{Binding Username}" PlaceholderText="username"/>
+                                            <TextBlock Text="Password" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <TextBox Text="{Binding Password}" PasswordChar="●" PlaceholderText="{Binding PasswordHint}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Database" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4" IsVisible="{Binding ShowDatabaseField}"/>
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding ShowDatabaseField}">
+                                            <AutoCompleteBox Text="{Binding Database, Mode=TwoWay}" ItemsSource="{Binding DatabaseNames}" MinimumPrefixLength="0" FilterMode="ContainsOrdinal" PlaceholderText="database (optional - pick or type)"/>
+                                            <Button Grid.Column="1" Content="List" ToolTip.Tip="Read the database names from the server" Command="{Binding $parent[UserControl].((vm:DatabaseManagerViewModel)DataContext).LoadDatabaseNamesAsync}"/>
+                                        </Grid>
+                                        <TextBlock Text="Environment" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <ComboBox ItemsSource="{x:Static vm:DatabaseConnectionFormViewModel.Environments}" SelectedItem="{Binding Environment}" HorizontalAlignment="Stretch"/>
+                                        <TextBlock Text="Group" FontSize="12" Foreground="#a1a1a1" Margin="0,4,0,-4"/>
+                                        <AutoCompleteBox Text="{Binding Group, Mode=TwoWay}" ItemsSource="{Binding GroupOptions}" MinimumPrefixLength="0" FilterMode="ContainsOrdinal" PlaceholderText="No group"/>
+                                        <CheckBox Content="Read-only database" IsChecked="{Binding ReadOnly}"/>
+                                        <WrapPanel>
+                                            <CheckBox Content="Allow agent insert" IsChecked="{Binding AllowAgentInsert}" Margin="0,0,16,0"/>
+                                            <CheckBox Content="Allow agent update" IsChecked="{Binding AllowAgentUpdate}" Margin="0,0,16,0"/>
+                                            <CheckBox Content="Allow agent delete" IsChecked="{Binding AllowAgentDelete}" Margin="0,0,16,0"/>
+                                            <CheckBox Content="Allow agent create / alter" IsChecked="{Binding AllowAgentDdl}" Margin="0,0,16,0"/>
+                                            <CheckBox Content="Allow agent drop" IsChecked="{Binding AllowAgentDrop}" Margin="0,0,16,0"/>
+                                        </WrapPanel>
+                                        <StackPanel IsVisible="{Binding IsEdit}">
+                                            <CheckBox Content="Allow agent mutations" IsChecked="{Binding AllowAgentMutations}"/>
+                                            <CheckBox Content="Require approval for mutations" IsChecked="{Binding RequireApproval}"/>
+                                        </StackPanel>
+                                        <StackPanel IsVisible="{Binding ShowRedisFlags}">
+                                            <TextBlock Text="Redis operations" Classes="hint"/>
+                                            <WrapPanel>
+                                                <CheckBox Content="Allow set" IsChecked="{Binding AllowRedisSet}" Margin="0,0,16,0"/>
+                                                <CheckBox Content="Allow expire" IsChecked="{Binding AllowRedisExpire}" Margin="0,0,16,0"/>
+                                                <CheckBox Content="Allow delete" IsChecked="{Binding AllowRedisDelete}"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </ScrollViewer>
+                </DockPanel>
+
+                <!-- Delete -->
+                <StackPanel Spacing="12" IsVisible="{Binding IsDeleteOpen}">
+                    <TextBlock Text="Delete connection?" FontSize="18" FontWeight="SemiBold" Foreground="#ff6467"/>
+                    <TextBlock Text="{Binding DeleteText}" Foreground="#a1a1a1" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#ff6467" TextWrapping="Wrap" FontSize="12"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="DeleteCancel" Content="Cancel" Command="{Binding Close}"/>
+                        <Button Classes="danger" Content="Delete" Command="{Binding DeleteAsync}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Import -->
+                <StackPanel Spacing="12" IsVisible="{Binding IsImportOpen}">
+                    <TextBlock Text="{Binding ImportQuestion}" FontSize="18" FontWeight="SemiBold"/>
+                    <TextBlock Classes="hint" TextWrapping="Wrap" Text="The ticked keys will be registered as read-only connections."/>
+                    <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#ff6467" TextWrapping="Wrap" FontSize="12"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="ImportCancel" Content="Cancel" Command="{Binding Close}"/>
+                        <Button Classes="primary" Content="Import" Command="{Binding ImportAsync}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Panel>
+        </Border>
+    </Border>
+
+    <UserControl.Styles>
+        <Style Selector="TextBlock#TestLine">
+            <Setter Property="Foreground" Value="#ff6467"/>
+        </Style>
+        <Style Selector="TextBlock#TestLine.ok">
+            <Setter Property="Foreground" Value="#22c55e"/>
+        </Style>
+    </UserControl.Styles>
+</UserControl>

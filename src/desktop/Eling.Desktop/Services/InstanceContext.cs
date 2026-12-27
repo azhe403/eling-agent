@@ -49,6 +49,8 @@ public sealed class InstanceContext : IDisposable
 
     public CommitLeaseViewModel CommitLeases => _provider.GetRequiredService<CommitLeaseViewModel>();
 
+    public DocsViewModel Docs => _provider.GetRequiredService<DocsViewModel>();
+
     public ShellSettingsViewModel Shell => _provider.GetRequiredService<ShellSettingsViewModel>();
 
     public ShellJobsViewModel ShellJobs => _provider.GetRequiredService<ShellJobsViewModel>();
@@ -62,6 +64,8 @@ public sealed class InstanceContext : IDisposable
     public MemoryViewModel Memory => _provider.GetRequiredService<MemoryViewModel>();
 
     public AuditTrailViewModel Audit => _provider.GetRequiredService<AuditTrailViewModel>();
+
+    public HomeViewModel Home => _provider.GetRequiredService<HomeViewModel>();
 
     public string SseStatus => _sseStatus;
 
@@ -109,11 +113,14 @@ public sealed class InstanceContext : IDisposable
         sse.OnAuditChanged += () =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (!Audit.Loading)
-                {
-                    _ = Audit.LoadAsync();
-                }
+                _ = Audit.RefreshLiveAsync();
             });
+        sse.OnMemoryChanged += RefreshHome;
+        sse.OnRuntimesChanged += RefreshHome;
+        sse.OnCodebaseChanged += RefreshHome;
+        sse.OnAuditChanged += RefreshHome;
+        sse.OnStatusChanged += status => Avalonia.Threading.Dispatcher.UIThread.Post(() => Home.SetStreamStatus(status));
+        sse.OnStatusChanged += status => Avalonia.Threading.Dispatcher.UIThread.Post(() => Audit.SetStreamStatus(status));
         sse.OnStatusChanged += status =>
         {
             _sseStatus = status;
@@ -123,6 +130,8 @@ public sealed class InstanceContext : IDisposable
         _sseClient = sse;
         sse.Start();
     }
+
+    private void RefreshHome() => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Home.ScheduleReloadAsync());
 
     /// <summary>Stops and disposes the SSE stream; the view models stay alive.</summary>
     public Task DeactivateAsync()

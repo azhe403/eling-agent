@@ -10,6 +10,7 @@ namespace Eling.Desktop.Models;
 public sealed class ApikerPresetRow : ReactiveObject
 {
     private ApikerPresetDto _preset;
+    private bool _isSelected;
 
     public ApikerPresetRow(ApikerPresetDto preset) => _preset = preset;
 
@@ -18,6 +19,12 @@ public sealed class ApikerPresetRow : ReactiveObject
     public string Id => _preset.Id;
 
     public string Name => _preset.Name;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => this.RaiseAndSetIfChanged(ref _isSelected, value);
+    }
 
     public void Apply(ApikerPresetDto preset)
     {

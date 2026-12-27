@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "CommitLeasePanel", "ShellPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
+        ["HomePanel", "ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "CommitLeasePanel", "DocsPanel", "ShellPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
 
     /// <summary>Below this the expanded sidebar leaves too little room for a page.</summary>
     private const double NarrowWindowWidth = 680;
@@ -111,7 +111,21 @@ public partial class MainWindow : Window
             previousLeases.StopLive();
         }
 
+        if (this.FindControl<Control>("DocsPanel")?.DataContext is DocsViewModel previousDocs)
+        {
+            previousDocs.StopLive();
+        }
+
         var context = _viewModel?.ActiveContext;
+
+        if (this.FindControl<Control>("HomePanel")?.DataContext is HomeViewModel previousHome)
+        {
+            previousHome.PageRequested -= OnHomePageRequested;
+            previousHome.SetShown(false);
+        }
+
+        this.FindControl<HomeView>("HomePanel")?.DataContext = context?.Home;
+        context?.Home.PageRequested += OnHomePageRequested;
 
         if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel previousChat)
         {
@@ -130,6 +144,7 @@ public partial class MainWindow : Window
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
         this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
         this.FindControl<CommitLeaseView>("CommitLeasePanel")?.DataContext = context?.CommitLeases;
+        this.FindControl<DocsView>("DocsPanel")?.DataContext = context?.Docs;
         this.FindControl<ShellSettingsView>("ShellPanel")?.DataContext = context?.Shell;
         this.FindControl<ShellJobsView>("ShellJobsPanel")?.DataContext = context?.ShellJobs;
         this.FindControl<ApikerView>("ApikerPanel")?.DataContext = context?.Apiker;
@@ -182,11 +197,13 @@ public partial class MainWindow : Window
                 "CodebasePanel" => "codebase",
                 "ApprovalsPanel" => "approvals",
                 "DatabasesPanel" => "databases",
+                "HomePanel" => "home",
                 "AuditTrailPanel" => "audit",
                 "ToolsPanel" => "tools",
                 "JudgePanel" => "judge",
                 "LogsPanel" => "logs",
                 "CommitLeasePanel" => "commitlease",
+                "DocsPanel" => "docs",
                 "ShellPanel" => "shell",
                 "ShellJobsPanel" => "shelljobs",
                 "ApikerPanel" => "apiker",
@@ -248,6 +265,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(panel, this.FindControl<Control>("ShellJobsPanel")))
             {
                 _ = context.ShellJobs.LoadAsync();
+                _ = context.ShellJobs.Scope.LoadAsync();
                 context.ShellJobs.StartLiveRefresh();
             }
             else
@@ -263,6 +281,24 @@ public partial class MainWindow : Window
             else
             {
                 context.CommitLeases.StopLive();
+            }
+
+            if (ReferenceEquals(panel, this.FindControl<Control>("DocsPanel")))
+            {
+                _ = context.Docs.OpenAsync();
+                context.Docs.StartLive();
+            }
+            else
+            {
+                context.Docs.StopLive();
+            }
+
+            var isHome = ReferenceEquals(panel, this.FindControl<Control>("HomePanel"));
+            context.Home.SetShown(isHome);
+            if (isHome)
+            {
+                context.Home.SetStreamStatus(context.SseStatus);
+                _ = context.Home.LoadAsync();
             }
 
             if (ReferenceEquals(panel, this.FindControl<Control>("ShellPanel")))
@@ -287,6 +323,21 @@ public partial class MainWindow : Window
             _ = settingsVm.LoadAsync();
         }
     }
+
+    private void SidebarHome_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("HomePanel"));
+
+    private void OnHomePageRequested(string section) => ShowOnly(this.FindControl<Control>(section switch
+    {
+        "memories" => "MemoryPanel",
+        "workspaces" => "WorkspacesPanel",
+        "codebase" => "CodebasePanel",
+        "databases" => "DatabasesPanel",
+        "audit" => "AuditTrailPanel",
+        "tools" => "ToolsPanel",
+        "commitlease" => "CommitLeasePanel",
+        _ => "HomePanel"
+    }));
 
     private void SidebarChat_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ChatPanel"));
@@ -317,6 +368,9 @@ public partial class MainWindow : Window
 
     private void SidebarCommitLease_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("CommitLeasePanel"));
+
+    private void SidebarDocs_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("DocsPanel"));
 
     private void SidebarShell_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ShellPanel"));

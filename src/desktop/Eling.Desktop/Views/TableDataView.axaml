@@ -1,0 +1,220 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:m="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.TableDataView"
+             x:DataType="vm:TableDataViewModel">
+
+    <UserControl.Resources>
+        <StreamGeometry x:Key="GridRefreshIcon">M21 12a9 9 0 1 1-2.64-6.36L21 8 M21 3v5h-5</StreamGeometry>
+        <StreamGeometry x:Key="GridFilterIcon">M3 6h18 M7 12h10 M10 18h4</StreamGeometry>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Button.header">
+            <Setter Property="Background" Value="#171717"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="BorderBrush" Value="#1affffff"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="8,7"/>
+            <Setter Property="Foreground" Value="#fafafa"/>
+            <Setter Property="FontSize" Value="12.5"/>
+        </Style>
+        <Style Selector="Border.cell">
+            <Setter Property="BorderBrush" Value="#1affffff"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="Background" Value="#1e1e1e"/>
+        </Style>
+        <Style Selector="Button.del">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#ff6467"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </UserControl.Styles>
+
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,8">
+            <WrapPanel>
+                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Border Classes="pill live" IsVisible="{Binding HasCacheText}" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CacheText}"/>
+                </Border>
+                <Border Classes="pill outline" IsVisible="{Binding IsReadOnly}" VerticalAlignment="Center">
+                    <TextBlock Text="read-only"/>
+                </Border>
+            </WrapPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Command="{Binding RefreshAsync}" Padding="10,5" ToolTip.Tip="Refresh table data">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <controls:LineIcon Data="{StaticResource GridRefreshIcon}" Width="13" Height="13"/>
+                        <TextBlock Text="Refresh" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+                <Button Content="+ Add row" FontSize="12" Padding="10,5" Command="{Binding StartAdd}" IsEnabled="{Binding CanAddRow}"/>
+                <Button Command="{Binding ToggleFilter}" Padding="10,5" ToolTip.Tip="Filter and sort">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <controls:LineIcon Data="{StaticResource GridFilterIcon}" Width="13" Height="13"/>
+                        <TextBlock Text="{Binding FilterLabel}" FontSize="12"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="No primary key - read only" IsVisible="{Binding HasNoPrimaryKey}" Classes="hint" FontSize="12" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Filter builder -->
+            <Border Classes="section" Padding="10" IsVisible="{Binding IsFilterOpen}">
+                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <CheckBox IsChecked="{Binding Tab.IsConditionEnabled}" ToolTip.Tip="Manual condition enabled"/>
+                            <TextBox Text="{Binding $parent[UserControl;1].((vm:DatabasesViewModel)DataContext).BrowseCondition, Mode=TwoWay}" Width="420" FontSize="12" PlaceholderText="status = 1 AND name LIKE 'A%'"/>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Tab.Filters}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:FilterRow">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
+                                        <CheckBox IsChecked="{Binding IsEnabled}" ToolTip.Tip="Enabled"/>
+                                        <ComboBox ItemsSource="{x:Static m:FilterRow.Logics}" SelectedItem="{Binding Logic}" Width="110" FontSize="12"/>
+                                        <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" Width="150" FontSize="12"/>
+                                        <ComboBox ItemsSource="{Binding Operators}" SelectedItem="{Binding Operator}" Width="140" FontSize="12"/>
+                                        <TextBox Text="{Binding Value}" IsVisible="{Binding HasValue}" Width="160" FontSize="12" PlaceholderText="value"/>
+                                        <Button Content="×" Click="OnRemoveCondition" ToolTip.Tip="Remove condition"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding Tab.Sorts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:SortRow">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
+                                        <TextBlock Text="Sort by" FontSize="12" VerticalAlignment="Center"/>
+                                        <ComboBox ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" Width="150" FontSize="12"/>
+                                        <ComboBox ItemsSource="{x:Static m:SortRow.Orders}" SelectedItem="{Binding Order}" Width="130" FontSize="12"/>
+                                        <Button Content="×" Click="OnRemoveSort" ToolTip.Tip="Remove sort"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Add condition" FontSize="12" Command="{Binding AddCondition}"/>
+                            <Button Content="Add sort" FontSize="12" Command="{Binding AddSort}"/>
+                            <Button Content="Apply" FontSize="12" Command="{Binding ApplyAsync}"/>
+                            <Button Content="Clear" FontSize="12" Command="{Binding ClearAsync}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- New row -->
+            <Border Classes="section" Padding="10" IsVisible="{Binding IsAdding}">
+                <StackPanel Spacing="8">
+                    <ItemsControl ItemsSource="{Binding NewRow}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:NewRowField">
+                                <StackPanel Spacing="2" Width="180" Margin="0,0,8,6">
+                                    <TextBlock Text="{Binding Column}" Classes="hint" FontSize="11"/>
+                                    <TextBox Text="{Binding Value}" FontSize="12"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Save" FontSize="12" Classes="primary" Command="{Binding InsertAsync}"/>
+                        <Button Content="Cancel" FontSize="12" Command="{Binding CancelAdd}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#ff6467" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <!-- Footer -->
+        <Border DockPanel.Dock="Bottom" Background="#262626" CornerRadius="0,0,8,8" Padding="12,7">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding FooterText}" Classes="hint" FontSize="12" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" x:DataType="vm:DatabasesViewModel"
+                            DataContext="{Binding $parent[UserControl;1].DataContext}">
+                    <ComboBox ItemsSource="{Binding PageSizes}" SelectedItem="{Binding BrowsePageSize, Mode=TwoWay}" Width="90" FontSize="12"/>
+                    <Button Content="‹" Command="{Binding PrevPageCommand}" IsEnabled="{Binding CanGoPrev}" ToolTip.Tip="Previous page"/>
+                    <TextBlock Text="{Binding PageLabel}" Classes="hint" FontSize="12" VerticalAlignment="Center"/>
+                    <Button Content="›" Command="{Binding NextPageCommand}" IsEnabled="{Binding CanGoNext}" ToolTip.Tip="Next page"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border BorderBrush="#1affffff" BorderThickness="1,1,0,0">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top">
+                        <Border DockPanel.Dock="Right" Classes="cell" Width="60" Background="#171717" IsVisible="{Binding !!Columns.Count}">
+                            <TextBlock Text="act" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Columns}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <controls:ColumnsPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:GridColumn">
+                                    <Button Classes="header" MinWidth="{Binding Width}" HorizontalAlignment="Stretch" Click="OnSortColumn" ToolTip.Tip="Sort by this column">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Mark}" Classes="hint"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:GridRow">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Classes="cell" Width="60">
+                                            <Button Classes="del" Content="del" Click="OnDeleteRow" ToolTip.Tip="Delete this row"/>
+                                        </Border>
+                                        <ItemsControl ItemsSource="{Binding Cells}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <controls:ColumnsPanel/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="m:GridCell">
+                                                    <Border Classes="cell" MinWidth="{Binding Width}" DoubleTapped="OnCellDoubleTapped">
+                                                        <Border.ContextMenu>
+                                                            <ContextMenu>
+                                                                <MenuItem Header="Copy value" Click="OnCopyCell"/>
+                                                                <MenuItem Header="Set null" Click="OnSetNull"/>
+                                                                <MenuItem Header="Set empty" Click="OnSetEmpty"/>
+                                                                <MenuItem Header="Set to now" Click="OnSetNow"/>
+                                                            </ContextMenu>
+                                                        </Border.ContextMenu>
+                                                        <Panel>
+                                                            <TextBlock Text="{Binding Text}" IsVisible="{Binding !IsEditing}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBox Text="{Binding Draft}" IsVisible="{Binding IsEditing}" FontSize="12" Padding="4,1" MinHeight="0" KeyDown="OnEditKeyDown"/>
+                                                        </Panel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</UserControl>

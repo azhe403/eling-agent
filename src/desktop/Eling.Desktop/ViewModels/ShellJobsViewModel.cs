@@ -1,3 +1,8 @@
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.Threading;
+using System.Text.RegularExpressions;
+using System.Text.Json;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -17,8 +22,12 @@ namespace Eling.Desktop.ViewModels;
 /// the reference. The policy is saved on its own request the moment it is
 /// picked, so a running job picks it up without a restart.
 /// </summary>
-public class ShellJobsViewModel : ViewModelBase
+public class ShellJobsViewModel : ViewModelBase, IDisposable
 {
+    private static readonly string[] SortKeys = ["name", "workspace", "status", "started"];
+    private string _logQuery = "";
+    private bool _isWrapped = true;
+    private bool _isPaused;
     private readonly ElingApiClient _apiClient;
     private readonly ILogger<ShellJobsViewModel> _logger;
     private readonly List<ShellJobRow> _allJobs = [];
@@ -38,6 +47,13 @@ public class ShellJobsViewModel : ViewModelBase
     private ShellJobPolicyOption? _selectedPolicy;
     private string _query = "";
     private string _logText = "";
+    private const int MaxLogLines = 2_000;
+    private readonly List<string> _logLineList = [];
+    private SseStream? _logStream;
+    private string? _streamedJobId;
+    private string? _endedJobId;
+    private bool _isLive;
+    private bool _isFollowing = true;
     private bool _loading;
     private bool _busy;
     private string _statusMessage = "";
@@ -47,8 +63,21 @@ public class ShellJobsViewModel : ViewModelBase
         ElingApiClient apiClient,
         ILogger<ShellJobsViewModel> logger,
         DesktopSettingsStore? settingsStore = null,
-        JobHealthProbe? healthProbe = null)
+        JobHealthProbe? healthProbe = null,
+        ElingInstance? instance = null)
     {
+        Scope = new WorkspaceScopeViewModel(apiClient, instance ?? new ElingInstance("local", "This PC", null), settingsStore, logger);
+        Scope.SelectionChanged += RebuildFilteredList;
+        Sort = new ChoiceGroupViewModel(
+            "Sort jobs",
+            [
+                new("Name", "The command line, A to Z"),
+                new("Workspace", "The folder the job ran in, A to Z"),
+                new("Status", "Running first, then Exited, Stopped and Lost"),
+                new("Started", "When the job started, newest first")
+            ],
+            () => _ = LoadAsync(),
+            isReversible: true);
         _apiClient = apiClient;
         _logger = logger;
         _settingsStore = settingsStore;
@@ -58,10 +87,71 @@ public class ShellJobsViewModel : ViewModelBase
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
         StopCommand = ReactiveCommand.CreateFromTask(StopAsync);
         RestartCommand = ReactiveCommand.CreateFromTask(RestartAsync);
+        StartCommand = ReactiveCommand.CreateFromTask(RestartAsync);
         ForgetCommand = ReactiveCommand.CreateFromTask(ForgetAsync);
     }
 
     public ObservableCollection<ShellJobRow> Jobs { get; } = [];
+
+    /// <summary>The workspaces to show the jobs of.</summary>
+    public WorkspaceScopeViewModel Scope { get; }
+
+    /// <summary>The order of the list; the backend sorts.</summary>
+    public ChoiceGroupViewModel Sort { get; }
+
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> StartCommand { get; }
+
+    public bool CanStart => SelectedJob is { IsRunning: false } && !Busy;
+
+    public string EmptyText => Jobs.Count > 0 ? ""
+        : _allJobs.Count == 0 ? "No jobs yet. Start one from chat with shell_job_start."
+        : _allJobs.Any(IsInScope) ? "No job matches the search."
+        : "No jobs in the selected workspaces.";
+
+    /// <summary>Only the lines with this text are shown.</summary>
+    public string LogQuery
+    {
+        get => _logQuery;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _logQuery, value ?? "");
+            ShowLog();
+        }
+    }
+
+    public string LogMatchText => LogQuery.Length == 0 ? ""
+        : $"{_logLineList.Count(IsMatch)} of {_logLineList.Count} lines";
+
+    public bool IsWrapped { get => _isWrapped; private set => this.RaiseAndSetIfChanged(ref _isWrapped, value); }
+
+    /// <summary>A paused log takes no new lines.</summary>
+    public bool IsPaused { get => _isPaused; private set => this.RaiseAndSetIfChanged(ref _isPaused, value); }
+
+    public TextWrapping LogWrapping => IsWrapped ? TextWrapping.Wrap : TextWrapping.NoWrap;
+
+    public ScrollBarVisibility LogScrollBar => IsWrapped ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+
+    public void ToggleWrap()
+    {
+        IsWrapped = !IsWrapped;
+        this.RaisePropertyChanged(nameof(LogWrapping));
+        this.RaisePropertyChanged(nameof(LogScrollBar));
+    }
+
+    public void TogglePause()
+    {
+        IsPaused = !IsPaused;
+        FollowSelected();
+    }
+
+    public void ToggleFollowing() => IsFollowing = !IsFollowing;
+
+    public void Dispose()
+    {
+        StopLiveRefresh();
+        Scope.SelectionChanged -= RebuildFilteredList;
+        Scope.Dispose();
+    }
 
     public IReadOnlyList<ShellJobPolicyOption> Policies => ShellJobRow.PolicyOptions;
 
@@ -88,6 +178,7 @@ public class ShellJobsViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(SelectedCommand));
             this.RaisePropertyChanged(nameof(CanStop));
             this.RaisePropertyChanged(nameof(CanRestart));
+            this.RaisePropertyChanged(nameof(CanStart));
             SyncPolicyToSelection();
             Health = null;
             if (value is not null)
@@ -97,12 +188,19 @@ public class ShellJobsViewModel : ViewModelBase
 
             if (value is not null && value.Id != previousId)
             {
+                IsFollowing = true;
+                _endedJobId = null;
+                _logLineList.Clear();
+                LogText = "";
                 PendingLogLoad = LoadLogAsync(value);
             }
             else if (value is null)
             {
+                _logLineList.Clear();
                 LogText = "";
             }
+
+            FollowSelected();
         }
     }
 
@@ -140,6 +238,9 @@ public class ShellJobsViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _logText, value);
     }
 
+    /// <summary>The log view keeps the newest line in sight. Scrolling up turns it off.</summary>
+    public bool IsFollowing { get => _isFollowing; set => this.RaiseAndSetIfChanged(ref _isFollowing, value); }
+
     public bool Loading
     {
         get => _loading;
@@ -159,6 +260,7 @@ public class ShellJobsViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(IsIdle));
             this.RaisePropertyChanged(nameof(CanStop));
             this.RaisePropertyChanged(nameof(CanRestart));
+            this.RaisePropertyChanged(nameof(CanStart));
         }
     }
 
@@ -229,14 +331,17 @@ public class ShellJobsViewModel : ViewModelBase
             this.RaiseAndSetIfChanged(ref _pendingRestart, value);
             this.RaisePropertyChanged(nameof(HasPendingRestart));
             this.RaisePropertyChanged(nameof(PendingRestartText));
+            this.RaisePropertyChanged(nameof(PendingActionText));
         }
     }
 
     public bool HasPendingRestart => PendingRestart is not null;
 
     public string PendingRestartText => PendingRestart is { } job
-        ? $"Restart {job.Id}? The stored command runs again and side effects can repeat."
+        ? $"{PendingActionText} {job.Id}? The stored command runs again and side effects can repeat."
         : "";
+
+    public string PendingActionText => PendingRestart is { IsRunning: false } ? "Start" : "Restart";
 
     /// <summary>Restart entry point for the row and the toolbar: asks unless told not to.</summary>
     public Task RequestRestart(ShellJobRow job)
@@ -313,11 +418,18 @@ public class ShellJobsViewModel : ViewModelBase
         _refreshTimer ??= CreateRefreshTimer();
         _refreshTimer.Interval = RefreshInterval;
         _refreshTimer.Start();
+        _isLive = true;
+        FollowSelected();
         // Returning to the page refreshes at once instead of waiting a tick.
         _ = RefreshTickAsync();
     }
 
-    public void StopLiveRefresh() => _refreshTimer?.Stop();
+    public void StopLiveRefresh()
+    {
+        _refreshTimer?.Stop();
+        _isLive = false;
+        StopLogStream();
+    }
 
     private Avalonia.Threading.DispatcherTimer CreateRefreshTimer()
     {
@@ -364,7 +476,9 @@ public class ShellJobsViewModel : ViewModelBase
                 _refreshTimer.Interval = RefreshInterval;
             }
 
-            if (SelectedJob is { IsRunning: true } job)
+            FollowSelected();
+            // Without a stream the poll brings the new lines.
+            if (_logStream is null && !IsPaused && SelectedJob is { IsRunning: true } job)
             {
                 await LoadLogAsync(job);
             }
@@ -386,7 +500,7 @@ public class ShellJobsViewModel : ViewModelBase
         if (!silent) Loading = true;
         try
         {
-            var jobs = await _apiClient.GetShellJobsAsync();
+            var jobs = await _apiClient.GetShellJobsAsync(sortQuery: SortQuery());
             if (jobs is null)
             {
                 if (silent) _refreshErrorMessage ??= "Failed to load shell jobs.";
@@ -441,6 +555,10 @@ public class ShellJobsViewModel : ViewModelBase
             _allJobs.Add(new ShellJobRow(record));
         }
 
+        // The rows follow the order of the answer.
+        var order = jobs.Select(job => job.Id).ToList();
+        _allJobs.Sort((left, right) => order.IndexOf(left.Id).CompareTo(order.IndexOf(right.Id)));
+
         RebuildFilteredList();
         this.RaisePropertyChanged(nameof(Summary));
 
@@ -457,9 +575,9 @@ public class ShellJobsViewModel : ViewModelBase
     private void RebuildFilteredList()
     {
         var needle = Query.Trim().ToLowerInvariant();
-        var matching = needle.Length == 0
-            ? _allJobs
-            : _allJobs.Where(job => job.SearchText.Contains(needle, StringComparison.Ordinal)).ToList();
+        var matching = _allJobs
+            .Where(job => IsInScope(job) && (needle.Length == 0 || job.SearchText.Contains(needle, StringComparison.Ordinal)))
+            .ToList();
 
         for (var i = Jobs.Count - 1; i >= 0; i--)
         {
@@ -471,18 +589,40 @@ public class ShellJobsViewModel : ViewModelBase
 
         for (var i = 0; i < matching.Count; i++)
         {
-            if (i >= Jobs.Count || !ReferenceEquals(Jobs[i], matching[i]))
-            {
-                Jobs.Insert(i, matching[i]);
-            }
+            var at = Jobs.IndexOf(matching[i]);
+            if (at < 0) Jobs.Insert(i, matching[i]);
+            else if (at != i) Jobs.Move(at, i);
         }
+
+        this.RaisePropertyChanged(nameof(EmptyText));
+    }
+
+    private bool IsInScope(ShellJobRow job)
+    {
+        if (Scope.IsAllSelected) return true;
+        var directory = Comparable(job.Record.WorkingDirectory);
+        return Scope.SelectedRoots.Select(Comparable).Any(root => directory == root || directory.StartsWith(root + "/", StringComparison.Ordinal));
+
+        static string Comparable(string path) => path.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
+    }
+
+    private string SortQuery() =>
+        $"?sort={SortKeys[Sort.Choices.ToList().IndexOf(Sort.Selected)]}&order={(Sort.IsReversed ? "desc" : "asc")}";
+
+    private bool IsMatch(string line) => line.Contains(LogQuery, StringComparison.OrdinalIgnoreCase);
+
+    private void ShowLog()
+    {
+        LogText = string.Join(Environment.NewLine, LogQuery.Length == 0 ? _logLineList : _logLineList.Where(IsMatch));
+        this.RaisePropertyChanged(nameof(LogMatchText));
     }
 
     private void SyncPolicyToSelection()
     {
         var value = SelectedJob?.RestartPolicy ?? "Off";
-        var option = ShellJobRow.PolicyOptions.FirstOrDefault(candidate => candidate.Value == value)
-            ?? ShellJobRow.PolicyOptions[0];
+        var option = SelectedJob is null
+            ? null
+            : ShellJobRow.PolicyOptions.FirstOrDefault(candidate => candidate.Value == value) ?? ShellJobRow.PolicyOptions[0];
         _applyingPolicy = true;
         try
         {
@@ -536,8 +676,11 @@ public class ShellJobsViewModel : ViewModelBase
                 return;
             }
 
-            var body = string.Join(Environment.NewLine, tail.Lines);
-            LogText = tail.Truncated ? "… (older lines truncated)" + Environment.NewLine + body : body;
+            var body = string.Join(Environment.NewLine, tail.Lines.Select(StripAnsi));
+            _logLineList.Clear();
+            if (tail.Truncated) _logLineList.Add("… (older lines truncated)");
+            _logLineList.AddRange(tail.Lines.Select(StripAnsi));
+            ShowLog();
             // The endpoint, when the command names one, is the authority; the
             // log heuristic is the fallback for commands that serve nothing.
             if (JobHealthProbe.ParseTarget(job.Command) is null)
@@ -550,6 +693,72 @@ public class ShellJobsViewModel : ViewModelBase
             _logger.LogError(ex, "Failed to read the log of {Job}", job.Id);
         }
     }
+
+    /// <summary>
+    /// One frame of the live log: the first one replaces the text, later ones add lines.
+    /// A frame without lines says that the job has finished.
+    /// </summary>
+    public void OnLogFrame(string jobId, string data)
+    {
+        if (SelectedJob is not { } job || job.Id != jobId || !data.StartsWith('{')) return;
+        try
+        {
+            using var frame = JsonDocument.Parse(data);
+            if (!frame.RootElement.TryGetProperty("lines", out var lines))
+            {
+                _endedJobId = jobId;
+                StopLogStream();
+                return;
+            }
+
+            if (frame.RootElement.TryGetProperty("reset", out var reset) && reset.ValueKind == JsonValueKind.True)
+            {
+                _logLineList.Clear();
+            }
+
+            _logLineList.AddRange(lines.EnumerateArray().Select(line => StripAnsi(line.GetString() ?? "")));
+            if (_logLineList.Count > MaxLogLines) _logLineList.RemoveRange(0, _logLineList.Count - MaxLogLines);
+            ShowLog();
+            if (JobHealthProbe.ParseTarget(job.Command) is null)
+            {
+                Health = JobHealthProbe.FromLog(string.Join(Environment.NewLine, _logLineList));
+            }
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "A log frame of job {Job} could not be read", jobId);
+        }
+    }
+
+    /// <summary>Opens the live log of the selected job while the page is shown and the job runs.</summary>
+    private void FollowSelected()
+    {
+        var job = _isLive && !IsPaused && SelectedJob is { IsRunning: true } running && running.Id != _endedJobId ? running : null;
+        if (job?.Id == _streamedJobId) return;
+        StopLogStream();
+        if (job is null) return;
+        var id = job.Id;
+        var stream = new SseStream(_apiClient.BaseUrl, $"api/shell/jobs/{Uri.EscapeDataString(id)}/stream?tail=200", _logger, _apiClient.HttpClientFactory);
+        _logStream = stream;
+        _streamedJobId = id;
+        stream.DataReceived += data => Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(_logStream, stream)) OnLogFrame(id, data);
+        });
+        stream.Start();
+    }
+
+    private void StopLogStream()
+    {
+        var stream = _logStream;
+        _logStream = null;
+        _streamedJobId = null;
+        stream?.Dispose();
+    }
+
+    private static string StripAnsi(string line) => line.Contains('\u001b') ? AnsiPattern.Replace(line, "") : line;
+
+    private static readonly Regex AnsiPattern = new(@"\x1B(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(\x07|\x1B\\))", RegexOptions.Compiled);
 
     /// <summary>Asks the job's own endpoint once per selection; never touches its status.</summary>
     private async Task ProbeHealthAsync(ShellJobRow job)

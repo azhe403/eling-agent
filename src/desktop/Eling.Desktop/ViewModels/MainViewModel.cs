@@ -144,6 +144,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         {
             if (_activeSection == value) return;
             this.RaiseAndSetIfChanged(ref _activeSection, value);
+            this.RaisePropertyChanged(nameof(IsHomeActive));
             this.RaisePropertyChanged(nameof(IsChatActive));
             this.RaisePropertyChanged(nameof(IsWorkspacesActive));
             this.RaisePropertyChanged(nameof(IsCodebaseActive));
@@ -154,6 +155,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsDatabasesActive));
             this.RaisePropertyChanged(nameof(IsLogsActive));
             this.RaisePropertyChanged(nameof(IsCommitLeaseActive));
+            this.RaisePropertyChanged(nameof(IsDocsActive));
             this.RaisePropertyChanged(nameof(IsShellActive));
             this.RaisePropertyChanged(nameof(IsShellJobsActive));
             this.RaisePropertyChanged(nameof(IsApikerActive));
@@ -165,6 +167,7 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     public string ActiveSectionTitle => ActiveSection switch
     {
+        "home" => "Dashboard",
         "chat" => "Chat",
         "workspaces" => "Workspaces",
         "codebase" => "Codebase",
@@ -175,6 +178,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         "databases" => "Databases",
         "logs" => "Logs",
         "commitlease" => "Commit Lease",
+        "docs" => "Docs",
         "shell" => "Shell",
         "shelljobs" => "Shell Jobs",
         "apiker" => "Apiker",
@@ -183,6 +187,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _ => "Eling",
     };
 
+    public bool IsHomeActive => ActiveSection == "home";
     public bool IsChatActive => ActiveSection == "chat";
     public bool IsWorkspacesActive => ActiveSection == "workspaces";
     public bool IsCodebaseActive => ActiveSection == "codebase";
@@ -193,6 +198,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsDatabasesActive => ActiveSection == "databases";
     public bool IsLogsActive => ActiveSection == "logs";
     public bool IsCommitLeaseActive => ActiveSection == "commitlease";
+    public bool IsDocsActive => ActiveSection == "docs";
     public bool IsShellActive => ActiveSection == "shell";
     public bool IsShellJobsActive => ActiveSection == "shelljobs";
     public bool IsApikerActive => ActiveSection == "apiker";

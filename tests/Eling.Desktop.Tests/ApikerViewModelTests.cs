@@ -87,6 +87,12 @@ public class ApikerViewModelTests
         /// <summary>When set, /run answers with this object instead of the text pong.</summary>
         public object? RunResponse { get; set; }
 
+        /// <summary>When set, /run waits for it.</summary>
+        public TaskCompletionSource? RunGate { get; set; }
+
+        /// <summary>Gives the child module m2 one request.</summary>
+        public bool ChildRequest { get; set; }
+
         public List<PresetState> Presets { get; } =
         [
             new("preset-1", "r1", "Big page",
@@ -121,9 +127,16 @@ public class ApikerViewModelTests
                 return Json(Envelope(TreeJson()));
             }
 
+            if (ChildRequest && request.Method == HttpMethod.Get && path.EndsWith("/modules/m2", StringComparison.Ordinal))
+            {
+                return Json(Envelope("""{"module":{"id":"m2","name":"Admin"},"requests":[{"id":"r9","moduleId":"m2","name":"Users","source":"manual","steps":[{"kind":"http","method":"GET","pathOrUrl":"/users"}]}]}"""));
+            }
+
+            if (RunGate is not null && path.EndsWith("/apiker/run", StringComparison.Ordinal)) await RunGate.Task;
+
             if (request.Method == HttpMethod.Get && path.Contains("/modules/", StringComparison.Ordinal))
             {
-                return Json(Envelope(DetailJson()));
+                return Json(Envelope(path.EndsWith("/m1", StringComparison.Ordinal) ? DetailJson() : EmptyDetailJson(path.Split('/')[^1])));
             }
 
             if (request.Method == HttpMethod.Post && path.EndsWith("/spec-sources/resolve", StringComparison.Ordinal))
@@ -435,6 +448,15 @@ public class ApikerViewModelTests
             headers = Headers.Select(header => new { name = header.Name, value = header.Value, enabled = header.Enabled })
         };
 
+        /// <summary>Only the first module has requests.</summary>
+        private static string EmptyDetailJson(string id) => JsonSerializer.Serialize(new
+        {
+            module = new { id, name = id, headers = Array.Empty<object>() },
+            requests = Array.Empty<object>(),
+            environments = Array.Empty<object>(),
+            specSources = Array.Empty<object>()
+        });
+
         private string DetailJson() => JsonSerializer.Serialize(new
         {
             module = ModuleJson(),
@@ -503,12 +525,13 @@ public class ApikerViewModelTests
         await vm.LoadAsync();
 
         Assert.Contains("GET /api/apiker/tree", handler.Requests);
-        Assert.Equal(["m1", "m2", "m4", "m5", "m3"], vm.ModuleRows.Select(row => row.Id));
-        Assert.Equal("Orders (Order APIs)", vm.ModuleRows[0].Label);
-        Assert.Equal("Admin", vm.ModuleRows[1].Label);
-        Assert.Equal("Leaf (leaf ops)", vm.ModuleRows[3].Label);
-        Assert.Equal("Root", vm.ModuleRows[4].Label);
-        Assert.Equal([0, 1, 1, 2, 0], vm.ModuleRows.Select(row => row.Depth));
+        var modules = vm.ModuleRows.Where(row => row.IsModule).ToList();
+        Assert.Equal(["m1", "m2", "m4", "m5", "m3"], modules.Select(row => row.Id));
+        Assert.Equal("Orders (Order APIs)", modules[0].Label);
+        Assert.Equal("Admin", modules[1].Label);
+        Assert.Equal("Leaf (leaf ops)", modules[3].Label);
+        Assert.Equal("Root", modules[4].Label);
+        Assert.Equal([0, 1, 1, 2, 0], modules.Select(row => row.Depth));
     }
 
     [Fact]
@@ -531,8 +554,8 @@ public class ApikerViewModelTests
 
         var ids = vm.ModuleRows.Select(row => row.Id).ToList();
         var module = ids.IndexOf("m1");
-        Assert.Equal(["r1", "r2"], ids.Skip(module + 1).Take(2));
-        var requestRow = vm.ModuleRows[module + 1];
+        Assert.Equal(["m1:a", "r1"], ids.Skip(module + 1).Take(2));
+        var requestRow = vm.ModuleRows[module + 2];
         Assert.True(requestRow.IsRequest);
         Assert.Equal("GET", requestRow.Method);
         Assert.Equal(vm.ModuleRows[module].Depth + 1, requestRow.Depth);
@@ -580,7 +603,7 @@ public class ApikerViewModelTests
         Assert.Equal("Orders", vm.GeneralName);
         Assert.Equal("Order APIs", vm.GeneralDescription);
         Assert.Equal([null, "m3"], vm.ParentOptions.Select(option => option.Id));
-        Assert.Equal("(root)", vm.GeneralParent!.Label);
+        Assert.Equal("Root", vm.GeneralParent!.Label);
         Assert.Equal("X-Trace", Assert.Single(vm.HeaderDrafts).Name);
         Assert.Equal("Dev", Assert.Single(vm.EnvironmentDrafts).Name);
     }
@@ -896,6 +919,7 @@ public class ApikerViewModelTests
         Assert.True(manual.IsDetached);
         Assert.False(manual.IsManualOnly);
         Assert.False(vm.RequestRows.Single(row => row.Id == "r1").ShowsTrackingBadge);
+        await vm.OpenNewEndpointCommand.Execute().FirstAsync().ToTask();
         Assert.Contains("OpenAPI URL source", vm.NewEndpointWarning);
     }
 
@@ -1008,16 +1032,15 @@ public class ApikerViewModelTests
 
         await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
 
-        var runBody = Assert.Single(handler.Bodies, body => body.Contains("\"requestId\":\"r1\"", StringComparison.Ordinal));
+        var runBody = handler.Bodies.Last(body => body.Contains("\"requestId\":\"r1\"", StringComparison.Ordinal));
         Assert.Contains("\"page\":\"2\"", runBody, StringComparison.Ordinal);
         Assert.Contains("\"env\":\"Dev\"", runBody, StringComparison.Ordinal);
-        Assert.True(vm.HasResponse);
-        Assert.Contains("HTTP 200 OK", vm.ResponseText, StringComparison.Ordinal);
-        Assert.Contains("pong", vm.ResponseText, StringComparison.Ordinal);
-        Assert.False(vm.IsBinaryResponse);
-        Assert.False(vm.HasBinaryResponse);
-        Assert.Null(vm.ResponseBytes);
-        Assert.Equal("", vm.DownloadFileName);
+        var response = vm.ActiveTab!.Response!;
+        Assert.Equal("200 OK", response.StatusText);
+        Assert.Contains("pong", response.Body, StringComparison.Ordinal);
+        Assert.False(response.IsBinary);
+        Assert.False(response.HasBytes);
+        Assert.Equal("", response.DownloadFileName);
     }
 
     // A real 1x1 transparent PNG: the smallest valid image the preview can be handed.
@@ -1061,19 +1084,17 @@ public class ApikerViewModelTests
 
         // The decoded bytes are a real PNG, not an arbitrary blob.
         Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, image[..4]);
-        Assert.True(vm.HasResponse);
-        Assert.True(vm.IsBinaryResponse);
-        Assert.True(vm.HasBinaryResponse);
-        Assert.True(vm.IsImageResponse);
-        Assert.False(vm.IsPdfResponse);
-        Assert.Equal(image, vm.ResponseBytes);
-        Assert.Equal(image, vm.ResponseImageBytes);
-        Assert.Equal("image/png", vm.ResponseContentType);
-        Assert.Equal($"{image.Length} B", vm.ResponseSizeText);
-        Assert.Equal("response-200.png", vm.DownloadFileName);
-        // The status and headers stay readable in the text view beside the viewer.
-        Assert.Contains("HTTP 200 OK", vm.ResponseText, StringComparison.Ordinal);
-        Assert.Contains("content-type: image/png", vm.ResponseText, StringComparison.Ordinal);
+        var response = vm.ActiveTab!.Response!;
+        Assert.True(response.IsBinary);
+        Assert.True(response.HasBytes);
+        Assert.True(response.IsImage);
+        Assert.False(response.IsPdf);
+        Assert.Equal(image, response.Bytes);
+        Assert.Equal(image, response.ImageBytes);
+        Assert.Equal("image/png", response.ContentType);
+        Assert.Equal($"{image.Length} B", response.SizeText);
+        Assert.Equal("response-200.png", response.DownloadFileName);
+        Assert.Contains(response.Headers, header => header.Key == "content-type" && header.Value == "image/png");
     }
 
     [Fact]
@@ -1087,13 +1108,14 @@ public class ApikerViewModelTests
 
         await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
 
-        Assert.True(vm.HasBinaryResponse);
-        Assert.True(vm.IsPdfResponse);
-        Assert.False(vm.IsImageResponse);
-        Assert.Null(vm.ResponseImageBytes);
-        Assert.Equal(pdf, vm.ResponseBytes);
-        Assert.Equal("application/pdf", vm.ResponseContentType);
-        Assert.Equal("report.pdf", vm.DownloadFileName);
+        var response = vm.ActiveTab!.Response!;
+        Assert.True(response.HasBytes);
+        Assert.True(response.IsPdf);
+        Assert.False(response.IsImage);
+        Assert.Null(response.ImageBytes);
+        Assert.Equal(pdf, response.Bytes);
+        Assert.Equal("application/pdf", response.ContentType);
+        Assert.Equal("report.pdf", response.DownloadFileName);
     }
 
     [Fact]
@@ -1129,19 +1151,23 @@ public class ApikerViewModelTests
 
         await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
 
-        Assert.True(vm.ResponseBodyTruncated);
-        Assert.Equal("response-200.bin", vm.DownloadFileName);
+        Assert.True(vm.ActiveTab!.Response!.IsTruncated);
+        Assert.Equal("response-200.bin", vm.ActiveTab.Response.DownloadFileName);
     }
 
     [Fact]
-    public void QueryRows_ParseTheStoredPathTemplate()
+    public void TheStoredPathTemplate_KeysQueryValuesByPlaceholder()
     {
-        var rows = ApikerQueryRow.Parse("/v1/items?q={{q}}&page=2&flag");
+        const string template = "/v1/items/{id}?p={{page}}&fixed=2&flag";
 
-        Assert.Equal(["q", "page", "flag"], rows.Select(row => row.Name));
-        Assert.Equal("", rows[0].Value);
-        Assert.Equal("2", rows[1].Value);
-        Assert.All(rows, row => Assert.True(row.IsEnabled));
+        Assert.Equal(["id"], ApikerTemplate.PathParameters(template));
+        Assert.Equal(new ApikerQueryParameter("p", "page"), Assert.Single(ApikerTemplate.QueryParameters(template)));
+        var inputs = new ApikerPanelInputs
+        {
+            Path = new Dictionary<string, string> { ["id"] = "7" },
+            Query = new Dictionary<string, string> { ["page"] = "3", ["extra"] = "a b" }
+        };
+        Assert.Equal("/v1/items/7?fixed=2&flag&p=3&extra=a%20b", ApikerTemplate.PreviewUrl(template, inputs).Replace("?p=3&fixed=2&flag", "?fixed=2&flag&p=3"));
     }
 
     [Fact]
@@ -1328,6 +1354,152 @@ public class ApikerViewModelTests
 
         Assert.False(vm.ShowDeletePresetDialog);
         Assert.Empty(vm.PresetRows);
+    }
+
+    private static async Task<(ApikerViewModel Vm, StubHandler Handler)> OpenAsync(string id = "r1")
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == id);
+        await vm.PendingPresetLoad!;
+        return (vm, handler);
+    }
+
+    private static void Open(ApikerViewModel vm, string id) =>
+        vm.SelectedRequest = vm.RequestRows.Single(row => row.Id == id);
+
+    [Fact]
+    public async Task TypedInputs_SurviveATabChange()
+    {
+        var (vm, _) = await OpenAsync();
+        vm.RequestBodyDraft = "typed";
+        vm.AddQueryParam();
+        vm.QueryRows[0].Name = "q";
+        vm.QueryRows[0].Value = "1";
+        vm.RequestPathDraft = "/orders/new";
+
+        Open(vm, "r2");
+        Assert.Empty(vm.QueryRows);
+        vm.ActivateTab(vm.Tabs[0]);
+
+        Assert.Equal("typed", vm.RequestBodyDraft);
+        Assert.Equal("1", Assert.Single(vm.QueryRows).Value);
+        Assert.Equal("/orders/new", vm.RequestPathDraft);
+    }
+
+    [Fact]
+    public async Task AResult_GoesToTheTabThatSentIt()
+    {
+        var (vm, handler) = await OpenAsync();
+        handler.RunGate = new TaskCompletionSource();
+        var sending = vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+        var tab = vm.ActiveTab!;
+        Open(vm, "r2");
+
+        handler.RunGate.SetResult();
+        await sending;
+
+        Assert.False(vm.ActiveTab!.HasResponse);
+        Assert.Equal("200 OK", tab.Response!.StatusText);
+        Assert.False(tab.IsSending);
+    }
+
+    [Fact]
+    public async Task PathParameters_DisableSend_AndAreSentAsVariables()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        handler.StoredRequests[1] = handler.StoredRequests[1] with { PathOrUrl = "/orders/{id}?p={{page}}" };
+        await vm.LoadAsync();
+        Open(vm, "r2");
+        Assert.False(vm.CanSend);
+        Assert.Equal("Fill id to send.", vm.MissingText);
+
+        vm.PathRows[0].Value = "7";
+        var row = Assert.Single(vm.QueryRows);
+        Assert.Equal("p", row.Name);
+        row.Value = "3";
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        var run = handler.Bodies.Last(body => body.Contains("\"requestId\":\"r2\"", StringComparison.Ordinal));
+        Assert.Contains("\"variables\":{\"id\":\"7\"}", run, StringComparison.Ordinal);
+        Assert.Contains("\"query\":{\"page\":\"3\"}", run, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FormFields_AreSentWithTheBodyType()
+    {
+        var (vm, handler) = await OpenAsync("r2");
+        vm.BodyChoice = vm.BodyChoices.Single(choice => choice.Value == "urlencoded");
+        var field = Assert.Single(vm.FormRows);
+        field.Name = "user";
+        field.Value = "a";
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        var run = handler.Bodies.Last();
+        Assert.Contains("\"bodyType\":\"urlencoded\"", run, StringComparison.Ordinal);
+        Assert.Contains("\"formFields\":[{\"name\":\"user\",\"value\":\"a\",\"enabled\":true,\"isFile\":false}]", run, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AChildModule_RunsWithAnInheritedEnvironment()
+    {
+        var (vm, handler) = await CreateLoadedAsync();
+        handler.ChildRequest = true;
+        await vm.LoadAsync();
+        vm.SelectedTreeRow = vm.ModuleRows.Single(row => row.Id == "r9");
+
+        Assert.Equal("Default (Dev)", vm.SelectedEnvironment!.Label);
+        Assert.Equal("Base: http://localhost:5000", vm.BaseText);
+        Assert.True(vm.CanSend);
+    }
+
+    [Fact]
+    public async Task ClosingTabs_HandsOverToTheLastOne()
+    {
+        var (vm, _) = await OpenAsync();
+        Open(vm, "r2");
+
+        vm.CloseTab(vm.ActiveTab);
+        Assert.Equal("r1", vm.ActiveTab!.Id);
+        Assert.Equal("r1", vm.SelectedRequest!.Id);
+
+        vm.CloseTab(vm.ActiveTab);
+        Assert.Empty(vm.Tabs);
+        Assert.Null(vm.SelectedRequest);
+        Assert.True(vm.ShowsNothing);
+    }
+
+    [Fact]
+    public async Task UnsavedSettings_WaitInTheirTab_AndClosingItAsks()
+    {
+        var (vm, _) = await CreateLoadedAsync();
+        vm.OpenModuleSettings(vm.ModuleRows.Single(row => row.Id == "m1"));
+        var tab = vm.ActiveTab!;
+        vm.GeneralName = "typed";
+
+        vm.OpenModuleSettings(vm.ModuleRows.Single(row => row.Id == "m3"));
+        await vm.PendingDetailLoad!;
+        vm.ActivateTab(tab);
+        await vm.PendingDetailLoad!;
+        Assert.Equal("typed", vm.GeneralName);
+
+        vm.CloseTab(tab);
+        Assert.True(vm.Dialog.IsOpen);
+        Assert.Contains(tab, vm.Tabs);
+    }
+
+    [Fact]
+    public async Task AFailedRun_ShowsWhy()
+    {
+        var (vm, handler) = await OpenAsync();
+        handler.RunResponse = new { ok = false, statusCode = 0, headers = new Dictionary<string, string>(), durationMs = 9, timedOut = true, error = "No answer." };
+
+        await vm.SendRequestCommand.Execute().FirstAsync().ToTask();
+
+        var response = vm.ActiveTab!.Response!;
+        Assert.True(response.IsFailure);
+        Assert.Equal("Request timed out", response.FailureTitle);
+        Assert.Equal("No answer.", response.Error);
     }
 
     private static ApikerRequestRow Row(string name, string method, string source = "manual",

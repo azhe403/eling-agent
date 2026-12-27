@@ -1,26 +1,46 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ae="https://github.com/avaloniaui/avaloniaedit"
         xmlns:vm="using:Eling.Desktop.ViewModels"
         xmlns:controls="using:Eling.Desktop.Controls">
 
     <Styles.Resources>
         <!-- Line icons for controls:LineIcon, from Lucide (ISC license), which the web dashboard uses -->
+        <StreamGeometry x:Key="DashboardIcon">M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z M4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z</StreamGeometry>
+        <StreamGeometry x:Key="BrainIcon">M12 18V5 M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4 M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5 M17.997 5.125a4 4 0 0 1 2.526 5.77 M18 18a4 4 0 0 0 2-7.464 M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517 M6 18a4 4 0 0 1-2-7.464 M6.003 5.125a4 4 0 0 0-2.526 5.77</StreamGeometry>
+        <StreamGeometry x:Key="BookOpenIcon">M12 7v14 M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z</StreamGeometry>
+        <StreamGeometry x:Key="DatabaseIcon">M3,5 a9,3 0 1,0 18,0 a9,3 0 1,0 -18,0 M3 5V19A9 3 0 0 0 21 19V5 M3 12A9 3 0 0 0 21 12</StreamGeometry>
+        <StreamGeometry x:Key="CpuIcon">M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 9h6v6H9z M15 2v2 M15 20v2 M9 2v2 M9 20v2 M2 15h2 M2 9h2 M20 15h2 M20 9h2</StreamGeometry>
+        <StreamGeometry x:Key="MemoryStickIcon">M6 19v-3 M10 19v-3 M14 19v-3 M18 19v-3 M8 11V9 M16 11V9 M12 11V9 M2 15h20 M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.8V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.8z</StreamGeometry>
+        <StreamGeometry x:Key="ArrowUpRightIcon">M7 7h10v10 M7 17 17 7</StreamGeometry>
+        <StreamGeometry x:Key="RefreshIcon">M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5</StreamGeometry>
+        <StreamGeometry x:Key="PlayIcon">M6 3l14 9-14 9z</StreamGeometry>
+        <StreamGeometry x:Key="SquareIcon">M5 5h14v14H5z</StreamGeometry>
+        <StreamGeometry x:Key="RotateIcon">M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5</StreamGeometry>
+        <StreamGeometry x:Key="TrashIcon">M3 6h18 M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6 M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2</StreamGeometry>
+        <StreamGeometry x:Key="TagIcon">M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z M7 7.5h.01</StreamGeometry>
+        <StreamGeometry x:Key="BellIcon">M10.268 21a2 2 0 0 0 3.464 0 M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326</StreamGeometry>
+        <StreamGeometry x:Key="BellOffIcon">M10.268 21a2 2 0 0 0 3.464 0 M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742 M2 2l20 20 M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05</StreamGeometry>
+        <StreamGeometry x:Key="CloseIcon">M18 6L6 18 M6 6l12 12</StreamGeometry>
+        <StreamGeometry x:Key="CopyIcon">M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2</StreamGeometry>
+        <StreamGeometry x:Key="FolderGitIcon">M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5 M11 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M18 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M15 19h3</StreamGeometry>
         <StreamGeometry x:Key="LayersIcon">M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12 M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17</StreamGeometry>
         <StreamGeometry x:Key="ChevronRightIcon">M9 18l6-6-6-6</StreamGeometry>
+        <StreamGeometry x:Key="FilesIcon">M20 7h-3a2 2 0 0 1-2-2V2 M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2z M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8</StreamGeometry>
+        <StreamGeometry x:Key="FileTextIcon">M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8</StreamGeometry>
         <StreamGeometry x:Key="ChevronDownIcon">M6 9l6 6 6-6</StreamGeometry>
         <StreamGeometry x:Key="FolderIcon">M18 19a5 5 0 0 1-5-5v8 M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5 M11,12 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 M18,19 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0</StreamGeometry>
+        <StreamGeometry x:Key="PlainFolderIcon">M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z</StreamGeometry>
         <StreamGeometry x:Key="BranchIcon">M15 6a9 9 0 0 0-9 9V3 M15,6 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M3,18 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0</StreamGeometry>
         <StreamGeometry x:Key="ClockIcon">M2,12 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M12 6v6l4 2</StreamGeometry>
         <StreamGeometry x:Key="TimerIcon">M10 2H14 M12 14L15 11 M4,14 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0</StreamGeometry>
         <StreamGeometry x:Key="HeartIcon">M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5 M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27</StreamGeometry>
         <StreamGeometry x:Key="CircleCheckIcon">M2,12 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M16 9L10.5 14.5 8 12</StreamGeometry>
-        <StreamGeometry x:Key="BrainIcon">M12 18V5 M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4 M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5 M17.997 5.125a4 4 0 0 1 2.526 5.77 M18 18a4 4 0 0 0 2-7.464 M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517 M6 18a4 4 0 0 1-2-7.464 M6.003 5.125a4 4 0 0 0-2.526 5.77</StreamGeometry>
         <StreamGeometry x:Key="ChatIcon">M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z</StreamGeometry>
         <StreamGeometry x:Key="BookIcon">M12 5v16 M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z</StreamGeometry>
         <StreamGeometry x:Key="CommitIcon">M9,12 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M3 12H9 M15 12H21</StreamGeometry>
         <StreamGeometry x:Key="MemoryIcon">M12 12v-2 M12 18v-2 M16 12v-2 M16 18v-2 M2 11h1.5 M20 18v-2 M20.5 11H22 M4 18v-2 M8 12v-2 M8 18v-2 M4,6 H20 a2,2 0 0,1 2,2 V14 a2,2 0 0,1 -2,2 H4 a2,2 0 0,1 -2,-2 V8 a2,2 0 0,1 2,-2 z</StreamGeometry>
         <StreamGeometry x:Key="ShieldIcon">M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z M9 12l2 2 4-4</StreamGeometry>
-        <StreamGeometry x:Key="DatabaseIcon">M3,5 a9,3 0 1,0 18,0 a9,3 0 1,0 -18,0 M3 5V19A9 3 0 0 0 21 19V5 M3 12A9 3 0 0 0 21 12</StreamGeometry>
         <StreamGeometry x:Key="ScrollIcon">M15 12h-5 M15 8h-5 M19 17V5a2 2 0 0 0-2-2H4 M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3</StreamGeometry>
         <StreamGeometry x:Key="WrenchIcon">M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z</StreamGeometry>
         <StreamGeometry x:Key="ScaleIcon">M12 3v18 M19 8l3 8a5 5 0 0 1-6 0z M19 8V7 M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1 M5 8l3 8a5 5 0 0 1-6 0z M5 8V7 M7 21h10</StreamGeometry>
@@ -63,10 +83,33 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
+    <!-- An icon with its text: the text keeps the size of a plain button. -->
+    <Style Selector="Button > StackPanel > TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+    </Style>
+
     <Style Selector="Button.primary">
         <Setter Property="Background" Value="#2563eb"/>
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+
+    <!-- The dashboard's light button. Its text and icons need the dark colour themselves. -->
+    <Style Selector="Button.light">
+        <Setter Property="Background" Value="#e5e5e5"/>
+        <Setter Property="Foreground" Value="#171717"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="Button.light:pointerover /template/ ContentPresenter, Button.light:pressed /template/ ContentPresenter">
+        <Setter Property="Background" Value="#d4d4d4"/>
+        <Setter Property="Foreground" Value="#171717"/>
+    </Style>
+    <Style Selector="Button.light TextBlock">
+        <Setter Property="Foreground" Value="#171717"/>
+        <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style Selector="Button.light:disabled">
+        <Setter Property="Opacity" Value="0.5"/>
     </Style>
 
     <Style Selector="Button.danger">
@@ -211,6 +254,21 @@
     </Style>
     <Style Selector="controls|WorkspacePage:narrow /template/ Button#Choose">
         <Setter Property="IsVisible" Value="True"/>
+    </Style>
+
+    <Style Selector="ae|TextEditor.code">
+        <Setter Property="Background" Value="#1f1f1f"/>
+        <Setter Property="Foreground" Value="#d4d4d4"/>
+        <Setter Property="BorderBrush" Value="#333333"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="4,8"/>
+        <Setter Property="FontFamily" Value="Cascadia Code,Consolas,Menlo,DejaVu Sans Mono,monospace"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="ShowLineNumbers" Value="True"/>
+        <Setter Property="LineNumbersForeground" Value="#6b7280"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
     </Style>
 
     <!-- Cards, badges and boxes, with the look of the web dashboard's -->

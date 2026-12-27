@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             xmlns:conv="using:Eling.Desktop.Converters"
+             x:Class="Eling.Desktop.Views.ApikerResponsePanel"
+             x:DataType="vm:ApikerViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="RadioButton.segment">
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="Segment" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#a1a1a1"/>
+        </Style>
+        <Style Selector="RadioButton.segment:checked">
+            <Setter Property="Background" Value="#171717"/>
+            <Setter Property="Foreground" Value="#fafafa"/>
+        </Style>
+        <Style Selector="Border.pill.info">
+            <Setter Property="Background" Value="#260ea5e9"/>
+        </Style>
+        <Style Selector="Border.pill.info > TextBlock">
+            <Setter Property="Foreground" Value="#38bdf8"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Border Classes="section" Padding="16" IsVisible="{Binding ActiveTab.HasResponse, FallbackValue=False}">
+        <StackPanel Spacing="12">
+            <!-- A run that got no answer -->
+            <StackPanel Spacing="4" IsVisible="{Binding ActiveTab.Response.IsFailure, FallbackValue=False}">
+                <TextBlock Text="{Binding ActiveTab.Response.FailureTitle, FallbackValue=''}" FontSize="16" FontWeight="Medium"/>
+                <TextBlock Text="{Binding ActiveTab.Response.Error, FallbackValue=''}" Foreground="#f87171" TextWrapping="Wrap"/>
+                <TextBlock Classes="hint" Text="{Binding ActiveTab.Response.NoResponseText, FallbackValue=''}"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding ActiveTab.Response.IsAnswer, FallbackValue=False}">
+                <TextBlock Text="Response" FontSize="16" FontWeight="Medium" VerticalAlignment="Center"/>
+                <Border Classes="pill" VerticalAlignment="Center" Classes.live="{Binding ActiveTab.Response.IsSuccess, FallbackValue=False}"
+                        Classes.info="{Binding ActiveTab.Response.IsRedirect, FallbackValue=False}" Classes.warn="{Binding ActiveTab.Response.IsClientError, FallbackValue=False}"
+                        Classes.bad="{Binding ActiveTab.Response.IsServerError, FallbackValue=False}">
+                    <TextBlock Text="{Binding ActiveTab.Response.StatusText, FallbackValue=''}"/>
+                </Border>
+                <TextBlock Classes="hint" Text="{Binding ActiveTab.Response.DurationText, FallbackValue=''}" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <Border Background="#262626" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="BodyTab" GroupName="ApikerResponse" Classes="segment" Content="Body" IsChecked="True" IsVisible="{Binding ActiveTab.Response.IsAnswer, FallbackValue=False}"/>
+                    <RadioButton x:Name="HeadersTab" GroupName="ApikerResponse" Classes="segment" Content="{Binding ActiveTab.Response.HeadersTitle, FallbackValue=''}" IsVisible="{Binding ActiveTab.Response.IsAnswer, FallbackValue=False}"/>
+                    <RadioButton x:Name="CurlTab" GroupName="ApikerResponse" Classes="segment" Content="Actual request" IsVisible="{Binding ActiveTab.Response.HasCurl, FallbackValue=False}"/>
+                </StackPanel>
+            </Border>
+
+            <Panel IsVisible="{Binding #BodyTab.IsChecked}">
+                <StackPanel Spacing="8" IsVisible="{Binding ActiveTab.Response.IsAnswer, FallbackValue=False}">
+                    <TextBlock Classes="hint" Text="Truncated: only the first part of the body is shown." IsVisible="{Binding ActiveTab.Response.IsTruncated, FallbackValue=False}"/>
+                    <StackPanel Spacing="8" IsVisible="{Binding ActiveTab.Response.HasText, FallbackValue=False}">
+                        <Border Background="#262626" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton GroupName="ApikerBodyFormat" Classes="segment" Content="Pretty" IsChecked="{Binding ActiveTab.Response.IsPretty, Mode=OneWay, FallbackValue=True}" Click="Pretty_Click"/>
+                                <RadioButton GroupName="ApikerBodyFormat" Classes="segment" Content="Raw" IsChecked="{Binding ActiveTab.Response.IsRaw, Mode=OneWay, FallbackValue=False}" Click="Raw_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <controls:CodeEditor Code="{Binding ActiveTab.Response.ShownBody, Mode=OneWay, FallbackValue=''}" Language="{Binding ActiveTab.Response.Language, FallbackValue=''}"
+                                             IsReadOnly="True" WordWrap="True" MinHeight="96" MaxHeight="460" AutomationProperties.Name="Response body"/>
+                    </StackPanel>
+                    <TextBlock Classes="hint" Text="Empty body." IsVisible="{Binding ActiveTab.Response.IsEmpty, FallbackValue=False}"/>
+                    <TextBlock Classes="hint" Text="Binary body, not shown." IsVisible="{Binding ActiveTab.Response.IsBinaryHidden, FallbackValue=False}"/>
+                    <StackPanel Spacing="6" IsVisible="{Binding ActiveTab.Response.HasBytes, FallbackValue=False}">
+                        <Image Source="{Binding ActiveTab.Response.ImageBytes, Converter={x:Static conv:BytesToBitmapConverter.Instance}, FallbackValue={x:Null}}"
+                               IsVisible="{Binding ActiveTab.Response.IsImage, FallbackValue=False}" MaxHeight="240" Stretch="Uniform" HorizontalAlignment="Left"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Classes="hint" Text="{Binding ActiveTab.Response.ContentType, FallbackValue=''}"/>
+                            <TextBlock Classes="hint" Text="{Binding ActiveTab.Response.SizeText, FallbackValue=''}"/>
+                        </StackPanel>
+                        <Button Content="Download" Click="Download_Click" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </StackPanel>
+            </Panel>
+
+            <ItemsControl IsVisible="{Binding #HeadersTab.IsChecked}" ItemsSource="{Binding ActiveTab.Response.Headers, FallbackValue={x:Null}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:Object">
+                        <SelectableTextBlock FontFamily="Cascadia Code,Consolas,Menlo,monospace" FontSize="12" TextWrapping="Wrap">
+                            <Run Text="{ReflectionBinding Key}" Foreground="#a1a1a1"/><Run Text=": "/><Run Text="{ReflectionBinding Value}"/>
+                        </SelectableTextBlock>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Spacing="8" IsVisible="{Binding #CurlTab.IsChecked}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Classes="hint" TextWrapping="Wrap" VerticalAlignment="Center" Text="The request as it was sent, resolved with the environment, variables and preset."/>
+                    <Button x:Name="CopyButton" Grid.Column="1" Content="Copy" Click="Copy_Click"/>
+                </Grid>
+                <controls:CodeEditor Code="{Binding ActiveTab.Response.Curl, Mode=OneWay, FallbackValue=''}" Language=".sh" IsReadOnly="True" WordWrap="True"
+                                     MaxHeight="460" AutomationProperties.Name="Actual request curl"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>
