@@ -103,6 +103,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 - **Apiker presets and duplicate requests**: every request can keep named presets - saved sets of its own inputs (path/query values and toggles, body), stored in `<apiker>/presets.json`, saved/applied/deleted from a Presets bar; plus a Duplicate button that saves a copy as a separate request (scratchpad or module) with spec links dropped so reimports cannot collide.
 
 ### Fixed
+- **Elasticsearch document counts**: the index list always showed 0 documents and shards, because Elasticsearch sends these numbers as text. Tests: `ElasticsearchReadServiceTests`.
 - **Dates in the desktop's Audit Trail**: the two date boxes showed an error instead of the chosen dates. Tests: `AuditTrailViewModelTests`.
 - **The desktop no longer drops Apiker settings made in the dashboard**: saving headers removed the environments they are limited to, and saving a preset removed its path variables, form fields, body type and the values of switched-off query parameters. Tests: `ApikerTreeTests`.
 - **The Memories page of the desktop lists the workspaces at once**: they appeared only after the backend reported a change of its processes, and until then a remembered selection showed the wrong memories. In a narrow window the type filters no longer lie below the search box.

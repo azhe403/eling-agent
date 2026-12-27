@@ -673,7 +673,7 @@ public sealed class ElasticsearchReadServiceTests
 
     private const string CannedCatIndicesResponse = """
     [
-      {"index":"logs-app-2026","health":"green","status":"open","docs.count":124312,"store.size":48211320,"pri":1,"rep":1},
+      {"index":"logs-app-2026","health":"green","status":"open","docs.count":"124312","store.size":"48211320","pri":"1","rep":"1"},
       {"index":"logs-sys-2026","health":"red","status":"open","docs.count":555,"store.size":7777,"pri":1,"rep":0},
       {"index":".kibana","health":"yellow","status":"open","docs.count":10,"store.size":1000,"pri":1,"rep":0}
     ]

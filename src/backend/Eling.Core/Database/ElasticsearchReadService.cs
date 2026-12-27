@@ -127,30 +127,10 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
                     var health = item.GetProperty("health").GetString()?.ToLowerInvariant() ?? "unknown";
                     var status = item.GetProperty("status").GetString()?.ToLowerInvariant() ?? "unknown";
 
-                    // docs.count and store.size may be null if the user lacks permissions
-                    long docs = 0;
-                    if (item.TryGetProperty("docs.count", out var docsProp) && docsProp.ValueKind == JsonValueKind.Number)
-                    {
-                        docs = docsProp.GetInt64();
-                    }
-
-                    long storeBytes = 0;
-                    if (item.TryGetProperty("store.size", out var storeProp) && storeProp.ValueKind == JsonValueKind.Number)
-                    {
-                        storeBytes = storeProp.GetInt64();
-                    }
-
-                    int primaryShards = 0;
-                    if (item.TryGetProperty("pri", out var priProp) && priProp.ValueKind == JsonValueKind.Number)
-                    {
-                        primaryShards = priProp.GetInt32();
-                    }
-
-                    int replicas = 0;
-                    if (item.TryGetProperty("rep", out var repProp) && repProp.ValueKind == JsonValueKind.Number)
-                    {
-                        replicas = repProp.GetInt32();
-                    }
+                    var docs = ReadCatNumber(item, "docs.count");
+                    var storeBytes = ReadCatNumber(item, "store.size");
+                    var primaryShards = (int)ReadCatNumber(item, "pri");
+                    var replicas = (int)ReadCatNumber(item, "rep");
 
                     indices.Add(new ElasticsearchIndexInfo(name, health, status, docs, storeBytes, primaryShards, replicas));
                 }
@@ -773,6 +753,17 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The Cat API sends its numbers as text ("120"), also in JSON. A value is missing or null when the
+    /// user lacks the permission for it, and then counts as 0.
+    /// </summary>
+    private static long ReadCatNumber(JsonElement item, string name)
+    {
+        if (!item.TryGetProperty(name, out var value)) return 0;
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
+        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
     }
 
     private static JsonElement ExtractRawObject(byte[]? body, string index, string property)
