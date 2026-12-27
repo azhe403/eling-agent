@@ -20,11 +20,11 @@
         <Grid ColumnDefinitions="Auto,*">
 
             <!-- Left sidebar: dashboard-style navigation -->
-            <Border Grid.Column="0" Background="#141416" BorderBrush="#252528" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Classes.collapsed="{Binding IsSidebarCollapsed}" Background="#141416" BorderBrush="#252528" BorderThickness="0,0,1,0">
                 <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,Auto,*,Auto">
 
                     <!-- Brand -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="14,16,10,14">
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="16,16,10,14">
                         <Border Width="32" Height="32" CornerRadius="8" Background="#2563eb" VerticalAlignment="Center">
                             <controls:LineIcon Data="{StaticResource BrainIcon}" Foreground="White"/>
                         </Border>
@@ -79,7 +79,7 @@
                     <StackPanel Spacing="2" Margin="8,0">
                         <Button Click="SidebarHome_Click" Classes="nav" Classes.active="{Binding IsHomeActive}" ToolTip.Tip="Dashboard" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <controls:LineIcon Data="{StaticResource DashboardIcon}" Width="14" Height="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource DashboardIcon}"/>
                                 <TextBlock Text="Dashboard" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
@@ -115,7 +115,7 @@
                         </Button>
                         <Button Click="SidebarDocs_Click" Classes="nav" Classes.active="{Binding IsDocsActive}" ToolTip.Tip="Docs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <controls:LineIcon Data="{StaticResource FilesIcon}" Width="14" Height="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource FilesIcon}"/>
                                 <TextBlock Text="Docs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>

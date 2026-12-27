@@ -408,6 +408,10 @@
         <Setter Property="FontWeight" Value="Normal"/>
         <Setter Property="Cursor" Value="Hand"/>
     </Style>
+    <!-- Only the icon is left, so it goes to the middle of the narrow sidebar. -->
+    <Style Selector="Border.collapsed Button.nav">
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="#1f1f22"/>
     </Style>
