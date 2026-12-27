@@ -14,7 +14,7 @@ namespace Eling.Desktop.Views;
 public partial class MainWindow : Window
 {
     private static readonly string[] PanelNames =
-        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
+        ["ChatPanel", "WorkspacesPanel", "CodebasePanel", "ApprovalsPanel", "DatabasesPanel", "AuditTrailPanel", "ToolsPanel", "JudgePanel", "LogsPanel", "CommitLeasePanel", "ShellPanel", "ShellJobsPanel", "ApikerPanel", "MemoryPanel", "SettingsPanel"];
 
     /// <summary>Below this the expanded sidebar leaves too little room for a page.</summary>
     private const double NarrowWindowWidth = 680;
@@ -106,6 +106,11 @@ public partial class MainWindow : Window
             previousShellJobs.StopLiveRefresh();
         }
 
+        if (this.FindControl<Control>("CommitLeasePanel")?.DataContext is CommitLeaseViewModel previousLeases)
+        {
+            previousLeases.StopLive();
+        }
+
         var context = _viewModel?.ActiveContext;
 
         if (this.FindControl<ChatView>("ChatPanel")?.DataContext is ChatViewModel previousChat)
@@ -124,6 +129,8 @@ public partial class MainWindow : Window
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
         this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
+        this.FindControl<CommitLeaseView>("CommitLeasePanel")?.DataContext = context?.CommitLeases;
+        this.FindControl<ShellSettingsView>("ShellPanel")?.DataContext = context?.Shell;
         this.FindControl<ShellJobsView>("ShellJobsPanel")?.DataContext = context?.ShellJobs;
         this.FindControl<ApikerView>("ApikerPanel")?.DataContext = context?.Apiker;
         this.FindControl<Grid>("MemoryPanel")?.DataContext = context?.Memory;
@@ -179,6 +186,8 @@ public partial class MainWindow : Window
                 "ToolsPanel" => "tools",
                 "JudgePanel" => "judge",
                 "LogsPanel" => "logs",
+                "CommitLeasePanel" => "commitlease",
+                "ShellPanel" => "shell",
                 "ShellJobsPanel" => "shelljobs",
                 "ApikerPanel" => "apiker",
                 "MemoryPanel" => "memories",
@@ -246,6 +255,21 @@ public partial class MainWindow : Window
                 context.ShellJobs.StopLiveRefresh();
             }
 
+            if (ReferenceEquals(panel, this.FindControl<Control>("CommitLeasePanel")))
+            {
+                _ = context.CommitLeases.LoadAsync();
+                context.CommitLeases.StartLive();
+            }
+            else
+            {
+                context.CommitLeases.StopLive();
+            }
+
+            if (ReferenceEquals(panel, this.FindControl<Control>("ShellPanel")))
+            {
+                _ = context.Shell.LoadAsync();
+            }
+
             if (ReferenceEquals(panel, this.FindControl<Control>("ApikerPanel")))
             {
                 _ = context.Apiker.LoadAsync();
@@ -290,6 +314,12 @@ public partial class MainWindow : Window
 
     private void SidebarLogs_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("LogsPanel"));
+
+    private void SidebarCommitLease_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("CommitLeasePanel"));
+
+    private void SidebarShell_Click(object? sender, RoutedEventArgs e) =>
+        ShowOnly(this.FindControl<Control>("ShellPanel"));
 
     private void SidebarShellJobs_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("ShellJobsPanel"));

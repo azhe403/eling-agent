@@ -47,6 +47,10 @@ public sealed class InstanceContext : IDisposable
 
     public LogsViewModel Logs => _provider.GetRequiredService<LogsViewModel>();
 
+    public CommitLeaseViewModel CommitLeases => _provider.GetRequiredService<CommitLeaseViewModel>();
+
+    public ShellSettingsViewModel Shell => _provider.GetRequiredService<ShellSettingsViewModel>();
+
     public ShellJobsViewModel ShellJobs => _provider.GetRequiredService<ShellJobsViewModel>();
 
     public ApikerViewModel Apiker => _provider.GetRequiredService<ApikerViewModel>();

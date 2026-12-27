@@ -74,8 +74,9 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Nav -->
-                    <StackPanel Grid.Row="2" Spacing="2" Margin="8,0">
+                    <!-- Nav: scrolls when the window is too low for every page -->
+                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="2" Margin="8,0">
                         <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="💬" FontSize="14" VerticalAlignment="Center"/>
@@ -92,6 +93,12 @@
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="📚" FontSize="14" VerticalAlignment="Center"/>
                                 <TextBlock Text="Codebase" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SidebarCommitLease_Click" Classes="nav" Classes.active="{Binding IsCommitLeaseActive}" ToolTip.Tip="Commit Lease" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="🔒" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Commit Lease" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
@@ -136,6 +143,12 @@
                                 <TextBlock Text="Logs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
+                        <Button Click="SidebarShell_Click" Classes="nav" Classes.active="{Binding IsShellActive}" ToolTip.Tip="Shell" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="⌨" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="Shell" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
+                            </StackPanel>
+                        </Button>
                         <Button Click="SidebarShellJobs_Click" Classes="nav" Classes.active="{Binding IsShellJobsActive}" ToolTip.Tip="Shell Jobs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
                                 <TextBlock Text="🖥" FontSize="14" VerticalAlignment="Center"/>
@@ -155,6 +168,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
+                    </ScrollViewer>
 
                     <!-- Footer: connection status text -->
                     <StackPanel Grid.Row="3" Spacing="8" Margin="10,8,10,12">
@@ -275,6 +289,8 @@
                     <views:ToolsView x:Name="ToolsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:JudgeView x:Name="JudgePanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:LogsView x:Name="LogsPanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:CommitLeaseView x:Name="CommitLeasePanel" IsVisible="False" DataContext="{x:Null}" />
+                    <views:ShellSettingsView x:Name="ShellPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ShellJobsView x:Name="ShellJobsPanel" IsVisible="False" DataContext="{x:Null}" />
                     <views:ApikerView x:Name="ApikerPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">

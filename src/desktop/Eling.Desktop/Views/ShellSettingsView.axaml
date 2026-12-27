@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             xmlns:views="using:Eling.Desktop.Views"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="870" d:DesignHeight="700"
+             x:Class="Eling.Desktop.Views.ShellSettingsView"
+             x:DataType="vm:ShellSettingsViewModel">
+
+    <Panel>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="700" HorizontalAlignment="Stretch" Margin="14,16,20,20">
+                <TextBlock Text="Shell" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                <TextBlock Classes="hint" Text="Lets agents run commands on the machine Eling runs on, with the same rights as Eling. Turn it on only where you trust every agent that is connected. Changes are saved at once."
+                           Margin="0,0,0,10"/>
+                <controls:MessageText Message="{Binding PageMessage}"/>
+
+                <StackPanel IsVisible="{Binding HasConfig}" IsEnabled="{Binding IsReady}">
+                    <Border Classes="setting-row">
+                        <controls:SettingRow>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Classes="setting" Text="Let agents run commands"/>
+                                <TextBlock Classes="hint" Text="Off: every command is refused."/>
+                            </StackPanel>
+                            <controls:SettingSwitch x:Name="EnabledSwitch" IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding ToggleEnabled}" AutomationProperties.Name="Let agents run commands"/>
+                        </controls:SettingRow>
+                    </Border>
+                    <Border Classes="setting-row">
+                        <controls:SettingRow>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Classes="setting" Text="Limit to allowed directories"/>
+                                <TextBlock Classes="hint" Text="{Binding RestrictionText}"/>
+                            </StackPanel>
+                            <controls:SettingSwitch IsChecked="{Binding IsRestricted, Mode=OneWay}" Command="{Binding ToggleRestricted}" AutomationProperties.Name="Limit to allowed directories"/>
+                        </controls:SettingRow>
+                    </Border>
+                    <Border Classes="setting-row">
+                        <StackPanel Spacing="6">
+                            <controls:SettingRow>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Classes="setting" Text="Protect the root folder"/>
+                                    <TextBlock Classes="hint" Text="Refuses commands that would delete or format a whole drive, such as rm -rf /."/>
+                                </StackPanel>
+                                <controls:SettingSwitch IsChecked="{Binding IsRootGuarded, Mode=OneWay}" Command="{Binding ToggleRootGuard}" AutomationProperties.Name="Protect the root folder"/>
+                            </controls:SettingRow>
+                            <controls:MessageText Message="{Binding SwitchMessage}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="setting-row">
+                        <StackPanel Spacing="6">
+                            <WrapPanel ItemSpacing="16" LineSpacing="8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="setting" Text="Time limit in seconds"/>
+                                    <TextBox x:Name="TimeoutBox" Width="180" Text="{Binding TimeoutText}" MaxLength="10" LostFocus="OnLimitLeft" KeyDown="OnLimitKeyDown" AutomationProperties.Name="Time limit in seconds"/>
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="setting" Text="Largest output in bytes"/>
+                                    <TextBox x:Name="OutputBox" Width="180" Text="{Binding OutputText}" MaxLength="10" LostFocus="OnLimitLeft" KeyDown="OnLimitKeyDown" AutomationProperties.Name="Largest output in bytes"/>
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Classes="hint" Text="Used when an agent asks for nothing else."/>
+                            <controls:MessageText Message="{Binding LimitMessage}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="setting-row">
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="setting" Text="Allowed directories" FontWeight="SemiBold"/>
+                            <TextBlock Classes="hint" Text="Where commands may run besides the working directory, while the limit above is on."/>
+                            <TextBlock Classes="hint" Text="No directories yet." IsVisible="{Binding HasNoDirectories}"/>
+                            <ItemsControl x:Name="DirectoryList" ItemsSource="{Binding Directories}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ShellRuleRow">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Classes="setting" Text="{Binding Text}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding Text}"/>
+                                                <TextBlock Classes="hint" Text="{Binding AddedText}"/>
+                                            </StackPanel>
+                                            <controls:SettingSwitch Grid.Column="1" Margin="10,0" IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding ToggleLabel}"/>
+                                            <Button Grid.Column="2" Content="Delete" Command="{Binding Delete}" VerticalAlignment="Center" AutomationProperties.Name="{Binding DeleteLabel}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid ColumnDefinitions="*,Auto,Auto">
+                                <TextBox Text="{Binding NewDirectory}" PlaceholderText="Path of a directory" KeyDown="OnDirectoryKeyDown" AutomationProperties.Name="New allowed directory"/>
+                                <Button Grid.Column="1" Content="Browse" Command="{Binding Browse}" Margin="6,0,0,0"/>
+                                <Button Grid.Column="2" Content="Add" Command="{Binding AddDirectory}" Margin="6,0,0,0"/>
+                            </Grid>
+                            <controls:MessageText Message="{Binding DirectoryMessage}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="setting-row">
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="setting" Text="Blocked commands" FontWeight="SemiBold"/>
+                            <TextBlock Classes="hint" Text="A command that contains one of these texts is refused. Upper and lower case count as the same."/>
+                            <TextBlock Classes="hint" Text="No blocked commands." IsVisible="{Binding HasNoCommands}"/>
+                            <ItemsControl x:Name="CommandList" ItemsSource="{Binding Commands}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ShellRuleRow">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Classes="setting" Text="{Binding Text}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding Text}"/>
+                                                <TextBlock Classes="hint" Text="{Binding AddedText}"/>
+                                            </StackPanel>
+                                            <controls:SettingSwitch Grid.Column="1" Margin="10,0" IsChecked="{Binding IsEnabled, Mode=OneWay}" Command="{Binding Toggle}" AutomationProperties.Name="{Binding ToggleLabel}"/>
+                                            <Button Grid.Column="2" Content="Delete" Command="{Binding Delete}" VerticalAlignment="Center" AutomationProperties.Name="{Binding DeleteLabel}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBox Text="{Binding NewCommand}" PlaceholderText="git checkout" KeyDown="OnCommandKeyDown" AutomationProperties.Name="New blocked command"/>
+                                <Button Grid.Column="1" Content="Add" Command="{Binding AddCommand}" Margin="6,0,0,0"/>
+                            </Grid>
+                            <controls:MessageText Message="{Binding CommandMessage}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Background="#aa000000" IsVisible="{Binding IsBrowsing}">
+            <Border MaxWidth="720" MaxHeight="620" Margin="16" Background="#1e1e1e" BorderBrush="#3b3b3b" BorderThickness="1" CornerRadius="12">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Allow a directory" FontSize="13" FontWeight="SemiBold" Margin="16,12,16,0"/>
+                    <views:HostBrowseView x:Name="FolderPicker" DataContext="{Binding Browser}"/>
+                </DockPanel>
+            </Border>
+        </Border>
+    </Panel>
+</UserControl>

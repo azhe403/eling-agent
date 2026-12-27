@@ -153,6 +153,8 @@ public class MainViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(IsToolsActive));
             this.RaisePropertyChanged(nameof(IsDatabasesActive));
             this.RaisePropertyChanged(nameof(IsLogsActive));
+            this.RaisePropertyChanged(nameof(IsCommitLeaseActive));
+            this.RaisePropertyChanged(nameof(IsShellActive));
             this.RaisePropertyChanged(nameof(IsShellJobsActive));
             this.RaisePropertyChanged(nameof(IsApikerActive));
             this.RaisePropertyChanged(nameof(IsJudgeActive));
@@ -172,6 +174,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         "tools" => "Tools",
         "databases" => "Databases",
         "logs" => "Logs",
+        "commitlease" => "Commit Lease",
+        "shell" => "Shell",
         "shelljobs" => "Shell Jobs",
         "apiker" => "Apiker",
         "judge" => "Judge",
@@ -188,6 +192,8 @@ public class MainViewModel : ViewModelBase, IDisposable
     public bool IsToolsActive => ActiveSection == "tools";
     public bool IsDatabasesActive => ActiveSection == "databases";
     public bool IsLogsActive => ActiveSection == "logs";
+    public bool IsCommitLeaseActive => ActiveSection == "commitlease";
+    public bool IsShellActive => ActiveSection == "shell";
     public bool IsShellJobsActive => ActiveSection == "shelljobs";
     public bool IsApikerActive => ActiveSection == "apiker";
     public bool IsJudgeActive => ActiveSection == "judge";
