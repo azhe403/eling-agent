@@ -27,7 +27,7 @@ Target: every page of the dashboard is on the desktop too, which adds the chat.
 | Commit Lease | yes | yes | |
 | Shell | yes | yes | |
 | Docs | yes | yes | links between docs |
-| Databases | yes | partly | Redis keys, Elasticsearch, open tabs after a restart |
+| Databases | yes | yes | open tabs after a restart |
 | Apiker | yes | partly | approvals, source order, conditions on headers, open tabs after a restart |
 | Settings | yes | yes | |
 | Audit Trail | yes | yes | |
@@ -37,7 +37,7 @@ Target: every page of the dashboard is on the desktop too, which adds the chat.
 
 ## 3. Order of work
 
-1. Databases: Redis keys and Elasticsearch
+1. ~~Databases: Redis keys and Elasticsearch~~ (done)
 2. Apiker: approvals, source order and conditions on headers
 3. Open tabs of Apiker and Databases after a restart, links between docs
 

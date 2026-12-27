@@ -17,8 +17,7 @@ namespace Eling.Desktop.ViewModels;
 /// The Databases page: the connection tree on the left, and the selected
 /// table's data, schema and SQL on the right. The dashboard's databases page is
 /// the reference and the backend endpoints are shared. SQL connections are
-/// browsed here; Redis and Elasticsearch connections are listed, but their
-/// browsers are still dashboard-only.
+/// browsed here; Redis and Elasticsearch connections have panels of their own.
 /// </summary>
 public partial class DatabasesViewModel : ViewModelBase, IDisposable
 {
@@ -62,12 +61,18 @@ public partial class DatabasesViewModel : ViewModelBase, IDisposable
         Manager = new DatabaseManagerViewModel(apiClient, logger, () => _connectionList, LoadConnectionsAsync);
         Files = new SqlFilesViewModel(apiClient, logger, () => _connectionList, ShowSqlText);
         Completion = new SqlCompletionViewModel(apiClient);
+        Redis = new RedisViewModel(apiClient, logger);
+        Elasticsearch = new ElasticsearchViewModel(apiClient, logger);
         InitializeLayout(apiClient);
     }
 
     public SqlFilesViewModel Files { get; }
 
     public SqlCompletionViewModel Completion { get; }
+
+    public RedisViewModel Redis { get; }
+
+    public ElasticsearchViewModel Elasticsearch { get; }
 
     /// <summary>Loads the SQL files and follows changes made to them elsewhere.</summary>
     public async Task StartSqlFilesAsync()
@@ -422,6 +427,8 @@ public partial class DatabasesViewModel : ViewModelBase, IDisposable
         SelectedTable = null;
         IsTableSelected = false;
         IsUnsupportedProvider = false;
+        _ = Redis.OpenAsync(null);
+        _ = Elasticsearch.OpenAsync(null);
         foreach (var tab in Tabs) tab.IsActive = false;
         Data.Attach(null);
         RaiseTargetState();
@@ -439,8 +446,24 @@ public partial class DatabasesViewModel : ViewModelBase, IDisposable
         IsUnsupportedProvider = !node.Connection.IsSql;
         ApplyTableSchema(node.Kind == DatabaseNodeKind.Table ? node.Table : null);
         RaiseTargetState();
+        var redis = Redis.OpenAsync(node.Connection.IsRedis ? node.Connection : null);
+        var elasticsearch = Elasticsearch.OpenAsync(node.Connection.IsElasticsearch ? node.Connection : null);
         if (node.Kind == DatabaseNodeKind.Table) OpenTab(node);
         else foreach (var tab in Tabs) tab.IsActive = false;
+
+        if (node.Connection.IsRedis)
+        {
+            SetStatus("", false);
+            await redis;
+            return;
+        }
+
+        if (node.Connection.IsElasticsearch)
+        {
+            SetStatus("", false);
+            await elasticsearch;
+            return;
+        }
 
         if (IsUnsupportedProvider)
         {

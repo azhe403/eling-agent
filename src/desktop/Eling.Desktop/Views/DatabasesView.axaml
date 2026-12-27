@@ -243,7 +243,7 @@
                     </ItemsControl>
                 </Border>
 
-                <Border DockPanel.Dock="Top" BorderBrush="#1affffff" BorderThickness="0,0,0,1" Padding="0,12,0,12" Margin="0,0,0,14">
+                <Border DockPanel.Dock="Top" BorderBrush="#1affffff" BorderThickness="0,0,0,1" Padding="0,12,0,12" Margin="0,0,0,14" IsVisible="{Binding !IsUnsupportedProvider}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button Classes="view" Classes.active="{Binding IsDataView}" Content="Data" Command="{Binding ShowData}"/>
                         <Button Classes="view" Classes.active="{Binding IsSchemaView}" Content="Schema" Command="{Binding ShowSchema}"/>
@@ -253,8 +253,14 @@
                 </Border>
 
                 <Panel>
-                    <TextBlock Text="Redis and Elasticsearch browsing is still on the dashboard. Pick a SQL connection on the left to browse tables and run SQL."
-                               Classes="hint" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Top" IsVisible="{Binding IsUnsupportedProvider}"/>
+
+                    <Panel IsVisible="{Binding Redis.IsOpen}">
+                        <v:RedisView DataContext="{Binding Redis}"/>
+                    </Panel>
+
+                    <Panel IsVisible="{Binding Elasticsearch.IsOpen}">
+                        <v:ElasticsearchView DataContext="{Binding Elasticsearch}"/>
+                    </Panel>
 
                     <Panel IsVisible="{Binding !IsUnsupportedProvider}">
                         <!-- Data -->

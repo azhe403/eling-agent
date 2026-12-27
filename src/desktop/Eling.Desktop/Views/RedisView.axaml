@@ -1,0 +1,174 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:m="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.RedisView"
+             x:DataType="vm:RedisViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Button.redisRow">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.redisRow.selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#262626"/>
+            <Setter Property="BorderBrush" Value="#fafafa"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Panel>
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+            <StackPanel Grid.Row="0" Spacing="2">
+                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Subtitle}" Classes="hint" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <WrapPanel Grid.Row="1">
+                <ComboBox ItemsSource="{Binding Databases}" SelectedItem="{Binding SelectedDatabaseOption}" MinWidth="150" Margin="0,0,8,6">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="m:RedisDatabaseOption">
+                            <TextBlock Text="{Binding Label}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBox Text="{Binding PrefixText}" Watermark="prefix — Enter to browse under it" Width="260" Margin="0,0,8,6" KeyDown="OnPrefixKeyDown"/>
+                <Button Content="Browse" Click="OnBrowse" Margin="0,0,8,6"/>
+                <Button Content="Root" Click="OnRoot" Margin="0,0,14,6"/>
+                <CheckBox Content="AutoRefresh" IsChecked="{Binding IsAutoRefresh}" Margin="0,0,6,6"/>
+                <ComboBox ItemsSource="{Binding AutoRefreshChoices}" SelectedItem="{Binding AutoRefreshSeconds}" IsEnabled="{Binding IsAutoRefresh}" Margin="0,0,2,6"/>
+                <TextBlock Text="s" Classes="hint" VerticalAlignment="Center" Margin="0,0,14,6"/>
+                <TextBlock Text="TTL" Classes="hint" VerticalAlignment="Center" Margin="0,0,6,6"/>
+                <ComboBox ItemsSource="{Binding TtlModes}" SelectedIndex="{Binding TtlModeIndex}" Margin="0,0,0,6"/>
+            </WrapPanel>
+
+            <TextBlock Grid.Row="2" Text="{Binding Message.Text}" Foreground="{Binding Message.Color}" IsVisible="{Binding Message.HasText}" TextWrapping="Wrap"/>
+
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+                <Border Grid.Column="0" Classes="section" Padding="10">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,6">
+                            <TextBlock Text="{Binding CountsText}" Classes="hint" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="Load more" Click="OnLoadMore" IsVisible="{Binding CanLoadMore}"/>
+                            <Button Grid.Column="2" Content="Collapse all" Click="OnCollapseAll"/>
+                        </Grid>
+                        <Panel>
+                            <TextBlock Text="{Binding EmptyText}" Classes="hint" TextWrapping="Wrap" IsVisible="{Binding HasNoTree}"/>
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:RedisTreeRow">
+                                            <Grid ColumnDefinitions="*,Auto" Margin="{Binding Indent}" Background="Transparent" ToolTip.Tip="{Binding Path}">
+                                                <Button Classes="redisRow" Classes.selected="{Binding IsSelected}" Click="OnRowClicked">
+                                                    <Grid ColumnDefinitions="18,*,Auto" ColumnSpacing="4" Opacity="{Binding LabelOpacity}">
+                                                        <controls:LineIcon Data="{StaticResource ChevronRightIcon}" Width="12" Height="12" IsVisible="{Binding IsCollapsed}"/>
+                                                        <controls:LineIcon Data="{StaticResource ChevronDownIcon}" Width="12" Height="12" IsVisible="{Binding IsOpenFolder}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding Detail}" Classes="hint" FontSize="11"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Grid.Column="1" Background="Transparent" Padding="6" Click="OnRowDelete" ToolTip.Tip="Delete">
+                                                    <controls:LineIcon Data="{StaticResource TrashIcon}" Width="13" Height="13"/>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Panel>
+                    </DockPanel>
+                </Border>
+
+                <Border Grid.Column="1" Classes="section" Padding="10" Width="360" Margin="8,0,0,0" IsVisible="{Binding IsInspecting}">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+                            <SelectableTextBlock Text="{Binding InspectedKey}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Button Grid.Column="1" Background="Transparent" Padding="6" Click="OnCloseInspect" ToolTip.Tip="Close key inspector" VerticalAlignment="Top">
+                                <controls:LineIcon Data="{StaticResource CloseIcon}" Width="12" Height="12"/>
+                            </Button>
+                        </Grid>
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="{Binding InspectMeta}" Classes="hint" FontSize="11" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding InspectSnapshot}" Foreground="#f59e0b" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasInspectSnapshot}"/>
+                            <TextBlock Text="Preview truncated." Foreground="#f59e0b" FontSize="11" IsVisible="{Binding IsPreviewTruncated}"/>
+                            <TextBlock Text="No preview entries." Classes="hint" IsVisible="{Binding HasNoEntries}"/>
+                        </StackPanel>
+                        <Panel>
+                            <controls:CodeEditor Code="{Binding ValueText, Mode=OneWay}" Language="{Binding ValueLanguage}" WordWrap="True" IsReadOnly="True" IsVisible="{Binding IsSingleValue}"/>
+                            <ScrollViewer IsVisible="{Binding IsEntryList}">
+                                <ItemsControl ItemsSource="{Binding Entries}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:RedisEntryDto">
+                                            <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="4" Padding="8,4" Margin="0,0,0,4">
+                                                <StackPanel>
+                                                    <SelectableTextBlock Text="{Binding Field}" Foreground="#a1a1a1" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding Field, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                                                    <SelectableTextBlock Text="{Binding Value, TargetNullValue=null}" FontSize="12" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Panel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <Border Grid.Row="4" Classes="section" Padding="10">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Text="{Binding CommandText}" Watermark="read-only command, for example HGETALL user:1" KeyDown="OnCommandKeyDown"/>
+                        <Button Grid.Column="1" Content="Run" Click="OnRunCommand" IsEnabled="{Binding !IsRunningCommand}"/>
+                    </Grid>
+                    <TextBlock Text="{Binding CommandMessage.Text}" Foreground="{Binding CommandMessage.Color}" IsVisible="{Binding CommandMessage.HasText}" TextWrapping="Wrap" FontSize="11"/>
+                    <controls:CodeEditor Code="{Binding CommandResult, Mode=OneWay}" Language=".json" WordWrap="True" IsReadOnly="True" Height="140" IsVisible="{Binding HasCommandResult}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border x:Name="KeyQuestion" Classes="modal-overlay" IsVisible="{Binding IsKeyDeleteAsked}">
+            <Border Classes="modal" MaxWidth="440" Margin="24" VerticalAlignment="Center">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Delete key?" FontSize="15" FontWeight="SemiBold" Foreground="#f87171"/>
+                    <TextBlock Text="This will permanently delete the key below. This cannot be undone." TextWrapping="Wrap"/>
+                    <SelectableTextBlock Text="{Binding KeyToDelete}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DeleteMessage.Text}" Foreground="{Binding DeleteMessage.Color}" IsVisible="{Binding DeleteMessage.HasText}" TextWrapping="Wrap"/>
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button x:Name="CancelKey" Content="Cancel" Click="OnCancelDelete" IsEnabled="{Binding !IsDeleting}" Margin="0,0,8,0"/>
+                        <Button Classes="danger" Content="Delete" Click="OnConfirmDeleteKey" IsEnabled="{Binding CanDeleteKey}"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <Border x:Name="PrefixQuestion" Classes="modal-overlay" IsVisible="{Binding IsPrefixDeleteAsked}">
+            <Border Classes="modal" MaxWidth="620" Margin="24" VerticalAlignment="Center">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Delete prefix?" FontSize="15" FontWeight="SemiBold" Foreground="#f87171"/>
+                    <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap"/>
+                    <SelectableTextBlock Text="{Binding PrefixToDelete}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <TextBlock Text="Loading affected keys…" Classes="hint" IsVisible="{Binding IsPreviewLoading}"/>
+                    <ScrollViewer MaxHeight="220">
+                        <ItemsControl ItemsSource="{Binding PreviewKeys}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,3"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock Text="{Binding PreviewNote}" Foreground="#f59e0b" TextWrapping="Wrap" IsVisible="{Binding HasPreviewNote}"/>
+                    <TextBlock Text="This cannot be undone." Foreground="#f87171"/>
+                    <TextBlock Text="{Binding DeleteMessage.Text}" Foreground="{Binding DeleteMessage.Color}" IsVisible="{Binding DeleteMessage.HasText}" TextWrapping="Wrap"/>
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button x:Name="CancelPrefix" Content="Cancel" Click="OnCancelDelete" IsEnabled="{Binding !IsDeleting}" Margin="0,0,8,0"/>
+                        <Button Classes="danger" Content="Delete" Click="OnConfirmDeletePrefix" IsEnabled="{Binding CanDeletePrefix}"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Panel>
+</UserControl>

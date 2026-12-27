@@ -1,0 +1,224 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:m="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
+             x:Class="Eling.Desktop.Views.ElasticsearchView"
+             x:DataType="vm:ElasticsearchViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="Button.esRow">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="6,4"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.esRow.selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#262626"/>
+            <Setter Property="BorderBrush" Value="#fafafa"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <!-- A document row: plain text with one line below it, as in a table. -->
+        <Style Selector="Button.document">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="BorderBrush" Value="#1affffff"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="0,5"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Grid ColumnDefinitions="220,8,*">
+        <Border Classes="section" Padding="10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Indices" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Background="Transparent" Padding="6" Click="OnRefreshIndices" ToolTip.Tip="Refresh the indices">
+                            <controls:LineIcon Data="{StaticResource RefreshIcon}" Width="13" Height="13"/>
+                        </Button>
+                    </Grid>
+                    <CheckBox Content="System indices" IsChecked="{Binding IsSystemIncluded}"/>
+                    <TextBlock Text="Loading…" Classes="hint" IsVisible="{Binding IsLoadingIndices}"/>
+                </StackPanel>
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding Indices}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:EsIndexRow">
+                                <Button Classes="esRow" Classes.selected="{Binding IsSelected}" Click="OnIndexClicked" ToolTip.Tip="{Binding Tooltip}">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="hint" FontSize="10" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <DockPanel Grid.Column="2">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+                <WrapPanel>
+                    <TextBlock Text="{Binding IndexName}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding ConnectionName}" Classes="hint" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <Button Classes="view" Classes.active="{Binding IsDiscover}" Content="Discover" Tag="discover" Click="OnViewClicked" Margin="0,0,6,0" IsVisible="{Binding HasIndex}"/>
+                    <Button Classes="view" Classes.active="{Binding IsMapping}" Content="Mapping" Tag="mapping" Click="OnViewClicked" Margin="0,0,6,0" IsVisible="{Binding HasIndex}"/>
+                    <Button Classes="view" Classes.active="{Binding IsQuery}" Content="Query" Tag="query" Click="OnViewClicked" IsVisible="{Binding HasIndex}"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding Message.Text}" Foreground="{Binding Message.Color}" IsVisible="{Binding Message.HasText}" TextWrapping="Wrap"/>
+                <TextBlock Text="Pick an index on the left." Classes="hint" IsVisible="{Binding HasNoIndex}"/>
+            </StackPanel>
+
+            <Panel IsVisible="{Binding HasIndex}">
+                <!-- Discover -->
+                <ScrollViewer IsVisible="{Binding IsDiscover}">
+                    <StackPanel Spacing="8" Margin="0,0,14,0">
+                        <WrapPanel>
+                            <Button Classes="view" Classes.active="{Binding IsFilterMode}" Content="Filter" Click="OnFilterMode" Margin="0,0,4,6"/>
+                            <Button Classes="view" Classes.active="{Binding IsLuceneMode}" Content="Lucene" Click="OnLuceneMode" Margin="0,0,12,6"/>
+                            <ComboBox ItemsSource="{Binding RangeChoices}" SelectedIndex="{Binding RangeIndex}" IsVisible="{Binding HasDateFields}" Margin="0,0,8,6"/>
+                            <ComboBox ItemsSource="{Binding DateFields}" SelectedItem="{Binding DateField}" IsVisible="{Binding HasManyDateFields}" Margin="0,0,8,6"/>
+                            <Button Content="Refresh" Click="OnRefresh" Margin="0,0,8,6"/>
+                            <Button Content="Clear zoom" Click="OnClearZoom" IsVisible="{Binding IsZoomed}" Margin="0,0,0,6"/>
+                        </WrapPanel>
+
+                        <StackPanel Spacing="6" IsVisible="{Binding IsFilterMode}">
+                            <WrapPanel>
+                                <TextBlock Text="Match" Classes="hint" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <Button Classes="view" Classes.active="{Binding IsAndLogic}" Content="AND" Click="OnAnd" Margin="0,0,4,0"/>
+                                <Button Classes="view" Classes.active="{Binding IsOrLogic}" Content="OR" Click="OnOr" Margin="0,0,12,0"/>
+                                <Button Content="Add filter" Click="OnAddFilter"/>
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding Filters}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:EsFilterRow">
+                                        <WrapPanel>
+                                            <ComboBox ItemsSource="{Binding Fields}" SelectedItem="{Binding Field}" MinWidth="160" Margin="0,0,6,4"/>
+                                            <ComboBox ItemsSource="{Binding Operators}" SelectedItem="{Binding Operator}" MinWidth="100" Margin="0,0,6,4"/>
+                                            <TextBox Text="{Binding Value}" Watermark="value" Width="220" IsVisible="{Binding HasValue}" KeyDown="OnSearchKeyDown" Margin="0,0,6,4"/>
+                                            <Button Background="Transparent" Padding="8" Click="OnRemoveFilter" ToolTip.Tip="Remove filter" Margin="0,0,0,4">
+                                                <controls:LineIcon Data="{StaticResource CloseIcon}" Width="12" Height="12"/>
+                                            </Button>
+                                        </WrapPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <TextBox Text="{Binding LuceneText}" Watermark="Lucene query_string syntax — e.g. level:error AND message:timeout" IsVisible="{Binding IsLuceneMode}" KeyDown="OnSearchKeyDown"/>
+
+                        <TextBlock Text="No date field in this index — the histogram and time range are unavailable." Classes="hint" TextWrapping="Wrap" IsVisible="{Binding HasNoDateFields}"/>
+                        <TextBlock Text="{Binding HistogramText}" Classes="hint" TextWrapping="Wrap" IsVisible="{Binding HasHistogramText}"/>
+                        <ItemsControl ItemsSource="{Binding Buckets}" Height="84" IsVisible="{Binding HasDateFields}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:EsBucketBar">
+                                    <Button Background="Transparent" BorderThickness="0" Padding="1,0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Bottom" Click="OnBucketClicked" ToolTip.Tip="{Binding Tooltip}">
+                                        <Border Background="#a1a1a1" Height="{Binding Height}"/>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <WrapPanel>
+                            <Button Content="{Binding FieldsText}" Margin="0,0,12,0">
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <ScrollViewer MaxHeight="320" MinWidth="220">
+                                            <ItemsControl ItemsSource="{Binding Fields}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:EsFieldOption">
+                                                        <CheckBox IsChecked="{Binding IsChosen}">
+                                                            <TextBlock Text="{Binding Name}"/>
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <TextBlock Text="{Binding PageText}" Classes="hint" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <Button Content="Previous" Click="OnPrevious" IsEnabled="{Binding CanGoBack}" Margin="0,0,6,0"/>
+                            <Button Content="Next" Click="OnNext" IsEnabled="{Binding CanGoNext}"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding DocumentsError}" Foreground="#f87171" TextWrapping="Wrap" IsVisible="{Binding HasDocumentsError}"/>
+
+                        <controls:CodeEditor Code="{Binding OpenDocumentText, Mode=OneWay}" Language=".json" WordWrap="True" IsReadOnly="True" Height="260" IsVisible="{Binding HasOpenDocument}"/>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding Columns}" Background="#262626">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <controls:ColumnsPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <TextBlock Text="{Binding}" MinWidth="170" FontSize="12" FontWeight="Medium" Padding="8,5" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding Documents}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:EsDocumentRow">
+                                            <Button Classes="document" Click="OnDocumentClicked">
+                                                <ItemsControl ItemsSource="{Binding Cells}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <controls:ColumnsPanel/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="x:String">
+                                                            <TextBlock Text="{Binding}" MinWidth="170" FontSize="12" Padding="8,0" TextTrimming="CharacterEllipsis"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <TextBlock Text="No documents match." Classes="hint" IsVisible="{Binding HasNoDocuments}"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Mapping -->
+                <Grid RowDefinitions="Auto,Auto,2*,Auto,*" RowSpacing="6" IsVisible="{Binding IsMapping}">
+                    <TextBlock Text="{Binding MappingSummary}" Classes="hint"/>
+                    <TextBlock Grid.Row="1" Text="mappings" FontWeight="SemiBold"/>
+                    <controls:CodeEditor Grid.Row="2" Code="{Binding MappingsText, Mode=OneWay}" Language=".json" IsReadOnly="True"/>
+                    <TextBlock Grid.Row="3" Text="settings" FontWeight="SemiBold"/>
+                    <controls:CodeEditor Grid.Row="4" Code="{Binding SettingsText, Mode=OneWay}" Language=".json" IsReadOnly="True"/>
+                </Grid>
+
+                <!-- Query -->
+                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*,Auto,2*" RowSpacing="6" IsVisible="{Binding IsQuery}">
+                    <WrapPanel>
+                        <TextBlock Text="size" Classes="hint" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <NumericUpDown Value="{Binding QuerySize}" Minimum="1" Maximum="100" FormatString="0" Width="130" Margin="0,0,8,0"/>
+                        <Button Content="Run" Click="OnRunSearch" IsEnabled="{Binding !IsRunning}" Margin="0,0,6,0"/>
+                        <Button Content="Count" Click="OnRunCount" IsEnabled="{Binding !IsRunning}"/>
+                    </WrapPanel>
+                    <TextBlock Grid.Row="1" Text="{Binding QueryMessage.Text}" Foreground="{Binding QueryMessage.Color}" IsVisible="{Binding QueryMessage.HasText}" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="2" Text="Query DSL — e.g. {&quot;match&quot;: {&quot;level&quot;: &quot;error&quot;}}" Classes="hint" TextWrapping="Wrap"/>
+                    <controls:CodeEditor Grid.Row="3" Code="{Binding QueryText, Mode=TwoWay}" Language=".json"/>
+                    <TextBlock Grid.Row="4" Text="Aggregations (optional, JSON)" Classes="hint"/>
+                    <controls:CodeEditor Grid.Row="5" Code="{Binding AggsText, Mode=TwoWay}" Language=".json"/>
+                    <TextBlock Grid.Row="6" Text="Result" Classes="hint" IsVisible="{Binding HasResult}"/>
+                    <controls:CodeEditor Grid.Row="7" Code="{Binding ResultText, Mode=OneWay}" Language=".json" IsReadOnly="True" IsVisible="{Binding HasResult}"/>
+                </Grid>
+            </Panel>
+        </DockPanel>
+    </Grid>
+</UserControl>
