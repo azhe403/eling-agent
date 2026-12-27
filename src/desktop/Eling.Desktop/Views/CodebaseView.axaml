@@ -10,11 +10,9 @@
              x:Class="Eling.Desktop.Views.CodebaseView"
              x:DataType="vm:CodebaseViewModel">
 
-    <Grid ColumnDefinitions="260,*" Margin="12,8">
-        <controls:WorkspaceScopePanel Grid.Column="0" DataContext="{Binding Scope}" Margin="0,0,10,0"/>
-
+    <controls:WorkspacePage Scope="{Binding Scope}">
         <!-- Content: list column plus the docked file viewer -->
-        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" Margin="10,0,0,0">
+        <Grid ColumnDefinitions="*,Auto" Margin="12,8">
             <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*">
                 <!-- Toolbar: status refresh, rebuild -->
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
@@ -274,5 +272,5 @@
                 </Grid>
             </Border>
         </Grid>
-    </Grid>
+    </controls:WorkspacePage>
 </UserControl>

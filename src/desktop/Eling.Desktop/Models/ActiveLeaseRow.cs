@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Eling.Desktop.Formatting;
 using ReactiveUI;
@@ -6,79 +5,63 @@ using ReactiveUI.Reactive;
 
 namespace Eling.Desktop.Models;
 
-/// <summary>A held lease. The row stays when a newer snapshot arrives, so an open question or detail survives.</summary>
-public sealed class ActiveLeaseRow : ReactiveObject
+/// <summary>A held lease. The row stays when a newer snapshot arrives, so its open details stay too.</summary>
+public sealed class ActiveLeaseRow : LeaseRow
 {
-    private CommitLeaseDto _lease;
+    private CommitLeaseDto _leaseDto;
     private double _elapsedSeconds;
-    private bool _isOpen;
-    private bool _isReleaseAsked;
 
     public ActiveLeaseRow(CommitLeaseDto lease)
     {
-        _lease = lease;
+        _leaseDto = lease;
+        Details =
+        [
+            new LeaseDetail("Lease ID", () => LeaseId),
+            new LeaseDetail("Caller ID", () => CallerId),
+            new LeaseDetail("Workspace", () => Checkout),
+            new LeaseDetail("Branch", () => Branch),
+            new LeaseDetail("Since", () => LeaseText.Moment(_leaseDto.Since)),
+            new LeaseDetail("Last heartbeat", () => LeaseText.Moment(_leaseDto.LastHeartbeat)),
+            new LeaseDetail("Lease age", () => LeaseText.Duration(Age)),
+            new LeaseDetail("TTL", () => $"{LeaseText.Duration(Left)} remaining of {LeaseText.Duration(_leaseDto.TtlSeconds)}"),
+            new LeaseDetail("Description", () => Description)
+        ];
     }
 
-    public string LeaseId => _lease.LeaseId;
-    public string CallerId => _lease.CallerId;
-    public string Checkout => _lease.Checkout;
-    public string Workspace => LeaseText.WorkspaceName(Checkout);
-    public string Branch => _lease.Branch ?? "—";
-    public string Description => _lease.Description is { Length: > 0 } text ? text : "No description";
-    public IReadOnlyList<string> Paths => _lease.Paths ?? [];
-    public bool HasPaths => Paths.Count > 0;
+    public override string LeaseId => _leaseDto.LeaseId;
+    public override string CallerId => _leaseDto.CallerId;
+    public override string Checkout => _leaseDto.Checkout;
+    public override string Branch => _leaseDto.Branch ?? "—";
+    public override string Description => _leaseDto.Description is { Length: > 0 } text ? text : "—";
+    public override string SinceText => $"Since {LeaseText.Moment(_leaseDto.Since)}";
+    public override IReadOnlyList<string> Paths => _leaseDto.Paths ?? [];
+    public override IReadOnlyList<LeaseDetail> Details { get; }
 
     // Counted from the backend's own numbers, because its clock may differ from this one.
-    private double Age => _lease.AgeSeconds + _elapsedSeconds;
-    private double Left => _lease.TtlSeconds - Age;
+    private double Age => _leaseDto.AgeSeconds + _elapsedSeconds;
+    private double Left => _leaseDto.TtlSeconds - Age;
 
     public bool IsExpired => Left <= 0;
-    public string LeftText => IsExpired ? "Expired" : $"{LeaseText.Duration(Left)} left";
-    public string LeftColor => IsExpired ? "#f59e0b" : "#4ade80";
-
-    public string TimesText
-    {
-        get
-        {
-            var heartbeat = Age - (_lease.LastHeartbeat - _lease.Since).TotalSeconds;
-            return $"Held for {LeaseText.Duration(Age)} of {LeaseText.Duration(_lease.TtlSeconds)}, last sign of life {LeaseText.Duration(heartbeat)} ago";
-        }
-    }
-
-    public string SinceText => $"Since {LeaseText.Moment(_lease.Since)}";
-
-    public bool IsOpen
-    {
-        get => _isOpen;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isOpen, value);
-            this.RaisePropertyChanged(nameof(OpenText));
-        }
-    }
-
-    public string OpenText => IsOpen ? "Hide details" : "Details";
-    public bool IsReleaseAsked { get => _isReleaseAsked; private set => this.RaiseAndSetIfChanged(ref _isReleaseAsked, value); }
-
-    public void ToggleOpen() => IsOpen = !IsOpen;
-
-    public void AskRelease() => IsReleaseAsked = true;
-
-    public void KeepLease() => IsReleaseAsked = false;
+    public string LeftText => IsExpired ? "0s · expired" : $"{LeaseText.Duration(Left)} left";
+    public string TtlText => $"TTL {LeaseText.Duration(_leaseDto.TtlSeconds)}";
+    public string AgeText => $"Age {LeaseText.Duration(Age)}";
+    public string HeartbeatText => $"Heartbeat {LeaseText.Ago(Age - (_leaseDto.LastHeartbeat - _leaseDto.Since).TotalSeconds)}";
 
     public void Update(CommitLeaseDto lease)
     {
-        _lease = lease;
+        _leaseDto = lease;
         _elapsedSeconds = 0;
         this.RaisePropertyChanged("");
+        RefreshDetails();
     }
 
-    public void Tick(double elapsedSeconds)
+    public override void Tick(double elapsedSeconds)
     {
         _elapsedSeconds = elapsedSeconds;
         this.RaisePropertyChanged(nameof(IsExpired));
         this.RaisePropertyChanged(nameof(LeftText));
-        this.RaisePropertyChanged(nameof(LeftColor));
-        this.RaisePropertyChanged(nameof(TimesText));
+        this.RaisePropertyChanged(nameof(AgeText));
+        this.RaisePropertyChanged(nameof(HeartbeatText));
+        RefreshDetails();
     }
 }

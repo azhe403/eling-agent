@@ -257,7 +257,7 @@ public partial class MainWindow : Window
 
             if (ReferenceEquals(panel, this.FindControl<Control>("CommitLeasePanel")))
             {
-                _ = context.CommitLeases.LoadAsync();
+                _ = context.CommitLeases.OpenAsync();
                 context.CommitLeases.StartLive();
             }
             else

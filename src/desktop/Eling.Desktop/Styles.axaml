@@ -3,6 +3,19 @@
         xmlns:vm="using:Eling.Desktop.ViewModels"
         xmlns:controls="using:Eling.Desktop.Controls">
 
+    <Styles.Resources>
+        <!-- Line icons for controls:LineIcon, from Lucide (ISC license), which the web dashboard uses -->
+        <StreamGeometry x:Key="LayersIcon">M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12 M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17</StreamGeometry>
+        <StreamGeometry x:Key="ChevronRightIcon">M9 18l6-6-6-6</StreamGeometry>
+        <StreamGeometry x:Key="ChevronDownIcon">M6 9l6 6 6-6</StreamGeometry>
+        <StreamGeometry x:Key="FolderIcon">M18 19a5 5 0 0 1-5-5v8 M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5 M11,12 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0 M18,19 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0</StreamGeometry>
+        <StreamGeometry x:Key="BranchIcon">M15 6a9 9 0 0 0-9 9V3 M15,6 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M3,18 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0</StreamGeometry>
+        <StreamGeometry x:Key="ClockIcon">M2,12 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M12 6v6l4 2</StreamGeometry>
+        <StreamGeometry x:Key="TimerIcon">M10 2H14 M12 14L15 11 M4,14 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0</StreamGeometry>
+        <StreamGeometry x:Key="HeartIcon">M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5 M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27</StreamGeometry>
+        <StreamGeometry x:Key="CircleCheckIcon">M2,12 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 M16 9L10.5 14.5 8 12</StreamGeometry>
+    </Styles.Resources>
+
     <!-- Global Styles -->
     <Style Selector="TextBlock">
         <Setter Property="FontSize" Value="14"/>
@@ -86,30 +99,165 @@
         <Setter Property="Background" Value="#121212"/>
     </Style>
 
-    <!-- Workspace panel: hover highlight for workspace rows -->
-    <Style Selector="Border.workspace-row:pointerover">
-        <Setter Property="Background" Value="#2a2a2a"/>
+    <!-- Workspace panel, with the look of the web dashboard's -->
+    <Style Selector="Border.workspace-row">
+        <Setter Property="Background" Value="Transparent"/>
     </Style>
-
-    <!-- Workspace panel: workspace name is a click target for single-select -->
+    <Style Selector="Border.workspace-row:pointerover">
+        <Setter Property="Background" Value="#99262626"/>
+    </Style>
     <Style Selector="Button.workspace-label">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Padding" Value="8,0,0,0"/>
-        <Setter Property="Margin" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
         <Setter Property="HorizontalAlignment" Value="Stretch"/>
-        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="Foreground" Value="#e5e7eb"/>
-        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Normal"/>
         <Setter Property="Cursor" Value="Hand"/>
     </Style>
-    <Style Selector="Button.workspace-label:pointerover /template/ ContentPresenter">
+    <Style Selector="Button.workspace-label:pointerover /template/ ContentPresenter, Button.workspace-label:pressed /template/ ContentPresenter, Button.workspace-label:disabled /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="#ffffff"/>
     </Style>
-    <Style Selector="Button.workspace-label:pressed /template/ ContentPresenter">
+    <Style Selector="Button.workspace-all">
         <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.workspace-all:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#99262626"/>
+    </Style>
+    <Style Selector="Button.workspace-all.selected">
+        <Setter Property="Background" Value="#262626"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+    </Style>
+    <Style Selector="Button.workspace-all.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#262626"/>
+    </Style>
+    <Style Selector="CheckBox.tree">
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="Box" Width="14" Height="14" CornerRadius="2.5" Background="#2b2a33" BorderBrush="#8f8f9d" BorderThickness="1">
+                    <Panel>
+                        <Path x:Name="Check" Data="M2,6 L4.7,8.7 L10,3.2" Stroke="#171717" StrokeThickness="2" IsVisible="False"/>
+                        <Path x:Name="Partly" Data="M2.5,6 L9.5,6" Stroke="#171717" StrokeThickness="2" IsVisible="False"/>
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.tree:checked /template/ Border#Box, CheckBox.tree:indeterminate /template/ Border#Box">
+        <Setter Property="Background" Value="#e5e5e5"/>
+        <Setter Property="BorderBrush" Value="#e5e5e5"/>
+    </Style>
+    <Style Selector="CheckBox.tree:checked /template/ Path#Check, CheckBox.tree:indeterminate /template/ Path#Partly">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="CheckBox.tree:focus-visible /template/ Border#Box">
+        <Setter Property="BorderBrush" Value="#60a5fa"/>
+    </Style>
+
+    <Style Selector="controls|WorkspacePage">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
+                    <Border x:Name="Side" Grid.RowSpan="2" Width="288" Padding="12" BorderBrush="#1affffff" BorderThickness="0,0,1,0">
+                        <controls:WorkspaceScopePanel DataContext="{TemplateBinding Scope}"/>
+                    </Border>
+                    <Button x:Name="Choose" Grid.Column="1" DataContext="{TemplateBinding Scope}" x:DataType="vm:WorkspaceScopeViewModel" IsVisible="False"
+                            HorizontalAlignment="Left" Margin="12,8,12,0" ToolTip.Tip="Choose the workspaces">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <controls:LineIcon Data="{StaticResource LayersIcon}"/>
+                            <TextBlock Text="{Binding SummaryText}" FontSize="12.5" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
+                            <controls:LineIcon Data="{StaticResource ChevronDownIcon}" Width="14" Height="14"/>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedLeft">
+                                <controls:WorkspaceScopePanel Width="290" MaxHeight="420"/>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+                    <ContentPresenter Grid.Row="1" Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="controls|WorkspacePage:narrow /template/ Border#Side">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="controls|WorkspacePage:narrow /template/ Button#Choose">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+
+    <!-- Cards, badges and boxes, with the look of the web dashboard's -->
+    <Style Selector="Border.section">
+        <Setter Property="Background" Value="#171717"/>
+        <Setter Property="BorderBrush" Value="#1affffff"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="16"/>
+    </Style>
+    <Style Selector="Button.card">
+        <Setter Property="Background" Value="#171717"/>
+        <Setter Property="BorderBrush" Value="#1affffff"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="16"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.card:pointerover /template/ ContentPresenter, Button.card:pressed /template/ ContentPresenter">
+        <Setter Property="Background" Value="#1c1c1c"/>
+        <Setter Property="BorderBrush" Value="#33ffffff"/>
+    </Style>
+    <Style Selector="Border.pill">
+        <Setter Property="Background" Value="#262626"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Padding" Value="8,2"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.pill > TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="#fafafa"/>
+    </Style>
+    <Style Selector="Border.pill.outline">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="#1affffff"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="7,1"/>
+    </Style>
+    <Style Selector="Border.pill.outline > TextBlock">
+        <Setter Property="Foreground" Value="#a1a1a1"/>
+    </Style>
+    <Style Selector="Border.pill.live">
+        <Setter Property="Background" Value="#2600bc7d"/>
+    </Style>
+    <Style Selector="Border.pill.live > TextBlock">
+        <Setter Property="Foreground" Value="#00d492"/>
+    </Style>
+    <Style Selector="Border.pill.warn">
+        <Setter Property="Background" Value="#1afe9a00"/>
+    </Style>
+    <Style Selector="Border.pill.warn > TextBlock">
+        <Setter Property="Foreground" Value="#ffb900"/>
+    </Style>
+    <Style Selector="Border.pill.bad">
+        <Setter Property="Background" Value="#33ff6467"/>
+    </Style>
+    <Style Selector="Border.pill.bad > TextBlock">
+        <Setter Property="Foreground" Value="#ff6467"/>
     </Style>
 
     <!-- Chat row: the memory-card look with a fraction of the chrome -->
@@ -273,6 +421,43 @@
                 </Border>
             </ControlTemplate>
         </Setter>
+    </Style>
+    <!-- As wide as its place, each choice the same width -->
+    <Style Selector="controls|SegmentedControl.wide">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border DataContext="{TemplateBinding Group}" x:DataType="vm:ChoiceGroupViewModel" BorderBrush="#1affffff" BorderThickness="1" CornerRadius="10" Padding="2">
+                    <ItemsControl ItemsSource="{Binding Choices}" AutomationProperties.Name="{Binding Label}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1" ColumnSpacing="2"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChoiceViewModel">
+                                <Button Classes="segment even" Classes.selected="{Binding IsSelected}" Command="{Binding Choose}" Content="{Binding Text}"
+                                        AutomationProperties.Name="{Binding Help}" ToolTip.Tip="{Binding Help}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.segment.even">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Foreground" Value="#fafafa"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="8,5"/>
+    </Style>
+    <Style Selector="Button.segment.even.selected">
+        <Setter Property="Background" Value="#262626"/>
+    </Style>
+    <Style Selector="Button.segment.even.selected:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#262626"/>
     </Style>
     <Style Selector="Border.segments.toolbar">
         <Setter Property="Background" Value="#1f1f1f"/>

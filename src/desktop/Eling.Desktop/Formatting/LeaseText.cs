@@ -15,6 +15,9 @@ public static class LeaseText
         return span.TotalDays < 1 ? $"{span.Hours}h {span.Minutes}m" : $"{(int)span.TotalDays}d {span.Hours}h";
     }
 
+    /// <summary>How long ago in one unit, such as "4m ago", so that it does not change every second.</summary>
+    public static string Ago(double seconds) => $"{Duration(seconds).Split(' ')[0]} ago";
+
     public static string Moment(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
     /// <summary>The last folder of a path from any OS: the backend may run on another one.</summary>

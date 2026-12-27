@@ -5,117 +5,168 @@
              xmlns:controls="using:Eling.Desktop.Controls"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="870" d:DesignHeight="700"
+             mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="700"
              x:Class="Eling.Desktop.Views.CommitLeaseView"
              x:DataType="vm:CommitLeaseViewModel">
 
-    <DockPanel Margin="14,12,14,8">
-        <controls:SettingRow DockPanel.Dock="Top" Margin="0,0,0,16">
-            <TextBlock Classes="hint" VerticalAlignment="Center" Text="An agent takes a lease before it commits, so that two agents never commit in the same checkout at once."/>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{Binding LiveText}" Foreground="{Binding LiveColor}" FontSize="12" VerticalAlignment="Center"/>
-                <controls:WorkspaceSelect Options="{Binding Workspaces}" Selected="{Binding SelectedWorkspace}" VerticalAlignment="Center" MinWidth="160" MaxWidth="260"/>
-                <Button Content="Refresh" Command="{Binding LoadAsync}"/>
-            </StackPanel>
-        </controls:SettingRow>
-        <controls:MessageText DockPanel.Dock="Top" Message="{Binding Message}" Margin="0,0,0,8"/>
+    <Panel>
+        <controls:WorkspacePage Scope="{Binding Scope}">
+            <DockPanel Margin="16,12,4,0">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,12,12">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="Workspaces" FontSize="12" FontWeight="Medium"/>
+                        <TextBlock Text="{Binding Scope.SummaryText}" FontSize="12" Foreground="#a1a1a1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Border Classes="pill" Classes.live="{Binding IsConnected}"><TextBlock Text="{Binding LiveText}"/></Border>
+                        <Button Content="↻ Refresh" Command="{Binding LoadAsync}"/>
+                    </StackPanel>
+                </Grid>
+                <controls:MessageText DockPanel.Dock="Top" Message="{Binding Message}" Margin="0,0,12,12"/>
 
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="8" Margin="0,0,12,0">
-                <TextBlock Text="{Binding ActiveTitle}" FontSize="14" FontWeight="SemiBold"/>
-                <TextBlock Classes="hint" Text="No active leases." IsVisible="{Binding IsActiveEmpty}"/>
-                <ItemsControl x:Name="ActiveList" ItemsSource="{Binding Active}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:ActiveLeaseRow">
-                            <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                <StackPanel Spacing="4">
-                                    <controls:SettingRow>
-                                        <StackPanel Spacing="3">
-                                            <WrapPanel ItemSpacing="8">
-                                                <TextBlock Classes="setting" Text="{Binding Workspace}" FontWeight="SemiBold" ToolTip.Tip="{Binding Checkout}"/>
-                                                <TextBlock Classes="hint" Text="{Binding Branch}"/>
-                                                <TextBlock Text="{Binding LeftText}" Foreground="{Binding LeftColor}" FontSize="12"/>
-                                            </WrapPanel>
-                                            <TextBlock Classes="setting" Text="{Binding Description}"/>
-                                            <TextBlock Classes="hint" Text="{Binding TimesText}"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <Button Classes="subtle" Content="{Binding OpenText}" Command="{Binding ToggleOpen}"/>
-                                            <Button Content="Force release" Command="{Binding AskRelease}" IsVisible="{Binding !IsReleaseAsked}"/>
-                                        </StackPanel>
-                                    </controls:SettingRow>
-                                    <StackPanel IsVisible="{Binding IsReleaseAsked}" Spacing="8" Margin="0,4,0,0">
-                                        <TextBlock Classes="setting" Text="Release this lease although its session did not? If that session is still committing, another one can now commit at the same time. Use this for a stuck lease."/>
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Button Classes="danger" Content="Force release" Click="OnRelease"/>
-                                            <Button Content="Keep" Command="{Binding KeepLease}"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                    <StackPanel IsVisible="{Binding IsOpen}" Spacing="3" Margin="0,6,0,0">
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding Checkout, StringFormat='Checkout: {0}'}"/>
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding CallerId, StringFormat='Held by: {0}'}"/>
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding LeaseId, StringFormat='Lease: {0}'}"/>
-                                        <TextBlock Classes="hint" Text="{Binding SinceText}"/>
-                                        <StackPanel IsVisible="{Binding HasPaths}">
-                                            <TextBlock Classes="hint" Text="Files:"/>
-                                            <ItemsControl ItemsSource="{Binding Paths}" Margin="10,0,0,0">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding}"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="16" Margin="0,0,12,16">
+                    <Border Classes="section">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Active" FontSize="16" FontWeight="Medium"/>
+                                <Border Grid.Column="1" Classes="pill"><TextBlock Text="{Binding Active.Count}"/></Border>
+                            </Grid>
+                            <Panel IsVisible="{Binding IsActiveEmpty}" MinHeight="140">
+                                <Rectangle Stroke="#26ffffff" StrokeDashArray="4,3" RadiusX="14" RadiusY="14"/>
+                                <TextBlock Text="{Binding ActiveEmptyText}" Foreground="#a1a1a1" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"/>
+                            </Panel>
+                            <ItemsControl x:Name="ActiveList" ItemsSource="{Binding Active}" Margin="0,0,0,-12">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ActiveLeaseRow">
+                                        <Button Classes="card" Margin="0,0,0,12" AutomationProperties.Name="{Binding Workspace, StringFormat='Lease details for {0}'}"
+                                                Command="{Binding $parent[UserControl].((vm:CommitLeaseViewModel)DataContext).Open}" CommandParameter="{Binding}">
+                                            <StackPanel Spacing="6">
+                                                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                                    <TextBlock Text="{Binding Workspace}" FontSize="16" FontWeight="SemiBold" ToolTip.Tip="{Binding Checkout}"/>
+                                                    <Border Classes="pill" Classes.warn="{Binding IsExpired}" ToolTip.Tip="Time left"><TextBlock Text="{Binding LeftText}"/></Border>
+                                                    <Border Classes="pill outline" IsVisible="{Binding !IsExpired}" ToolTip.Tip="Total time"><TextBlock Text="{Binding TtlText}"/></Border>
+                                                </WrapPanel>
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <controls:LineIcon Data="{StaticResource BranchIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Branch}" FontSize="12" FontFamily="Cascadia Code,Consolas,Menlo,monospace" Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Checkout, StringFormat='📁 {0}'}" FontSize="12" Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"/>
+                                                <WrapPanel ItemSpacing="16" LineSpacing="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <controls:LineIcon Data="{StaticResource ClockIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Classes="hint" Foreground="#a1a1a1" Text="{Binding SinceText}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <controls:LineIcon Data="{StaticResource TimerIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Classes="hint" Foreground="#a1a1a1" Text="{Binding AgeText}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <controls:LineIcon Data="{StaticResource HeartIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Classes="hint" Foreground="#a1a1a1" Text="{Binding HeartbeatText}"/>
+                                                </StackPanel>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#e5e5e5"/>
+                                                <Button Content="Force release" Foreground="#ff6467" BorderBrush="#66ff6467" Background="Transparent" Margin="0,6,0,0"
+                                                        Command="{Binding $parent[UserControl].((vm:CommitLeaseViewModel)DataContext).AskRelease}" CommandParameter="{Binding}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
 
-                <TextBlock Text="{Binding ReleasedTitle}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,0"/>
-                <TextBlock Classes="hint" Text="Nothing was released lately." IsVisible="{Binding IsReleasedEmpty}"/>
-                <ItemsControl x:Name="ReleasedList" ItemsSource="{Binding Released}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:ReleasedLeaseRow">
-                            <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                <StackPanel Spacing="4">
-                                    <controls:SettingRow>
-                                        <StackPanel Spacing="3">
-                                            <WrapPanel ItemSpacing="8">
-                                                <TextBlock Classes="setting" Text="{Binding Workspace}" FontWeight="SemiBold" ToolTip.Tip="{Binding Checkout}"/>
-                                                <TextBlock Classes="hint" Text="{Binding Branch}"/>
-                                                <TextBlock Text="{Binding Reason}" Foreground="{Binding ReasonColor}" FontSize="12"/>
-                                            </WrapPanel>
-                                            <TextBlock Classes="setting" Text="{Binding Description}"/>
-                                            <TextBlock Classes="hint" Text="{Binding TimesText}"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <Button Classes="subtle" Content="{Binding OpenText}" Command="{Binding ToggleOpen}"/>
-                                        </StackPanel>
-                                    </controls:SettingRow>
-                                    <StackPanel IsVisible="{Binding IsOpen}" Spacing="3" Margin="0,6,0,0">
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding Checkout, StringFormat='Checkout: {0}'}"/>
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding CallerId, StringFormat='Held by: {0}'}"/>
-                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding LeaseId, StringFormat='Lease: {0}'}"/>
-                                        <TextBlock Classes="hint" Text="{Binding SinceText}"/>
-                                        <StackPanel IsVisible="{Binding HasPaths}">
-                                            <TextBlock Classes="hint" Text="Files:"/>
-                                            <ItemsControl ItemsSource="{Binding Paths}" Margin="10,0,0,0">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <SelectableTextBlock FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap" Text="{Binding}"/>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+                    <Border Classes="section">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Recently released" FontSize="16" FontWeight="Medium"/>
+                                <Border Grid.Column="1" Classes="pill"><TextBlock Text="{Binding Released.Count}"/></Border>
+                            </Grid>
+                            <Panel IsVisible="{Binding IsReleasedEmpty}" MinHeight="140">
+                                <Rectangle Stroke="#26ffffff" StrokeDashArray="4,3" RadiusX="14" RadiusY="14"/>
+                                <TextBlock Text="{Binding ReleasedEmptyText}" Foreground="#a1a1a1" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"/>
+                            </Panel>
+                            <ItemsControl x:Name="ReleasedList" ItemsSource="{Binding Released}" Margin="0,0,0,-12">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ReleasedLeaseRow">
+                                        <Button Classes="card" Margin="0,0,0,12" AutomationProperties.Name="{Binding Workspace, StringFormat='Lease details for {0}'}"
+                                                Command="{Binding $parent[UserControl].((vm:CommitLeaseViewModel)DataContext).Open}" CommandParameter="{Binding}">
+                                            <StackPanel Spacing="6">
+                                                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                                    <TextBlock Text="{Binding Workspace}" FontSize="16" FontWeight="SemiBold" ToolTip.Tip="{Binding Checkout}"/>
+                                                    <Border Classes="pill" Classes.bad="{Binding IsForced}"><TextBlock Text="{Binding Reason}" FontFamily="Cascadia Code,Consolas,Menlo,monospace"/></Border>
+                                                    <Border Classes="pill" IsVisible="{Binding IsHeldKnown}" ToolTip.Tip="How long it was held"><TextBlock Text="{Binding HeldText}"/></Border>
+                                                </WrapPanel>
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <controls:LineIcon Data="{StaticResource BranchIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Branch}" FontSize="12" FontFamily="Cascadia Code,Consolas,Menlo,monospace" Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Checkout, StringFormat='📁 {0}'}" FontSize="12" Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"/>
+                                                <WrapPanel ItemSpacing="16" LineSpacing="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <controls:LineIcon Data="{StaticResource CircleCheckIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Classes="hint" Foreground="#a1a1a1" Text="{Binding ReleasedText}"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <controls:LineIcon Data="{StaticResource ClockIcon}" Width="14" Height="14" Foreground="#a1a1a1"/>
+                                                    <TextBlock Classes="hint" Foreground="#a1a1a1" Text="{Binding SinceText}"/>
+                                                </StackPanel>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#e5e5e5"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </controls:WorkspacePage>
+
+        <Border x:Name="Overlay" Classes="modal-overlay" IsVisible="{Binding IsOpen}">
+            <Border Classes="modal" MaxWidth="760" Margin="24">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
+                        <TextBlock Text="Force release lease?" FontSize="18" FontWeight="SemiBold" Foreground="#ff6467" IsVisible="{Binding IsReleaseAsked}"/>
+                        <TextBlock Text="{Binding OpenRow.Workspace, FallbackValue=''}" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding !IsReleaseAsked}"/>
+                        <TextBlock Foreground="#a1a1a1" TextWrapping="Wrap" IsVisible="{Binding IsReleaseAsked}"
+                                   Text="This releases the lease whichever session holds it. If that session is still committing, another one can commit at the same time. Use this only for a stuck lease."/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,16,0,0">
+                        <Button x:Name="CloseButton" Content="Close" Command="{Binding Close}" IsVisible="{Binding !IsReleaseAsked}"/>
+                        <Button x:Name="CancelButton" Content="Cancel" Command="{Binding Close}" IsVisible="{Binding IsReleaseAsked}"/>
+                        <Button Classes="danger" Content="Force release" Command="{Binding ReleaseAsync}" IsVisible="{Binding IsReleaseAsked}"/>
+                    </StackPanel>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,12,0">
+                            <ItemsControl ItemsSource="{Binding OpenRow.Details, FallbackValue={x:Null}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:LeaseDetail">
+                                        <Border BorderBrush="#14ffffff" BorderThickness="0,0,0,1" Padding="0,6">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                                                <TextBlock Text="{Binding Label}" FontSize="12" Foreground="#a1a1a1"/>
+                                                <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" FontFamily="Cascadia Code,Consolas,Menlo,monospace" TextWrapping="Wrap" TextAlignment="Right"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="Paths" FontSize="12" Foreground="#a1a1a1" Margin="0,14,0,6"/>
+                            <TextBlock Text="—" FontSize="12" Foreground="#a1a1a1" IsVisible="{Binding !OpenRow.HasPaths, FallbackValue=False}"/>
+                            <ItemsControl ItemsSource="{Binding OpenRow.Paths, FallbackValue={x:Null}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <SelectableTextBlock Text="{Binding}" FontSize="12" FontFamily="Cascadia Code,Consolas,Menlo,monospace" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Border>
+    </Panel>
 </UserControl>

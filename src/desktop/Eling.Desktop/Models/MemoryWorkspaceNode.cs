@@ -45,8 +45,10 @@ public sealed class MemoryWorkspaceNode : ReactiveObject
     public bool CanSelectOnly => Row is not null;
     public bool ShowGroupCount => Group.Count > 1;
     public string GroupCountText => Group.Count.ToString();
-    public string ChevronGlyph => IsExpanded ? "▾" : "▸";
-    public Thickness RowMargin => new(Depth * 12, 1, 0, 1);
+    public string ExpandText => IsExpanded ? $"Collapse {Label}" : $"Expand {Label}";
+    public string IncludeText => Group.Count > 1 ? $"Include or exclude every checkout of {Label}" : "Include this workspace in the selection";
+    public string LabelColor => IsWorktree ? "#a1a1a1" : "#fafafa";
+    public Thickness RowPadding => new(Depth * 12 + 4, 4, 4, 4);
     public int Depth => _depth;
 
     public bool IsExpanded
@@ -55,7 +57,7 @@ public sealed class MemoryWorkspaceNode : ReactiveObject
         set
         {
             this.RaiseAndSetIfChanged(ref _isExpanded, value);
-            this.RaisePropertyChanged(nameof(ChevronGlyph));
+            this.RaisePropertyChanged(nameof(ExpandText));
         }
     }
 
@@ -66,7 +68,7 @@ public sealed class MemoryWorkspaceNode : ReactiveObject
     }
 
     public bool IsAlive => Group.Any(workspace => workspace.IsAlive);
-    public string DotColor => IsAlive ? "#10b981" : "#4b5563";
+    public string DotColor => IsAlive ? "#00bc7d" : "#66a1a1a1";
     public string StatusTip => IsAlive ? "Runtime is live" : "Offline — or liveness unknown";
 
     public void RefreshAggregate()
@@ -81,6 +83,6 @@ public sealed class MemoryWorkspaceNode : ReactiveObject
     internal void SetDepth(int depth)
     {
         this.RaiseAndSetIfChanged(ref _depth, depth);
-        this.RaisePropertyChanged(nameof(RowMargin));
+        this.RaisePropertyChanged(nameof(RowPadding));
     }
 }

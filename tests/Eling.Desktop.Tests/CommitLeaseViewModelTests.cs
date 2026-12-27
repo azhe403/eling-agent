@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 using Eling.Desktop.Formatting;
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Eling.Desktop.ViewModels;
 using Eling.Desktop.Views;
@@ -15,6 +16,11 @@ public class CommitLeaseViewModelTests
 {
     private sealed class StubHandler : HttpMessageHandler
     {
+        private const string Runtimes = """
+            [{"processId":1,"headScopeRoot":"/srv/alpha","workspaceRoot":"/srv/alpha/","codebaseEnabled":true,"dataDirectory":"d","startTime":"2026-12-01T00:00:00Z","mcpEnabled":true,"mcpTransport":"stdio","lastHeartbeat":"2026-12-01T00:00:00Z","isAlive":true},
+             {"processId":2,"headScopeRoot":"/srv/beta","workspaceRoot":"/srv/beta","codebaseEnabled":true,"dataDirectory":"d","startTime":"2026-12-01T00:00:00Z","mcpEnabled":true,"mcpTransport":"stdio","lastHeartbeat":"2026-12-01T00:00:00Z","isAlive":true}]
+            """;
+
         public string Snapshot { get; set; } = Leases(Lease("one", "/srv/alpha"), Lease("two", "/srv/beta"));
         public bool IsGone { get; set; }
         public List<string> Requests { get; } = [];
@@ -28,7 +34,8 @@ public class CommitLeaseViewModelTests
                 Snapshot = Leases(Lease("two", "/srv/beta"));
             }
 
-            var envelope = new JsonObject { ["code"] = "ok", ["message"] = "ok", ["data"] = JsonNode.Parse(Snapshot) };
+            var data = request.RequestUri.AbsolutePath == "/api/coordinator/runtimes" ? Runtimes : Snapshot;
+            var envelope = new JsonObject { ["code"] = "ok", ["message"] = "ok", ["data"] = JsonNode.Parse(data) };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(envelope.ToJsonString()) });
         }
     }
@@ -42,7 +49,11 @@ public class CommitLeaseViewModelTests
         {
             HttpClientFactory = () => new HttpClient(_backend, disposeHandler: false) { BaseAddress = new Uri("http://127.0.0.1:1/") }
         };
-        _page = new CommitLeaseViewModel(api, NullLogger<CommitLeaseViewModel>.Instance);
+        _page = new CommitLeaseViewModel(
+            api,
+            new ElingInstance("local", "This PC", null),
+            new DesktopSettingsStore(NullLogger<DesktopSettingsStore>.Instance),
+            NullLogger<CommitLeaseViewModel>.Instance);
     }
 
     private static JsonObject Lease(string id, string checkout, double age = 60) => new()
@@ -86,7 +97,8 @@ public class CommitLeaseViewModelTests
         Assert.Equal(["alpha", "beta"], _page.Active.Select(row => row.Workspace));
         var released = Assert.Single(_page.Released);
         Assert.Equal("forced", released.Reason);
-        Assert.Contains("held for 1m 30s", released.TimesText);
+        Assert.Equal("Held 1m 30s", released.HeldText);
+        Assert.True(released.IsForced);
         Assert.Contains("scope=all", Assert.Single(_backend.Requests));
     }
 
@@ -96,17 +108,18 @@ public class CommitLeaseViewModelTests
         _page.OnEvent("connected");
         _page.OnEvent(Leases(Lease("one", "/srv/alpha", age: 60)));
         var row = Assert.Single(_page.Active);
-        row.ToggleOpen();
-        row.AskRelease();
+        _page.AskRelease(row);
 
         _page.OnEvent(Leases(Lease("two", "/srv/beta"), Lease("one", "/srv/alpha", age: 100)));
         _page.Tick(20);
 
         Assert.Same(row, _page.Active[1]);
-        Assert.True(row.IsOpen);
-        Assert.True(row.IsReleaseAsked);
+        Assert.Same(row, _page.OpenRow);
+        Assert.True(_page.IsReleaseAsked);
         Assert.Equal("3m 0s left", row.LeftText);
-        Assert.Contains("Held for 2m 0s of 5m 0s, last sign of life 1m 30s ago", row.TimesText);
+        Assert.Equal("Age 2m 0s", row.AgeText);
+        Assert.Equal("Heartbeat 1m ago", row.HeartbeatText);
+        Assert.Equal("3m 0s remaining of 5m 0s", row.Details.Single(detail => detail.Label == "TTL").Value);
 
         _page.Tick(200);
         Assert.True(row.IsExpired);
@@ -125,13 +138,13 @@ public class CommitLeaseViewModelTests
     [Fact]
     public async Task Filter_ShowsOneWorkspace_AndStaysWhenItsLeasesEnd()
     {
-        await _page.LoadAsync();
-        _page.SelectedWorkspace = _page.Workspaces.Single(option => option.Name == "alpha");
+        await _page.OpenAsync();
+        _page.Scope.SelectRoot("/srv/alpha/");
         Assert.Equal("one", Assert.Single(_page.Active).LeaseId);
 
         _page.OnEvent(Leases(Lease("two", "/srv/beta")));
 
-        Assert.Equal("alpha", _page.SelectedWorkspace.Name);
+        Assert.Equal("alpha", _page.Scope.SummaryText);
         Assert.Empty(_page.Active);
         Assert.True(_page.IsActiveEmpty);
     }
@@ -141,11 +154,26 @@ public class CommitLeaseViewModelTests
     {
         await _page.LoadAsync();
 
-        await _page.ReleaseAsync(_page.Active[0]);
+        _page.AskRelease(_page.Active[0]);
+        await _page.ReleaseAsync();
 
         Assert.Contains("POST /api/commit-lease/one/release?checkout=%2Fsrv%2Falpha", _backend.Requests);
         Assert.Equal("two", Assert.Single(_page.Active).LeaseId);
         Assert.False(_page.Message.IsError);
+    }
+
+    [Fact]
+    public async Task Details_CloseWhenTheLeaseIsNoLongerListed_AndNeverRelease()
+    {
+        await _page.LoadAsync();
+        _page.Open(_page.Active[0]);
+        await _page.ReleaseAsync();
+        Assert.True(_page.IsOpen);
+
+        _page.OnEvent(Leases(Lease("two", "/srv/beta")));
+
+        Assert.False(_page.IsOpen);
+        Assert.DoesNotContain(_backend.Requests, request => request.StartsWith("POST", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -155,7 +183,8 @@ public class CommitLeaseViewModelTests
         _backend.IsGone = true;
         _backend.Snapshot = Leases();
 
-        await _page.ReleaseAsync(_page.Active[0]);
+        _page.AskRelease(_page.Active[0]);
+        await _page.ReleaseAsync();
 
         Assert.Empty(_page.Active);
         Assert.False(_page.Message.IsError);

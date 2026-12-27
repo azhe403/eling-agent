@@ -2,82 +2,64 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
              xmlns:models="using:Eling.Desktop.Models"
-             xmlns:conv="using:Eling.Desktop.Converters"
              xmlns:controls="using:Eling.Desktop.Controls"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="270" d:DesignHeight="600"
+             mc:Ignorable="d" d:DesignWidth="288" d:DesignHeight="600"
              x:Class="Eling.Desktop.Controls.WorkspaceScopePanel"
              x:DataType="vm:WorkspaceScopeViewModel">
 
-    <Border Background="#161616" BorderBrush="#2a2a2a" BorderThickness="0,0,1,0" Padding="10,12">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="6" Margin="0,0,4,0">
-                <TextBlock Text="Workspaces" FontSize="11" FontWeight="SemiBold" Foreground="#9ca3af"/>
-                <Button Command="{Binding SelectAll}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,6"
-                        Background="{Binding AllBackground}" BorderBrush="#2f2f2f" BorderThickness="1" CornerRadius="6"
-                        ToolTip.Tip="Include every workspace in the selection">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="🗂" FontSize="13" VerticalAlignment="Center"/>
-                        <TextBlock Text="All workspaces" FontSize="12" FontWeight="SemiBold" Foreground="#e5e7eb" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <controls:SegmentedControl Group="{Binding Grouping}"/>
-                <TextBlock Text="No indexed workspaces." FontSize="11" Foreground="#6b7280" Margin="4,6" IsVisible="{Binding IsEmpty}"/>
-
-                <!-- Rows: chevron, checkbox, icon, label, group count, liveness -->
-                <ItemsControl ItemsSource="{Binding VisibleNodes}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:MemoryWorkspaceNode">
-                            <Border Classes="workspace-row" CornerRadius="6" Margin="{Binding RowMargin}"
-                                    Padding="0,1" Background="Transparent">
-                                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
-                                    <Button Grid.Column="0" Content="{Binding ChevronGlyph}"
-                                            Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).ToggleExpanded}"
-                                            CommandParameter="{Binding}"
-                                            Classes="subtle" Padding="0" Width="14" FontSize="9"
-                                            Foreground="#9ca3af"
-                                            IsVisible="{Binding HasChildren}"
-                                            ToolTip.Tip="Expand or collapse"/>
-                                    <CheckBox Grid.Column="1"
-                                              IsChecked="{Binding CheckState, Mode=OneWay}"
-                                              IsThreeState="False"
-                                              Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).ToggleGroup}"
-                                              CommandParameter="{Binding}"
-                                              Padding="0" VerticalAlignment="Center"
-                                              Cursor="Hand"
-                                              ToolTip.Tip="Include this workspace in the selection"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding IsWorktree, Converter={x:Static conv:WorktreeIconConverter.Instance}}"
-                                               FontSize="12" Foreground="#9ca3af" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                    <Button Grid.Column="3" Classes="workspace-label"
-                                            ToolTip.Tip="{Binding Path}"
-                                            IsVisible="{Binding CanSelectOnly}"
-                                            Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).SelectOnly}"
-                                            CommandParameter="{Binding Row}">
-                                        <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis"
-                                                   TextWrapping="NoWrap" VerticalAlignment="Center"/>
-                                    </Button>
-                                    <TextBlock Grid.Column="3" Text="{Binding Label}"
-                                               FontSize="12" Foreground="#e5e7eb"
-                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                               VerticalAlignment="Center" Margin="8,0,0,0"
-                                               IsVisible="{Binding !CanSelectOnly}"/>
-                                    <Border Grid.Column="4" Background="#262626" CornerRadius="3"
-                                            Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center"
-                                            IsVisible="{Binding ShowGroupCount}">
-                                        <TextBlock Text="{Binding GroupCountText}" FontSize="9"
-                                                   Foreground="#9ca3af"/>
-                                    </Border>
-                                    <Ellipse Grid.Column="5" Width="6" Height="6" Margin="8,0,4,0"
-                                             VerticalAlignment="Center"
-                                             Fill="{Binding DotColor}"
-                                             ToolTip.Tip="{Binding StatusTip}"/>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,4,8">
+            <TextBlock Text="Workspaces" FontSize="12" FontWeight="Medium" Foreground="#a1a1a1"/>
+            <TextBlock Grid.Column="1" Text="{Binding Workspaces.Count}" FontSize="12" Foreground="#a1a1a1"/>
+        </Grid>
+        <controls:SegmentedControl DockPanel.Dock="Top" Classes="wide" Group="{Binding Grouping}"/>
+        <Button DockPanel.Dock="Top" Classes="workspace-all" Classes.selected="{Binding IsAllSelected}" Command="{Binding SelectAll}" Margin="0,4"
+                ToolTip.Tip="Include every workspace in the selection">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <controls:LineIcon Data="{StaticResource LayersIcon}" Foreground="#fafafa"/>
+                <TextBlock Text="All workspaces" VerticalAlignment="Center"/>
             </StackPanel>
+        </Button>
+        <TextBlock DockPanel.Dock="Top" Text="No indexed workspaces." Foreground="#a1a1a1" Margin="8" IsVisible="{Binding IsEmpty}"/>
+
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding VisibleNodes}" Margin="0,0,8,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:MemoryWorkspaceNode">
+                        <Border Classes="workspace-row" CornerRadius="8" Padding="{Binding RowPadding}" Margin="0,0,0,2">
+                            <Grid ColumnDefinitions="16,Auto,*,Auto" ColumnSpacing="6">
+                                <Button Classes="workspace-label" IsVisible="{Binding HasChildren}" AutomationProperties.Name="{Binding ExpandText}" ToolTip.Tip="{Binding ExpandText}"
+                                        Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).ToggleExpanded}" CommandParameter="{Binding}">
+                                    <Panel>
+                                        <controls:LineIcon Data="{StaticResource ChevronRightIcon}" Width="14" Height="14" Foreground="#a1a1a1" IsVisible="{Binding !IsExpanded}"/>
+                                        <controls:LineIcon Data="{StaticResource ChevronDownIcon}" Width="14" Height="14" Foreground="#a1a1a1" IsVisible="{Binding IsExpanded}"/>
+                                    </Panel>
+                                </Button>
+                                <CheckBox Grid.Column="1" Classes="tree" IsChecked="{Binding CheckState, Mode=OneWay}" IsThreeState="False"
+                                          Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).ToggleGroup}" CommandParameter="{Binding}"
+                                          AutomationProperties.Name="{Binding Label, StringFormat='Include {0}'}" ToolTip.Tip="{Binding IncludeText}"/>
+                                <Button Grid.Column="2" Classes="workspace-label" ToolTip.Tip="{Binding Path}" IsEnabled="{Binding CanSelectOnly}"
+                                        Command="{Binding $parent[UserControl].((vm:WorkspaceScopeViewModel)DataContext).SelectOnly}" CommandParameter="{Binding Row}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                        <controls:LineIcon Data="{StaticResource FolderIcon}" Foreground="#a1a1a1" IsVisible="{Binding !IsWorktree}"/>
+                                        <controls:LineIcon Data="{StaticResource BranchIcon}" Foreground="#a1a1a1" IsVisible="{Binding IsWorktree}"/>
+                                        <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+                                            <Border DockPanel.Dock="Right" Background="#262626" CornerRadius="4" Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                    IsVisible="{Binding ShowGroupCount}">
+                                                <TextBlock Text="{Binding GroupCountText}" FontSize="10" Foreground="#a1a1a1"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding Label}" Foreground="{Binding LabelColor}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </Grid>
+                                </Button>
+                                <Ellipse Grid.Column="3" Width="8" Height="8" VerticalAlignment="Center" Fill="{Binding DotColor}" ToolTip.Tip="{Binding StatusTip}"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </ScrollViewer>
-    </Border>
+    </DockPanel>
 </UserControl>

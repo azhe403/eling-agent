@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using Eling.Desktop.Formatting;
 using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Microsoft.Extensions.Logging;
@@ -21,43 +20,52 @@ namespace Eling.Desktop.ViewModels;
 /// </summary>
 public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
 {
-    private static readonly WorkspaceOption EveryWorkspace = new(null, "All workspaces");
-
     private readonly ElingApiClient _api;
     private readonly ILogger<CommitLeaseViewModel> _logger;
     private readonly Stopwatch _sinceSnapshot = new();
     private CommitLeaseSnapshotDto? _snapshot;
     private SseStream? _stream;
     private DispatcherTimer? _clockTimer;
-    private WorkspaceOption _selectedWorkspace = EveryWorkspace;
+    private LeaseRow? _openLeaseRow;
+    private bool _isReleaseAsked;
     private bool _isConnected;
     private bool _isReleasing;
 
-    public CommitLeaseViewModel(ElingApiClient api, ILogger<CommitLeaseViewModel> logger)
+    public CommitLeaseViewModel(
+        ElingApiClient api,
+        ElingInstance instance,
+        DesktopSettingsStore settingsStore,
+        ILogger<CommitLeaseViewModel> logger)
     {
         _api = api;
         _logger = logger;
-        Workspaces = [EveryWorkspace];
+        Scope = new WorkspaceScopeViewModel(api, instance, settingsStore, logger);
+        Scope.SelectionChanged += ShowRows;
     }
 
     public ObservableCollection<ActiveLeaseRow> Active { get; } = [];
     public ObservableCollection<ReleasedLeaseRow> Released { get; } = [];
 
-    /// <summary>The workspaces seen so far. None is taken out, so the choice never jumps.</summary>
-    public ObservableCollection<WorkspaceOption> Workspaces { get; }
+    /// <summary>The workspaces to show the leases of.</summary>
+    public WorkspaceScopeViewModel Scope { get; }
 
     public ControlMessage Message { get; } = new();
 
-    public WorkspaceOption SelectedWorkspace
+    /// <summary>The lease whose details are open, if any.</summary>
+    public LeaseRow? OpenRow
     {
-        get => _selectedWorkspace;
-        set
+        get => _openLeaseRow;
+        private set
         {
-            if (value == _selectedWorkspace) return;
-            this.RaiseAndSetIfChanged(ref _selectedWorkspace, value);
-            ShowRows();
+            this.RaiseAndSetIfChanged(ref _openLeaseRow, value);
+            this.RaisePropertyChanged(nameof(IsOpen));
         }
     }
+
+    public bool IsOpen => OpenRow is not null;
+
+    /// <summary>The open lease is about to be released by force, and the user has to confirm it.</summary>
+    public bool IsReleaseAsked { get => _isReleaseAsked; private set => this.RaiseAndSetIfChanged(ref _isReleaseAsked, value); }
 
     public bool IsConnected
     {
@@ -66,16 +74,19 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
         {
             this.RaiseAndSetIfChanged(ref _isConnected, value);
             this.RaisePropertyChanged(nameof(LiveText));
-            this.RaisePropertyChanged(nameof(LiveColor));
         }
     }
 
-    public string LiveText => IsConnected ? "● Live" : "○ Connecting…";
-    public string LiveColor => IsConnected ? "#4ade80" : "#9ca3af";
-    public string ActiveTitle => $"Active ({Active.Count})";
-    public string ReleasedTitle => $"Recently released ({Released.Count})";
+    public string LiveText => IsConnected ? "● Live" : "○ connecting";
+    public string ActiveEmptyText => Scope.IsAllSelected ? "No active leases in any workspace. The slot is open." : "No active leases in the selected workspaces.";
+    public string ReleasedEmptyText => Scope.IsAllSelected
+        ? "Nothing released yet. Leases land here for a while after they let go."
+        : "Nothing released in the selected workspaces yet.";
     public bool IsActiveEmpty => _snapshot is not null && Active.Count == 0;
     public bool IsReleasedEmpty => _snapshot is not null && Released.Count == 0;
+
+    /// <summary>The page is shown.</summary>
+    public Task OpenAsync() => Task.WhenAll(Scope.LoadAsync(), LoadAsync());
 
     public async Task LoadAsync()
     {
@@ -140,16 +151,36 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
     public void Tick(double elapsedSeconds)
     {
         foreach (var row in Active) row.Tick(elapsedSeconds);
+        foreach (var row in Released) row.Tick(elapsedSeconds);
     }
 
-    public async Task ReleaseAsync(ActiveLeaseRow row)
+    public void Open(LeaseRow row)
+    {
+        IsReleaseAsked = false;
+        OpenRow = row;
+    }
+
+    public void AskRelease(ActiveLeaseRow row)
+    {
+        OpenRow = row;
+        IsReleaseAsked = true;
+    }
+
+    public void Close()
     {
         if (_isReleasing) return;
+        IsReleaseAsked = false;
+        OpenRow = null;
+    }
+
+    /// <summary>Releases the lease that <see cref="AskRelease"/> asked about.</summary>
+    public async Task ReleaseAsync()
+    {
+        if (_isReleasing || !IsReleaseAsked || OpenRow is not { } row) return;
         _isReleasing = true;
         try
         {
             var result = await _api.ReleaseCommitLeaseAsync(row.LeaseId, row.Checkout);
-            row.KeepLease();
             if (result.Value is { } snapshot)
             {
                 Show(snapshot);
@@ -168,22 +199,21 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
         finally
         {
             _isReleasing = false;
+            Close();
         }
     }
 
-    public void Dispose() => StopLive();
+    public void Dispose()
+    {
+        StopLive();
+        Scope.SelectionChanged -= ShowRows;
+        Scope.Dispose();
+    }
 
     private void Show(CommitLeaseSnapshotDto snapshot)
     {
         _snapshot = snapshot;
         _sinceSnapshot.Restart();
-        foreach (var root in (snapshot.Active ?? []).Select(lease => lease.Checkout)
-                     .Concat((snapshot.Released ?? []).Select(lease => lease.Checkout)))
-        {
-            if (Workspaces.Any(option => option.Root is { } known && WorkspacePathComparer.Instance.Equals(known, root))) continue;
-            Workspaces.Add(new WorkspaceOption(root, LeaseText.WorkspaceName(root)));
-        }
-
         ShowRows();
     }
 
@@ -205,14 +235,18 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
             .ToList();
         Replace(Active, activeRows);
         Replace(Released, releasedRows);
-        this.RaisePropertyChanged(nameof(ActiveTitle));
-        this.RaisePropertyChanged(nameof(ReleasedTitle));
+        if (OpenRow is { } open && !Active.Contains(open) && !Released.Contains(open)) Close();
+        this.RaisePropertyChanged(nameof(ActiveEmptyText));
+        this.RaisePropertyChanged(nameof(ReleasedEmptyText));
         this.RaisePropertyChanged(nameof(IsActiveEmpty));
         this.RaisePropertyChanged(nameof(IsReleasedEmpty));
     }
 
     private bool IsShown(string checkout) =>
-        SelectedWorkspace.Root is not { } root || WorkspacePathComparer.Instance.Equals(root, checkout);
+        Scope.IsAllSelected || Scope.SelectedRoots.Any(root => ComparablePath(root) == ComparablePath(checkout));
+
+    /// <summary>Ignores separators, a slash at the end and case, as the dashboard does: one lease too many is better than a hidden one.</summary>
+    private static string ComparablePath(string path) => path.Replace('\\', '/').TrimEnd('/').ToUpperInvariant();
 
     private static void Replace<T>(ObservableCollection<T> shown, List<T> next)
     {

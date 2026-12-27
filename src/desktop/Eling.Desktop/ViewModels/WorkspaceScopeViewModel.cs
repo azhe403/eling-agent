@@ -74,11 +74,18 @@ public sealed class WorkspaceScopeViewModel : ViewModelBase, IDisposable
         private set
         {
             this.RaiseAndSetIfChanged(ref _isAllSelected, value);
-            this.RaisePropertyChanged(nameof(AllBackground));
+            this.RaisePropertyChanged(nameof(SummaryText));
         }
     }
 
-    public string AllBackground => IsAllSelected ? "#27272a" : "Transparent";
+    public string SummaryText => IsAllSelected
+        ? "All workspaces"
+        : Selected switch
+        {
+            [] => "No workspace selected",
+            [var only] => only.Name,
+            var several => $"{several.Count} workspaces selected"
+        };
 
     public IReadOnlyList<WorkspaceItem> Selected => [.. Workspaces.Where(workspace => workspace.IsSelected)];
 
