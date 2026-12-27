@@ -79,7 +79,7 @@ run_publish() {
   echo "→ publishing + installing (~/.local/bin) via $SCRIPT"
   case "$SCRIPT" in
     *.ps1) pwsh -NoProfile -File "$SCRIPT" || return 1 ;;
-    *)     sh "$SCRIPT" || return 1 ;;
+    *)     bash "$SCRIPT" || return 1 ;;
   esac
 }
 
