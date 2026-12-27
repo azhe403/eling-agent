@@ -17,6 +17,8 @@
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
     <AvaloniaResource Include="Styles.axaml" />
+    <!-- dotnet watch follows only C# files by itself. -->
+    <Watch Include="**/*.axaml" Exclude="bin/**;obj/**" />
   </ItemGroup>
 
   <ItemGroup>

@@ -26,7 +26,7 @@
                     <!-- Brand -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="14,16,10,14">
                         <Border Width="32" Height="32" CornerRadius="8" Background="#2563eb" VerticalAlignment="Center">
-                            <TextBlock Text="🧠" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <controls:LineIcon Data="{StaticResource BrainIcon}" Foreground="White"/>
                         </Border>
                         <StackPanel Spacing="0" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}">
                             <TextBlock Text="Eling" FontSize="14" FontWeight="SemiBold"/>
@@ -79,91 +79,91 @@
                     <StackPanel Spacing="2" Margin="8,0">
                         <Button Click="SidebarChat_Click" Classes="nav" Classes.active="{Binding IsChatActive}" ToolTip.Tip="Chat" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="💬" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource ChatIcon}"/>
                                 <TextBlock Text="Chat" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarWorkspaces_Click" Classes="nav" Classes.active="{Binding IsWorkspacesActive}" ToolTip.Tip="Workspaces" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="📁" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource FolderIcon}"/>
                                 <TextBlock Text="Workspaces" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarCodebase_Click" Classes="nav" Classes.active="{Binding IsCodebaseActive}" ToolTip.Tip="Codebase" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="📚" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource BookIcon}"/>
                                 <TextBlock Text="Codebase" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarCommitLease_Click" Classes="nav" Classes.active="{Binding IsCommitLeaseActive}" ToolTip.Tip="Commit Lease" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🔒" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource CommitIcon}"/>
                                 <TextBlock Text="Commit Lease" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarMemory_Click" Classes="nav" Classes.active="{Binding IsMemoryActive}" ToolTip.Tip="Memories" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🧠" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource MemoryIcon}"/>
                                 <TextBlock Text="Memories" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarApprovals_Click" Classes="nav" Classes.active="{Binding IsApprovalsActive}" ToolTip.Tip="Approvals" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🛡" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource ShieldIcon}"/>
                                 <TextBlock Text="Approvals" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarDatabases_Click" Classes="nav" Classes.active="{Binding IsDatabasesActive}" ToolTip.Tip="Databases" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🗄" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource DatabaseIcon}"/>
                                 <TextBlock Text="Databases" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarAudit_Click" Classes="nav" Classes.active="{Binding IsAuditActive}" ToolTip.Tip="Audit Trail" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🕘" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource ScrollIcon}"/>
                                 <TextBlock Text="Audit Trail" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarTools_Click" Classes="nav" Classes.active="{Binding IsToolsActive}" ToolTip.Tip="Tools" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🔧" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource WrenchIcon}"/>
                                 <TextBlock Text="Tools" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarJudge_Click" Classes="nav" Classes.active="{Binding IsJudgeActive}" ToolTip.Tip="Judge" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="⚖" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource ScaleIcon}"/>
                                 <TextBlock Text="Judge" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarLogs_Click" Classes="nav" Classes.active="{Binding IsLogsActive}" ToolTip.Tip="Logs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🗒" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource FileIcon}"/>
                                 <TextBlock Text="Logs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarShell_Click" Classes="nav" Classes.active="{Binding IsShellActive}" ToolTip.Tip="Shell" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="⌨" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource TerminalIcon}"/>
                                 <TextBlock Text="Shell" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarShellJobs_Click" Classes="nav" Classes.active="{Binding IsShellJobsActive}" ToolTip.Tip="Shell Jobs" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🖥" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource ActivityIcon}"/>
                                 <TextBlock Text="Shell Jobs" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarApiker_Click" Classes="nav" Classes.active="{Binding IsApikerActive}" ToolTip.Tip="Apiker" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="🔌" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource SendIcon}"/>
                                 <TextBlock Text="Apiker" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
                         <Button Click="SidebarSettings_Click" Classes="nav" Classes.active="{Binding IsSettingsActive}" ToolTip.Tip="Settings" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <TextBlock Text="⚙" FontSize="14" VerticalAlignment="Center"/>
+                                <controls:LineIcon Data="{StaticResource SettingsIcon}"/>
                                 <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding !IsSidebarCollapsed}"/>
                             </StackPanel>
                         </Button>
