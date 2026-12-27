@@ -26,7 +26,7 @@ public class MeaiGatewayTests : IDisposable
             """{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]}}]}""");
 
         var endpoint = new ProviderEndpoint($"http://127.0.0.1:{port}", null);
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance);
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance);
 
         var result = await gateway.CompleteAsync(new SingleShotRequest(
             "stub-model",
@@ -48,7 +48,7 @@ public class MeaiGatewayTests : IDisposable
             """{"choices":[{"message":{"role":"assistant","content":"hi"}}]}""");
 
         var endpoint = new ProviderEndpoint($"http://127.0.0.1:{port}", null);
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance);
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance);
 
         var result = await gateway.CompleteAsync(new SingleShotRequest(
             "stub-model",
@@ -68,7 +68,7 @@ public class MeaiGatewayTests : IDisposable
             "data: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"he\"},\"index\":0}]}\n\ndata: {\"id\":\"1\",\"choices\":[{\"delta\":{\"content\":\"llo\"},\"index\":0}]}\n\ndata: [DONE]\n\n");
 
         var endpoint = new ProviderEndpoint($"http://127.0.0.1:{port}", null);
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance);
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance);
 
         var events = new List<ChatStreamEvent>();
         await foreach (var ev in gateway.CompleteStreamingAsync(new SingleShotRequest(
@@ -91,7 +91,7 @@ public class MeaiGatewayTests : IDisposable
             "data: {\"id\":\"1\",\"choices\":[{\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"a.txt\\\"}\"}}]},\"index\":0,\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
 
         var endpoint = new ProviderEndpoint($"http://127.0.0.1:{port}", null);
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance);
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance);
 
         var events = new List<ChatStreamEvent>();
         await foreach (var ev in gateway.CompleteStreamingAsync(new SingleShotRequest(

@@ -1,14 +1,18 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using Eling.Backend.Agent.Ports;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using OpenAI;
 using OpenAI.Chat;
 
 namespace Eling.Backend.Agent.Infrastructure.Ai;
 
-public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger) : IChatGateway
+public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger, IHttpClientFactory httpClientFactory) : IChatGateway
 {
+    /// <summary>Name of the HttpClient registration this gateway uses; the factory owns its handler and its pooled connections.</summary>
+    public const string HttpClientName = "eling-chat-gateway";
+
     /// <summary>
     /// How long a streaming turn may go without its first byte before falling back to
     /// single-shot. Reasoning models routinely think past 20s before emitting their
@@ -28,16 +32,13 @@ public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger) : IChatGate
     /// </summary>
     private const string SessionHeaderName = "x-opencode-session";
 
-    /// <summary>Socket pool shared by all calls; not disposed with each HttpClient, so connections are reused.</summary>
-    private static readonly SocketsHttpHandler SharedHandler = new();
-
     /// <summary>
     /// Builds a chat client that labels every request with the calling chat's session id.
-    /// Each call gets its own HttpClient, because the session id is a default header; only the handler is shared.
+    /// Each call gets its own HttpClient from the factory, because the session id is a default header on that instance.
     /// </summary>
-    private static ChatClient CreateChatClient(SingleShotRequest request, ProviderEndpoint provider)
+    private ChatClient CreateChatClient(SingleShotRequest request, ProviderEndpoint provider)
     {
-        var httpClient = new HttpClient(SharedHandler, disposeHandler: false);
+        var httpClient = httpClientFactory.CreateClient(HttpClientName);
         if (!string.IsNullOrWhiteSpace(request.SessionId))
         {
             httpClient.DefaultRequestHeaders.Add(SessionHeaderName, request.SessionId);

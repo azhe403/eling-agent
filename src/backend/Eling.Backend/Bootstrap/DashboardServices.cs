@@ -279,6 +279,7 @@ public static class DashboardServices
             sp.GetRequiredService<IHttpClientFactory>(),
             globalAgentDir,
             sp.GetRequiredService<ILogger<ModelSizeCatalog>>()));
+        services.AddHttpClient(MeaiChatGateway.HttpClientName).RemoveAllLoggers();
         services.AddScoped<IChatGateway, MeaiChatGateway>();
         services.AddSingleton<IClaudeCodeProcess, ClaudeCodeProcess>();
         services.AddSingleton(new ClaudeCodeLocator(

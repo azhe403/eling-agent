@@ -62,7 +62,7 @@ public class MeaiChatGatewayStreamTests : IDisposable
         using var sp = services.BuildServiceProvider();
         var recall = sp.GetRequiredService<IRecallService>();
 
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance)
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance)
         {
             // Short budget so the stalled first streaming call times out fast.
             StreamFirstByteTimeout = TimeSpan.FromMilliseconds(1500)

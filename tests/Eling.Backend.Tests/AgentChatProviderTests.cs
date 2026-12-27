@@ -207,7 +207,7 @@ public sealed class AgentChatProviderTests : IDisposable
         await using var stub = builder.Build();
         stub.MapFallback(() => Results.Json(new { error = new { message = $"Incorrect API key provided: {Key}", type = "auth" } }, statusCode: 401));
         await stub.StartAsync();
-        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance);
+        var gateway = new MeaiChatGateway(NullLogger<MeaiChatGateway>.Instance, TestHttpClientFactory.Instance);
         var request = new SingleShotRequest(
             "m",
             [new AgentMessage(AgentRole.User, "hi")],
