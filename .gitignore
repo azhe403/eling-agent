@@ -60,3 +60,6 @@ opencode.json.openchamber.backup
 .worktrees/
 
 .openidea
+
+# Local scratch todo lists
+*.todos
