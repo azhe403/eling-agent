@@ -49,6 +49,11 @@ public sealed class ApiEnvelopeTests : IAsyncLifetime
             context.Response.ContentType = "text/plain";
             await context.Response.WriteAsync("Unknown stream 'foo'.");
         });
+        _app.MapGet("/envelope/whitespace-json", async (HttpContext context) =>
+        {
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("  \r\n\t ");
+        });
         _app.MapPost("/envelope/ok-post", () => Results.Ok());
         _app.MapDelete("/envelope/no-content", () => Results.NoContent());
         _app.MapGet("/envelope/sse", async (HttpContext context) =>
@@ -156,6 +161,21 @@ public sealed class ApiEnvelopeTests : IAsyncLifetime
         using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
         Assert.Equal("bad_request", doc.RootElement.GetProperty("code").GetString());
         Assert.Equal("Unknown stream 'foo'.", doc.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task WhitespaceOnlyJsonBody_IsNotValidJson_AnsweredWithInternalError()
+    {
+        // Whitespace is not an empty body: it reaches the JSON parser, which
+        // rejects it, so the envelope answers internal_error (as before the
+        // JsonDocument switch) instead of wrapping it as data.
+        var res = await _client.GetAsync("/envelope/whitespace-json");
+        Assert.Equal(HttpStatusCode.InternalServerError, res.StatusCode);
+        var raw = await res.Content.ReadAsStringAsync();
+        AssertKeyOrder(raw);
+        using var doc = JsonDocument.Parse(raw);
+        Assert.Equal("internal_error", doc.RootElement.GetProperty("code").GetString());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("data").ValueKind);
     }
 
     [Fact]

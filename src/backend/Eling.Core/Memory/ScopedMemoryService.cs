@@ -498,6 +498,51 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         return result;
     }
 
+    public async Task<ScopedMemoryListing> ListWithActiveAsync(string? scope = null)
+    {
+        var normalized = string.IsNullOrWhiteSpace(scope) ? "merged" : scope.Trim().ToLowerInvariant();
+        if (normalized is not ("merged" or "all"))
+        {
+            // Single-source scopes: the active set is a plain filter of the listing.
+            var all = await ListAsync(scope, null);
+            var active = all.Where(s => s.Memory.Status == MemoryStatus.Active).ToList().AsReadOnly();
+            return new ScopedMemoryListing { All = all, Active = active };
+        }
+
+        // Merged scope: MergeLists keeps the first level that holds an id, so
+        // filtering by status before the merge (ListAsync(scope, Active)) can
+        // pick a different copy than filtering after it. Read each store once
+        // and build both views from those reads, so they match the old calls.
+        var localAll = _localService is null ? new List<Memory>() : (await _localService.ListAllAsync()).ToList();
+        var levelsAll = new List<List<Memory>>(_levels.Count);
+        foreach (var level in _levels)
+        {
+            levelsAll.Add((await level.Service.ListAllAsync()).ToList());
+        }
+        var globalAll = (await _globalService.ListAllAsync()).ToList();
+
+        var allMerged = _merger.MergeLists(
+            _levels.Select((level, i) => new MemoryLevel(level.Scope.Root, levelsAll[i])).ToList(),
+            localAll,
+            _canonicalRoot,
+            globalAll);
+        var activeMerged = _merger.MergeLists(
+            _levels.Select((level, i) => new MemoryLevel(level.Scope.Root, levelsAll[i].Where(IsActive).ToList())).ToList(),
+            localAll.Where(IsActive).ToList(),
+            _canonicalRoot,
+            globalAll.Where(IsActive).ToList());
+
+        var allScoped = allMerged.ToList();
+        await _audit.RecordListAsync(allScoped.Count);
+        return new ScopedMemoryListing
+        {
+            All = allScoped.AsReadOnly(),
+            Active = activeMerged.ToList().AsReadOnly(),
+        };
+    }
+
+    private static bool IsActive(Memory m) => m.Status == MemoryStatus.Active;
+
     private async Task<IReadOnlyCollection<ScopedMemory>> ListCoreAsync(string? scope = null, MemoryStatus? status = null)
     {
         var normalized = string.IsNullOrWhiteSpace(scope) ? "merged" : scope.Trim().ToLowerInvariant();

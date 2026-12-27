@@ -89,7 +89,6 @@ dotnet publish "$REPO_ROOT/src/backend/Eling.Backend" \
   --artifacts-path "$ARTIFACTS_DIR" \
   -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true \
-  -p:EnableCompressionInSingleFile=true \
   -o "$OUT_DIR" --nologo -v q
 
 for expected in "eling-backend$EXE_EXT" "eling-dashboard-ui"; do

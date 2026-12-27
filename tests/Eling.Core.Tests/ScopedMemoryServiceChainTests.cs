@@ -436,4 +436,44 @@ public sealed class ScopedMemoryServiceChainTests
         Assert.Equal(ChildRoot, res3.ProjectRoot);
         Assert.Single(child.All);
     }
+
+    [Fact]
+    public async Task ListWithActive_SameIdDifferentStatusAcrossLevels_ActiveMatchesStatusFilteredList()
+    {
+        // The head level holds a superseded copy of "shared"; the parent holds
+        // the active one. Filtering before the merge keeps the parent's copy,
+        // so the active view must include it, as ListAsync(scope, Active) does.
+        var child = new FakeMemoryService();
+        var parent = new FakeMemoryService();
+        var global = new FakeMemoryService();
+        var sharedId = new MemoryId("01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        await child.SaveAsync(new Memory.Memory(MemoryType.Fact, "Superseded copy in the head level", id: sharedId, status: MemoryStatus.Superseded));
+        await parent.SaveAsync(new Memory.Memory(MemoryType.Fact, "Active copy in the parent level", id: sharedId));
+        await child.SaveAsync(new Memory.Memory(MemoryType.Decision, "Only the head level has this one", id: new MemoryId("01ARZ3NDEKTSV4RRFFQ69G5FAW")));
+        var service = new ScopedMemoryService(
+            [
+                new ProjectLevel(new ProjectScope(ChildRoot), child),
+                new ProjectLevel(new ProjectScope(ParentRoot), parent)
+            ],
+            global,
+            new MemoryScopePolicy(),
+            new MemoryMerger(),
+            ChildRoot);
+
+        var listing = await service.ListWithActiveAsync();
+        var all = listing.All;
+        var active = listing.Active;
+        var expectedActive = await service.ListAsync(null, MemoryStatus.Active);
+        var expectedAll = await service.ListAsync(null, null);
+
+        Assert.Equal(
+            expectedActive.Select(s => (s.Memory.Id.Value, s.Memory.Content, s.Scope)),
+            active.Select(s => (s.Memory.Id.Value, s.Memory.Content, s.Scope)));
+        Assert.Equal(
+            expectedAll.Select(s => (s.Memory.Id.Value, s.Memory.Content, s.Scope)),
+            all.Select(s => (s.Memory.Id.Value, s.Memory.Content, s.Scope)));
+        Assert.Contains(active, s => string.Equals(s.Memory.Id.Value, sharedId.Value, StringComparison.OrdinalIgnoreCase)
+            && s.Memory.Status == MemoryStatus.Active);
+        Assert.Equal(2, all.Count);
+    }
 }

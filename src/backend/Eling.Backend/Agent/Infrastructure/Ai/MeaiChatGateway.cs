@@ -28,15 +28,16 @@ public sealed class MeaiChatGateway(ILogger<MeaiChatGateway> logger) : IChatGate
     /// </summary>
     private const string SessionHeaderName = "x-opencode-session";
 
+    /// <summary>Socket pool shared by all calls; not disposed with each HttpClient, so connections are reused.</summary>
+    private static readonly SocketsHttpHandler SharedHandler = new();
+
     /// <summary>
-    /// Builds a chat client that labels every request with the calling chat's
-    /// session id. The <see cref="HttpClient"/> is created per client, never
-    /// cached or shared: the session id is a default header on it, so one shared
-    /// instance would pin the first chat's id onto every later request.
+    /// Builds a chat client that labels every request with the calling chat's session id.
+    /// Each call gets its own HttpClient, because the session id is a default header; only the handler is shared.
     /// </summary>
     private static ChatClient CreateChatClient(SingleShotRequest request, ProviderEndpoint provider)
     {
-        var httpClient = new HttpClient();
+        var httpClient = new HttpClient(SharedHandler, disposeHandler: false);
         if (!string.IsNullOrWhiteSpace(request.SessionId))
         {
             httpClient.DefaultRequestHeaders.Add(SessionHeaderName, request.SessionId);

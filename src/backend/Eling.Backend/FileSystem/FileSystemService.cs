@@ -120,7 +120,7 @@ public sealed class FileSystemService : IFileSystemService
         var requestedDepth = maxDepth < 0 ? _defaultMaxDepth : maxDepth;
         var depth = Math.Max(0, recursive ? requestedDepth : 0);
         var entries = recursive
-            ? EnumerateRecursive(full, depth)
+            ? EnumerateRecursive(full, depth, _logger).ToList()
             : EnumerateSingleLevel(full);
 
         if (!string.IsNullOrWhiteSpace(pattern))
@@ -150,7 +150,7 @@ public sealed class FileSystemService : IFileSystemService
         var segments = pattern.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
         var matches = new List<DirectoryEntry>();
 
-        foreach (var entry in EnumerateRecursive(baseFull, depth))
+        foreach (var entry in EnumerateRecursive(baseFull, depth, _logger))
         {
             var relative = Path.GetRelativePath(baseFull, entry.Path);
             var relSegments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -791,7 +791,7 @@ public sealed class FileSystemService : IFileSystemService
             {
                 regex = new Regex(
                     pattern,
-                    (caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase) | RegexOptions.Compiled,
+                    caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase,
                     TimeSpan.FromSeconds(2));
             }
             catch (ArgumentException ex)
@@ -807,7 +807,7 @@ public sealed class FileSystemService : IFileSystemService
         var fileCap = maxFileBytes > 0 ? maxFileBytes : _defaultReadMaxBytes;
         var matches = new List<ContentMatch>();
 
-        foreach (var entry in EnumerateRecursive(baseFull, depth))
+        foreach (var entry in EnumerateRecursive(baseFull, depth, _logger))
         {
             if (entry.Kind != PathKind.File)
             {
@@ -1081,18 +1081,18 @@ public sealed class FileSystemService : IFileSystemService
         return result;
     }
 
-    private static IReadOnlyList<DirectoryEntry> EnumerateRecursive(string dir, int maxDepth)
-        => EnumerateRecursive(dir, maxDepth, 0);
+    private static IEnumerable<DirectoryEntry> EnumerateRecursive(string dir, int maxDepth, ILogger? logger)
+        => EnumerateRecursive(dir, maxDepth, 0, logger);
 
-    private static List<DirectoryEntry> EnumerateRecursive(string dir, int maxDepth, int depth)
+    /// <summary>Lazy pre-order walk; each directory's children are listed once, when the walk reaches it.</summary>
+    private static IEnumerable<DirectoryEntry> EnumerateRecursive(string dir, int maxDepth, int depth, ILogger? logger)
     {
-        var result = new List<DirectoryEntry>();
         if (depth > maxDepth)
         {
-            return result;
+            yield break;
         }
 
-        List<string> children;
+        List<string> children = [];
         try
         {
             children = Directory.EnumerateFileSystemEntries(dir).ToList();
@@ -1100,20 +1100,21 @@ public sealed class FileSystemService : IFileSystemService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Skip inaccessible directories; return a partial listing.
-            return result;
+            logger?.LogDebug(ex, "EnumerateRecursive skipped unreadable directory '{Path}'", dir);
         }
 
         foreach (var child in children)
         {
             var entry = ToEntry(child);
-            result.Add(entry);
+            yield return entry;
             if (entry.Kind == PathKind.Directory && depth < maxDepth)
             {
-                result.AddRange(EnumerateRecursive(child, maxDepth, depth + 1));
+                foreach (var nested in EnumerateRecursive(child, maxDepth, depth + 1, logger))
+                {
+                    yield return nested;
+                }
             }
         }
-
-        return result;
     }
 
     private static IReadOnlyList<DirectoryEntry> SortEntries(IEnumerable<DirectoryEntry> entries)

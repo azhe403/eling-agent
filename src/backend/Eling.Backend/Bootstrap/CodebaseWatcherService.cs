@@ -212,6 +212,8 @@ public sealed class CodebaseWatcherService : BackgroundService
 
     private async Task DrainAsync(CancellationToken ct)
     {
+        // Nothing queued and no rescan asked: skip the index check (it opens SQLite).
+        if (_queue.IsEmpty && Volatile.Read(ref _fullRescanRequested) == 0) return;
         try
         {
             // If the index has never been created or approved, drop file changes.

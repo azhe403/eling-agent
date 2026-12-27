@@ -33,7 +33,6 @@ dotnet publish (Join-Path $repoRoot "src/backend/Eling.Backend") `
     --artifacts-path $artifactsDir `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true `
     -o $outDir --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for Eling.Backend" }
 

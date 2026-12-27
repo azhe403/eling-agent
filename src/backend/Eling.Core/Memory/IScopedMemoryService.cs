@@ -15,6 +15,13 @@ public interface IScopedMemoryService
 
     Task<bool> DeleteAsync(MemoryReference reference);
     Task<IReadOnlyCollection<ScopedMemory>> ListAsync(string? scope = null, MemoryStatus? status = null);
+
+    /// <summary>
+    /// The scope's full listing and its active subset, from one read of each
+    /// store. Active equals <c>ListAsync(scope, MemoryStatus.Active)</c>, even
+    /// when an id is in two levels with different status.
+    /// </summary>
+    Task<ScopedMemoryListing> ListWithActiveAsync(string? scope = null);
     Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null);
     Task<ScopedMemory?> UpdateAsync(MemoryReference reference, string? content = null, MemoryType? type = null, string[]? tags = null, string? source = null, MemoryStatus? status = null);
     Task RebuildIndexAsync(string? scope = null);

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Eling.Core.FileSystem;
@@ -290,6 +291,10 @@ public sealed class CodebaseIndexService
                     skipped++;
                     continue;
                 }
+                var mtime = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeSeconds();
+                var existing = full ? null : await _index.GetFileAsync(rel, ct);
+                // Unchanged by size and mtime: skip the read and the hash.
+                if (existing is not null && IsUnchangedByStat(existing, info, mtime)) { skipped++; continue; }
                 if (IsBinary(fullPath))
                 {
                     _logger.LogDebug("Skipping file {Path}: detected as binary content.", rel);
@@ -305,12 +310,7 @@ public sealed class CodebaseIndexService
                     continue;
                 }
                 var hash = Hash(content);
-                var mtime = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeSeconds();
-                if (!full)
-                {
-                    var existing = await _index.GetFileAsync(rel, ct);
-                    if (existing is not null && existing.Hash == hash && existing.MtimeUnix == mtime) { skipped++; continue; }
-                }
+                if (existing is not null && existing.Hash == hash && existing.MtimeUnix == mtime) { skipped++; continue; }
                 var chunks = CodebaseChunker.Chunk(rel, content);
                 await _index.ReplaceChunksAsync(rel, hash, mtime, info.Length, chunks, ct);
                 _logger.LogDebug("Indexed file {Path}: {ChunkCount} chunk(s).", rel, chunks.Count);
@@ -864,6 +864,15 @@ public sealed class CodebaseIndexService
 
     private static bool InScope(string relPath, IReadOnlyList<string> scopes)
         => scopes.Any(s => relPath.Equals(s, StringComparison.Ordinal) || relPath.StartsWith(s + "/", StringComparison.Ordinal));
+
+    /// <summary>True when the row's size and mtime match and the file is at least 2 s older than the row's index time.</summary>
+    private static bool IsUnchangedByStat(CodebaseFileRecord row, FileInfo info, long mtime)
+    {
+        if (row.Size != info.Length || row.MtimeUnix != mtime) return false;
+        if (!DateTimeOffset.TryParse(row.LastIndexedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var indexedAt)) return false;
+        // mtime has one-second resolution, so trust it only when the file was written well before indexing.
+        return new DateTimeOffset(info.LastWriteTimeUtc).AddSeconds(2) <= indexedAt;
+    }
 
     private bool IsBinary(string path)
     {

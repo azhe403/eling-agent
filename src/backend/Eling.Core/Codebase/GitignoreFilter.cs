@@ -202,7 +202,7 @@ public sealed class GitignoreFilter
         var tail = dirOnly ? "(/.*)?$" : "$";
         var full = anchored ? $"^{body}{tail}" : $"^(.*/)?{body}{tail}";
         return new CompiledRule(
-            new Regex(full, RegexOptions.Compiled | RegexOptions.CultureInvariant),
+            new Regex(full, RegexOptions.CultureInvariant),
             negation,
             depth,
             lineNo,

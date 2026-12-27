@@ -190,9 +190,11 @@ public sealed class RecallService : IRecallService
             }
         }
 
-        // Active enumeration is needed three ways — recent, the standing
-        // baseline, and the active stat — so fetch it once.
-        var activeMemories = await _scoped.ListAsync(scope, MemoryStatus.Active);
+        // One read of the stores serves every section: the full listing and
+        // its active subset (same result as a status-filtered listing).
+        var listing = await _scoped.ListWithActiveAsync(scope);
+        var allMemories = listing.All;
+        var activeMemories = listing.Active;
         var currentRoot = _scoped.ProjectRoot;
 
         // Recent: most recently updated active memories in the requested
@@ -226,10 +228,8 @@ public sealed class RecallService : IRecallService
             .ToHashSet();
         overflow.RemoveAll(h => surfacedElsewhere.Contains(h.Memory.Id));
 
-        // Stats: total + active counts derive from ListAsync rather than two
-        // hard-coded project/global calls, so they reflect whatever scope
-        // the caller asked for.
-        var allMemories = await _scoped.ListAsync(scope, null);
+        // Stats: total and active counts come from the same listing, so they
+        // reflect whatever scope the caller asked for.
         var stats = new RecallStats(
             TotalMemories: allMemories.Count,
             ActiveMemories: activeMemories.Count,

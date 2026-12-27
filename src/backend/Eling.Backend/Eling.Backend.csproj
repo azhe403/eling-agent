@@ -6,8 +6,16 @@
     <AssemblyName>eling-backend</AssemblyName>
     <RootNamespace>Eling.Backend</RootNamespace>
     <RunWorkingDirectory Condition="'$(RunWorkingDirectory)' == ''">$(MSBuildStartupDirectory)</RunWorkingDirectory>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- One backend runs per agent session, mostly idle: the web SDK default (server GC) costs RAM for no gain. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- Compressed assemblies unpack into private RAM; uncompressed ones are mapped from disk and shared. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compact fragmented heaps, so memory a burst of requests used goes back to the OS. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Eling.Core\Eling.Core.csproj" />

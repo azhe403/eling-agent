@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -26,7 +26,8 @@ public sealed class ApiEnvelopeMiddleware
     /// <summary>An endpoint may set this to a lower_snake_case code; it wins over the status-derived generic.</summary>
     public const string ErrorCodeItem = "errorCode";
 
-    private static readonly JsonSerializerOptions CompactJson = new(JsonSerializerDefaults.Web);
+    /// <summary>Default JavaScript escaping, as the former JsonSerializer(Web) output used.</summary>
+    private static readonly JsonWriterOptions EnvelopeWriterOptions = new() { Encoder = JavaScriptEncoder.Default };
 
     private readonly RequestDelegate _next;
     private readonly ILogger<ApiEnvelopeMiddleware> _logger;
@@ -77,18 +78,21 @@ public sealed class ApiEnvelopeMiddleware
     }
 
     /// <summary>Writes a compact envelope with the exact key order `code`, `message`, `data`.</summary>
-    internal static async Task WriteEnvelopeAsync(HttpContext context, Stream target, string code, string message, JsonNode? data)
+    internal static async Task WriteEnvelopeAsync(HttpContext context, Stream target, string code, string message, JsonElement? data)
     {
-        var envelope = new JsonObject
+        var output = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(output, EnvelopeWriterOptions))
         {
-            ["code"] = code,
-            ["message"] = message,
-            ["data"] = data,
-        };
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, CompactJson);
+            writer.WriteStartObject();
+            writer.WriteString("code", code);
+            writer.WriteString("message", message);
+            writer.WritePropertyName("data");
+            if (data is { } element) element.WriteTo(writer); else writer.WriteNullValue();
+            writer.WriteEndObject();
+        }
         context.Response.StatusCode = context.Response.StatusCode is >= 100 and <= 599 ? context.Response.StatusCode : 500;
-        context.Response.ContentLength = bytes.Length;
-        await target.WriteAsync(bytes);
+        context.Response.ContentLength = output.WrittenCount;
+        await target.WriteAsync(output.WrittenMemory);
         await target.FlushAsync();
     }
 
@@ -244,7 +248,7 @@ public sealed class ApiEnvelopeMiddleware
             {
                 return;
             }
-            var bodyBytes = _buffer.ToArray();
+            var bodyBytes = _buffer.GetBuffer().AsMemory(0, (int)_buffer.Length);
             string? contentType = response.ContentType;
             if (response.StatusCode >= 200 && response.StatusCode < 300 && bodyBytes.Length == 0)
             {
@@ -264,10 +268,10 @@ public sealed class ApiEnvelopeMiddleware
             if (IsJsonContent(contentType))
             {
                 var successMessage = VerbSuccessMessage(context.Request.Method);
-                JsonNode? dataNode;
+                JsonDocument? document;
                 try
                 {
-                    dataNode = bodyBytes.Length == 0 ? null : JsonNode.Parse(bodyBytes);
+                    document = bodyBytes.Length == 0 ? null : JsonDocument.Parse(bodyBytes);
                 }
                 catch (JsonException ex)
                 {
@@ -277,8 +281,11 @@ public sealed class ApiEnvelopeMiddleware
                     await WriteEnvelopeAsync(context, original, "internal_error", "The endpoint returned a response that was not valid JSON - retry, and check the log for details.", data: null);
                     return;
                 }
-                response.ContentType = "application/json; charset=utf-8";
-                await WriteEnvelopeAsync(context, original, "ok", successMessage, dataNode);
+                using (document)
+                {
+                    response.ContentType = "application/json; charset=utf-8";
+                    await WriteEnvelopeAsync(context, original, "ok", successMessage, document?.RootElement);
+                }
                 return;
             }
             // Success-path non-JSON (text/plain, SSE that never flipped, etc.): copy through raw.
@@ -290,7 +297,7 @@ public sealed class ApiEnvelopeMiddleware
             string Code,
             string Message);
 
-        private ErrorAnswer NormalizeError(HttpResponse response, byte[] body, HttpContext context)
+        private ErrorAnswer NormalizeError(HttpResponse response, ReadOnlyMemory<byte> body, HttpContext context)
         {
             var domainCode = context.Items[ErrorCodeItem] as string;
             var code = domainCode ?? GenericCode(response.StatusCode);
@@ -298,10 +305,10 @@ public sealed class ApiEnvelopeMiddleware
             return new ErrorAnswer(code, message);
         }
 
-        private string? ExtractMessage(HttpResponse response, byte[] body)
+        private string? ExtractMessage(HttpResponse response, ReadOnlyMemory<byte> body)
         {
             if (body.Length == 0) return null;
-            var text = Encoding.UTF8.GetString(body).Trim();
+            var text = Encoding.UTF8.GetString(body.Span).Trim();
             if (text.Length == 0) return null;
             // JSON string/object with a message-ish field wins.
             if (IsJsonContent(response.ContentType) || text.StartsWith('{') || text.StartsWith('"'))

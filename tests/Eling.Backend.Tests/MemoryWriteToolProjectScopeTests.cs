@@ -133,6 +133,7 @@ public sealed class MemoryWriteToolProjectScopeTests : IDisposable
         public Task<ScopedMemory?> GetSearchHitAsync(ScopedSearchResult hit) => throw new NotImplementedException();
         public Task<bool> DeleteAsync(MemoryReference reference) => throw new NotImplementedException();
         public Task<IReadOnlyCollection<ScopedMemory>> ListAsync(string? scope = null, MemoryStatus? status = null) => throw new NotImplementedException();
+        public Task<ScopedMemoryListing> ListWithActiveAsync(string? scope = null) => throw new NotImplementedException();
         public Task<IReadOnlyCollection<ScopedSearchResult>> SearchAsync(string query, string? scope = null, int? limit = null) => throw new NotImplementedException();
         public Task<ScopedMemory?> UpdateAsync(MemoryReference reference, string? content = null, MemoryType? type = null, string[]? tags = null, string? source = null, MemoryStatus? status = null) => throw new NotImplementedException();
         public Task<ScopedMemory?> CopyToProjectAsync(MemoryReference source, string targetProjectRoot) => throw new NotImplementedException();
