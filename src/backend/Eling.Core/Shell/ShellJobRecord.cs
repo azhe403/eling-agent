@@ -11,6 +11,12 @@ public sealed record ShellJobRecord
     public string Command { get; init; } = "";
     public string WorkingDirectory { get; init; } = "";
     public int Pid { get; init; }
+
+    /// <summary>
+    /// Tells two runs of the same pid apart; only meant to be compared. On Linux
+    /// it is the kernel's start value since boot, elsewhere (and in rows written
+    /// by older versions) the start time in UTC ticks.
+    /// </summary>
     public long ProcessStartTicks { get; init; }
     public ShellJobStatus Status { get; init; }
     public DateTimeOffset StartedAt { get; init; }

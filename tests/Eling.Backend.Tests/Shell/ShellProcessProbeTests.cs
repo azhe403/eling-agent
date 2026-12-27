@@ -45,6 +45,46 @@ public sealed class ShellProcessProbeTests
     }
 
     [Fact]
+    public void ReadStartTicks_OnLinux_DoesNotDependOnTheClock()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var child = new Child();
+
+        var ticks = ShellProcessProbe.ReadStartTicks(child.Process.Id);
+
+        // A clock time would differ between two backends that read the same process.
+        Assert.Equal(ShellProcessProbe.ParseKernelStart(File.ReadAllText($"/proc/{child.Process.Id}/stat")), ticks);
+        Assert.True(ticks < child.Process.StartTime.ToUniversalTime().Ticks / 2);
+    }
+
+    [Theory]
+    [InlineData("42 (sleep) S")]
+    [InlineData("42 (a) S 1 (b) S")]
+    public void ParseKernelStart_ReadsField22_WhateverTheProgramIsCalled(string start)
+    {
+        // Fields 4 to 21, the start value, and one more field.
+        var line = $"{start} {string.Join(' ', Enumerable.Range(4, 18))} 12815 99\n";
+
+        Assert.Equal(12815, ShellProcessProbe.ParseKernelStart(line));
+    }
+
+    [Theory]
+    [InlineData(0, ShellProcessState.Live)]
+    [InlineData(1_200, ShellProcessState.Live)]
+    [InlineData(-1_200, ShellProcessState.Live)]
+    [InlineData(60_000, ShellProcessState.Reused)]
+    public void Check_ClockTimeOfAnOlderVersion_OnLinux_AllowsASmallDifference(
+        int differenceMs,
+        ShellProcessState expected)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var child = new Child();
+        var stored = child.Process.StartTime.ToUniversalTime().AddMilliseconds(differenceMs).Ticks;
+
+        Assert.Equal(expected, NewProbe().Check(child.Process.Id, stored));
+    }
+
+    [Fact]
     public void KillTree_TerminatesTheChild()
     {
         using var child = new Child();
