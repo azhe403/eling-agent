@@ -331,6 +331,9 @@ export const fetchRedisKeyDelete = async (
   return { deleted: response?.deleted === true }
 }
 
+/** The server reads the prefix as a glob pattern, so a key's own `*`, `?` and brackets must be literal. */
+const escapeGlob = (prefix: string) => prefix.replace(/[*?[\]\\]/g, "\\$&")
+
 /**
  * The flat list of keys under one prefix, for the subtree delete dialog.
  */
@@ -341,15 +344,14 @@ export const fetchRedisPrefixPreview = async (
 ): Promise<RedisPrefixPreview> => {
   const qs = new URLSearchParams()
   qs.set("database", String(database))
-  qs.set("prefix", prefix)
+  qs.set("prefix", escapeGlob(prefix))
   const body = await apiFetch<{
-    prefix?: unknown
     keys?: unknown
     total?: unknown
     truncated?: unknown
   }>(`${API}/${connId}/keys/preview?${qs.toString()}`)
   return {
-    prefix: typeof body?.prefix === "string" ? body.prefix : prefix,
+    prefix,
     keys: Array.isArray(body?.keys)
       ? body.keys.filter((k): k is string => typeof k === "string")
       : [],
@@ -368,7 +370,7 @@ export const fetchRedisPrefixDelete = async (
 ): Promise<RedisPrefixDeleteResult> => {
   const qs = new URLSearchParams()
   qs.set("database", String(database))
-  qs.set("prefix", prefix)
+  qs.set("prefix", escapeGlob(prefix))
   const body = await apiFetch<{ deleted?: unknown; truncated?: unknown }>(`${API}/${connId}/keys/prefix?${qs.toString()}`, { method: "DELETE" })
   return {
     deleted: typeof body?.deleted === "number" ? body.deleted : 0,

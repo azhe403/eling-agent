@@ -108,13 +108,16 @@ export const quoteIdent = (name: string, conn: DbConn | null | undefined): strin
   return q + name.replace(new RegExp(q, "g"), q + q) + q
 }
 
-/** Quote a value literal for SQL. */
-export const sqlQuote = (v: unknown): string => {
+/**
+ * Quote a value literal for SQL. Text keeps its quotes also when it looks like a
+ * number: MySQL compares `code = 12` as numbers, which matches "12abc" too. It also
+ * reads a backslash as an escape, so one at the end would swallow the closing quote.
+ */
+export const sqlQuote = (v: unknown, conn: DbConn | null | undefined): string => {
   if (v === null || v === undefined) return "NULL"
   if (typeof v === "number" && Number.isFinite(v)) return String(v)
   if (typeof v === "boolean") return v ? "1" : "0"
-  const s = String(v)
-  if (/^-?\d+(\.\d+)?$/.test(s)) return s
+  const s = isMySql(conn) ? String(v).replace(/\\/g, "\\\\") : String(v)
   return "'" + s.replace(/'/g, "''") + "'"
 }
 
@@ -123,13 +126,14 @@ export const buildWherePk = (
   row: unknown[],
   columns: string[],
   pkColumnNames: string[],
+  conn: DbConn | null | undefined,
 ): string => {
   if (pkColumnNames.length === 0) return ""
   return pkColumnNames
     .map((pk) => {
       const idx = columns.indexOf(pk)
       const v = row[idx]
-      return `${pk} = ${sqlQuote(v)}`
+      return v === null || v === undefined ? `${quoteIdent(pk, conn)} IS NULL` : `${quoteIdent(pk, conn)} = ${sqlQuote(v, conn)}`
     })
     .join(" AND ")
 }

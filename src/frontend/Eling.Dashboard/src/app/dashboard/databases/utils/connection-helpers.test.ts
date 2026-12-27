@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { DbConn } from "../types"
-import { deriveConnectionName, providerLabel, isPostgreSql } from "./connection-helpers"
+import { buildWherePk, deriveConnectionName, providerLabel, isPostgreSql, sqlQuote } from "./connection-helpers"
 
 describe("deriveConnectionName PostgreSql", () => {
   it("omits the port suffix on 5432", () => {
@@ -35,5 +35,25 @@ describe("isPostgreSql", () => {
     expect(isPostgreSql({ provider: "Sqlite" } as DbConn)).toBe(false)
     expect(isPostgreSql(null)).toBe(false)
     expect(isPostgreSql(undefined)).toBe(false)
+  })
+})
+
+describe("SQL literals", () => {
+  const mysql = { provider: "MySql" } as DbConn
+  const sqlite = { provider: "Sqlite" } as DbConn
+
+  it("keeps a value with a quote and a trailing backslash inside its quotes", () => {
+    expect(sqlQuote("o'brien\\", mysql)).toBe("'o''brien\\\\'")
+    expect(sqlQuote("o'brien\\", sqlite)).toBe("'o''brien\\'")
+  })
+
+  it("quotes text that looks like a number, so MySQL does not match 12abc as well", () => {
+    expect(sqlQuote("12", mysql)).toBe("'12'")
+    expect(sqlQuote(12, mysql)).toBe("12")
+  })
+
+  it("names one row by its quoted key columns", () => {
+    expect(buildWherePk(["a", null, 3], ["code", "order", "id"], ["code", "order"], mysql))
+      .toBe("`code` = 'a' AND `order` IS NULL")
   })
 })

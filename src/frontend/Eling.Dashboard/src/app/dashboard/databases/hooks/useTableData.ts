@@ -210,18 +210,19 @@ export function useTableMutations({
   const whereForRow = useCallback(
     (ri: number) => {
       if (!browseResult) return null
-      return buildWherePk(browseResult.rows[ri], browseResult.columns, pkNames)
+      return buildWherePk(browseResult.rows[ri], browseResult.columns, pkNames, selectedConn)
     },
-    [browseResult, pkNames]
+    [browseResult, pkNames, selectedConn]
   )
 
+  // Every change here is about one row; the server rolls back one that touches more.
   const sendMutate = useCallback(
     async (sql: string) => {
       if (!selectedId) throw new Error("no connection")
       await apiFetch<{ affectedRows: number }>(API + "/" + selectedId + "/mutate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql, maxAffectedRows: 1000, database: activeTable?.database ?? null }),
+        body: JSON.stringify({ sql, maxAffectedRows: 1, database: activeTable?.database ?? null }),
       })
     },
     [selectedId, activeTable]
@@ -252,7 +253,7 @@ export function useTableMutations({
       const where = whereForRow(ri)
       if (!where) { setEditingCell(null); return }
       const val = overrideValue !== undefined ? overrideValue : editValue
-      const sqlStmt = `UPDATE ${quoteIdent(activeTable.table, selectedConn)} SET ${quoteIdent(colName, selectedConn)} = ${sqlQuote(val)} WHERE ${where}`
+      const sqlStmt = `UPDATE ${quoteIdent(activeTable.table, selectedConn)} SET ${quoteIdent(colName, selectedConn)} = ${sqlQuote(val, selectedConn)} WHERE ${where}`
       const prevValue = browseResult.rows[ri][ci]
       // optimistic apply
       patchCell(ri, ci, val)
@@ -319,7 +320,7 @@ export function useTableMutations({
         const timePart = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
         const withTime = (colSchema?.dataType ?? "").toLowerCase().includes("time")
         display = withTime ? `${datePart}T${timePart}` : datePart
-        literal = sqlQuote(display)
+        literal = sqlQuote(display, selectedConn)
       }
 
       const sqlStmt = `UPDATE ${quoteIdent(activeTable.table, selectedConn)} SET ${quoteIdent(colName, selectedConn)} = ${literal} WHERE ${where}`
@@ -385,7 +386,7 @@ export function useTableMutations({
         (await apiFetch<{ affectedRows?: number; truncated?: boolean } | undefined>(API + "/" + selectedId + "/mutate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sql: sqlStmt, maxAffectedRows: 1000, database: activeTable?.database ?? null }),
+          body: JSON.stringify({ sql: sqlStmt, maxAffectedRows: 1, database: activeTable?.database ?? null }),
         })) ?? { affectedRows: 0, truncated: false }
       await refreshData()
       if ((data?.affectedRows ?? 0) === 0) {
@@ -413,7 +414,7 @@ export function useTableMutations({
     const valList = cols.map((c) => {
       const v = newRow[c] ?? ""
       if (pkNames.includes(c) && v === "") return "NULL"
-      return sqlQuote(v)
+      return sqlQuote(v, selectedConn)
     }).join(", ")
     const sqlStmt = `INSERT INTO ${quoteIdent(activeTable.table, selectedConn)} (${colList}) VALUES (${valList})`
     const optimisticRow = cols.map((c) => (newRow[c] ?? ""))

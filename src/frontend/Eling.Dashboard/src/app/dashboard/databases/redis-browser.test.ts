@@ -309,6 +309,22 @@ describe("fetchRedisPrefixDelete", () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "DELETE" })
   })
 
+  it("asks for and deletes exactly the prefix shown, also when it has glob characters", async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
+      new Response(env({ prefix: "ignored", keys: [], total: 0, deleted: 1, truncated: false }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect((await fetchRedisPrefixPreview("c1", 0, "odd[1]*:")).prefix).toBe("odd[1]*:")
+    await fetchRedisPrefixDelete("c1", 0, "odd[1]*:")
+
+    const sent = fetchMock.mock.calls.map(([url]) => new URLSearchParams(String(url).split("?")[1]).get("prefix"))
+    expect(sent).toEqual(["odd\\[1\\]\\*:", "odd\\[1\\]\\*:"])
+  })
+
   it("rejects with the parsed error message on a non-OK response", async () => {
     const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => new Response("prefix must not be blank", { status: 400 }))
     vi.stubGlobal("fetch", fetchMock)
