@@ -1,4 +1,8 @@
 #!/bin/sh
+# Reclaim stale .bin-* build output first. Its status is ignored and it only
+# prints, so it can never fail the commit or change the check below.
+sh "$(git rev-parse --show-toplevel)/scripts/clean-bin.sh" || true
+
 # Catches commits that bypassed the checks with `git commit --no-verify`.
 #
 # `--no-verify` makes git skip the pre-commit and commit-msg hooks, but it
