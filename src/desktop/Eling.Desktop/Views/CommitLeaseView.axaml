@@ -14,13 +14,7 @@
             <TextBlock Classes="hint" VerticalAlignment="Center" Text="An agent takes a lease before it commits, so that two agents never commit in the same checkout at once."/>
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="{Binding LiveText}" Foreground="{Binding LiveColor}" FontSize="12" VerticalAlignment="Center"/>
-                <ComboBox ItemsSource="{Binding Workspaces}" SelectedItem="{Binding SelectedWorkspace}" VerticalAlignment="Center" MinWidth="160" MaxWidth="260" AutomationProperties.Name="Workspace">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:LeaseWorkspaceOption">
-                            <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Root}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <controls:WorkspaceSelect Options="{Binding Workspaces}" Selected="{Binding SelectedWorkspace}" VerticalAlignment="Center" MinWidth="160" MaxWidth="260"/>
                 <Button Content="Refresh" Command="{Binding LoadAsync}"/>
             </StackPanel>
         </controls:SettingRow>

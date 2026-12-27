@@ -6,7 +6,7 @@ using ReactiveUI.Reactive;
 namespace Eling.Desktop.ViewModels;
 
 /// <summary>
-/// A few choices of which exactly one is chosen, at first the first one, for a
+/// A few choices of which exactly one is chosen, for a
 /// <see cref="Controls.SegmentedControl"/>. A sort order can also be reversible: it then has an
 /// arrow, and clicking the chosen one again reverses it too, as in the web dashboard.
 /// </summary>
@@ -20,17 +20,19 @@ public sealed class ChoiceGroupViewModel : ViewModelBase
     /// <param name="choices">At least one.</param>
     /// <param name="onChanged">Another one was chosen, or the order was reversed.</param>
     /// <param name="isReversible">Shows the arrow.</param>
+    /// <param name="selectedIndex">The one chosen at first.</param>
     public ChoiceGroupViewModel(
         string label,
         IReadOnlyList<ChoiceViewModel> choices,
         Action onChanged,
-        bool isReversible = false)
+        bool isReversible = false,
+        int selectedIndex = 0)
     {
         Label = label;
         Choices = choices;
         IsReversible = isReversible;
         _onChanged = onChanged;
-        _selected = choices[0];
+        _selected = choices[selectedIndex];
         _selected.IsSelected = true;
         foreach (var choice in choices)
         {

@@ -223,7 +223,7 @@ public partial class MainWindow : Window
             }
             else if (ReferenceEquals(panel, this.FindControl<Control>("MemoryPanel")))
             {
-                _ = context.Memory.LoadMemoriesAsync();
+                _ = context.Memory.OpenAsync();
             }
             else if (ReferenceEquals(panel, this.FindControl<Control>("JudgePanel")))
             {

@@ -69,4 +69,15 @@ public sealed class MemoryViewModelTests : IDisposable
         // Assert
         Assert.Equal("All", other.SelectedType);
     }
+
+    [Fact]
+    public void WorkspaceGrouping_IsRemembered()
+    {
+        var first = Create("instance-1");
+        Assert.Equal("Repo", first.Scope.Grouping.Selected.Text);
+
+        first.Scope.Grouping.Choices[2].Choose();
+
+        Assert.Equal("Folder", Create("instance-1").Scope.Grouping.Selected.Text);
+    }
 }

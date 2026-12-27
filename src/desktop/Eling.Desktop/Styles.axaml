@@ -86,12 +86,12 @@
         <Setter Property="Background" Value="#121212"/>
     </Style>
 
-    <!-- Memory sidebar: hover highlight for workspace rows -->
+    <!-- Workspace panel: hover highlight for workspace rows -->
     <Style Selector="Border.workspace-row:pointerover">
         <Setter Property="Background" Value="#2a2a2a"/>
     </Style>
 
-    <!-- Memory sidebar: workspace name is a click target for single-select -->
+    <!-- Workspace panel: workspace name is a click target for single-select -->
     <Style Selector="Button.workspace-label">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>

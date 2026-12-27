@@ -21,7 +21,7 @@ namespace Eling.Desktop.ViewModels;
 /// </summary>
 public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
 {
-    private static readonly LeaseWorkspaceOption EveryWorkspace = new(null, "All workspaces");
+    private static readonly WorkspaceOption EveryWorkspace = new(null, "All workspaces");
 
     private readonly ElingApiClient _api;
     private readonly ILogger<CommitLeaseViewModel> _logger;
@@ -29,7 +29,7 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
     private CommitLeaseSnapshotDto? _snapshot;
     private SseStream? _stream;
     private DispatcherTimer? _clockTimer;
-    private LeaseWorkspaceOption _selectedWorkspace = EveryWorkspace;
+    private WorkspaceOption _selectedWorkspace = EveryWorkspace;
     private bool _isConnected;
     private bool _isReleasing;
 
@@ -44,17 +44,16 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
     public ObservableCollection<ReleasedLeaseRow> Released { get; } = [];
 
     /// <summary>The workspaces seen so far. None is taken out, so the choice never jumps.</summary>
-    public ObservableCollection<LeaseWorkspaceOption> Workspaces { get; }
+    public ObservableCollection<WorkspaceOption> Workspaces { get; }
 
     public ControlMessage Message { get; } = new();
 
-    public LeaseWorkspaceOption SelectedWorkspace
+    public WorkspaceOption SelectedWorkspace
     {
         get => _selectedWorkspace;
         set
         {
-            // The list box sends null while its items change.
-            if (value is null || value == _selectedWorkspace) return;
+            if (value == _selectedWorkspace) return;
             this.RaiseAndSetIfChanged(ref _selectedWorkspace, value);
             ShowRows();
         }
@@ -182,7 +181,7 @@ public sealed class CommitLeaseViewModel : ViewModelBase, IDisposable
                      .Concat((snapshot.Released ?? []).Select(lease => lease.Checkout)))
         {
             if (Workspaces.Any(option => option.Root is { } known && WorkspacePathComparer.Instance.Equals(known, root))) continue;
-            Workspaces.Add(new LeaseWorkspaceOption(root, LeaseText.WorkspaceName(root)));
+            Workspaces.Add(new WorkspaceOption(root, LeaseText.WorkspaceName(root)));
         }
 
         ShowRows();

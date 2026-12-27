@@ -23,25 +23,19 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     private readonly ElingInstance _instance;
     private readonly DesktopSettingsStore _settingsStore;
     private readonly ILogger<MemoryViewModel> _logger;
-    private readonly WorkspaceExpansionState _workspaceExpansion = new();
-    private List<MemoryWorkspaceNode> _workspaceRoots = [];
-    private WorkspaceTreesDto? _trees;
     private CancellationTokenSource? _cts;
-    private CancellationTokenSource? _workspaceTreesCts;
 
     private string _statusText = "";
     private bool _isConnected = true;
     private bool _isLoading;
     private string _searchQuery = "";
     private string _selectedType = "All";
-    private bool _allSelected = true;
     private string _tier = "all";
     private bool _globalIncluded = false;
     private string _errorMessage = "";
     private bool _hasLoadedOnce = false;
     private int _totalInScope = 0;
     private int _matchingCount = 0;
-    private HashSet<string>? _restoredWorkspaceRoots;
     private Avalonia.Threading.DispatcherTimer? _searchDebounceTimer;
     private Avalonia.Threading.DispatcherTimer? _errorDismissTimer;
 
@@ -60,8 +54,8 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     private MemoryDto? _copyTarget;
     private bool _copyAsMove;
     private string _copyProjectRoot = "";
-    private WorkspaceItem? _copyTargetWorkspace;
-    private bool _suppressWorkspaceReload;
+    private WorkspaceOption? _copyTargetWorkspace;
+    private IReadOnlyList<WorkspaceOption> _copyTargets = [];
     private bool _showCreateDialog;
     private string _createContent = "";
     private string _createType = "Note";
@@ -79,11 +73,9 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         _settingsStore = settingsStore;
         _logger = logger;
 
-        var savedGroupMode = _settingsStore.GetInstanceUiState(_instance.Id)?.WorkspaceGroupMode;
-        _workspaceGroupMode = (int)(savedGroupMode is { } mode && Enum.IsDefined(mode)
-            ? mode
-            : Eling.Core.Workspaces.WorkspaceGroupMode.Repo);
+        Scope = new WorkspaceScopeViewModel(apiClient, instance, settingsStore, logger);
         RestoreMemoryUiState();
+        Scope.SelectionChanged += OnScopeChanged;
         RebuildCreateScopeOptions();
 
         RefreshCommand = ReactiveCommand.CreateFromTask(() => LoadMemoriesAsync());
@@ -91,41 +83,6 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         SelectTypeCommand = ReactiveCommand.Create<string>(type => { SelectedType = type ?? "All"; });
         TierCommand = ReactiveCommand.Create<string>(tier => { Tier = tier ?? "all"; });
         ToggleGlobalCommand = ReactiveCommand.Create(() => { GlobalIncluded = !GlobalIncluded; });
-        ToggleRootCommand = ReactiveCommand.Create<string>(root =>
-        {
-            if (string.IsNullOrWhiteSpace(root)) return;
-            var item = Workspaces.FirstOrDefault(w => string.Equals(w.Root, root, StringComparison.OrdinalIgnoreCase));
-            if (item is null) return;
-            item.IsSelected = !item.IsSelected;
-        });
-        SelectAllCommand = ReactiveCommand.Create(() => { AllSelected = true; });
-        SetWorkspaceGroupModeCommand = ReactiveCommand.Create<string>(mode =>
-        {
-            if (int.TryParse(mode, out var parsed)) WorkspaceGroupMode = parsed;
-        });
-        ToggleWorkspaceGroupCommand = ReactiveCommand.Create<MemoryWorkspaceNode>(node =>
-        {
-            if (node is null) return;
-            ApplyWorkspaceSelection(() => MemoryWorkspaceSelection.ToggleGroup(node.Group));
-        });
-        ToggleWorkspaceExpansionCommand = ReactiveCommand.Create<MemoryWorkspaceNode>(node =>
-        {
-            if (node is null) return;
-            node.IsExpanded = !node.IsExpanded;
-            _workspaceExpansion.Set(node.Id, node.IsExpanded);
-            _ = PersistWorkspaceExpansionAsync();
-            RebuildVisibleWorkspaces();
-        });
-
-        // The name selects one workspace; its checkbox toggles the whole node group.
-        SelectOnlyWorkspaceCommand = ReactiveCommand.Create<WorkspaceItem>(item =>
-        {
-            if (item is null) return;
-            ApplyWorkspaceSelection(
-                () => MemoryWorkspaceSelection.SelectOnly(Workspaces, item),
-                false);
-        });
-
         CreateMemoryCommand = ReactiveCommand.Create(() => { ShowCreateDialog = true; });
         SaveCreateCommand = ReactiveCommand.CreateFromTask(() => CreateMemoryAsync());
         CancelCreateCommand = ReactiveCommand.Create(() =>
@@ -176,7 +133,8 @@ public class MemoryViewModel : ViewModelBase, IDisposable
             if (m == null) return;
             CopyTarget = m;
             CopyAsMove = false;
-            CopyTargetWorkspace = Workspaces.FirstOrDefault();
+            CopyTargets = [.. Scope.Workspaces.Select(workspace => new WorkspaceOption(workspace.Root, workspace.Name))];
+            CopyTargetWorkspace = CopyTargets.FirstOrDefault();
         });
         ConfirmCopyCommand = ReactiveCommand.CreateFromTask(() => CopyToProjectAsync());
         CancelCopyCommand = ReactiveCommand.Create(() => { CopyTarget = null; });
@@ -268,22 +226,7 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     public int TotalInScope { get => _totalInScope; set => this.RaiseAndSetIfChanged(ref _totalInScope, value); }
     public int MatchingCount { get => _matchingCount; set => this.RaiseAndSetIfChanged(ref _matchingCount, value); }
 
-    public bool AllSelected
-    {
-        get => _allSelected;
-        set
-        {
-            if (_allSelected == value) return;
-            _logger.LogInformation("All workspaces switched to {Value} ({Count} workspaces)", value, Workspaces.Count);
-            ApplyWorkspaceSelection(
-                () => MemoryWorkspaceSelection.SetAll(Workspaces, value),
-                value);
-        }
-    }
-
-    public string AllWorkspacesBackground => AllSelected ? "#27272a" : "Transparent";
-
-    public bool TierApplies => !AllSelected && SelectedWorkspaceCount == 1;
+    public bool TierApplies => !Scope.IsAllSelected && Scope.Selected.Count == 1;
 
     // Edit properties
     public MemoryDto? EditingMemory { get => _editingMemory; set => this.RaiseAndSetIfChanged(ref _editingMemory, value); }
@@ -300,7 +243,10 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     public MemoryDto? CopyTarget { get => _copyTarget; set => this.RaiseAndSetIfChanged(ref _copyTarget, value); }
     public bool CopyAsMove { get => _copyAsMove; set => this.RaiseAndSetIfChanged(ref _copyAsMove, value); }
     public string CopyProjectRoot { get => _copyProjectRoot; set => this.RaiseAndSetIfChanged(ref _copyProjectRoot, value); }
-    public WorkspaceItem? CopyTargetWorkspace
+    /// <summary>The workspaces a memory can be copied to, as they were when the dialog opened.</summary>
+    public IReadOnlyList<WorkspaceOption> CopyTargets { get => _copyTargets; private set => this.RaiseAndSetIfChanged(ref _copyTargets, value); }
+
+    public WorkspaceOption? CopyTargetWorkspace
     {
         get => _copyTargetWorkspace;
         set
@@ -324,11 +270,11 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     public int TotalMemoriesCount => TotalInScope;
     public int FilteredMemoriesCount => MatchingCount;
     public string MemoryCountStatus => $"Showing {MatchingCount} of {TotalInScope} memories";
-    public string ScopeDisplay => AllSelected
+    public string ScopeDisplay => Scope.IsAllSelected
         ? "All workspaces"
-        : (SelectedWorkspaceCount == 0
+        : (Scope.Selected.Count == 0
             ? "Global"
-            : string.Join(", ", SelectedWorkspaces.Select(w => w.Name)));
+            : string.Join(", ", Scope.Selected.Select(w => w.Name)));
     public bool IsEmpty => HasLoadedOnce && !IsLoading && FilteredMemories.Count == 0;
 
     public string EmptyStateText => HasActiveFilters
@@ -336,7 +282,7 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         : "No memories found.";
 
     private bool HasActiveFilters =>
-        !AllSelected ||
+        !Scope.IsAllSelected ||
         GlobalIncluded ||
         !string.Equals(SelectedType, "All", StringComparison.OrdinalIgnoreCase) ||
         !string.Equals(Tier, "all", StringComparison.OrdinalIgnoreCase) ||
@@ -345,20 +291,14 @@ public class MemoryViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<MemoryDto> Memories { get; } = [];
     public ObservableCollection<MemoryDto> FilteredMemories { get; } = [];
-    /// <summary>Registered workspaces (live + remembered) shown in the memory sidebar,
-    /// mirroring the dashboard's <c>/api/coordinator/runtimes?includeRegistered=true</c> rows.</summary>
-    public ObservableCollection<WorkspaceItem> Workspaces { get; } = [];
-    public ObservableCollection<MemoryWorkspaceNode> VisibleWorkspaces { get; } = [];
-    public bool HasNoWorkspaces => Workspaces.Count == 0;
+    /// <summary>The workspaces to list memories of. Nothing ticked means only the global ones.</summary>
+    public WorkspaceScopeViewModel Scope { get; }
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ClearSearchCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> SelectTypeCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> TierCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> ToggleGlobalCommand { get; }
-    public ReactiveCommand<string, System.Reactive.Unit> ToggleRootCommand { get; }
-    public ReactiveCommand<WorkspaceItem, System.Reactive.Unit> SelectOnlyWorkspaceCommand { get; }
-    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SelectAllCommand { get; }
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> CreateMemoryCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveCreateCommand { get; }
@@ -387,34 +327,6 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> AddCreateTagCommand { get; }
     public ReactiveCommand<string, System.Reactive.Unit> RemoveCreateTagCommand { get; }
 
-    public ReactiveCommand<string, System.Reactive.Unit> SetWorkspaceGroupModeCommand { get; }
-    public ReactiveCommand<MemoryWorkspaceNode, System.Reactive.Unit> ToggleWorkspaceGroupCommand { get; }
-    public ReactiveCommand<MemoryWorkspaceNode, System.Reactive.Unit> ToggleWorkspaceExpansionCommand { get; }
-
-    private int _workspaceGroupMode;
-    public int WorkspaceGroupMode
-    {
-        get => _workspaceGroupMode;
-        set
-        {
-            if (value < (int)Eling.Core.Workspaces.WorkspaceGroupMode.Flat || value > (int)Eling.Core.Workspaces.WorkspaceGroupMode.Folder) return;
-            if (_workspaceGroupMode == value) return;
-            this.RaiseAndSetIfChanged(ref _workspaceGroupMode, value);
-            var current = _settingsStore.GetInstanceUiState(_instance.Id) ??
-                new DesktopSettingsStore.InstanceUiState(null, null, null, null);
-            _settingsStore.SetInstanceUiState(_instance.Id, current with
-            {
-                WorkspaceGroupMode = (Eling.Core.Workspaces.WorkspaceGroupMode)value,
-            });
-            _ = LoadWorkspaceTreesAsync();
-        }
-    }
-
-    /// <summary>Workspaces the user ticked in the sidebar. Empty means "Global only"
-    /// while <see cref="AllSelected"/> covers the aggregate view.</summary>
-    public IReadOnlyList<WorkspaceItem> SelectedWorkspaces => Workspaces.Where(w => w.IsSelected).ToList();
-
-    public int SelectedWorkspaceCount => Workspaces.Count(w => w.IsSelected);
 
     public string[] TypeOptions { get; } = ["Fact", "Preference", "Decision", "Lesson", "Note"];
     public string[] StatusOptions { get; } = ["Active", "Superseded", "Archived"];
@@ -427,10 +339,10 @@ public class MemoryViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _logger.LogInformation("Loading memories (all={All}, roots={Roots}, global={Global}, type={Type}, tier={Tier})...", AllSelected, string.Join(",", SelectedWorkspaces.Select(w => w.Root)), GlobalIncluded, SelectedType, Tier);
-            var roots = AllSelected ? null : SelectedWorkspaces.Select(w => w.Root).ToList();
+            _logger.LogInformation("Loading memories (all={All}, roots={Roots}, global={Global}, type={Type}, tier={Tier})...", Scope.IsAllSelected, string.Join(",", Scope.SelectedRoots), GlobalIncluded, SelectedType, Tier);
+            var roots = Scope.IsAllSelected ? null : Scope.SelectedRoots.ToList();
             var result = await _apiClient.GetMemoriesAsync(
-                AllSelected,
+                Scope.IsAllSelected,
                 roots,
                 GlobalIncluded,
                 type: SelectedType,
@@ -509,10 +421,7 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         _selectedType = string.IsNullOrWhiteSpace(state.SelectedType) ? "All" : state.SelectedType;
         _tier = string.IsNullOrWhiteSpace(state.Tier) ? "all" : state.Tier;
         _globalIncluded = state.GlobalIncluded;
-        _allSelected = state.AllSelected;
-        _restoredWorkspaceRoots = !state.AllSelected && state.SelectedRoots.Length > 0
-            ? new HashSet<string>(state.SelectedRoots, StringComparer.OrdinalIgnoreCase)
-            : null;
+        Scope.Restore(state.AllSelected, state.SelectedRoots);
     }
 
     private void PersistMemoryUiState()
@@ -522,8 +431,8 @@ public class MemoryViewModel : ViewModelBase, IDisposable
         _settingsStore.SetInstanceUiState(_instance.Id, current with
         {
             MemoryUi = new DesktopSettingsStore.MemoryUiState(
-                AllSelected,
-                AllSelected ? [] : SelectedWorkspaces.Select(workspace => workspace.Root).ToArray(),
+                Scope.IsAllSelected,
+                Scope.IsAllSelected ? [] : [.. Scope.SelectedRoots],
                 SelectedType,
                 Tier,
                 GlobalIncluded),
@@ -555,9 +464,9 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     {
         var previous = SelectedCreateScope?.ApiScope;
         CreateScopeOptions.Clear();
-        if (Workspaces.Count > 0)
+        if (!Scope.IsEmpty)
         {
-            foreach (var workspace in Workspaces)
+            foreach (var workspace in Scope.Workspaces)
             {
                 CreateScopeOptions.Add(new CreateScopeOption(
                     $"📁 {workspace.Name} ({workspace.Root})", workspace.Root));
@@ -573,202 +482,25 @@ public class MemoryViewModel : ViewModelBase, IDisposable
             ?? CreateScopeOptions[0];
     }
 
-    /// <summary>
-    /// Loads the workspace list for the memory sidebar. Uses registered runtimes
-    /// (live + remembered) so scopes stay listed after their process exits, and
-    /// shapes them exactly like the dashboard: workspace root, skipping
-    /// codebase-disabled runtimes and the "UserScope" sentinel, deduped
-    /// case-insensitively.
-    /// </summary>
+    /// <summary>The page is shown. The workspaces come first: the remembered selection needs them.</summary>
+    public async Task OpenAsync()
+    {
+        await LoadWorkspacesAsync();
+        await LoadMemoriesAsync();
+    }
+
     public async Task LoadWorkspacesAsync()
     {
-        try
-        {
-            var runtimes = await _apiClient.GetAllCoordinatorRuntimesAsync();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var rows = new List<WorkspaceItem>();
-            foreach (var runtime in runtimes)
-            {
-                if (!runtime.CodebaseEnabled) continue;
-                var root = !string.IsNullOrWhiteSpace(runtime.WorkspaceRoot)
-                    ? runtime.WorkspaceRoot
-                    : runtime.HeadScopeRoot;
-                if (string.IsNullOrWhiteSpace(root)) continue;
-                if (string.Equals(root, "UserScope", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!seen.Add(root)) continue;
-                rows.Add(new WorkspaceItem(root, runtime.DataDirectory, runtime.RepositoryRoot)
-                {
-                    IsAlive = runtime.IsAlive
-                });
-            }
-
-            // Retain object identity so ticks survive refreshes, but refresh runtime metadata.
-            var keep = rows.Select(row => row.Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            for (var i = Workspaces.Count - 1; i >= 0; i--)
-            {
-                if (!keep.Contains(Workspaces[i].Root)) Workspaces.RemoveAt(i);
-            }
-
-            var present = Workspaces.ToDictionary(workspace => workspace.Root, StringComparer.OrdinalIgnoreCase);
-            foreach (var row in rows)
-            {
-                if (present.TryGetValue(row.Root, out var existing))
-                {
-                    existing.UpdateRuntime(row.DataDirectory, row.RepositoryRoot, row.IsAlive);
-                    continue;
-                }
-
-                row.IsSelected = _restoredWorkspaceRoots is null
-                    ? _allSelected
-                    : _restoredWorkspaceRoots.Contains(row.Root);
-                row.SelectionChanged += OnWorkspaceSelectionChanged;
-                Workspaces.Add(row);
-                present.Add(row.Root, row);
-            }
-
-            var trees = await LoadWorkspaceTreesCoreAsync();
-            if (trees is not null) _trees = trees;
-
-            await LoadWorkspaceExpansionAsync();
-
-            RebuildWorkspaceNodes();
-            // The saved selection was applied to the rows above; later reloads
-            // (SSE refreshes) must follow the live selection, not the saved one.
-            _restoredWorkspaceRoots = null;
-            RebuildCreateScopeOptions();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to load workspaces");
-        }
+        await Scope.LoadAsync();
+        RebuildCreateScopeOptions();
     }
 
-    /// <summary>
-    /// Loads the tree for the current mode. Every mode switch is a fresh
-    /// request, so the rendered tree is always the server's current answer.
-    /// </summary>
-    private async Task<WorkspaceTreesDto?> LoadWorkspaceTreesCoreAsync()
+    private void OnScopeChanged()
     {
-        var group = Eling.Core.Workspaces.WorkspaceGroupModes.ToWireValue((Eling.Core.Workspaces.WorkspaceGroupMode)WorkspaceGroupMode);
-        return await _apiClient.GetWorkspaceTreesAsync(group);
-    }
-
-    /// <summary>
-    /// Reads the workspace tree's open/closed shape from the shared backend
-    /// store, so the desktop and the dashboard show the same tree. A failed
-    /// read keeps the shape already in memory — the tree falls back to its
-    /// defaults rather than pretending the user closed everything.
-    /// </summary>
-    private async Task LoadWorkspaceExpansionAsync()
-    {
-        var expansion = await _apiClient.GetWorkspaceExpansionAsync();
-        if (expansion is null) return;
-
-        _workspaceExpansion.Replace(expansion.Expanded, expansion.Collapsed);
-    }
-
-    /// <summary>
-    /// Writes the workspace tree's open/closed shape to the shared backend
-    /// store, so the dashboard picks the same shape up.
-    /// </summary>
-    private async Task PersistWorkspaceExpansionAsync()
-    {
-        var (expanded, collapsed) = _workspaceExpansion.ToLists();
-        await _apiClient.SetWorkspaceExpansionAsync(
-            new WorkspaceExpansionDto(expanded, collapsed));
-    }
-
-    private WorkspaceItem? LookupWorkspace(string root)
-    {
-        return Workspaces.FirstOrDefault(w => string.Equals(w.Root, root, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>
-    /// Loads the tree for the current mode. A mode switch is always a fresh
-    /// request; the previous request is cancelled so a slow answer for the old
-    /// mode can never replace the new one.
-    /// </summary>
-    private async Task LoadWorkspaceTreesAsync()
-    {
-        _workspaceTreesCts?.Cancel();
-        _workspaceTreesCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        _workspaceTreesCts = cts;
-
-        try
-        {
-            var group = Eling.Core.Workspaces.WorkspaceGroupModes.ToWireValue((Eling.Core.Workspaces.WorkspaceGroupMode)WorkspaceGroupMode);
-            var trees = await _apiClient.GetWorkspaceTreesAsync(group, cancellationToken: cts.Token);
-            if (cts.IsCancellationRequested || trees is null) return;
-            _trees = trees;
-            RebuildWorkspaceNodes();
-        }
-        catch (OperationCanceledException)
-        {
-            // A newer mode switch superseded this request.
-            _logger.LogDebug("Workspace tree load superseded by a mode switch");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to load the workspace tree");
-        }
-    }
-
-    private void RebuildWorkspaceNodes()
-    {
-        _workspaceRoots = _trees is null
-            ? []
-            : WorkspaceTreeMapper.ToMemoryNodes(_trees.Nodes, LookupWorkspace);
-
-        MemoryWorkspaceTree.ApplyExpansion(_workspaceRoots, _workspaceExpansion);
-        MemoryWorkspaceTree.RefreshAggregates(_workspaceRoots);
-
-        RebuildVisibleWorkspaces();
-        this.RaisePropertyChanged(nameof(HasNoWorkspaces));
-    }
-
-    private void RebuildVisibleWorkspaces()
-    {
-        VisibleWorkspaces.Clear();
-        foreach (var node in MemoryWorkspaceTree.FlattenVisible(_workspaceRoots))
-            VisibleWorkspaces.Add(node);
-    }
-
-    private void ApplyWorkspaceSelection(Action change, bool? allSelected = null)
-    {
-        _suppressWorkspaceReload = true;
-        try
-        {
-            change();
-        }
-        finally
-        {
-            _suppressWorkspaceReload = false;
-        }
-        NotifyWorkspaceSelectionChanged(allSelected);
-    }
-
-    private void OnWorkspaceSelectionChanged(object? sender, EventArgs e)
-    {
-        if (!_suppressWorkspaceReload) NotifyWorkspaceSelectionChanged();
-    }
-
-    private void NotifyWorkspaceSelectionChanged(bool? allSelected = null)
-    {
-        var nextAll = allSelected ?? (Workspaces.Count > 0 && Workspaces.All(workspace => workspace.IsSelected));
-        if (_allSelected != nextAll)
-        {
-            _allSelected = nextAll;
-            this.RaisePropertyChanged(nameof(AllSelected));
-        }
-
-        this.RaisePropertyChanged(nameof(AllWorkspacesBackground));
         this.RaisePropertyChanged(nameof(TierApplies));
         this.RaisePropertyChanged(nameof(ScopeDisplay));
-        this.RaisePropertyChanged(nameof(SelectedWorkspaceCount));
         this.RaisePropertyChanged(nameof(EmptyStateText));
         PersistMemoryUiState();
-        MemoryWorkspaceTree.RefreshAggregates(_workspaceRoots);
         _ = LoadMemoriesAsync();
     }
 
@@ -895,8 +627,8 @@ public class MemoryViewModel : ViewModelBase, IDisposable
     {
         try { _cts?.Cancel(); } catch (ObjectDisposedException ex) { _logger.LogDebug(ex, "Cancellation source already disposed during shutdown"); }
         try { _cts?.Dispose(); } catch (ObjectDisposedException ex) { _logger.LogDebug(ex, "Cancellation source already disposed during shutdown"); }
-        _workspaceTreesCts?.Cancel();
-        _workspaceTreesCts?.Dispose();
+        Scope.SelectionChanged -= OnScopeChanged;
+        Scope.Dispose();
         _searchDebounceTimer?.Stop();
         _errorDismissTimer?.Stop();
     }

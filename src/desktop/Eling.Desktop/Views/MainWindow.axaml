@@ -295,107 +295,7 @@
                     <views:ApikerView x:Name="ApikerPanel" IsVisible="False" DataContext="{x:Null}" />
                     <Grid x:Name="MemoryPanel" IsVisible="False" DataContext="{Binding ActiveContext.Memory}">
                         <Grid x:DataType="vm:MemoryViewModel" ColumnDefinitions="280,*">
-                        <!-- Workspace picker: the dashboard's scope panel, cloned -->
-                        <Border Grid.Column="0" Background="#161616" BorderBrush="#2a2a2a" BorderThickness="0,0,1,0" Padding="10,12">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Spacing="6" Margin="0,0,4,0">
-                                    <!-- All workspaces -->
-                                    <Button Command="{Binding SelectAllCommand}"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Left"
-                                            Padding="8,6"
-                                            Background="{Binding AllWorkspacesBackground}"
-                                            BorderBrush="#2f2f2f"
-                                            BorderThickness="1"
-                                            CornerRadius="6"
-                                            ToolTip.Tip="Include every workspace in the selection">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="🗂" FontSize="13" VerticalAlignment="Center"/>
-                                            <TextBlock Text="All workspaces" FontSize="12" FontWeight="SemiBold"
-                                                       Foreground="#e5e7eb" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-
-                                    <!-- Grouping: flat / repo / folder -->
-                                    <Border Background="Transparent" BorderBrush="#2f2f2f" BorderThickness="1"
-                                            CornerRadius="8" Padding="2">
-                                        <Grid ColumnDefinitions="*,*,*">
-                                            <Button Grid.Column="0" Content="Flat" FontSize="11" Padding="8,4"
-                                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="0"
-                                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=0}"
-                                                    BorderThickness="0" CornerRadius="6"
-                                                    ToolTip.Tip="One row per workspace, the way the runtime registry holds them"/>
-                                            <Button Grid.Column="1" Content="Repo" FontSize="11" Padding="8,4"
-                                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="1"
-                                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=1}"
-                                                    BorderThickness="0" CornerRadius="6"
-                                                    ToolTip.Tip="One entry per git repository, with its worktrees nested under it"/>
-                                            <Button Grid.Column="2" Content="Folder" FontSize="11" Padding="8,4"
-                                                    Command="{Binding SetWorkspaceGroupModeCommand}" CommandParameter="2"
-                                                    Background="{Binding WorkspaceGroupMode, Converter={x:Static conv:SegmentButtonConverter.Instance}, ConverterParameter=2}"
-                                                    BorderThickness="0" CornerRadius="6"
-                                                    ToolTip.Tip="One entry per workspace, nested by the folders that hold them"/>
-                                        </Grid>
-                                    </Border>
-
-                                    <TextBlock Text="No indexed workspaces." FontSize="11" Foreground="#6b7280"
-                                               Margin="4,6" IsVisible="{Binding HasNoWorkspaces}"/>
-
-                                    <!-- Rows: chevron, checkbox, icon, label, group count, liveness -->
-                                    <ItemsControl ItemsSource="{Binding VisibleWorkspaces}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="m:MemoryWorkspaceNode">
-                                                <Border Classes="workspace-row" CornerRadius="6" Margin="{Binding RowMargin}"
-                                                        Padding="0,1" Background="Transparent">
-                                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
-                                                        <Button Grid.Column="0" Content="{Binding ChevronGlyph}"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.ToggleWorkspaceExpansionCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Classes="subtle" Padding="0" Width="14" FontSize="9"
-                                                                Foreground="#9ca3af"
-                                                                IsVisible="{Binding HasChildren}"
-                                                                ToolTip.Tip="Expand or collapse"/>
-                                                        <CheckBox Grid.Column="1"
-                                                                  IsChecked="{Binding CheckState, Mode=OneWay}"
-                                                                  IsThreeState="False"
-                                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.ToggleWorkspaceGroupCommand}"
-                                                                  CommandParameter="{Binding}"
-                                                                  Padding="0" VerticalAlignment="Center"
-                                                                  Cursor="Hand"
-                                                                  ToolTip.Tip="Include this workspace in the selection"/>
-                                                        <TextBlock Grid.Column="2" Text="{Binding IsWorktree, Converter={x:Static conv:WorktreeIconConverter.Instance}}"
-                                                                   FontSize="12" Foreground="#9ca3af" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                                                        <Button Grid.Column="3" Classes="workspace-label"
-                                                                ToolTip.Tip="{Binding Path}"
-                                                                IsVisible="{Binding CanSelectOnly}"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ActiveContext.Memory.SelectOnlyWorkspaceCommand}"
-                                                                CommandParameter="{Binding Row}">
-                                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"
-                                                                       TextWrapping="NoWrap" VerticalAlignment="Center"/>
-                                                        </Button>
-                                                        <TextBlock Grid.Column="3" Text="{Binding Label}"
-                                                                   FontSize="12" Foreground="#e5e7eb"
-                                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                                                   VerticalAlignment="Center" Margin="8,0,0,0"
-                                                                   IsVisible="{Binding !CanSelectOnly}"/>
-                                                        <Border Grid.Column="4" Background="#262626" CornerRadius="3"
-                                                                Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center"
-                                                                IsVisible="{Binding ShowGroupCount}">
-                                                            <TextBlock Text="{Binding GroupCountText}" FontSize="9"
-                                                                       Foreground="#9ca3af"/>
-                                                        </Border>
-                                                        <Ellipse Grid.Column="5" Width="6" Height="6" Margin="8,0,4,0"
-                                                                 VerticalAlignment="Center"
-                                                                 Fill="{Binding DotColor}"
-                                                                 ToolTip.Tip="{Binding StatusTip}"/>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Border>
+                        <controls:WorkspaceScopePanel Grid.Column="0" DataContext="{Binding Scope}"/>
                         <!-- Content -->
                         <Grid Grid.Column="1" Margin="10,0,0,0">
                             <Grid.RowDefinitions>Auto,Auto,Auto,Auto,*</Grid.RowDefinitions>
@@ -443,7 +343,7 @@
                         <Border Grid.Row="2" Background="#161616" Padding="16,10" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                                 <!-- Type Filter Chips -->
-                                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <WrapPanel Grid.Row="0" Grid.Column="0" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
                                     <TextBlock Text="Type:" FontSize="12" Foreground="#6b7280" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <Button Content="All" Padding="10,5" FontSize="11"
                                             Command="{Binding SelectTypeCommand}" CommandParameter="All"
@@ -469,7 +369,7 @@
                                             Command="{Binding SelectTypeCommand}" CommandParameter="Note"
                                             Background="{Binding SelectedType, Converter={x:Static conv:ScopeButtonConverter.Instance}, ConverterParameter=Note}"
                                             Classes="chip" Foreground="#d1d5db" BorderThickness="0"/>
-                                </StackPanel>
+                                </WrapPanel>
 
                                 <!-- Tier + Global: same chip look, on the same strip as Type -->
                                 <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="6"
@@ -801,14 +701,7 @@
                 <StackPanel Spacing="12" x:DataType="vm:MemoryViewModel">
                     <TextBlock Text="Copy/Move to Project" FontSize="16" FontWeight="Bold"/>
                     <TextBlock Text="Target Project" FontSize="12" Foreground="#9ca3af"/>
-                    <ComboBox ItemsSource="{Binding Workspaces}" SelectedItem="{Binding CopyTargetWorkspace}"
-                              HorizontalAlignment="Stretch">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate DataType="m:WorkspaceItem">
-                                <TextBlock Text="{Binding Name, StringFormat='📁 {0}'}"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                    <controls:WorkspaceSelect Options="{Binding CopyTargets}" Selected="{Binding CopyTargetWorkspace}"/>
                     <Border Background="#141414" BorderBrush="#2e2e2e" BorderThickness="1" CornerRadius="6" Padding="10">
                         <TextBlock Text="{Binding CopyTarget.Content}" FontSize="12" MaxLines="3" TextWrapping="Wrap"/>
                     </Border>

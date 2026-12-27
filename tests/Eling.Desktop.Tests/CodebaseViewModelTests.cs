@@ -164,7 +164,7 @@ public class CodebaseViewModelTests
 
         Assert.Equal(10, vm.Status!.Files);
         Assert.Equal(20, vm.Status.Chunks);
-        Assert.Equal(2, vm.Workspaces.Count);
+        Assert.Equal(2, vm.Scope.Workspaces.Count);
         var row = Assert.Single(vm.Results);
         Assert.Equal("src/a.cs", row.Path);
         Assert.False(row.IsContentHit);
@@ -179,13 +179,13 @@ public class CodebaseViewModelTests
         var vm = CreateViewModel(handler);
         await vm.LoadAsync();
 
-        _ = vm.SelectOnlyWorkspaceCommand.Execute(vm.Workspaces[0]).FirstAsync().ToTask();
+        vm.Scope.SelectOnly(vm.Scope.Workspaces[0]);
         var statusQuery = await handler.ProjectStatusRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Contains("project=C%3A%5Ca", statusQuery, StringComparison.Ordinal);
         Assert.DoesNotContain("scope=all", statusQuery, StringComparison.Ordinal);
-        Assert.False(vm.AllSelected);
-        Assert.Equal(1, vm.SelectedWorkspaceCount);
+        Assert.False(vm.Scope.IsAllSelected);
+        Assert.Single(vm.Scope.Selected);
     }
 
     [Fact]
