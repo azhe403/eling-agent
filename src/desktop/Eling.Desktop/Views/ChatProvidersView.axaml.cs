@@ -137,6 +137,14 @@ public partial class ChatProvidersView : UserControl
         }
     }
 
+    /// <summary>A size is taken when its box is left, or with Enter.</summary>
+    private void OnSizeKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox { DataContext: ProviderModelViewModel model } box) return;
+        model.SizeText = box.Text ?? "";
+        e.Handled = true;
+    }
+
     private void OnKeep(object? sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row) return;

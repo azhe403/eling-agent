@@ -141,7 +141,7 @@ Today one column holds every setting, all feedback appears in a single line belo
 
 | Section | Contents |
 |---|---|
-| Chat providers | Ordered list; each entry shows name, kind and status. Add asks for the kind first. The form of the selected provider is beside the list, and below it in a narrow window; it shows the known models with their context sizes. Unsaved changes stay when another provider is selected. The list and the form scroll on their own, and Save stays in view |
+| Chat providers | Ordered list; each entry shows name, kind and status. Add asks for the kind first. The form of the selected provider is beside the list, and below it in a narrow window; it shows the known models with their context sizes. Unsaved changes stay when another provider is selected. The list and the form scroll on their own |
 | Approvals | Default approval mode for new chats |
 | Instances | List with Test, Rename and Remove on each row; add form |
 | App | Close to tray, notifications |
@@ -149,7 +149,7 @@ Today one column holds every setting, all feedback appears in a single line belo
 
 - Feedback appears beside the control that caused it.
 - Reorder by dragging, or with Move up and Move down on each row, so the keyboard works too. The order is saved at once; the first enabled row is marked Default.
-- Simple choices apply at once. Provider fields keep Save, because they are validated together.
+- Simple choices apply at once. Provider fields keep Save, because they are validated together; Save and Test are below them. The models under it, with the chosen one, the hidden ones and the entered sizes, are saved at once, one save at a time. A new provider shows them after its first save.
 - Provider and log settings belong to the active instance; the section names that instance. App settings belong to this desktop.
 - A chat with no usable provider links straight to Chat providers.
 - The provider and model pickers in the chat header are plain drop-downs. The model list holds the provider's cached models without the hidden ones, its preferred model and the chat's current one, sorted by name; a provider without a preferred model also offers "Default model". A missing list is loaded when the drop-down opens, never at startup, and "Refresh models" loads it again. Only Settings accepts typed names, because some endpoints have no list: its search box narrows the model list and offers to use a name that is not in it. The list there can be sorted by name or context size and filtered by hidden models.

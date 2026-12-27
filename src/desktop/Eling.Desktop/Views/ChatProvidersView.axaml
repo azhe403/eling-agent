@@ -83,16 +83,6 @@
         <!-- The settings of the selected provider -->
         <DataTemplate x:Key="DetailTemplate" x:DataType="vm:ChatProviderRowViewModel">
             <DockPanel>
-                <!-- Outside the scroll area, so that Save is always in reach. -->
-                <Border DockPanel.Dock="Bottom" BorderBrush="#2a2a2a" BorderThickness="0,1,0,0" Padding="14,10">
-                    <WrapPanel ItemSpacing="8" LineSpacing="6">
-                        <Button x:Name="SaveButton" Content="Save" Classes="primary" Command="{Binding Save}"/>
-                        <Button Content="Test" Command="{Binding Test}" IsVisible="{Binding IsStored}"/>
-                        <Button Content="Discard changes" Command="{Binding DiscardChanges}" IsVisible="{Binding IsDirty}"/>
-                        <Button Content="Cancel" Command="{Binding DiscardChanges}" IsVisible="{Binding IsDraft}"/>
-                        <controls:MessageText Message="{Binding SaveMessage}" MaxWidth="430"/>
-                    </WrapPanel>
-                </Border>
                 <ScrollViewer x:Name="DetailScroll" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="10" Margin="14,12">
                         <controls:SettingRow>
@@ -175,59 +165,70 @@
                             <TextBox Text="{Binding EditProgramPath}" PlaceholderText="Automatic" AutomationProperties.Name="Program path"/>
                             <TextBlock Classes="hint" Text="{Binding ProgramFoundText}" IsVisible="{Binding HasProgramFound}"/>
                         </StackPanel>
-                        <StackPanel Classes="field">
-                            <DockPanel>
-                                <Button x:Name="ClearModelButton" DockPanel.Dock="Right" Classes="subtle" Content="{Binding ClearModelText}" Command="{Binding ClearModel}"
-                                        IsVisible="{Binding HasChosenModel}" Padding="6,2"/>
-                                <TextBlock Classes="hint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                    <Run Text="Model:"/> <Run Text="{Binding ChosenModelText, Mode=OneWay}" Foreground="#ffffff" FontWeight="SemiBold"/>
-                                </TextBlock>
-                            </DockPanel>
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBox x:Name="ModelNameBox" Text="{Binding ModelSearch}" PlaceholderText="Search, or type another model name"
-                                         AutomationProperties.Name="Search models"/>
-                                <Button Grid.Column="1" Content="Load models" Command="{Binding FetchModels}" Margin="6,0,0,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center"/>
-                            </Grid>
-                            <controls:MessageText Message="{Binding ModelsMessage}"/>
-                            <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding HasModels}">
-                                <controls:SegmentedControl Group="{Binding ModelFilter}" IsVisible="{Binding CanHideModels}"/>
-                                <controls:SegmentedControl x:Name="ModelSortControl" Group="{Binding ModelSort}"/>
-                            </WrapPanel>
-                            <TextBlock Classes="hint" Text="No model matches." IsVisible="{Binding HasNoVisibleModels}"/>
-                            <Border Background="#121212" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="6" IsVisible="{Binding HasModels}">
-                                <ScrollViewer x:Name="ModelScroll" MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
-                                    <ItemsControl x:Name="ModelList" ItemsSource="{Binding VisibleModels}" Margin="10,4,14,4" AutomationProperties.Name="Models">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:ProviderModelViewModel">
-                                                <Grid ColumnDefinitions="*,Auto,Auto" MinHeight="30">
-                                                    <RadioButton IsChecked="{Binding IsSelected}" MinHeight="28" Padding="6,0,0,0" VerticalContentAlignment="Center"
-                                                                 HorizontalAlignment="Stretch" Opacity="{Binding Opacity}" AutomationProperties.Name="{Binding Name}">
-                                                        <TextBlock FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}">
-                                                            <Run Text="{Binding Name, Mode=OneWay}"/><Run Text="{Binding Label, Mode=OneWay, StringFormat='   {0}'}" Foreground="#9ca3af" FontSize="12"/>
-                                                        </TextBlock>
-                                                    </RadioButton>
-                                                    <Panel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                        <TextBox Classes="size" Width="100" Text="{Binding SizeText}" PlaceholderText="{Binding Hint}" MaxLength="16"
-                                                                 AutomationProperties.Name="{Binding SizeLabel}" ToolTip.Tip="Size of the context in tokens"
-                                                                 IsVisible="{Binding $parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanEditSizes, FallbackValue=False}"/>
-                                                        <TextBlock Classes="hint" Text="{Binding Hint}" ToolTip.Tip="Size of the context in tokens"
-                                                                   IsVisible="{Binding !$parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanEditSizes, FallbackValue=False}"/>
-                                                    </Panel>
-                                                    <Button Grid.Column="2" Classes="subtle" Content="{Binding HideText}" Command="{Binding ToggleHidden}" IsEnabled="{Binding CanToggleHidden}"
-                                                            Width="52" Padding="4,3" Margin="6,0,0,0" FontSize="12" HorizontalContentAlignment="Center" VerticalAlignment="Center"
-                                                            AutomationProperties.Name="{Binding HideLabel}" ToolTip.Tip="{Binding HideLabel}"
-                                                            IsVisible="{Binding $parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanHideModels, FallbackValue=False}"/>
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Border>
-                            <Button x:Name="UseTypedModelButton" Content="{Binding UseTypedModelText}" Command="{Binding UseTypedModel}"
-                                    IsVisible="{Binding CanUseTypedModel}" Classes="subtle" HorizontalAlignment="Left" ToolTip.Tip="Use this name although it is not in the list"/>
-                            <TextBlock Classes="hint" IsVisible="{Binding CanEditSizes}"
-                                       Text="On the right is the size of the context, such as 200k or 1M; type another one to change it. ~ is an estimate from models.dev, and this provider may allow less."/>
-                        </StackPanel>
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
+                            <Button x:Name="SaveButton" Content="Save" Classes="primary" Command="{Binding Save}"/>
+                            <Button Content="Test" Command="{Binding Test}" IsVisible="{Binding IsStored}"/>
+                            <Button Content="Discard changes" Command="{Binding DiscardChanges}" IsVisible="{Binding IsDirty}"/>
+                            <Button Content="Cancel" Command="{Binding DiscardChanges}" IsVisible="{Binding IsDraft}"/>
+                            <controls:MessageText Message="{Binding SaveMessage}" MaxWidth="430"/>
+                        </WrapPanel>
+                        <!-- What is below has no Save: each change is saved at once. -->
+                        <Border Classes="setting-row" Padding="0,10,0,0" IsVisible="{Binding IsStored}">
+                            <StackPanel Classes="field">
+                                <DockPanel>
+                                    <Button x:Name="ClearModelButton" DockPanel.Dock="Right" Classes="subtle" Content="{Binding ClearModelText}" Command="{Binding ClearModel}"
+                                            IsVisible="{Binding HasChosenModel}" Padding="6,2"/>
+                                    <controls:MessageText DockPanel.Dock="Right" Message="{Binding ModelSaveMessage}" VerticalAlignment="Center" Margin="8,0,2,0"/>
+                                    <TextBlock Classes="hint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                        <Run Text="Model:"/> <Run Text="{Binding ChosenModelText, Mode=OneWay}" Foreground="#ffffff" FontWeight="SemiBold"/>
+                                    </TextBlock>
+                                </DockPanel>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBox x:Name="ModelNameBox" Text="{Binding ModelSearch}" PlaceholderText="Search, or type another model name"
+                                             AutomationProperties.Name="Search models"/>
+                                    <Button Grid.Column="1" Content="Load models" Command="{Binding FetchModels}" Margin="6,0,0,0" VerticalAlignment="Stretch" VerticalContentAlignment="Center"/>
+                                </Grid>
+                                <controls:MessageText Message="{Binding ModelsMessage}"/>
+                                <WrapPanel ItemSpacing="8" LineSpacing="6" IsVisible="{Binding HasModels}">
+                                    <controls:SegmentedControl Group="{Binding ModelFilter}" IsVisible="{Binding CanHideModels}"/>
+                                    <controls:SegmentedControl x:Name="ModelSortControl" Group="{Binding ModelSort}"/>
+                                </WrapPanel>
+                                <TextBlock Classes="hint" Text="No model matches." IsVisible="{Binding HasNoVisibleModels}"/>
+                                <Border Background="#121212" BorderBrush="#2a2a2a" BorderThickness="1" CornerRadius="6" IsVisible="{Binding HasModels}">
+                                    <ScrollViewer x:Name="ModelScroll" MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl x:Name="ModelList" ItemsSource="{Binding VisibleModels}" Margin="10,4,14,4" AutomationProperties.Name="Models">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:ProviderModelViewModel">
+                                                    <Grid ColumnDefinitions="*,Auto,Auto" MinHeight="30">
+                                                        <RadioButton IsChecked="{Binding IsSelected}" MinHeight="28" Padding="6,0,0,0" VerticalContentAlignment="Center"
+                                                                     HorizontalAlignment="Stretch" Opacity="{Binding Opacity}" AutomationProperties.Name="{Binding Name}">
+                                                            <TextBlock FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}">
+                                                                <Run Text="{Binding Name, Mode=OneWay}"/><Run Text="{Binding Label, Mode=OneWay, StringFormat='   {0}'}" Foreground="#9ca3af" FontSize="12"/>
+                                                            </TextBlock>
+                                                        </RadioButton>
+                                                        <Panel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                            <TextBox Classes="size" Width="100" Text="{Binding SizeText, UpdateSourceTrigger=LostFocus}" KeyDown="OnSizeKeyDown" PlaceholderText="{Binding Hint}" MaxLength="16"
+                                                                     AutomationProperties.Name="{Binding SizeLabel}" ToolTip.Tip="Size of the context in tokens"
+                                                                     IsVisible="{Binding $parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanEditSizes, FallbackValue=False}"/>
+                                                            <TextBlock Classes="hint" Text="{Binding Hint}" ToolTip.Tip="Size of the context in tokens"
+                                                                       IsVisible="{Binding !$parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanEditSizes, FallbackValue=False}"/>
+                                                        </Panel>
+                                                        <Button Grid.Column="2" Classes="subtle" Content="{Binding HideText}" Command="{Binding ToggleHidden}" IsEnabled="{Binding CanToggleHidden}"
+                                                                Width="52" Padding="4,3" Margin="6,0,0,0" FontSize="12" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                                                                AutomationProperties.Name="{Binding HideLabel}" ToolTip.Tip="{Binding HideLabel}"
+                                                                IsVisible="{Binding $parent[ItemsControl].((vm:ChatProviderRowViewModel)DataContext).CanHideModels, FallbackValue=False}"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Border>
+                                <Button x:Name="UseTypedModelButton" Content="{Binding UseTypedModelText}" Command="{Binding UseTypedModel}"
+                                        IsVisible="{Binding CanUseTypedModel}" Classes="subtle" HorizontalAlignment="Left" ToolTip.Tip="Use this name although it is not in the list"/>
+                                <TextBlock Classes="hint" IsVisible="{Binding CanEditSizes}"
+                                           Text="On the right is the size of the context, such as 200k or 1M; type another one to change it. ~ is an estimate from models.dev, and this provider may allow less."/>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Classes="hint" IsVisible="{Binding IsClaudeCode}"
                                    Text="Uses the sign-in of the claude program on that machine. To sign in, run claude in your own terminal."/>
                         <Border Classes="setting-row" Padding="0,10,0,0" IsVisible="{Binding IsStored}">

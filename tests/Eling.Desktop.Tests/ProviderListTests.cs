@@ -220,18 +220,22 @@ public class ProviderListTests
     }
 
     [Fact]
-    public async Task Save_WithoutAKey_LeavesTheKeyOut_AndClearsAnEmptiedModel()
+    public async Task Save_WithoutAKey_LeavesTheKeyAndTheModelOut()
     {
         _backend.Add("a", "A", model: "old");
         var list = await LoadAsync();
         var row = list.Rows[0];
-        row.EditModel = "";
+        row.EditName = "B";
 
         await row.Save();
 
         var put = _backend.Requests.Last(request => request.StartsWith("PUT"));
         Assert.DoesNotContain("apiKey", put);
-        Assert.Contains("\"model\":\"\"", put);
+        Assert.DoesNotContain("model", put);
+
+        row.ClearModel();
+        await WaitAsync(() => row.ModelSaveMessage.Text == "Saved.");
+        Assert.Contains("\"model\":\"\"", _backend.Requests.Last(request => request.StartsWith("PUT")));
         Assert.Contains("No model chosen", row.Summary);
     }
 
@@ -289,17 +293,21 @@ public class ProviderListTests
         first.Models[1].IsSelected = true;
         Assert.Equal("m2", first.EditModel);
         Assert.False(first.Models[0].IsSelected);
+        await WaitAsync(() => first.ModelSaveMessage.Text == "Saved.");
+        Assert.False(first.IsDirty);
+        first.EditName = "Other";
         list.Select(second);
         Assert.True(first.IsDirty);
         Assert.False(first.IsSelected);
         await list.Load();
         list.Select(first);
-        Assert.Equal("m2", first.EditModel);
+        Assert.Equal("Other", first.EditName);
         Assert.False(second.IsEditing);
 
         first.DiscardChanges();
         Assert.False(first.IsDirty);
-        Assert.True(first.Models[0].IsSelected);
+        Assert.Equal("A", first.EditName);
+        Assert.True(first.Models[1].IsSelected);
     }
 
     [Fact]
@@ -332,17 +340,18 @@ public class ProviderListTests
         Assert.True(row.Models[1].IsSelected);
 
         row.Models[1].SizeText = "lots";
-        await row.Save();
-        Assert.True(row.SaveMessage.IsError);
+        Assert.True(row.ModelsMessage.IsError);
         Assert.Equal(0, _backend.Count("PUT"));
 
         row.Models[1].SizeText = "131.072";
+        Assert.False(row.ModelsMessage.IsError);
+        await WaitAsync(() => row.ModelSaveMessage.Text == "Saved.");
+        Assert.Equal("131072", row.Models[1].SizeText);
         await row.FetchModels();
         Assert.Equal(["m1", "m2", "own"], row.Models.Select(size => size.Name));
         row.Models[1].SizeText = "";
-        await row.Save();
+        await WaitAsync(() => _backend.Count("PUT") == 2 && row.ModelSaveMessage.Text == "Saved.");
 
-        Assert.False(row.SaveMessage.IsError);
         Assert.Contains("\"manualContextSizes\":{\"own\":131072}", _backend.Requests.Last(request => request.StartsWith("PUT")));
         Assert.Equal("131072", row.Models.Single(model => model.Name == "own").SizeText);
     }
@@ -412,14 +421,17 @@ public class ProviderListTests
         Assert.Equal("own-model", row.EditModel);
         Assert.Equal("", row.ModelSearch);
         Assert.True(row.VisibleModels.Single(model => model.Name == "own-model").IsSelected);
-        Assert.True(row.IsDirty);
+        await WaitAsync(() => row.ModelSaveMessage.Text == "Saved.");
+        Assert.Contains("\"model\":\"own-model\"", _backend.Requests.Last(request => request.StartsWith("PUT")));
         row.ClearModel();
+        await WaitAsync(() => _backend.Count("PUT") == 2 && row.ModelSaveMessage.Text == "Saved.");
+        Assert.Contains(row.Models, model => model.Name == "own-model");
         Assert.False(row.HasChosenModel);
         Assert.All(row.Models, model => Assert.False(model.IsSelected));
     }
 
     [Fact]
-    public async Task Models_CanBeHidden_AndFiltered_AndAreSavedWithTheForm()
+    public async Task Models_CanBeHidden_AndFiltered_AndAreSavedAtOnce()
     {
         var row = await LoadModelRowAsync();
         row.ModelFilter.Choices[1].Choose();
@@ -428,17 +440,58 @@ public class ProviderListTests
 
         row.VisibleModels[0].ToggleHidden();
         Assert.Equal("Deep-2,glm", Visible(row));
-        Assert.True(row.IsDirty);
+        await WaitAsync(() => row.ModelSaveMessage.Text == "Saved.");
+        Assert.Contains("\"hiddenModels\":[\"gone\",\"deep-1\",\"qwen\"]", _backend.Requests.Last(request => request.StartsWith("PUT")));
         row.ModelFilter.Choices[2].Choose();
         Assert.Equal("deep-1,qwen", Visible(row));
         // Choosing a model offers it again.
         row.VisibleModels[1].IsSelected = true;
         Assert.Equal("deep-1", Visible(row));
-        await row.Save();
+        await WaitAsync(() => _backend.Count("PUT") == 2 && row.ModelSaveMessage.Text == "Saved.");
 
         Assert.Contains("\"hiddenModels\":[\"gone\",\"deep-1\"]", _backend.Requests.Last(request => request.StartsWith("PUT")));
-        Assert.False(row.IsDirty);
+        Assert.Contains("\"model\":\"qwen\"", _backend.Requests.Last(request => request.StartsWith("PUT")));
         Assert.Equal("deep-1", Visible(row));
+    }
+
+    [Fact]
+    public async Task ModelChoices_MadeDuringASave_EndWithTheLastOne_AndKeepTheTypedName()
+    {
+        var row = await LoadModelRowAsync();
+        var gate = new TaskCompletionSource();
+        _backend.Delay = call => call.StartsWith("PUT") ? gate.Task : Task.CompletedTask;
+        row.EditName = "Typed";
+        var deep = row.Models[0];
+        deep.ToggleHidden();
+        await WaitAsync(() => _backend.Count("PUT") == 1);
+        deep.ToggleHidden();
+        row.Models[3].IsSelected = true;
+        row.Models[1].IsSelected = true;
+
+        gate.SetResult();
+        await WaitAsync(() => _backend.Count("PUT") == 2 && row.ModelSaveMessage.Text == "Saved.");
+
+        Assert.Same(deep, row.Models[0]);
+        Assert.False(deep.IsHidden);
+        Assert.Equal("Deep-2", row.EditModel);
+        Assert.Equal("Deep-2", _backend.Profiles[0]["model"]!.GetValue<string>());
+        Assert.DoesNotContain("deep-1", _backend.Profiles[0]["hiddenModels"]!.ToJsonString());
+        Assert.Equal("Typed", row.EditName);
+        Assert.True(row.IsDirty);
+    }
+
+    [Fact]
+    public async Task ModelChoice_Refused_ShowsTheSavedOneAgain()
+    {
+        var row = await LoadModelRowAsync();
+        _backend.Override = (call, _) => call.StartsWith("PUT") ? ProviderTestBackend.Failure(HttpStatusCode.BadRequest, "No.") : null;
+
+        row.Models[0].IsSelected = true;
+        await WaitAsync(() => row.ModelsMessage.IsError);
+
+        Assert.StartsWith("Not saved: No.", row.ModelsMessage.Text);
+        Assert.Equal("glm", row.EditModel);
+        Assert.True(row.Models.Single(model => model.Name == "glm").IsSelected);
     }
 
     [Fact]
@@ -467,8 +520,6 @@ public class ProviderListTests
         var row = (await LoadAsync()).Rows[0];
 
         Assert.Equal(["~1M", "Unknown", "131k"], row.Models.Select(size => size.Hint));
-        await row.Save();
-        Assert.Contains("\"manualContextSizes\":{}", _backend.Requests.Last(request => request.StartsWith("PUT")));
     }
 
     [Theory]
