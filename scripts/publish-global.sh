@@ -170,6 +170,13 @@ trap stop_smoke_process EXIT INT TERM
 ) &
 SMOKE_PID=$!
 
+# Open our ends now: the server's redirections block until both FIFOs have a
+# peer, so it would not start, and never answer /health, if we waited.
+if [ -p "$FIFO_IN" ] && [ -p "$FIFO_OUT" ]; then
+  exec 3>"$FIFO_IN"
+  exec 4<"$FIFO_OUT"
+fi
+
 HEALTH=""
 for _ in {1..15}; do
   sleep 1
@@ -191,9 +198,6 @@ echo "  health: $HEALTH"
 
 echo "== Smoke test: MCP memory read/write =="
 if [ -p "$FIFO_IN" ] && [ -p "$FIFO_OUT" ]; then
-  exec 3>"$FIFO_IN"
-  exec 4<"$FIFO_OUT"
-
   # Initialize
   echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"publish-smoke","version":"1.0"}}}' >&3
   read -r -t 10 INIT_LINE <&4 || INIT_LINE=""
@@ -218,7 +222,7 @@ if [ -p "$FIFO_IN" ] && [ -p "$FIFO_OUT" ]; then
   fi
 
   # Get Memory
-  echo "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_get\",\"arguments\":{\"id\":\"$SAVED_ID\",\"scope\":\"project\"}}}" >&3
+  echo "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_get\",\"arguments\":{\"id\":\"$SAVED_ID\",\"scope\":\"merged\"}}}" >&3
   read -r -t 10 GET_LINE <&4 || GET_LINE=""
 
   if [[ "$GET_LINE" != *"$SAVED_ID"* ]]; then
