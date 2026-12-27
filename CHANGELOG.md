@@ -104,6 +104,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 - **Apiker presets and duplicate requests**: every request can keep named presets - saved sets of its own inputs (path/query values and toggles, body), stored in `<apiker>/presets.json`, saved/applied/deleted from a Presets bar; plus a Duplicate button that saves a copy as a separate request (scratchpad or module) with spec links dropped so reimports cannot collide.
 
 ### Fixed
+- **The Linux dock recognizes Eling Desktop**: it shows the name and icon and can be pinned. The app writes its own application entry when it starts, and leaves one you wrote yourself. Tests: `LinuxDesktopEntryTests`.
 - **Icons in the collapsed desktop sidebar** stand in the middle, and those of Dashboard and Docs have the size of the others.
 - **Dashboard changes to one row or prefix could reach others**: a Redis prefix with `*`, `?` or brackets in its name also deleted keys that matched it as a pattern, and in MySQL a value with a backslash, or text made of digits, could match other rows. Both are now taken literally, and a change to one row is rolled back when it would touch more. Tests: `redis-browser.test.ts`, `connection-helpers.test.ts`.
 - **Elasticsearch document counts**: the index list always showed 0 documents and shards, because Elasticsearch sends these numbers as text. Tests: `ElasticsearchReadServiceTests`.

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -35,6 +36,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && _services != null)
         {
+            // Before the window opens, so the dock knows it from the start.
+            RegisterWithLinuxDesktop(_services.GetRequiredService<ILogger<LinuxDesktopEntry>>());
             var window = _services.GetRequiredService<MainWindow>();
             desktop.MainWindow = window;
             SetupTrayIcon(desktop, window);
@@ -43,6 +46,16 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void RegisterWithLinuxDesktop(ILogger logger)
+    {
+        if (!OperatingSystem.IsLinux() || Environment.ProcessPath is not { } program) return;
+        // Started as "dotnet eling-desktop.dll", the program alone would not be enough.
+        var assembly = Environment.GetCommandLineArgs()[0];
+        string[] command = Path.GetFileNameWithoutExtension(program) == "dotnet" ? [program, Path.GetFullPath(assembly)] : [program];
+        new LinuxDesktopEntry(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), logger)
+            .Register(command, Environment.GetEnvironmentVariable, () => AssetLoader.Open(new Uri("avares://eling-desktop/Assets/eling-logo.png")));
     }
 
     /// <summary>
