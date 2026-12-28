@@ -62,6 +62,7 @@ public static class ToolCatalog
         new("shell_job_log", DiagnosticsGroup, "Read, search or follow a background shell job's log."),
         new("shell_job_wait", DiagnosticsGroup, "Wait for a background shell job to finish and return its status and log tail."),
         new("shell_job_stop", DiagnosticsGroup, "Stop a background shell job by terminating its process tree."),
+        new("shell_job_set_policy", DiagnosticsGroup, "Change a background shell job's restart policy (Off, Always, UnlessStopped, OnFailure)."),
         new("port_wait", DiagnosticsGroup, "Wait until local ports accept connections (mode all/any, bounded by timeout; optional HTTP health check)."),
         new("commit_lease", DiagnosticsGroup, "Take the commit lease for this checkout, folding the preflight conflict check into the claim."),
         new("commit_release", DiagnosticsGroup, "Release this session's commit leases once the commit lands (or is abandoned)."),

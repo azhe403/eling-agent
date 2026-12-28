@@ -407,6 +407,90 @@ public sealed class ShellJobToolTests : IDisposable
     }
 
     [Fact]
+    public async Task SetPolicy_ChangesThePolicy_AndListShowsIt()
+    {
+        Enable();
+        _jobStore.Add(NewRecord("policy", DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        var result = Parse(await _tools.SetPolicyAsync("policy", "UnlessStopped"));
+
+        Assert.True(result.GetProperty("ok").GetBoolean());
+        Assert.Equal("UnlessStopped", result.GetProperty("restartPolicy").GetString());
+        Assert.Equal(ShellJobRestartPolicy.UnlessStopped, _jobStore.Get("policy")!.RestartPolicy);
+
+        var listed = Parse(await _tools.ListAsync()).GetProperty("jobs").EnumerateArray().Single();
+        Assert.Equal("UnlessStopped", listed.GetProperty("restartPolicy").GetString());
+    }
+
+    [Theory]
+    [InlineData("always", "Always")]
+    [InlineData("ONFAILURE", "OnFailure")]
+    [InlineData("  unlessstopped ", "UnlessStopped")]
+    public async Task SetPolicy_NameIsCaseInsensitive(string name, string expected)
+    {
+        Enable();
+        _jobStore.Add(NewRecord("case", DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        var result = Parse(await _tools.SetPolicyAsync("case", name));
+
+        Assert.Equal(expected, result.GetProperty("restartPolicy").GetString());
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("2")]
+    [InlineData("Always, OnFailure")]
+    [InlineData("Sometimes")]
+    [InlineData("")]
+    public async Task SetPolicy_NumbersAndUnknownNames_ReturnInvalidArgument(string name)
+    {
+        Enable();
+        _jobStore.Add(NewRecord("bad-name", DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        Assert.Equal("invalid_argument", Code(await _tools.SetPolicyAsync("bad-name", name)));
+        Assert.Equal(ShellJobRestartPolicy.Off, _jobStore.Get("bad-name")!.RestartPolicy);
+    }
+
+    [Fact]
+    public async Task SetPolicy_UnknownJob_ReturnsNotFound()
+    {
+        Assert.Equal("not_found", Code(await _tools.SetPolicyAsync("missing", "Always")));
+    }
+
+    [Fact]
+    public async Task SetPolicy_StartingPolicyWhenDisabled_IsRefusedAndNotStored()
+    {
+        _jobStore.Add(NewRecord("disabled", DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        Assert.Equal("shell_disabled", Code(await _tools.SetPolicyAsync("disabled", "Always")));
+        Assert.Equal(ShellJobRestartPolicy.Off, _jobStore.Get("disabled")!.RestartPolicy);
+    }
+
+    [Fact]
+    public async Task SetPolicy_OffWhenDisabled_IsAccepted()
+    {
+        _jobStore.Add(NewRecord("off", DateTimeOffset.UtcNow.AddMinutes(-1)) with
+        {
+            RestartPolicy = ShellJobRestartPolicy.Always
+        });
+
+        var result = Parse(await _tools.SetPolicyAsync("off", "Off"));
+
+        Assert.Equal("Off", result.GetProperty("restartPolicy").GetString());
+        Assert.Equal(ShellJobRestartPolicy.Off, _jobStore.Get("off")!.RestartPolicy);
+    }
+
+    [Fact]
+    public async Task SetPolicy_BlockedCommand_IsRefusedAndNotStored()
+    {
+        Enable("echo");
+        _jobStore.Add(NewRecord("blocked", DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        Assert.Equal("command_blocked", Code(await _tools.SetPolicyAsync("blocked", "OnFailure")));
+        Assert.Equal(ShellJobRestartPolicy.Off, _jobStore.Get("blocked")!.RestartPolicy);
+    }
+
+    [Fact]
     public void Catalog_ContainsTheShellJobTools()
     {
         Assert.True(ToolCatalog.Exists("shell_job_start"));
@@ -414,6 +498,7 @@ public sealed class ShellJobToolTests : IDisposable
         Assert.True(ToolCatalog.Exists("shell_job_log"));
         Assert.True(ToolCatalog.Exists("shell_job_wait"));
         Assert.True(ToolCatalog.Exists("shell_job_stop"));
+        Assert.True(ToolCatalog.Exists("shell_job_set_policy"));
     }
 
     private ShellJobRecord NewRecord(string id, DateTimeOffset started)

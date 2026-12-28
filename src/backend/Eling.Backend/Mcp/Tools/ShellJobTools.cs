@@ -311,6 +311,72 @@ public sealed class ShellJobTools
         }
     }
 
+    [McpServerTool(Name = "shell_job_set_policy"), Description("Change a shell job's restart policy without restarting it. policy is one of: Off (never started or restarted automatically), Always (started when Eling starts and restarted after every exit, even after a manual stop), UnlessStopped (like Always, but a job stopped by hand stays stopped, also across an Eling restart), OnFailure (restarted only after a non-zero or unknown exit, and not started when Eling starts). Names are exact and case-insensitive; numbers are rejected. Any policy other than Off is refused before the change with the same codes as shell_job_start: shell_disabled, guardrail_violation, command_blocked, not_found (missing directory or unknown job) or sandbox_violation. Off is always accepted.")]
+    public Task<string> SetPolicyAsync(
+        [Description("Job id returned by shell (background=true) or the deprecated shell_job_start.")] string jobId,
+        [Description("Restart policy: Off, Always, UnlessStopped or OnFailure.")] string policy)
+    {
+        var parsed = ShellJobRestartPolicyChange.Parse(policy);
+        if (parsed is null)
+        {
+            return Task.FromResult(ShellGuard.ErrorEnvelope(
+                $"policy must be one of {ShellJobRestartPolicyChange.Names}.", "invalid_argument"));
+        }
+
+        ShellJobRecord? record;
+        try
+        {
+            record = _shellStore.Get(jobId);
+        }
+        catch (IOException ex)
+        {
+            _shellLogger?.LogWarning(ex, "shell_job_set_policy could not read the registry for {JobId}", jobId);
+            return Task.FromResult(BusyEnvelope());
+        }
+
+        if (record is null)
+        {
+            return Task.FromResult(ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found"));
+        }
+
+        // Off starts nothing, so only a policy that can launch the command is gated.
+        if (parsed != ShellJobRestartPolicy.Off)
+        {
+            var validation = _shellGuard.Validate(record.Command, record.WorkingDirectory);
+            if (!validation.Ok)
+            {
+                return Task.FromResult(ShellGuard.ErrorEnvelope(validation.Error, validation.Code));
+            }
+        }
+
+        ShellJobRecord updated;
+        try
+        {
+            updated = ShellJobRestartPolicyChange.Apply(_shellStore, jobId, parsed.Value);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            _shellLogger?.LogDebug(ex, "shell_job_set_policy asked for an unknown job {JobId}", jobId);
+            return Task.FromResult(ShellGuard.ErrorEnvelope($"Unknown job {jobId}.", "not_found"));
+        }
+        catch (IOException ex)
+        {
+            _shellLogger?.LogWarning(ex, "shell_job_set_policy could not write the registry for {JobId}", jobId);
+            return Task.FromResult(BusyEnvelope());
+        }
+
+        _shellLogger?.LogInformation(
+            "shell_job_set_policy {JobId}: restart policy is now {Policy}", jobId, updated.RestartPolicy);
+
+        return Task.FromResult(JsonSerializer.Serialize(new
+        {
+            ok = true,
+            jobId,
+            status = updated.Status.ToString(),
+            restartPolicy = updated.RestartPolicy.ToString()
+        }, JsonOptions));
+    }
+
     private static string BusyEnvelope()
         => ShellGuard.ErrorEnvelope(
             "The shell job registry is busy; another Eling process is writing it. Try again.", "busy");

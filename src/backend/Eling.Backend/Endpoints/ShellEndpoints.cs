@@ -271,18 +271,15 @@ public static class ShellEndpoints
 
         group.MapPut("jobs/{id}/policy", (string id, ShellJobPolicyRequest request, ShellJobStore store) =>
         {
-            var policy = ParsePolicy(request.Policy);
+            var policy = ShellJobRestartPolicyChange.Parse(request.Policy);
             if (policy is null)
             {
-                return Results.BadRequest(
-                    $"policy must be one of {string.Join(", ", Enum.GetNames<ShellJobRestartPolicy>())}.");
+                return Results.BadRequest($"policy must be one of {ShellJobRestartPolicyChange.Names}.");
             }
 
             try
             {
-                // Every status is allowed: the supervisor reads the policy on its
-                // next tick, so a running job picks it up without a restart.
-                return Results.Ok(store.Update(id, record => record with { RestartPolicy = policy.Value }));
+                return Results.Ok(ShellJobRestartPolicyChange.Apply(store, id, policy.Value));
             }
             catch (KeyNotFoundException)
             {
@@ -320,29 +317,6 @@ public static class ShellEndpoints
 
     private static IResult Problem(Exception ex)
         => Results.Problem(statusCode: 500, title: "Shell job store operation failed.", detail: ex.Message);
-
-    /// <summary>
-    /// Exact policy name, case-insensitive. Numeric or combined values are
-    /// rejected: the enum is a closed set of names, not a bit field.
-    /// </summary>
-    private static ShellJobRestartPolicy? ParsePolicy(string? value)
-    {
-        var name = value?.Trim();
-        if (string.IsNullOrEmpty(name))
-        {
-            return null;
-        }
-
-        foreach (var policy in Enum.GetValues<ShellJobRestartPolicy>())
-        {
-            if (string.Equals(policy.ToString(), name, StringComparison.OrdinalIgnoreCase))
-            {
-                return policy;
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>
     /// Bounded wait after the kill, so a restarted job does not race the tree it
