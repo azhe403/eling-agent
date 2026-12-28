@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ConnMode, Provider } from "@/app/dashboard/databases/types"
+import { showSqlPermissionOptions } from "@/app/dashboard/databases/utils/connection-helpers"
 import { ConnectionFormFields } from "./ConnectionFormFields"
 
 /** The result of a connection test. */
@@ -56,6 +57,8 @@ export interface ConnectionFormProps {
   allowAgentDelete?: boolean
   allowAgentDdl?: boolean
   allowAgentDrop?: boolean
+  allowRabbitMqPublish?: boolean
+  allowRabbitMqConsume?: boolean
   onNameChange: (value: string) => void
   onGroupChange: (value: string) => void
   onReadOnlyChange: (value: boolean) => void
@@ -64,6 +67,8 @@ export interface ConnectionFormProps {
   onAllowAgentDeleteChange?: (value: boolean) => void
   onAllowAgentDdlChange?: (value: boolean) => void
   onAllowAgentDropChange?: (value: boolean) => void
+  onAllowRabbitMqPublishChange?: (value: boolean) => void
+  onAllowRabbitMqConsumeChange?: (value: boolean) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -120,6 +125,8 @@ export const ConnectionForm = ({
   allowAgentDelete,
   allowAgentDdl,
   allowAgentDrop,
+  allowRabbitMqPublish,
+  allowRabbitMqConsume,
   onNameChange,
   onGroupChange,
   onReadOnlyChange,
@@ -128,6 +135,8 @@ export const ConnectionForm = ({
   onAllowAgentDeleteChange,
   onAllowAgentDdlChange,
   onAllowAgentDropChange,
+  onAllowRabbitMqPublishChange,
+  onAllowRabbitMqConsumeChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -189,9 +198,14 @@ export const ConnectionForm = ({
           serverKey={serverKey}
           showRedisOperations={showMutationOptions}
           allowRedisSet={allowRedisSet}
+          allowRabbitMqPublish={allowRabbitMqPublish}
+          allowRabbitMqConsume={allowRabbitMqConsume}
           allowRedisExpire={allowRedisExpire}
           allowRedisDelete={allowRedisDelete}
           onAllowRedisSetChange={onAllowRedisSetChange}
+          onAllowRabbitMqPublishChange={onAllowRabbitMqPublishChange}
+          onAllowRabbitMqConsumeChange={onAllowRabbitMqConsumeChange}
+
           onAllowRedisExpireChange={onAllowRedisExpireChange}
           onAllowRedisDeleteChange={onAllowRedisDeleteChange}
           onProviderChange={onProviderChange}
@@ -222,7 +236,7 @@ export const ConnectionForm = ({
           Read-only database
         </label>
 
-        {showMutationOptions ? (
+        {showMutationOptions && showSqlPermissionOptions(provider) ? (
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={allowAgentInsert} onChange={(e) => onAllowAgentInsertChange?.(e.target.checked)} />
@@ -297,12 +311,13 @@ export const ConnectionForm = ({
           />
         ) : null}
 
-        {showMutationOptions ? (
+        {showMutationOptions && showSqlPermissionOptions(provider) ? (
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={allowAgentMutations}
+
                 onChange={(e) => onAllowAgentMutationsChange(e.target.checked)}
               />
               Allow agent mutations

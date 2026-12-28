@@ -57,8 +57,27 @@ const rawRequest = request({
   payload: "ttlSeconds=30 key=session:42",
 })
 
+const publishRequest = request({
+  id: "req-rmq-pub",
+  kind: "rabbitmq",
+  operation: "rmq.publish",
+  connectionId: "conn-rmq",
+  connectionName: "Rabbit Dev",
+  reason: "re-send the order event",
+  payload: JSON.stringify({ vhost: "/", target: "orders", valuePreview: "{\"id\":1}" }),
+})
+const consumeRequest = request({
+  id: "req-rmq-con",
+  kind: "rabbitmq",
+  operation: "rmq.consume",
+  connectionId: "conn-rmq",
+  connectionName: "Rabbit Dev",
+  reason: "read the stuck message",
+  payload: JSON.stringify({ vhost: "/", target: "orders", count: 1 }),
+})
+
 const snapshot = {
-  requests: [setRequest, deleteRequest, rawRequest],
+  requests: [setRequest, deleteRequest, rawRequest, publishRequest, consumeRequest],
   grants: [],
   settings: { waitSeconds: 50 },
 }
@@ -104,9 +123,33 @@ const connections = [
   },
   {
     id: "conn-long",
-    name: "stg_reference@dev-ibl-mysql-very-long-connection-name",
+    name: "stg_reference@dev-app-mysql-very-long-connection-name",
     provider: "MySql",
     environment: "Development",
+  },
+  {
+    id: "conn-rmq",
+    name: "Rabbit Dev",
+    provider: "RabbitMq",
+    environment: "Development",
+    allowRabbitMqPublish: true,
+    allowRabbitMqConsume: true,
+  },
+  {
+    id: "conn-rmq-off",
+    name: "Rabbit Off",
+    provider: "RabbitMq",
+    environment: "Development",
+    allowRabbitMqPublish: false,
+    allowRabbitMqConsume: false,
+  },
+  {
+    id: "conn-rmq-prod",
+    name: "Rabbit Prod",
+    provider: "RabbitMq",
+    environment: "Production",
+    allowRabbitMqPublish: true,
+    allowRabbitMqConsume: true,
   },
 ]
 
@@ -141,6 +184,12 @@ beforeEach(() => {
         const body = JSON.parse(String(init.body)) as Record<string, boolean>
         connections[3] = { ...connections[3], ...body }
         return ok(connections[3])
+      }
+      if (url === "/api/databases/conn-rmq-off" && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, boolean>
+        const index = connections.findIndex((row) => row.id === "conn-rmq-off")
+        connections[index] = { ...connections[index], ...body }
+        return ok(connections[index])
       }
       if (url === "/api/db-approvals/req-set/approve") return ok({ ...setRequest, status: "approved" })
       if (url === "/api/db-approvals/req-del/deny") return ok({ ...deleteRequest, status: "denied" })
@@ -267,10 +316,10 @@ describe("ApprovalsView", () => {
     expect(trigger.className).toContain("w-auto")
     expect(trigger.className).toContain("max-w-full")
 
-    await chooseConnection(/stg_reference@dev-ibl-mysql/)
+    await chooseConnection(/stg_reference@dev-app-mysql/)
 
     expect(screen.getByRole("combobox", { name: "Connection" }).textContent)
-      .toContain("stg_reference@dev-ibl-mysql-very-long-connection-name")
+      .toContain("stg_reference@dev-app-mysql-very-long-connection-name")
   })
 
   it("offers durations with their unit, up to 6 hours", async () => {
@@ -314,4 +363,49 @@ describe("ApprovalsView", () => {
       }),
     )
   })
+
+  it("offers only publish for a RabbitMQ connection, never consume", async () => {
+    await renderLoaded()
+    await chooseConnection(/Rabbit Dev/)
+    expect(screen.getByRole("checkbox", { name: "rmq.publish" })).toBeTruthy()
+    expect(screen.queryByRole("checkbox", { name: "rmq.consume" })).toBeNull()
+  })
+
+  it("offers no auto-allow for a Production RabbitMQ connection", async () => {
+    await renderLoaded()
+    await chooseConnection(/Rabbit Prod/)
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.getByText("Production connections cannot be auto-allowed.")).toBeTruthy()
+  })
+
+  it("shows vhost, target and count on RabbitMQ request cards, and marks consume destructive", async () => {
+    await renderLoaded()
+    const publishCard = screen.getByRole("listitem", { name: "rmq.publish on Rabbit Dev" })
+    expect(within(publishCard).getByText("orders")).toBeTruthy()
+    expect(within(publishCard).getByText("/")).toBeTruthy()
+    expect(publishCard.getAttribute("data-tone")).toBe("request")
+
+    const consumeCard = screen.getByRole("listitem", { name: "rmq.consume on Rabbit Dev" })
+    expect(within(consumeCard).getByText("Count")).toBeTruthy()
+    expect(within(consumeCard).getByText("1")).toBeTruthy()
+    expect(consumeCard.getAttribute("data-tone")).toBe("danger")
+  })
+
+  it("enables RabbitMQ publish and consume from the callout and saves only those flags", async () => {
+    await renderLoaded()
+    await chooseConnection(/Rabbit Off/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.queryByRole("checkbox", { name: "Insert" })).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Publish" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/databases/conn-rmq-off",
+        body: { allowRabbitMqPublish: true, allowRabbitMqConsume: false },
+      }),
+    )
+  })
 })
+

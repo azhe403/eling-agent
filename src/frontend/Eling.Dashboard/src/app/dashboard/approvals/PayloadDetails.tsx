@@ -22,6 +22,10 @@ export function PayloadDetails({ payload }: { payload: string }) {
     if (typeof fields.identity === "string" && fields.identity.length > 0) {
       rows.push(["Identity", fields.identity])
     }
+    if (typeof fields.vhost === "string" && fields.vhost.length > 0) rows.push(["Vhost", fields.vhost])
+    if (typeof fields.target === "string" && fields.target.length > 0) rows.push(["Target", fields.target])
+    if (typeof fields.count === "number") rows.push(["Count", String(fields.count)])
+
   }
 
   if (rows.length === 0 && !sql) {

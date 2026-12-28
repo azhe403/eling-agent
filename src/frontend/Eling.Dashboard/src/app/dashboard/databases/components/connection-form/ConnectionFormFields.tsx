@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatabaseCombobox } from "@/app/dashboard/databases/DatabaseCombobox"
 import { ConnMode, Provider } from "@/app/dashboard/databases/types"
+import { showBrowseFile, showDatabaseField } from "@/app/dashboard/databases/utils/connection-helpers"
+
 
 /**
  * The fields of a connection form, shared by the create and the edit dialog.
@@ -40,6 +42,10 @@ export interface ConnectionFormFieldsProps {
   onAllowRedisSetChange?: (value: boolean) => void
   onAllowRedisExpireChange?: (value: boolean) => void
   onAllowRedisDeleteChange?: (value: boolean) => void
+  allowRabbitMqPublish?: boolean
+  allowRabbitMqConsume?: boolean
+  onAllowRabbitMqPublishChange?: (value: boolean) => void
+  onAllowRabbitMqConsumeChange?: (value: boolean) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
   onHostChange: (value: string) => void
@@ -74,6 +80,10 @@ export const ConnectionFormFields = ({
   onAllowRedisSetChange,
   onAllowRedisExpireChange,
   onAllowRedisDeleteChange,
+  allowRabbitMqPublish,
+  allowRabbitMqConsume,
+  onAllowRabbitMqPublishChange,
+  onAllowRabbitMqConsumeChange,
   onProviderChange,
   onModeChange,
   onHostChange,
@@ -96,6 +106,7 @@ export const ConnectionFormFields = ({
         <SelectItem value="Redis">Redis</SelectItem>
         <SelectItem value="PostgreSql">PostgreSql</SelectItem>
         <SelectItem value="Elasticsearch">Elasticsearch</SelectItem>
+        <SelectItem value="RabbitMq">RabbitMq</SelectItem>
       </SelectContent>
     </Select>
   )
@@ -145,8 +156,34 @@ export const ConnectionFormFields = ({
     </div>
   ) : null
 
+  /* RabbitMQ publish is off by default; the checkbox is shown in both forms, and
+     the backend refuses a publish unless it is on. */
+  const rabbitOperations = provider === "RabbitMq" ? (
+    <div className="space-y-1 rounded-lg border p-2">
+      <p className="text-xs font-medium text-muted-foreground">RabbitMQ operations</p>
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={allowRabbitMqPublish ?? false}
+          onCheckedChange={(checked) => onAllowRabbitMqPublishChange?.(checked === true)}
+          aria-label="Allow publish"
+        />
+        Allow publish (rmq_publish and the browser publish form)
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox
+          checked={allowRabbitMqConsume ?? false}
+          onCheckedChange={(checked) => onAllowRabbitMqConsumeChange?.(checked === true)}
+          aria-label="Allow consume"
+        />
+        Allow consume (rmq_consume removes messages for good; separate from publish)
+      </label>
+
+    </div>
+  ) : null
+
   if (mode === "raw") {
     return (
+
       <div className="space-y-3">
         {providerLocked ? null : (
           <div className="flex flex-wrap items-center gap-2">
@@ -161,11 +198,14 @@ export const ConnectionFormFields = ({
             onChange={(e) => onConnStrChange(e.target.value)}
             className="flex-1"
           />
-          <Button type="button" variant="outline" onClick={onBrowseFile}>
-            Browse
-          </Button>
+          {showBrowseFile(provider) ? (
+            <Button type="button" variant="outline" onClick={onBrowseFile}>
+              Browse
+            </Button>
+          ) : null}
         </div>
         {redisOperations}
+        {rabbitOperations}
       </div>
     )
   }
@@ -213,7 +253,8 @@ export const ConnectionFormFields = ({
         <div className="grid gap-2 sm:grid-cols-2">
           <Input placeholder="host" value={host} onChange={(e) => onHostChange(e.target.value)} />
           <Input
-            placeholder={provider === "MySql" ? "port (3306)" : provider === "PostgreSql" ? "port (5432)" : "port"}
+            placeholder={provider === "MySql" ? "port (3306)" : provider === "PostgreSql" ? "port (5432)" : provider === "RabbitMq" ? "port (15672, management API)" : "port"}
+
             value={port}
             onChange={(e) => onPortChange(e.target.value)}
             aria-invalid={portInvalid}
@@ -227,6 +268,7 @@ export const ConnectionFormFields = ({
           />
           {/* Last, because the list it offers comes from the server these
               credentials reach. */}
+          {showDatabaseField(provider) ? (
           <DatabaseCombobox
             value={database}
             onChange={onDatabaseChange}
@@ -235,10 +277,13 @@ export const ConnectionFormFields = ({
             placeholder="database (optional - pick or type)"
             className="sm:col-span-2"
           />
+          ) : null}
+
         </div>
       )}
 
       {redisOperations}
+      {rabbitOperations}
 
       {portInvalid ? <p className="text-xs text-destructive">Port must be a number between 1 and 65535.</p> : null}
     </div>

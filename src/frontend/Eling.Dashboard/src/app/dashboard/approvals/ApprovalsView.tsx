@@ -21,6 +21,7 @@ import { relativeTime } from "@/lib/date-utils"
 import {
   approvalsApi,
   isDestructiveRequest,
+  permittedRabbitMqOperations,
   permittedRedisOperations,
   permittedSqlOperations,
   type ApprovalConnection,
@@ -29,7 +30,7 @@ import {
   type ApprovalSnapshot,
   type AutoAllow,
 } from "./approvals-client"
-import { EnableWriteDialog, type WritePermissions } from "./EnableWriteDialog"
+import { EnableWriteDialog, type RabbitMqPermissions, type WritePermissions } from "./EnableWriteDialog"
 import { PayloadDetails } from "./PayloadDetails"
 
 /**
@@ -301,7 +302,9 @@ function GrantPanel({
   const [writeFailure, setWriteFailure] = useState<string | null>(null)
 
   const connection = connections.find((row) => row.id === connectionId) ?? null
-  const offered = connection ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection)] : []
+  const offered = connection
+    ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection), ...permittedRabbitMqOperations(connection)]
+    : []
   const duration = Number(minutes)
   const canGrant =
     connection !== null &&
@@ -323,12 +326,16 @@ function GrantPanel({
 
   // Writes the permission set through the Databases endpoint, then re-reads the
   // connections: the callout goes away and the grant controls light up.
-  const enableWrite = async (permissions: WritePermissions) => {
+  const enableWrite = async (permissions: WritePermissions | RabbitMqPermissions) => {
     if (!connection) return
     setWriteBusy(true)
     setWriteFailure(null)
     try {
-      await approvalsApi.setConnectionPermissions(connection.id, permissions)
+      if (connection.provider === "RabbitMq" && "allowRabbitMqPublish" in permissions) {
+        await approvalsApi.setRabbitMqPermissions(connection.id, permissions)
+      } else if ("allowAgentInsert" in permissions) {
+        await approvalsApi.setConnectionPermissions(connection.id, permissions)
+      }
       setWriteDialogOpen(false)
       await onConnectionsChanged()
     } catch (e) {
@@ -425,6 +432,7 @@ function GrantPanel({
                       failure={writeFailure}
                       onCancel={() => setWriteDialogOpen(false)}
                       onConfirm={(permissions) => void enableWrite(permissions)}
+
                     />
                   )}
                 </>

@@ -6,7 +6,8 @@ import { RefreshCw, Plus } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 
-import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { fetchRabbitMqVhosts, fetchRabbitMqQueues, fetchRabbitMqExchanges } from "./rabbitmq-client"
 import { fetchEsIndices } from "./es-client"
 import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
@@ -28,7 +29,8 @@ import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { WORKSPACE_PANEL_BREAKPOINT, XL_BREAKPOINT } from "@/lib/constants"
 
-import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect } from "./types"
+import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect, RabbitMqExchange, RabbitMqQueue, RabbitMqTree } from "./types"
+import type { RmqVhostView } from "./rabbitmq-view"
 import type { SqlFileRow } from "./sql-workspace/useSqlFiles"
 import { API } from "./utils"
 import { apiFetch } from "@/lib/api"
@@ -182,7 +184,7 @@ export function Databases() {
   useEffect(() => { connsRef.current = conns }, [conns])
   const isSqlConnection = useCallback((connId: string) => {
     const conn = connsRef.current.find((c) => c.id === connId)
-    return conn ? conn.provider !== "Redis" && conn.provider !== "Elasticsearch" : true
+    return conn ? conn.provider !== "Redis" && conn.provider !== "Elasticsearch" && conn.provider !== "RabbitMq" : true
   }, [])
 
   // A 404 from /schema can only mean the connection is gone from the registry
@@ -330,6 +332,71 @@ export function Databases() {
 
   /** Elasticsearch split-view inspect state (like Redis). */
   const [esInspect, setEsInspect] = useState<EsInspect | null>(null)
+
+  // RabbitMQ: one browse tree per connection, loaded when the connection opens.
+  const [rmqTree, setRmqTree] = useState<Record<string, RabbitMqTree>>({})
+
+  // Each vhost tab keeps its sub-tab, search, open groups, paging and pick, so
+  // switching to another tab and back shows what was open.
+  const [rmqViews, setRmqViews] = useState<Record<string, RmqVhostView>>({})
+  const setRmqView = useCallback((key: string, view: RmqVhostView) => {
+    setRmqViews((prev) => ({ ...prev, [key]: view }))
+  }, [])
+  // A closed vhost tab forgets its view, so reopening it starts fresh.
+  useEffect(() => {
+    const open = new Set(openTabs.filter((t) => isRabbitMqVhostTab(t)).map((t) => tabKey(t)))
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- dropping the views of closed tabs is the effect's job.
+    setRmqViews((prev) => {
+      const stale = Object.keys(prev).filter((key) => !open.has(key))
+      if (stale.length === 0) return prev
+      const next = { ...prev }
+      for (const key of stale) delete next[key]
+      return next
+    })
+  }, [openTabs])
+
+  const loadRabbitMq = useCallback(
+    async (connId: string) => {
+      try {
+        const vhosts = await fetchRabbitMqVhosts(connId)
+        const queues: Record<string, RabbitMqQueue[]> = {}
+        const exchanges: Record<string, RabbitMqExchange[]> = {}
+        await Promise.all(
+          vhosts.map(async (v) => {
+            const [qs, xs] = await Promise.all([
+              fetchRabbitMqQueues(connId, v.name),
+              fetchRabbitMqExchanges(connId, v.name),
+            ])
+            queues[v.name] = qs
+            exchanges[v.name] = xs
+          })
+        )
+        setRmqTree((prev) => ({ ...prev, [connId]: { vhosts, queues, exchanges } }))
+      } catch (e: unknown) {
+        notifyDb("error", "RabbitMQ browse failed", e instanceof Error ? e.message : String(e))
+      }
+    },
+    [notifyDb]
+  )
+
+  const toggleRabbitMqConn = useCallback((id: string) => {
+    setExpandedConns((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  /** Opens one RabbitMQ vhost, with its queues and exchanges, in a tab of its own. */
+  const openRabbitMqVhost = useCallback((connId: string, vhost: string) => {
+    const tab: DbTab = { connId, table: vhost, kind: "rabbitmq-vhost", rmqVhost: vhost }
+    setOpenTabs((prev) => (prev.some((t) => tabKey(t) === tabKey(tab)) ? prev : [...prev, tab]))
+    setActiveTable(tab)
+    activeTableRef.current = tab
+    setSelectedId(connId)
+    setRightTab("data")
+  }, [])
 
   /** Opens one index of a connection in a tab of its own. */
   const openEsIndex = useCallback(
@@ -486,8 +553,9 @@ export function Databases() {
       if (conn?.provider === "Redis" && !redisDbs[id]) void loadRedisDatabases(id)
       // eslint-disable-next-line react-hooks/set-state-in-effect -- loading the connection's indices is the effect's job, like the schema loads above.
       if (conn?.provider === "Elasticsearch" && !esIndices[id]) void loadEsIndices(id, esSystemVisible.has(id))
+      if (conn?.provider === "RabbitMq" && !rmqTree[id]) void loadRabbitMq(id)
     }
-  }, [expandedConns, conns, redisDbs, esIndices, loadRedisDatabases, loadEsIndices, esSystemVisible])
+  }, [expandedConns, conns, redisDbs, esIndices, loadRedisDatabases, loadEsIndices, esSystemVisible, rmqTree, loadRabbitMq])
 
   /* ---------------------------------------------------------------- the grid */
 
@@ -957,7 +1025,7 @@ export function Databases() {
       if (schemaConnId) params.set("connectionId", schemaConnId)
       // The Elasticsearch index tab is in-memory + localStorage only: it never
       // writes the address bar, so a copied link stays a SQL/Redis one.
-      if (activeTable?.table && !isElasticsearchIndexTab(activeTable)) params.set("table", activeTable.table)
+      if (activeTable?.table && !isElasticsearchIndexTab(activeTable) && !isRabbitMqVhostTab(activeTable)) params.set("table", activeTable.table)
       if (activeTable?.database) params.set("database", activeTable.database)
       if (rightTab) params.set("tab", rightTab)
       const browseParam = serializeBrowseParam({
@@ -1197,7 +1265,7 @@ export function Databases() {
     const tab = activeTable
     if (!tab) return
     const conn = conns.find((c) => c.id === tab.connId)
-    if (!conn || conn.provider === "Redis" || conn.provider === "Elasticsearch") return
+    if (!conn || conn.provider === "Redis" || conn.provider === "Elasticsearch" || conn.provider === "RabbitMq") return
     const provider = conn.provider as Provider
 
     // Only the newest request may write: switching tables or tabs while a
@@ -1375,6 +1443,14 @@ export function Databases() {
           onToggleEsSystem={toggleEsSystem}
           onToggleEsConn={toggleEsConn}
           onOpenEsIndex={openEsIndex}
+          rmqTree={rmqTree}
+          rmqViews={rmqViews}
+          onRmqViewChange={setRmqView}
+
+          onToggleRabbitMqConn={toggleRabbitMqConn}
+          onOpenRabbitMqVhost={openRabbitMqVhost}
+
+
           activeTable={activeTable}
           openTabs={openTabs}
           onActivateTab={(idx) => {
@@ -1623,6 +1699,10 @@ export function Databases() {
                 onAllowAgentDeleteChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDelete: value }))}
                 onAllowAgentDdlChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDdl: value }))}
                 onAllowAgentDropChange={(value) => setCreate((prev) => ({ ...prev, allowAgentDrop: value }))}
+                allowRabbitMqPublish={create.allowRabbitMqPublish}
+                allowRabbitMqConsume={create.allowRabbitMqConsume}
+                onAllowRabbitMqPublishChange={(value) => setCreate((prev) => ({ ...prev, allowRabbitMqPublish: value }))}
+                onAllowRabbitMqConsumeChange={(value) => setCreate((prev) => ({ ...prev, allowRabbitMqConsume: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1692,6 +1772,12 @@ export function Databases() {
                 onAllowAgentDeleteChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDelete: value } : prev))}
                 onAllowAgentDdlChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDdl: value } : prev))}
                 onAllowAgentDropChange={(value) => setEdit((prev) => (prev ? { ...prev, allowAgentDrop: value } : prev))}
+                allowRabbitMqPublish={edit.allowRabbitMqPublish}
+                allowRabbitMqConsume={edit.allowRabbitMqConsume}
+                onAllowRabbitMqPublishChange={(value) => setEdit((prev) => (prev ? { ...prev, allowRabbitMqPublish: value } : prev))}
+                onAllowRabbitMqConsumeChange={(value) => setEdit((prev) => (prev ? { ...prev, allowRabbitMqConsume: value } : prev))}
+
+
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}
                 onGroupChange={(value) => setEdit((prev) => (prev ? { ...prev, group: value } : prev))}
                 onEnvironmentChange={(value) =>

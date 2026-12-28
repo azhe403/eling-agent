@@ -1,7 +1,7 @@
 import { useRef } from "react"
 import { X } from "lucide-react"
 import { DbConn, DbTab } from "@/app/dashboard/databases/types"
-import { isRedisTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isRabbitMqVhostTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
 
 export interface ExplorerTabBarProps {
   conns: DbConn[]
@@ -58,7 +58,14 @@ export const ExplorerTabBar = ({
       {openTabs.map((t, idx) => {
         const isActive = activeTable ? tabKey(activeTable) === tabKey(t) : false
         const connName = conns.find((c) => c.id === t.connId)?.name
-        const lineTwo = isRedisTab(t) ? `db${t.redisDb ?? 0}` : isSqlQueryTab(t) ? `SQL · ${t.table}` : t.table
+        const lineTwo = isRedisTab(t)
+          ? `db${t.redisDb ?? 0}`
+          : isSqlQueryTab(t)
+            ? `SQL · ${t.table}`
+            : isRabbitMqVhostTab(t)
+              ? `vhost ${t.rmqVhost ?? ""}`
+              : t.table
+
         return (
           <div
             key={tabKey(t)}

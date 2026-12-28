@@ -3,7 +3,8 @@ import { useState } from "react"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Loader2, ArrowUp, ArrowDown } from "lucide-react"
 import { DbConn, DbTab, SchemaInfo, RedisDbInfo, ElasticsearchIndexInfo, EsInspect } from "@/app/dashboard/databases/types"
-import { isRedisTab, isElasticsearchIndexTab } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isElasticsearchIndexTab, isRabbitMqVhostTab } from "@/app/dashboard/databases/db-tabs"
+import type { RabbitMqTree } from "@/app/dashboard/databases/types"
 import { CONN_SORT_KEYS, CONN_SORT_COPY, type ConnSortKey, type ConnSortOrder } from "@/app/dashboard/databases/conn-sorting"
 import { dbRowLabel, dbRowCount, dbRowAsOf, visibleRedisDbs } from "@/app/dashboard/databases/redis-browser"
 import { esIndexDocs, esIndexLabel, visibleIndices } from "@/app/dashboard/databases/es-browser"
@@ -44,6 +45,9 @@ export interface ConnectionTreeProps {
   onSelectTreeTable: (connId: string, table: string, database?: string | null) => void
   onOpenRedisDb: (connId: string, dbIndex: number) => void
   onOpenEsIndex: (connId: string, index: string) => void
+  rmqTree: Record<string, RabbitMqTree>
+  onToggleRabbitMqConn: (connId: string) => void
+  onOpenRabbitMqVhost: (connId: string, vhost: string) => void
   /** Called when an ES index should be opened in split-view (like Redis inspect). */
   onEsInspectChange: (inspect: EsInspect | null) => void
   onContextMenu: (e: React.MouseEvent, connId: string, table?: string, database?: string) => void
@@ -77,12 +81,16 @@ export const ConnectionTree = ({
   onSelectTreeTable,
   onOpenRedisDb,
   onOpenEsIndex,
+  rmqTree,
+  onToggleRabbitMqConn,
+  onOpenRabbitMqVhost,
   onEsInspectChange,
   onContextMenu,
   onRegisterTreeItem,
 }: ConnectionTreeProps) => {
   const isActiveRedis = isRedisTab(activeTable)
   const isActiveEsIndex = isElasticsearchIndexTab(activeTable)
+  const isActiveRmqVhost = isRabbitMqVhostTab(activeTable)
   // Sections over the list the server already sorted: a group never
   // reorders rows, it only wraps them into folders. A folder folds, and a
   // folder path such as "work/aws" nests.
@@ -211,7 +219,9 @@ export const ConnectionTree = ({
               className="flex w-full items-center gap-1 rounded px-1 py-1 text-left text-sm hover:bg-accent"
             title={c.name}
               onClick={() =>
-                c.provider === "Elasticsearch"
+                c.provider === "RabbitMq"
+                  ? onToggleRabbitMqConn(c.id)
+                  : c.provider === "Elasticsearch"
                   ? onToggleEsConn(c.id)
                   : c.provider === "Redis"
                     ? onToggleRedisConn(c.id)
@@ -275,6 +285,30 @@ export const ConnectionTree = ({
                       <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
                     )}
                   </>
+                ) : c.provider === "RabbitMq" ? (
+                  rmqTree[c.id] ? (
+                    rmqTree[c.id].vhosts.length === 0 ? (
+                      <p className="ml-2 text-xs text-muted-foreground">No vhosts.</p>
+                    ) : (
+                      rmqTree[c.id].vhosts.map((vh) => {
+                        const isActive = isActiveRmqVhost && activeTable?.connId === c.id && activeTable?.rmqVhost === vh.name
+                        return (
+                          <button
+                            key={vh.name}
+                            type="button"
+                            className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""}`}
+                            onClick={() => onOpenRabbitMqVhost(c.id, vh.name)}
+                            title="Open vhost: its queues and exchanges"
+                          >
+                            <span>▦</span>
+                            <span className="min-w-0 flex-1 truncate">vhost {vh.name}</span>
+                          </button>
+                        )
+                      })
+                    )
+                  ) : (
+                    <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
+                  )
                 ) : c.provider === "Redis" ? (
                   redisDbs[c.id] ? (
                     visibleRedisDbs(

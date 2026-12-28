@@ -1,9 +1,10 @@
 import { Button } from "@/components/ui/button"
-import { DbTab, DbConn, QueryResult, SchemaInfo, RedisInspect, EsInspect, ElasticsearchIndexInfo } from "@/app/dashboard/databases/types"
+import { DbTab, DbConn, QueryResult, SchemaInfo, RedisInspect, EsInspect, ElasticsearchIndexInfo, RabbitMqTree } from "@/app/dashboard/databases/types"
 import { useEffect, useState } from "react"
 import { List, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { rmqPublishAllowed } from "@/app/dashboard/databases/rabbitmq-browser"
 import type { RedisPage, RedisPrefixPreview } from "@/app/dashboard/databases/redis-browser"
 import { visibleIndices } from "@/app/dashboard/databases/es-browser"
 import {
@@ -18,6 +19,8 @@ import { DataGrid } from "./data-grid/DataGrid"
 import { SqlWorkspace } from "../sql-workspace/SqlWorkspace"
 import { RedisBrowser } from "./redis-browser/RedisBrowser"
 import { ElasticsearchIndexPanel } from "./elasticsearch/ElasticsearchIndexPanel"
+import { RabbitMqVhostPanel } from "./rabbitmq/RabbitMqVhostPanel"
+import { RMQ_DEFAULT_VIEW, type RmqVhostView } from "@/app/dashboard/databases/rabbitmq-view"
 import { ExplorerTabBar } from "./ExplorerTabBar"
 import type { BrowseFilter, BrowseSort } from "@/app/dashboard/databases/filter-model"
 
@@ -107,6 +110,12 @@ export interface ExplorerPanelsProps {
   onSelectTreeTable: (connId: string, table: string, database?: string | null) => void
   onOpenRedisDb: (connId: string, dbIndex: number) => void
   onOpenEsIndex: (connId: string, index: string) => void
+  rmqTree: Record<string, RabbitMqTree>
+  /** The view of each open vhost tab, by tab key; the page keeps it across tab switches. */
+  rmqViews: Record<string, RmqVhostView>
+  onRmqViewChange: (key: string, view: RmqVhostView) => void
+  onToggleRabbitMqConn: (connId: string) => void
+  onOpenRabbitMqVhost: (connId: string, vhost: string) => void
   onToggleEsConn: (id: string) => void
   onToggleEsSystem: (connId: string) => void
   onTreeContextMenu: (e: React.MouseEvent, connId: string, table?: string, database?: string) => void
@@ -182,6 +191,8 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
   const [connectionsOpen, setConnectionsOpen] = useState(false)
   const activeIsRedis = isRedisTab(activeTable)
   const activeIsEsIndex = isElasticsearchIndexTab(activeTable)
+  const activeIsRabbitMq = isRabbitMqVhostTab(activeTable)
+  const rmqTab = isRabbitMqVhostTab(activeTable) ? activeTable : null
   const activeIsStandaloneSql = isSqlQueryTab(activeTable)
 
   // Escape closes the overlay; no-op when it is closed.
@@ -226,6 +237,12 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
         setConnectionsOpen(false)
       }}
       esIndices={esIndices}
+      rmqTree={props.rmqTree}
+      onToggleRabbitMqConn={props.onToggleRabbitMqConn}
+      onOpenRabbitMqVhost={(connId, vhost) => {
+        props.onOpenRabbitMqVhost(connId, vhost)
+        setConnectionsOpen(false)
+      }}
       esSystemVisible={esSystemVisible}
       onToggleEsSystem={props.onToggleEsSystem}
       onToggleEsConn={props.onToggleEsConn}
@@ -327,17 +344,17 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
             <Button size="sm" variant={rightTab === "data" ? "default" : "outline"} onClick={() => props.onRightTabChange("data")}>
               Data
             </Button>
-            {!activeIsRedis && !activeIsEsIndex ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
               <Button size="sm" variant={rightTab === "schema" ? "default" : "outline"} onClick={() => props.onRightTabChange("schema")}>
                 Schema
               </Button>
             ) : null}
-            {!activeIsRedis && !activeIsEsIndex ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
               <Button size="sm" variant={rightTab === "sql" ? "default" : "outline"} onClick={() => props.onRightTabChange("sql")}>
                 SQL
               </Button>
             ) : null}
-            {!activeIsRedis && !activeIsEsIndex ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
               <Button size="sm" variant={rightTab === "ddl" ? "default" : "outline"} onClick={() => props.onRightTabChange("ddl")}>
                 DDL
               </Button>
@@ -345,7 +362,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           </div>
         ) : null}
 
-        {rightTab === "ddl" && activeTable && !activeIsRedis && !activeIsEsIndex ? (
+        {rightTab === "ddl" && activeTable && !activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
           <DdlView
             table={activeTable.table}
             kind={ddlKind}
@@ -415,7 +432,23 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           <p className="text-sm text-muted-foreground">Select a table from the tree to view its data.</p>
         ) : null}
 
+        {/* The RabbitMQ vhost panel: a name tree of queues or exchanges with the detail beside it. */}
+        {rmqTab && isRabbitMqVhostTab(rmqTab) ? (
+          <RabbitMqVhostPanel
+            key={tabKey(rmqTab)}
+            connId={rmqTab.connId}
+            connName={conns.find((c) => c.id === rmqTab.connId)?.name ?? ""}
+            vhost={rmqTab.rmqVhost ?? ""}
+            queues={props.rmqTree[rmqTab.connId]?.queues[rmqTab.rmqVhost ?? ""]}
+            exchanges={props.rmqTree[rmqTab.connId]?.exchanges[rmqTab.rmqVhost ?? ""] ?? []}
+            publishAllowed={rmqPublishAllowed(conns.find((c) => c.id === rmqTab.connId))}
+            view={props.rmqViews[tabKey(rmqTab)] ?? RMQ_DEFAULT_VIEW}
+            onViewChange={(view) => props.onRmqViewChange(tabKey(rmqTab), view)}
+          />
+
+        ) : null}
         {/* The Elasticsearch index panel: one Discover view per index tab. */}
+
         {activeIsEsIndex && rightTab === "data" && activeTable?.kind === "elasticsearch-index" ? (
           ((() => {
             const connId = activeTable.connId
@@ -486,7 +519,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
             )
           }))()
         ) : null}
-        {!activeIsRedis && !activeIsEsIndex && rightTab === "data" && activeTable ? (
+        {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && rightTab === "data" && activeTable ? (
           <DataGrid
             key={tabKey(activeTable)}
             activeTable={activeTable}

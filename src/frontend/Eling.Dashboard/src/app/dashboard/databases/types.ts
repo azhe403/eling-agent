@@ -32,7 +32,11 @@ export type DbConn = {
   /** CREATE and ALTER; anything that drops needs `allowAgentDrop`. */
   allowAgentDdl?: boolean
   allowAgentDrop?: boolean
+  /** Publish permission for RabbitMQ; off unless granted. */
+  allowRabbitMqPublish?: boolean
+  allowRabbitMqConsume?: boolean
 }
+
 
 export type DbConnDetails = {
   host: string | null
@@ -157,7 +161,7 @@ export type ManualPayload = {
 }
 
 /** Provider identifiers. */
-export type Provider = "Sqlite" | "MySql" | "Redis" | "PostgreSql" | "Elasticsearch"
+export type Provider = "Sqlite" | "MySql" | "Redis" | "PostgreSql" | "Elasticsearch" | "RabbitMq"
 
 export type ConnMode = "manual" | "raw"
 
@@ -290,4 +294,75 @@ export type EsInspect = {
   /** True when the answer painted from the snapshot; the server has not confirmed it yet. */
   fromCache?: boolean
   cachedAt?: string | null
+}
+/* ------------------------------------------------------------ RabbitMQ */
+
+/** A RabbitMQ queue's counters and flags, as /api/databases/{id}/rmq/queues returns them. */
+export type RabbitMqQueue = {
+  vhost: string
+  name: string
+  type: string | null
+  state: string | null
+  durable: boolean
+  autoDelete: boolean
+  messages: number
+  messagesReady: number
+  messagesUnacknowledged: number
+  consumers: number
+}
+
+/** An exchange of a vhost. The default exchange has an empty name. */
+export type RabbitMqExchange = {
+  vhost: string
+  name: string
+  type: string
+  durable: boolean
+  autoDelete: boolean
+  internal: boolean
+}
+
+/** A binding from a source exchange to a destination queue or exchange. */
+export type RabbitMqBinding = {
+  source: string
+  destinationType: string
+  destination: string
+  routingKey: string
+}
+
+/** One queue with its declared arguments and the bindings that route to it. */
+export type RabbitMqQueueDetail = {
+  queue: RabbitMqQueue
+  arguments: Record<string, unknown>
+  bindings: RabbitMqBinding[]
+}
+
+/** One peeked message. The payload is cut at the byte cap; `payloadTruncated` says so. */
+export type RabbitMqPeekedMessage = {
+  exchange: string
+  routingKey: string
+  redelivered: boolean
+  payloadEncoding: string
+  payloadBytes: number
+  payloadTruncated: boolean
+  payload: string
+}
+
+/** The broker's answer to a publish. `routed` is false when nothing matched. */
+export type RabbitMqPublishResult = {
+  vhost: string
+  targetKind: string
+  target: string
+  routed: boolean
+}
+
+/** A virtual host of the broker. */
+export type RabbitMqVhost = {
+  name: string
+}
+
+/** One RabbitMQ connection's browse tree: vhosts, and their queues and exchanges by vhost name. */
+export type RabbitMqTree = {
+  vhosts: RabbitMqVhost[]
+  queues: Record<string, RabbitMqQueue[]>
+  exchanges: Record<string, RabbitMqExchange[]>
 }

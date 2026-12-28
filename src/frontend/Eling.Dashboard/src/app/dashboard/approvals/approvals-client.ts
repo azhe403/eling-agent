@@ -69,6 +69,9 @@ export type ApprovalConnection = {
   /** CREATE and ALTER; anything that drops needs `allowAgentDrop`. */
   allowAgentDdl?: boolean
   allowAgentDrop?: boolean
+  /** RabbitMQ publish and consume permissions; absent means off. */
+  allowRabbitMqPublish?: boolean
+  allowRabbitMqConsume?: boolean
 }
 
 /** An auto-allow window: how long it stays open and which operations it covers. */
@@ -77,6 +80,9 @@ export type AutoAllow = { minutes: number; operations: string[] }
 /** The operation names a Redis request carries and a grant may name. */
 export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
 
+/** The RabbitMQ operations a request carries. Only publish can be granted: the server never auto-allows a consume. */
+export type RabbitMqOperation = "rmq.publish" | "rmq.consume"
+
 /**
  * Whether approving cannot be undone, so the request reads differently. A DDL
  * request says so in its payload (anything that drops); one that cannot be read
@@ -84,7 +90,7 @@ export type RedisOperation = "redis.set" | "redis.expire" | "redis.delete"
  */
 export function isDestructiveRequest({ operation, payload }: Pick<ApprovalRequest, "operation" | "payload">): boolean {
   if (operation === "db.ddl") return parsePayload(payload)?.destructive !== false
-  return operation === "redis.delete" || operation === "db.delete"
+  return operation === "redis.delete" || operation === "db.delete" || operation === "rmq.consume"
 }
 
 /** The known fields a request payload may carry, when its text parses. */
@@ -101,6 +107,10 @@ export type ApprovalPayload = {
   identity?: string
   /** DDL: the statement drops something. */
   destructive?: boolean
+  /** RabbitMQ: the vhost, the queue or exchange, and the message count of a consume. */
+  vhost?: string
+  target?: string
+  count?: number
 }
 
 /**
@@ -150,6 +160,17 @@ export function permittedSqlOperations(connection: ApprovalConnection): string[]
   return permitted
 }
 
+/**
+ * The RabbitMQ operations a connection may be auto-allowed: only publish, and
+ * only on a RabbitMQ connection that is neither Production nor read-only and
+ * whose publish permission is on. A consume always asks, so it is never offered.
+ */
+export function permittedRabbitMqOperations(connection: ApprovalConnection): RabbitMqOperation[] {
+  if (connection.provider !== "RabbitMq") return []
+  if (connection.environment === "Production" || connection.readOnly) return []
+  return connection.allowRabbitMqPublish ? ["rmq.publish"] : []
+}
+
 const jsonBody = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -172,6 +193,10 @@ export const approvalsApi = {
       allowAgentDrop: boolean
     },
   ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
+  /** Saves the agent's RabbitMQ publish and consume permissions - the same endpoint the Databases form uses. */
+  setRabbitMqPermissions: (id: string, permissions: { allowRabbitMqPublish: boolean; allowRabbitMqConsume: boolean }) =>
+    apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
+
   /** Approve one request; an auto-allow window opens with it when given. */
   approve: (id: string, autoAllow?: AutoAllow) =>
     apiFetch<ApprovalRequest>(

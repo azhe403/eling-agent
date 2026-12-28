@@ -56,7 +56,8 @@ export const manualPayload = (
     : {
         host: host.trim() || null,
         port: port.trim() ? Number(port.trim()) : null,
-        database: database.trim() || null,
+        database: provider === "RabbitMq" ? null : database.trim() || null,
+
         username: username.trim() || null,
         password: password.length > 0 ? password : null,
         filePath: null,
@@ -140,3 +141,52 @@ export const buildWherePk = (
 
 /** The API base path. */
 export const API = "/api/databases"
+/**
+ * RabbitMQ has no SQL surface. The SQL permission options, the database field
+ * and the file browser do not apply to it, and its request never carries an SQL
+ * permission as true. Other providers are unchanged by these helpers.
+ */
+export const showSqlPermissionOptions = (provider: string): boolean => provider !== "RabbitMq"
+
+export const showDatabaseField = (provider: string): boolean => provider !== "RabbitMq"
+
+export const showBrowseFile = (provider: string): boolean => provider !== "RabbitMq"
+
+/** The SQL permission flags a request may carry. RabbitMQ sends every one as false. */
+export const sqlPermissionFlagsFor = (
+  provider: string,
+  flags: {
+    allowAgentMutations: boolean
+    allowAgentInsert: boolean
+    allowAgentUpdate: boolean
+    allowAgentDelete: boolean
+    allowAgentDdl: boolean
+    allowAgentDrop: boolean
+  },
+): typeof flags => (provider === "RabbitMq"
+  ? {
+      allowAgentMutations: false,
+      allowAgentInsert: false,
+      allowAgentUpdate: false,
+      allowAgentDelete: false,
+      allowAgentDdl: false,
+      allowAgentDrop: false,
+    }
+  : flags)
+
+/** The port of the RabbitMQ HTTP management API, the one this form needs (5672 is AMQP). */
+export const RABBITMQ_MANAGEMENT_PORT = "15672"
+
+/** Default ports of the other providers: a port left at one of these by an earlier provider is not typed for RabbitMQ. */
+const OTHER_PROVIDER_PORTS = new Set(["3306", "5432", "6379", "9200", "5672", "5671"])
+
+/**
+ * The port field after the provider changes. Switching to RabbitMQ fills the
+ * management port when the field is blank or still holds another provider's
+ * default; a port the person typed is kept. Other providers are unchanged.
+ */
+export const portForProviderChange = (nextProvider: string, currentPort: string): string => {
+  if (nextProvider !== "RabbitMq") return currentPort
+  const typed = currentPort.trim()
+  return typed === "" || OTHER_PROVIDER_PORTS.has(typed) ? RABBITMQ_MANAGEMENT_PORT : currentPort
+}

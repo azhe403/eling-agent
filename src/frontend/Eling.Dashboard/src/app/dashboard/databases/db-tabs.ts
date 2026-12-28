@@ -13,18 +13,21 @@ export const REDIS_TAB_TABLE = "Redis keys"
 import type { BrowseFilter, BrowseSort } from "./filter-model"
 import { sanitizeBrowseFilters, sanitizeBrowseSort, sanitizeManualCondition } from "./filter-model"
 import { esTabKey } from "./es-browser"
+import { rmqVhostTabKey } from "./rabbitmq-browser"
 
 export type DbTab = {
   connId: string
   table: string
   database?: string | null
-  kind?: "redis" | "elasticsearch-index" | "sql-query"
+  kind?: "redis" | "elasticsearch-index" | "sql-query" | "rabbitmq-vhost"
   /** The server-side file behind a standalone SQL query tab. */
   sqlFileId?: string
   /** The logical Redis database this tab shows. Only set for a Redis tab. */
   redisDb?: number
   /** The Elasticsearch index this tab shows. Only set for an Elasticsearch tab. */
   index?: string
+  /** The RabbitMQ vhost of a vhost tab; the vhost name is also the tab table. */
+  rmqVhost?: string
   /**
    * How many rows the Data tab fetches. Session view state: lives on the tab
    * so switching tabs keeps each tab's choice, never persisted.
@@ -66,6 +69,9 @@ export const isElasticsearchIndexTab = (tab?: { table?: string; kind?: string } 
   tab?.kind === "elasticsearch-index"
 
 /** A standalone SQL query tab, as opposed to a table's own tabs. */
+/** Whether a tab is one RabbitMQ vhost: its queues and exchanges in one panel. */
+export const isRabbitMqVhostTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "rabbitmq-vhost"
+
 export const isSqlQueryTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "sql-query"
 
 /**
@@ -81,6 +87,8 @@ export const tabKey = (tab: DbTab): string =>
     ? `sql-file:${tab.table}`
     : isElasticsearchIndexTab(tab)
     ? esTabKey(tab.connId, tab.index ?? "")
+    : isRabbitMqVhostTab(tab)
+      ? rmqVhostTabKey(tab.connId, tab.rmqVhost ?? tab.table)
     : isRedisTab(tab)
       ? redisTabKey(tab)
       : `sql:${tab.connId}:${tab.database ?? ""}:${tab.table}`
@@ -104,6 +112,8 @@ export const sanitizePersistedTab = (t: unknown): DbTab | null => {
   const connId = typeof raw.connId === "string" ? raw.connId : null
   const table = typeof raw.table === "string" && raw.table.length > 0 ? raw.table : null
   if (!connId || !table) return null
+  // RabbitMQ queue and exchange tabs were retired: a saved one has no panel and must not restore as an SQL table.
+  if (typeof raw.kind === "string" && raw.kind.startsWith("rabbitmq-") && raw.kind !== "rabbitmq-vhost") return null
 
   const tab: DbTab = { connId, table }
   if (typeof raw.database === "string") tab.database = raw.database
@@ -113,7 +123,13 @@ export const sanitizePersistedTab = (t: unknown): DbTab | null => {
     tab.kind = "elasticsearch-index"
     tab.index = raw.index
   }
-  if (raw.kind === "sql-query" || (/^New SQL \d+$/.test(table) && !raw.kind)) {
+  if (raw.kind === "rabbitmq-vhost" && typeof raw.rmqVhost === "string") {
+    tab.kind = "rabbitmq-vhost"
+    tab.rmqVhost = raw.rmqVhost
+  }
+
+  if (raw.kind === "sql-query" || (
+/^New SQL \d+$/.test(table) && !raw.kind)) {
     // Older builds saved standalone queries as plain table tabs. Treat them
     // as SQL query tabs so they restore with the same behavior.
     tab.kind = "sql-query"

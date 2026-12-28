@@ -2,7 +2,9 @@
 
 import { useCallback, useState } from "react"
 import { ConnMode, DbConn, Provider } from "../types"
-import { deriveConnectionName, isValidPort, manualPayload } from "../utils/connection-helpers"
+import { deriveConnectionName, isValidPort, manualPayload, portForProviderChange, sqlPermissionFlagsFor } from "../utils/connection-helpers"
+
+
 
 /** The fields of the create form, before they are sent. */
 export type CreateFormState = {
@@ -26,6 +28,8 @@ export type CreateFormState = {
   allowAgentDelete: boolean
   allowAgentDdl: boolean
   allowAgentDrop: boolean
+  allowRabbitMqPublish: boolean
+  allowRabbitMqConsume: boolean
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -50,6 +54,8 @@ const emptyCreate = (): CreateFormState => ({
   allowAgentDelete: false,
   allowAgentDdl: false,
   allowAgentDrop: false,
+  allowRabbitMqPublish: false,
+  allowRabbitMqConsume: false,
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -79,6 +85,8 @@ export type EditFormState = {
   allowAgentDelete: boolean
   allowAgentDdl: boolean
   allowAgentDrop: boolean
+  allowRabbitMqPublish: boolean
+  allowRabbitMqConsume: boolean
 }
 
 /**
@@ -129,7 +137,17 @@ export function useConnectionForm() {
       allowAgentDelete: create.allowAgentDelete,
       allowAgentDdl: create.allowAgentDdl,
       allowAgentDrop: create.allowAgentDrop,
+      allowRabbitMqPublish: create.allowRabbitMqPublish,
+      allowRabbitMqConsume: create.allowRabbitMqConsume,
     }
+    Object.assign(body, sqlPermissionFlagsFor(create.provider, {
+      allowAgentMutations: false,
+      allowAgentInsert: create.allowAgentInsert,
+      allowAgentUpdate: create.allowAgentUpdate,
+      allowAgentDelete: create.allowAgentDelete,
+      allowAgentDdl: create.allowAgentDdl,
+      allowAgentDrop: create.allowAgentDrop,
+    }))
     if (create.group.trim()) body.group = create.group.trim()
     if (create.mode === "raw") {
       body.connectionString = create.connStr
@@ -165,7 +183,17 @@ export function useConnectionForm() {
       allowAgentDelete: edit.allowAgentDelete,
       allowAgentDdl: edit.allowAgentDdl,
       allowAgentDrop: edit.allowAgentDrop,
+      allowRabbitMqPublish: edit.allowRabbitMqPublish,
+      allowRabbitMqConsume: edit.allowRabbitMqConsume,
     }
+    Object.assign(body, sqlPermissionFlagsFor(edit.provider, {
+      allowAgentMutations: edit.allowAgentMutations,
+      allowAgentInsert: edit.allowAgentInsert,
+      allowAgentUpdate: edit.allowAgentUpdate,
+      allowAgentDelete: edit.allowAgentDelete,
+      allowAgentDdl: edit.allowAgentDdl,
+      allowAgentDrop: edit.allowAgentDrop,
+    }))
     if (edit.mode === "raw") {
       if (edit.connStr.trim() !== "") body.connectionString = edit.connStr
     } else {
@@ -191,10 +219,14 @@ export function useConnectionForm() {
   const changeCreateProvider = useCallback((value: string | null) => {
     if (!value) return
     setCreate((prev) => {
+      if (value === "RabbitMq") {
+        return { ...prev, provider: value as Provider, filePath: "", port: portForProviderChange(value, prev.port), database: "", allowAgentInsert: false, allowAgentUpdate: false, allowAgentDelete: false, allowAgentDdl: false, allowAgentDrop: false }
+      }
       if (value === "Sqlite") {
         return { ...prev, provider: value as Provider, host: "", port: "", database: "", username: "", password: "" }
       }
-      return { ...prev, provider: value as Provider, filePath: "" }
+
+      return { ...prev, provider: value as Provider, filePath: "", port: portForProviderChange(value, prev.port) }
     })
   }, [])
 
@@ -229,6 +261,8 @@ export function useConnectionForm() {
       allowAgentDelete: conn.allowAgentDelete ?? false,
       allowAgentDdl: conn.allowAgentDdl ?? false,
       allowAgentDrop: conn.allowAgentDrop ?? false,
+      allowRabbitMqPublish: conn.allowRabbitMqPublish ?? false,
+      allowRabbitMqConsume: conn.allowRabbitMqConsume ?? false,
     })
   }, [])
 

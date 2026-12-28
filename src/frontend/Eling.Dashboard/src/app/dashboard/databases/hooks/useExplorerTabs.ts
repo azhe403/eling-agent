@@ -2,7 +2,7 @@
 
 import { useCallback } from "react"
 import type { DbTab, QueryResult, SchemaInfo, RedisInspect } from "../types"
-import { isRedisTab, isElasticsearchIndexTab, tabKey } from "../db-tabs"
+import { isRedisTab, isElasticsearchIndexTab, isRabbitMqVhostTab, tabKey } from "../db-tabs"
 import { defaultBrowseLimit } from "../utils/browse-paging"
 import { redisPageKey, type RedisPage } from "../redis-browser"
 
@@ -143,7 +143,9 @@ export function useExplorerTabs({
     (t: DbTab) => {
       // Auto-scroll the tree to show the selected table. An Elasticsearch
       // index tab has no tree item of its own and no SQL schema to load.
-      autoScrollPendingRef.current = !isRedisTab(t) && !isElasticsearchIndexTab(t)
+      autoScrollPendingRef.current = !isRedisTab(t) && !isElasticsearchIndexTab(t) && !isRabbitMqVhostTab(t)
+
+
       if (isRedisTab(t)) {
         setSelectedId(t.connId)
         setSchemaConnId(t.connId)
