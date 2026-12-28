@@ -34,9 +34,7 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
 
     private ApprovalConnectionDto? _selectedConnection;
     private string _grantMinutes = "15";
-    private bool _grantSet;
-    private bool _grantExpire;
-    private bool _grantDelete;
+    private EnableWriteDialogViewModel? _writeDialog;
 
     public ApprovalsViewModel(
         ElingApiClient apiClient,
@@ -51,11 +49,15 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
         GrantCommand = ReactiveCommand.CreateFromTask(GrantAsync);
         RevokeCommand = ReactiveCommand.CreateFromTask<ApprovalGrantDto>(RevokeAsync);
         SaveSettingsCommand = ReactiveCommand.CreateFromTask(SaveSettingsAsync);
+        OpenWriteDialogCommand = ReactiveCommand.Create(OpenWriteDialog);
     }
 
     public ObservableCollection<ApprovalRequestDto> Requests { get; } = [];
     public ObservableCollection<ApprovalGrantDto> Grants { get; } = [];
     public ObservableCollection<ApprovalConnectionDto> Connections { get; } = [];
+
+    /// <summary>The operations the selected connection may be auto-allowed, one switch each.</summary>
+    public ObservableCollection<PermissionToggleViewModel> GrantOptions { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
     public ReactiveCommand<ApprovalRequestDto, System.Reactive.Unit> ApproveCommand { get; }
@@ -63,6 +65,7 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> GrantCommand { get; }
     public ReactiveCommand<ApprovalGrantDto, System.Reactive.Unit> RevokeCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveSettingsCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> OpenWriteDialogCommand { get; }
 
     public string ErrorMessage
     {
@@ -102,6 +105,13 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
 
     public int RequestCount => Requests.Count;
 
+    /// <summary>The write-access dialog for the selected connection, or null while it is closed.</summary>
+    public EnableWriteDialogViewModel? WriteDialog
+    {
+        get => _writeDialog;
+        private set => this.RaiseAndSetIfChanged(ref _writeDialog, value);
+    }
+
     // ----- Grant form -----------------------------------------------------
 
     public ApprovalConnectionDto? SelectedConnection
@@ -110,64 +120,37 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
         set
         {
             this.RaiseAndSetIfChanged(ref _selectedConnection, value);
-            _grantSet = false;
-            _grantExpire = false;
-            _grantDelete = false;
-            this.RaisePropertyChanged(nameof(PermittedOperations));
-            this.RaisePropertyChanged(nameof(HasPermittedOperations));
-            this.RaisePropertyChanged(nameof(GrantHint));
-            this.RaisePropertyChanged(nameof(GrantSet));
-            this.RaisePropertyChanged(nameof(GrantExpire));
-            this.RaisePropertyChanged(nameof(GrantDelete));
-            this.RaisePropertyChanged(nameof(CanGrant));
+            GrantOptions.Clear();
+            foreach (var operation in ApprovalRules.PermittedOperations(value))
+            {
+                GrantOptions.Add(new PermissionToggleViewModel(operation, operation, false, RaiseGrantState));
+            }
+
+            RaiseGrantState();
         }
     }
 
-    public IReadOnlyList<string> PermittedOperations => ApprovalRules.PermittedOperations(SelectedConnection);
+    public bool HasPermittedOperations => GrantOptions.Count > 0;
 
-    public bool HasPermittedOperations => PermittedOperations.Count > 0;
-
-    public bool ShowGrantSet => PermittedOperations.Contains("redis.set");
-    public bool ShowGrantExpire => PermittedOperations.Contains("redis.expire");
-    public bool ShowGrantDelete => PermittedOperations.Contains("redis.delete");
-
-    public string GrantHint => SelectedConnection is null
+    /// <summary>Why nothing can be granted, when that is not the read-only case the write callout covers.</summary>
+    public string GrantHint => SelectedConnection is null || HasPermittedOperations
         ? ""
         : SelectedConnection.IsProduction
             ? "Production connections cannot be auto-allowed."
-            : HasPermittedOperations
-                ? ""
-                : "This connection has no Redis mutation permission enabled.";
+            : !ApprovalRules.HasAgentWriteOperations(SelectedConnection)
+                ? $"Agents have no write operations on {SelectedConnection.Provider} connections."
+                : "";
 
-    public bool GrantSet
-    {
-        get => _grantSet;
-        set
-        {
-            this.RaiseAndSetIfChanged(ref _grantSet, value);
-            this.RaisePropertyChanged(nameof(CanGrant));
-        }
-    }
+    /// <summary>A non-Production connection with write operations and none enabled: offer the write dialog.</summary>
+    public bool ShowEnableWrite => SelectedConnection is not null
+        && !HasPermittedOperations
+        && !SelectedConnection.IsProduction
+        && ApprovalRules.HasAgentWriteOperations(SelectedConnection);
 
-    public bool GrantExpire
-    {
-        get => _grantExpire;
-        set
-        {
-            this.RaiseAndSetIfChanged(ref _grantExpire, value);
-            this.RaisePropertyChanged(nameof(CanGrant));
-        }
-    }
+    public string EnableWriteHint =>
+        $"Enable write access in Databases > {SelectedConnection?.Name ?? SelectedConnection?.Id} to allow mutations; this grant only skips the per-call approval.";
 
-    public bool GrantDelete
-    {
-        get => _grantDelete;
-        set
-        {
-            this.RaiseAndSetIfChanged(ref _grantDelete, value);
-            this.RaisePropertyChanged(nameof(CanGrant));
-        }
-    }
+    private int GrantMinutesValue => int.TryParse(GrantMinutes, out var minutes) ? minutes : 0;
 
     public string GrantMinutes
     {
@@ -179,20 +162,18 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private int GrantMinutesValue => int.TryParse(GrantMinutes, out var minutes) ? minutes : 0;
-
-    private List<string> SelectedGrantOperations()
-    {
-        var selected = new List<string>();
-        if (GrantSet && ShowGrantSet) selected.Add("redis.set");
-        if (GrantExpire && ShowGrantExpire) selected.Add("redis.expire");
-        if (GrantDelete && ShowGrantDelete) selected.Add("redis.delete");
-        return selected;
-    }
-
     public bool CanGrant => SelectedConnection is not null
         && GrantMinutesValue >= 1
-        && SelectedGrantOperations().Count > 0;
+        && GrantOptions.Any(option => option.IsOn);
+
+    private void RaiseGrantState()
+    {
+        this.RaisePropertyChanged(nameof(HasPermittedOperations));
+        this.RaisePropertyChanged(nameof(GrantHint));
+        this.RaisePropertyChanged(nameof(ShowEnableWrite));
+        this.RaisePropertyChanged(nameof(EnableWriteHint));
+        this.RaisePropertyChanged(nameof(CanGrant));
+    }
 
     // ----- Wait limit -----------------------------------------------------
 
@@ -340,7 +321,7 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
     private async Task GrantAsync()
     {
         if (SelectedConnection?.Id is not { Length: > 0 } connectionId) return;
-        var operations = SelectedGrantOperations();
+        var operations = GrantOptions.Where(option => option.IsOn).Select(option => option.Key).ToList();
         if (operations.Count == 0) return;
 
         await RunActionAsync(connectionId, async () =>
@@ -352,9 +333,7 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            GrantSet = false;
-            GrantExpire = false;
-            GrantDelete = false;
+            foreach (var option in GrantOptions) option.IsOn = false;
         });
     }
 
@@ -396,6 +375,32 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
             this.RaisePropertyChanged(nameof(WaitSecondsInput));
             this.RaisePropertyChanged(nameof(CanSaveSettings));
         });
+    }
+
+    private void OpenWriteDialog()
+    {
+        if (SelectedConnection is not { } connection) return;
+        WriteDialog = new EnableWriteDialogViewModel(
+            connection,
+            body => SaveWritePermissionsAsync(connection, body),
+            () => WriteDialog = null);
+    }
+
+    /// <summary>
+    /// Saves the write permissions through the Databases endpoint, then re-reads the
+    /// connections so the callout goes away and the grant switches light up.
+    /// </summary>
+    private async Task<string?> SaveWritePermissionsAsync(
+        ApprovalConnectionDto connection,
+        IReadOnlyDictionary<string, object?> body)
+    {
+        if (connection.Id is not { Length: > 0 } id) return "This connection has no id.";
+
+        var saved = await _apiClient.UpdateDatabaseConnectionAsync(id, body);
+        if (!saved.IsSuccess) return saved.Describe("Saving the permissions failed");
+
+        await LoadConnectionsAsync();
+        return null;
     }
 
     /// <summary>Runs one mutation, then reloads the queue so the page reflects the server.</summary>

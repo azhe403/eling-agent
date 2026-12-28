@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
              xmlns:models="using:Eling.Desktop.Models"
+             xmlns:controls="using:Eling.Desktop.Controls"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="720"
@@ -38,15 +39,20 @@
                 <ItemsControl ItemsSource="{Binding Requests}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="models:ApprovalRequestDto">
-                            <Border Background="#18181a" BorderBrush="#27272a" BorderThickness="1"
-                                    CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                            <Border Background="{Binding CardBackground}" BorderBrush="{Binding CardBorder}"
+                                    BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                                 <StackPanel Spacing="6">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Border CornerRadius="4" Padding="6,2"
                                                 Background="{Binding OperationBackground}">
-                                            <TextBlock Text="{Binding OperationDisplay}" FontSize="10"
-                                                       FontFamily="Cascadia Code,Consolas,Menlo"
-                                                       Foreground="{Binding OperationForeground}"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <controls:LineIcon Data="{StaticResource TrashIcon}" Width="10" Height="10"
+                                                                   Foreground="{Binding OperationForeground}"
+                                                                   IsVisible="{Binding IsDestructive}"/>
+                                                <TextBlock Text="{Binding OperationDisplay}" FontSize="10"
+                                                           FontFamily="Cascadia Code,Consolas,Menlo"
+                                                           Foreground="{Binding OperationForeground}"/>
+                                            </StackPanel>
                                         </Border>
                                         <TextBlock Text="{Binding ConnectionDisplay}" FontSize="12"
                                                    FontWeight="SemiBold" Foreground="#f3f4f6" VerticalAlignment="Center"/>
@@ -64,7 +70,29 @@
                                     </StackPanel>
 
                                     <Border Background="#141414" BorderBrush="#2a2a2a" BorderThickness="1"
-                                            CornerRadius="6" Padding="8,6">
+                                            CornerRadius="6" Padding="8,6"
+                                            IsVisible="{Binding HasPayloadSql}">
+                                        <SelectableTextBlock Text="{Binding PayloadSql}" FontSize="10"
+                                                             FontFamily="Cascadia Code,Consolas,Menlo"
+                                                             TextWrapping="Wrap" Foreground="#b6c2d1"/>
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding PayloadRows}" IsVisible="{Binding HasPayloadRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:ApprovalPayloadRow">
+                                                <Grid ColumnDefinitions="72,*" Margin="0,1">
+                                                    <TextBlock Text="{Binding Label}" FontSize="10" Foreground="#6b7280"
+                                                               VerticalAlignment="Center"/>
+                                                    <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" FontSize="10"
+                                                                         FontFamily="Cascadia Code,Consolas,Menlo"
+                                                                         Foreground="#d1d5db" TextWrapping="Wrap"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Border Background="#141414" BorderBrush="#2a2a2a" BorderThickness="1"
+                                            CornerRadius="6" Padding="8,6" IsVisible="{Binding ShowRawPayload}">
                                         <SelectableTextBlock Text="{Binding PayloadDisplay}" FontSize="10"
                                                              FontFamily="Cascadia Code,Consolas,Menlo"
                                                              TextWrapping="Wrap" Foreground="#b6c2d1"/>
@@ -74,7 +102,8 @@
                                         <Button Content="Deny" Classes="subtle" Padding="12,4"
                                                 Command="{Binding $parent[UserControl].((vm:ApprovalsViewModel)DataContext).DenyCommand}"
                                                 CommandParameter="{Binding}"/>
-                                        <Button Content="Approve" Classes="primary" Padding="12,4"
+                                        <Button Content="Approve" Classes="primary" Classes.danger="{Binding IsDestructive}"
+                                                Padding="12,4"
                                                 Command="{Binding $parent[UserControl].((vm:ApprovalsViewModel)DataContext).ApproveCommand}"
                                                 CommandParameter="{Binding}"/>
                                     </StackPanel>
@@ -106,15 +135,33 @@
                         <TextBlock Text="{Binding GrantHint}" FontSize="11" Foreground="#9ca3af"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding GrantHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                        <StackPanel Orientation="Horizontal" Spacing="12"
-                                    IsVisible="{Binding HasPermittedOperations}">
-                            <CheckBox Content="redis.set" IsChecked="{Binding GrantSet}"
-                                      IsVisible="{Binding ShowGrantSet}" Foreground="#e5e7eb" FontSize="11"/>
-                            <CheckBox Content="redis.expire" IsChecked="{Binding GrantExpire}"
-                                      IsVisible="{Binding ShowGrantExpire}" Foreground="#e5e7eb" FontSize="11"/>
-                            <CheckBox Content="redis.delete" IsChecked="{Binding GrantDelete}"
-                                      IsVisible="{Binding ShowGrantDelete}" Foreground="#e5e7eb" FontSize="11"/>
-                        </StackPanel>
+
+                        <!-- Read-only for agents: the write dialog turns the permissions on -->
+                        <Border IsVisible="{Binding ShowEnableWrite}" Background="#1f1a0c" BorderBrush="#78350f"
+                                BorderThickness="1" CornerRadius="6" Padding="10,8">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="This connection is read-only for agents." FontSize="11"
+                                           FontWeight="SemiBold" Foreground="#fbbf24"/>
+                                <TextBlock Text="{Binding EnableWriteHint}" FontSize="11" Foreground="#fcd34d"
+                                           TextWrapping="Wrap"/>
+                                <Button Content="Enable write access" Command="{Binding OpenWriteDialogCommand}"
+                                        Padding="10,4" FontSize="11" HorizontalAlignment="Left" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding GrantOptions}" IsVisible="{Binding HasPermittedOperations}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="12"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PermissionToggleViewModel">
+                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}"
+                                              Foreground="#e5e7eb" FontSize="11"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <StackPanel Spacing="4" IsVisible="{Binding HasGrants}">
                             <TextBlock Text="ACTIVE GRANTS" FontSize="10" Foreground="#6b7280"/>
@@ -162,5 +209,41 @@
                 </Border>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- Enable write access -->
+        <Border Grid.RowSpan="2" Classes="modal-overlay"
+                IsVisible="{Binding WriteDialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ContentControl Content="{Binding WriteDialog}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:EnableWriteDialogViewModel">
+                        <Border Classes="modal" MaxWidth="460" Margin="24" VerticalAlignment="Center">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="#f3f4f6" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Description}" FontSize="12" Foreground="#9ca3af" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ReadOnlyNote}" IsVisible="{Binding HasReadOnlyNote}"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="#fbbf24" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Failure}" IsVisible="{Binding HasFailure}"
+                                           FontSize="12" Foreground="#ef4444" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding Toggles}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PermissionToggleViewModel">
+                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsOn}"
+                                                      Foreground="#e5e7eb" FontSize="12" Margin="0,2"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                    <Button Content="Cancel" Classes="subtle" Padding="12,5"
+                                            Command="{Binding CancelCommand}" IsEnabled="{Binding !IsBusy}"/>
+                                    <Button Content="{Binding ConfirmText}" Classes="primary" Padding="12,5"
+                                            Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+        </Border>
     </Grid>
 </UserControl>

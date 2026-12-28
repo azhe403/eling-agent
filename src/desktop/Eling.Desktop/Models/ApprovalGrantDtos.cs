@@ -3,13 +3,17 @@ using System.Collections.Generic;
 
 namespace Eling.Desktop.Models;
 
-/// <summary>One auto-allow grant: operations on a connection until it expires.</summary>
-public sealed record ApprovalGrantDto(
-    string? ConnectionId,
-    IReadOnlyList<string>? Operations,
-    DateTimeOffset? ExpiresAt,
-    DateTimeOffset? CreatedAt)
+/// <summary>One auto-allow grant: operations on a connection until it expires. A connection may hold several.</summary>
+public sealed record ApprovalGrantDto
 {
+    public string? ConnectionId { get; init; }
+
+    public IReadOnlyList<string>? Operations { get; init; }
+
+    public DateTimeOffset? ExpiresAt { get; init; }
+
+    public DateTimeOffset? CreatedAt { get; init; }
+
     public string OperationsDisplay => Operations is { Count: > 0 }
         ? string.Join(", ", Operations)
         : "";
@@ -27,18 +31,3 @@ public sealed record ApprovalGrantDto(
 
 /// <summary>The machine-wide wait limit in seconds (10-300).</summary>
 public sealed record ApprovalSettingsDto(int WaitSeconds);
-
-/// <summary>The subset of a database connection the approvals page reads.</summary>
-public sealed record ApprovalConnectionDto(
-    string? Id,
-    string? Name,
-    string? Provider,
-    string? Environment,
-    bool AllowRedisSet = false,
-    bool AllowRedisExpire = false,
-    bool AllowRedisDelete = false)
-{
-    public bool IsProduction => string.Equals(Environment, "Production", StringComparison.OrdinalIgnoreCase);
-
-    public string Display => $"{(Name ?? Id ?? "")} \u00b7 {Environment ?? ""}";
-}
