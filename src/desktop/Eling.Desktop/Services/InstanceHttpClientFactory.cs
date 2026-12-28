@@ -24,7 +24,7 @@ public sealed class InstanceHttpClientFactory(AccessCredentialStore credentials)
             return new HttpClientHandler();
         }
 
-        return new AccessServiceTokenHandler(origin, instance.Id, credentials)
+        return new AccessServiceTokenHandler(origin, () => credentials.GetToken(instance.Id))
         {
             InnerHandler = new HttpClientHandler { AllowAutoRedirect = origin.Scheme != Uri.UriSchemeHttps },
         };

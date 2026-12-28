@@ -10,7 +10,7 @@ namespace Eling.Desktop.Services;
 /// Adds the Access service-token headers to requests for one HTTPS origin, reading the
 /// token on every request, and turns an Access refusal into <see cref="AccessRefusedException"/>.
 /// </summary>
-public sealed class AccessServiceTokenHandler(Uri origin, string instanceId, AccessCredentialStore credentials) : DelegatingHandler
+public sealed class AccessServiceTokenHandler(Uri origin, Func<AccessToken?> tokenSource) : DelegatingHandler
 {
     public const string ClientIdHeader = "CF-Access-Client-Id";
     public const string ClientSecretHeader = "CF-Access-Client-Secret";
@@ -18,7 +18,7 @@ public sealed class AccessServiceTokenHandler(Uri origin, string instanceId, Acc
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var isOrigin = IsSameHttpsOrigin(request.RequestUri);
-        var token = isOrigin ? credentials.GetToken(instanceId) : null;
+        var token = isOrigin ? tokenSource() : null;
         if (token is null)
         {
             var plain = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

@@ -56,6 +56,16 @@ public partial class SettingsView : UserControl
         if (RowOf(sender) is { } row && ViewModel is { } vm) await vm.Instances.ShowTestAsync(row);
     }
 
+    private async void OnTestToken(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row && ViewModel is { } vm) await vm.Instances.TestTokenAsync(row);
+    }
+
+    private async void OnTestAdd(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } vm) await vm.TestAddInstanceAsync();
+    }
+
     private void OnStartRename(object? sender, RoutedEventArgs e)
     {
         if (RowOf(sender) is not { } row) return;

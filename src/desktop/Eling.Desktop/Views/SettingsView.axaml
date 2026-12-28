@@ -80,7 +80,7 @@
                                                 </StackPanel>
                                             </Grid>
                                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <Button Content="Test" Click="OnTestInstance"/>
+                                                <Button Content="Test" Click="OnTestInstance" IsVisible="{Binding ShowInstanceTest}"/>
                                                 <Button x:Name="RenameButton" Content="Rename" Click="OnStartRename"/>
                                                 <Button x:Name="TokenButton" Content="Access token" Click="OnStartToken" IsVisible="{Binding CanHaveAccessToken}"/>
                                                 <Button x:Name="RemoveButton" Content="Remove" Click="OnAskRemove" IsVisible="{Binding CanRemove}"/>
@@ -96,7 +96,8 @@
                                             <TextBox x:Name="TokenClientIdBox" Text="{Binding TokenClientIdText}" HorizontalAlignment="Stretch" PlaceholderText="Client ID" AutomationProperties.Name="Access Client ID"/>
                                             <TextBox Text="{Binding TokenSecretText}" HorizontalAlignment="Stretch" PasswordChar="•" PlaceholderText="Client Secret" AutomationProperties.Name="Access Client Secret"/>
                                             <WrapPanel ItemSpacing="6" LineSpacing="6">
-                                                <Button Content="Save" Classes="primary" Click="OnSaveToken"/>
+                                                <Button Content="Test" Click="OnTestToken" IsEnabled="{Binding !IsTestingToken}"/>
+                                                <Button Content="Save" Classes="primary" Click="OnSaveToken" IsEnabled="{Binding !IsTestingToken}"/>
                                                 <Button Content="Cancel" Click="OnCancelToken"/>
                                                 <Button Content="Remove token" Classes="danger" Click="OnRemoveToken" IsVisible="{Binding HasAccessToken}"/>
                                             </WrapPanel>
@@ -128,7 +129,11 @@
                                 <TextBox Text="{Binding NewInstanceAddress}" PlaceholderText="http://192.168.1.10:4417" AutomationProperties.Name="Instance address"/>
                                 <TextBox Text="{Binding NewAccessClientId}" PlaceholderText="Access Client ID (optional)" AutomationProperties.Name="Access Client ID"/>
                                 <TextBox Text="{Binding NewAccessClientSecret}" PasswordChar="•" PlaceholderText="Access Client Secret (optional)" AutomationProperties.Name="Access Client Secret"/>
-                                <Button Content="Add" Classes="primary" Command="{Binding AddInstance}"/>
+                                <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                    <Button Content="Add" Classes="primary" Command="{Binding AddInstance}"/>
+                                    <Button Content="Test" Click="OnTestAdd" IsEnabled="{Binding !IsTestingAdd}"/>
+                                </WrapPanel>
+                                <controls:MessageText Message="{Binding AddTestMessage}"/>
                                 <controls:MessageText Message="{Binding AddInstanceMessage}"/>
                             </StackPanel>
                         </StackPanel>

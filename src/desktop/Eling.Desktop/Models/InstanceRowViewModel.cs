@@ -20,6 +20,8 @@ public sealed class InstanceRowViewModel : ReactiveObject
     private bool _isEditingToken;
     private string _tokenClientIdText = "";
     private string _tokenSecretText = "";
+    private bool _isTestingToken;
+    private int _tokenEditVersion;
 
     public InstanceRowViewModel(ElingInstance model, InstanceConnection connection, bool isActive = false)
     {
@@ -104,24 +106,54 @@ public sealed class InstanceRowViewModel : ReactiveObject
         internal set => this.RaiseAndSetIfChanged(ref _hasAccessToken, value);
     }
 
-    /// <summary>The token editor is open.</summary>
+    /// <summary>The token editor is open. Opening or closing it invalidates any test still running.</summary>
     public bool IsEditingToken
     {
         get => _isEditingToken;
-        internal set => this.RaiseAndSetIfChanged(ref _isEditingToken, value);
+        internal set
+        {
+            _tokenEditVersion++;
+            this.RaiseAndSetIfChanged(ref _isEditingToken, value);
+            this.RaisePropertyChanged(nameof(ShowInstanceTest));
+        }
     }
+
+    /// <summary>The row's top Test button; hidden while the token editor is open.</summary>
+    public bool ShowInstanceTest => !_isEditingToken;
+
+    /// <summary>A token test is running; its buttons are disabled meanwhile.</summary>
+    public bool IsTestingToken
+    {
+        get => _isTestingToken;
+        internal set => this.RaiseAndSetIfChanged(ref _isTestingToken, value);
+    }
+
+    /// <summary>Changes each time the editor opens, closes or a field changes, so a late test result can be dropped.</summary>
+    internal int TokenEditVersion => _tokenEditVersion;
 
     public string TokenClientIdText
     {
         get => _tokenClientIdText;
-        set => this.RaiseAndSetIfChanged(ref _tokenClientIdText, value);
+        set
+        {
+            if (_tokenClientIdText == value) return;
+            _tokenEditVersion++;
+            TokenMessage.Clear();
+            this.RaiseAndSetIfChanged(ref _tokenClientIdText, value);
+        }
     }
 
     /// <summary>The secret typed into the editor; blank keeps the stored secret when saving.</summary>
     public string TokenSecretText
     {
         get => _tokenSecretText;
-        set => this.RaiseAndSetIfChanged(ref _tokenSecretText, value);
+        set
+        {
+            if (_tokenSecretText == value) return;
+            _tokenEditVersion++;
+            TokenMessage.Clear();
+            this.RaiseAndSetIfChanged(ref _tokenSecretText, value);
+        }
     }
 
     /// <summary>The result of this row's own buttons.</summary>

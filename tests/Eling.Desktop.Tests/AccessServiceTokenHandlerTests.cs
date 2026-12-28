@@ -42,7 +42,7 @@ public sealed class AccessServiceTokenHandlerTests : IDisposable
     }
 
     private HttpClient CreateClient(HttpMessageHandler inner, string instanceId = InstanceId) =>
-        new(new AccessServiceTokenHandler(Origin, instanceId, _credentials) { InnerHandler = inner })
+        new(new AccessServiceTokenHandler(Origin, () => _credentials.GetToken(instanceId)) { InnerHandler = inner })
         {
             BaseAddress = Origin,
         };

@@ -404,6 +404,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void TestAddInstance_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not null)
+        {
+            await _viewModel.Instances.TestNewInstanceAsync();
+        }
+    }
+
     private void AddInstance_Click(object? sender, RoutedEventArgs e)
     {
         if (_viewModel is null)

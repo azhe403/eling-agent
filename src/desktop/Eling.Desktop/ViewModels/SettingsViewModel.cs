@@ -37,6 +37,8 @@ public sealed class SettingsViewModel : ViewModelBase
     private string _newInstanceAddress = "";
     private string _newAccessClientId = "";
     private string _newAccessClientSecret = "";
+    private bool _isTestingAdd;
+    private int _addTestVersion;
 
     public SettingsViewModel(
         Func<SettingsInstance?> activeInstance,
@@ -117,14 +119,20 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public bool IsAddingInstance { get => _isAddingInstance; private set => this.RaiseAndSetIfChanged(ref _isAddingInstance, value); }
     public string NewInstanceName { get => _newInstanceName; set => this.RaiseAndSetIfChanged(ref _newInstanceName, value); }
-    public string NewInstanceAddress { get => _newInstanceAddress; set => this.RaiseAndSetIfChanged(ref _newInstanceAddress, value); }
+    public string NewInstanceAddress { get => _newInstanceAddress; set { if (_newInstanceAddress != value) InvalidateAddTest(); this.RaiseAndSetIfChanged(ref _newInstanceAddress, value); } }
 
     /// <summary>Optional Cloudflare Access service token: the Client ID is saved with the instance.</summary>
-    public string NewAccessClientId { get => _newAccessClientId; set => this.RaiseAndSetIfChanged(ref _newAccessClientId, value); }
+    public string NewAccessClientId { get => _newAccessClientId; set { if (_newAccessClientId != value) InvalidateAddTest(); this.RaiseAndSetIfChanged(ref _newAccessClientId, value); } }
 
     /// <summary>Optional Access Client Secret: kept in its own owner-only file, never shown again.</summary>
-    public string NewAccessClientSecret { get => _newAccessClientSecret; set => this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value); }
+    public string NewAccessClientSecret { get => _newAccessClientSecret; set { if (_newAccessClientSecret != value) InvalidateAddTest(); this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value); } }
     public ControlMessage AddInstanceMessage { get; } = new();
+
+    /// <summary>The Settings add form's test result; cleared when a field changes or the form closes.</summary>
+    public ControlMessage AddTestMessage { get; } = new();
+
+    /// <summary>A test of the Settings add form is running; its Test button is disabled meanwhile.</summary>
+    public bool IsTestingAdd { get => _isTestingAdd; private set => this.RaiseAndSetIfChanged(ref _isTestingAdd, value); }
     public ControlMessage InstanceAddedMessage { get; } = new();
 
     public void ShowChatProviders() => Section = SettingsSection.ChatProviders;
@@ -212,8 +220,40 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public void AutoForNewChats() => SetAutoApproval(true);
 
+    /// <summary>Tests the typed address and token without adding. A result that arrives after the form changed or closed is dropped.</summary>
+    public async Task TestAddInstanceAsync()
+    {
+        var version = _addTestVersion;
+        IsTestingAdd = true;
+        AddTestMessage.Info("Testing…");
+        ProbeOutcome outcome;
+        try
+        {
+            outcome = await Instances.ProbeCandidateAsync(NewInstanceAddress.Trim(), NewAccessClientId.Trim(), NewAccessClientSecret.Trim());
+        }
+        finally
+        {
+            IsTestingAdd = false;
+        }
+
+        if (!IsAddingInstance || version != _addTestVersion)
+        {
+            return;
+        }
+
+        if (outcome.IsOnline) AddTestMessage.Info(outcome.Message);
+        else AddTestMessage.Error(outcome.Message);
+    }
+
+    private void InvalidateAddTest()
+    {
+        _addTestVersion++;
+        AddTestMessage.Clear();
+    }
+
     public void ToggleAddInstance()
     {
+        InvalidateAddTest();
         AddInstanceMessage.Clear();
         InstanceAddedMessage.Clear();
         IsAddingInstance = !IsAddingInstance;

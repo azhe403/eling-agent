@@ -279,8 +279,11 @@
                                             <TextBlock Text="{Binding Instances.AddError}" FontSize="10" Foreground="#ef4444"
                                                        TextWrapping="Wrap"
                                                        IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                            <Button Content="Add" Click="AddInstance_Click" FontSize="11" Padding="10,4"
-                                                    HorizontalAlignment="Left"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+                                                <Button Content="Add" Click="AddInstance_Click" FontSize="11" Padding="10,4"/>
+                                                <Button Content="Test" Click="TestAddInstance_Click" FontSize="11" Padding="10,4" IsEnabled="{Binding !Instances.IsTestingAdd}"/>
+                                            </StackPanel>
+                                            <controls:MessageText Message="{Binding Instances.AddTestMessage}"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </Flyout>

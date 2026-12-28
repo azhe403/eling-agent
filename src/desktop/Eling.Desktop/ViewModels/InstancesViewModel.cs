@@ -44,6 +44,8 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     private string _newAccessClientId = "";
     private string _newAccessClientSecret = "";
     private string _addError = "";
+    private bool _isTestingAdd;
+    private int _addTestVersion;
 
     public InstancesViewModel(
         DesktopSettingsStore settings,
@@ -109,6 +111,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         set
         {
             AddError = "";
+            InvalidateAddTest();
             this.RaiseAndSetIfChanged(ref _isAddFormOpen, value);
         }
     }
@@ -122,21 +125,46 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     public string NewInstanceAddress
     {
         get => _newInstanceAddress;
-        set => this.RaiseAndSetIfChanged(ref _newInstanceAddress, value);
+        set
+        {
+            if (_newInstanceAddress == value) return;
+            InvalidateAddTest();
+            this.RaiseAndSetIfChanged(ref _newInstanceAddress, value);
+        }
     }
 
     /// <summary>The Cloudflare Access Client ID of the form; optional, not secret.</summary>
     public string NewAccessClientId
     {
         get => _newAccessClientId;
-        set => this.RaiseAndSetIfChanged(ref _newAccessClientId, value);
+        set
+        {
+            if (_newAccessClientId == value) return;
+            InvalidateAddTest();
+            this.RaiseAndSetIfChanged(ref _newAccessClientId, value);
+        }
     }
 
     /// <summary>The Access Client Secret of the form; held in memory until the instance is added, then cleared.</summary>
     public string NewAccessClientSecret
     {
         get => _newAccessClientSecret;
-        set => this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value);
+        set
+        {
+            if (_newAccessClientSecret == value) return;
+            InvalidateAddTest();
+            this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value);
+        }
+    }
+
+    /// <summary>The sidebar form's test result; cleared when any field changes or the form closes.</summary>
+    public ControlMessage AddTestMessage { get; } = new();
+
+    /// <summary>A test of the sidebar form is running; its Test button is disabled meanwhile.</summary>
+    public bool IsTestingAdd
+    {
+        get => _isTestingAdd;
+        private set => this.RaiseAndSetIfChanged(ref _isTestingAdd, value);
     }
 
     public string AddError
@@ -279,6 +307,113 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         row.TokenClientIdText = "";
         row.TokenSecretText = "";
         row.Message.Info("Access token removed.");
+    }
+
+    /// <summary>
+    /// Probes an address with the typed token, writing nothing. Validation runs first, so a
+    /// bad address or half a token returns its message without touching the network.
+    /// </summary>
+    public async Task<ProbeOutcome> ProbeCandidateAsync(string address, string clientId, string clientSecret)
+    {
+        if (!InstanceUrl.TryNormalize(address, out var url, out var addressError))
+        {
+            return new ProbeOutcome(false, addressError ?? "Address is not valid.");
+        }
+
+        var hasToken = clientId.Length > 0 || clientSecret.Length > 0;
+        if (hasToken && TokenError(url, clientId, clientSecret, hasStoredSecret: false) is { } tokenError)
+        {
+            return new ProbeOutcome(false, tokenError);
+        }
+
+        var token = hasToken ? new AccessToken(clientId, clientSecret) : null;
+        var status = await InstanceProbe.ProbeAsync(new Uri(url), token, CancellationToken.None);
+        return new ProbeOutcome(status == InstanceStatus.Online, InstanceVerdicts.Describe(status));
+    }
+
+    /// <summary>Tests the sidebar form's address and token. A result that arrives after the form changed or closed is dropped.</summary>
+    public async Task TestNewInstanceAsync()
+    {
+        var version = _addTestVersion;
+        IsTestingAdd = true;
+        AddTestMessage.Info("Testing…");
+        ProbeOutcome outcome;
+        try
+        {
+            outcome = await ProbeCandidateAsync(NewInstanceAddress.Trim(), NewAccessClientId.Trim(), NewAccessClientSecret.Trim());
+        }
+        finally
+        {
+            IsTestingAdd = false;
+        }
+
+        if (!IsAddFormOpen || version != _addTestVersion)
+        {
+            return;
+        }
+
+        if (outcome.IsOnline) AddTestMessage.Info(outcome.Message);
+        else AddTestMessage.Error(outcome.Message);
+    }
+
+    /// <summary>Tests a row's token as typed (a blank secret uses the stored one). Writes nothing, and a stale result is dropped.</summary>
+    public async Task TestTokenAsync(InstanceRowViewModel row)
+    {
+        if (row.Model.IsLocal || _credentials is null)
+        {
+            row.TokenMessage.Error("This instance cannot take an Access token.");
+            return;
+        }
+
+        var clientId = row.TokenClientIdText.Trim();
+        if (clientId.Length == 0)
+        {
+            row.TokenMessage.Error("Enter the Client ID first.");
+            return;
+        }
+
+        var typedSecret = row.TokenSecretText.Trim();
+        var secret = typedSecret.Length > 0 ? typedSecret : _credentials.GetToken(row.Model.Id)?.ClientSecret ?? "";
+        if (secret.Length == 0)
+        {
+            row.TokenMessage.Error("Enter the Client Secret.");
+            return;
+        }
+
+        var url = row.Model.Url ?? "";
+        if (!url.StartsWith("https://", StringComparison.Ordinal))
+        {
+            row.TokenMessage.Error("A service token needs an https address.");
+            return;
+        }
+
+        var version = row.TokenEditVersion;
+        row.IsTestingToken = true;
+        row.TokenMessage.Info("Testing…");
+        InstanceStatus status;
+        try
+        {
+            status = await InstanceProbe.ProbeAsync(new Uri(url), new AccessToken(clientId, secret), CancellationToken.None);
+        }
+        finally
+        {
+            row.IsTestingToken = false;
+        }
+
+        if (!row.IsEditingToken || row.TokenEditVersion != version)
+        {
+            return;
+        }
+
+        var verdict = InstanceVerdicts.Describe(status);
+        if (status == InstanceStatus.Online) row.TokenMessage.Info(verdict);
+        else row.TokenMessage.Error(verdict);
+    }
+
+    private void InvalidateAddTest()
+    {
+        _addTestVersion++;
+        AddTestMessage.Clear();
     }
 
     /// <summary>Null when a token is usable. A blank secret is accepted only when one is already stored.</summary>
