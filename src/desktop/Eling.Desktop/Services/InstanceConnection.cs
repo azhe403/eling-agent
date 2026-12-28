@@ -1,9 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Eling.Desktop.Models;
 using Serilog;
+using Serilog.Events;
 
 namespace Eling.Desktop.Services;
 
@@ -51,6 +53,9 @@ public sealed class InstanceConnection : IDisposable
             StatusChanged?.Invoke();
         }
     }
+
+    /// <summary>Round trip of the last health check that answered; null after one that did not.</summary>
+    public int? LatencyMs { get; private set; }
 
     public event Action? StatusChanged;
 
@@ -101,36 +106,59 @@ public sealed class InstanceConnection : IDisposable
         if (Instance.IsLocal)
         {
             var found = await _localBackend.ProbeAsync([4417, 4317], cancellationToken).ConfigureAwait(false);
+            int? latency = null;
+            if (found is not null)
+            {
+                // Timed against the found port only, so a closed first port does not count as ping.
+                var timer = Stopwatch.StartNew();
+                if (await _localBackend.ProbeAsync([new Uri(found).Port], cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    latency = ElapsedMs(timer);
+                }
+            }
+
+            LatencyMs = latency;
+
             Status = found is null ? InstanceStatus.Offline : InstanceStatus.Online;
             return Status;
         }
 
         if (!InstanceUrl.TryNormalize(Instance.Url, out var url, out var error))
         {
-            Log.Warning("Instance {Instance} has an unusable address: {Error}", Instance.Id, error);
+            Log.Write(OutageLevel, "Instance {Instance} has an unusable address: {Error}", Instance.Id, error);
+            LatencyMs = null;
             Status = InstanceStatus.Offline;
             return Status;
         }
 
         try
         {
-            Status = await IsHealthyAsync(url, cancellationToken).ConfigureAwait(false)
-                ? InstanceStatus.Online
-                : InstanceStatus.Offline;
+            var timer = Stopwatch.StartNew();
+            var healthy = await IsHealthyAsync(url, cancellationToken).ConfigureAwait(false);
+            LatencyMs = healthy ? ElapsedMs(timer) : null;
+            Status = healthy ? InstanceStatus.Online : InstanceStatus.Offline;
         }
         catch (AccessRefusedException ex)
         {
-            Log.Warning(ex, "Access refused the service token for instance {Instance}", Instance.Id);
+            Log.Write(OutageLevel, ex, "Access refused the service token for instance {Instance}", Instance.Id);
+            LatencyMs = null;
             Status = InstanceStatus.AccessRefused;
         }
         catch (AccessRequiredException ex)
         {
-            Log.Warning(ex, "Instance {Instance} is behind Access and has no service token", Instance.Id);
+            Log.Write(OutageLevel, ex, "Instance {Instance} is behind Access and has no service token", Instance.Id);
+            LatencyMs = null;
             Status = InstanceStatus.AccessRequired;
         }
 
         return Status;
     }
+
+    /// <summary>A warning when an outage starts; the repeats of every later tick stay at debug.</summary>
+    private LogEventLevel OutageLevel =>
+        Status is InstanceStatus.Online or InstanceStatus.Unknown ? LogEventLevel.Warning : LogEventLevel.Debug;
+
+    private static int ElapsedMs(Stopwatch timer) => (int)Math.Round(timer.Elapsed.TotalMilliseconds);
 
     private async Task<bool> IsHealthyAsync(string baseUrl, CancellationToken cancellationToken)
     {
@@ -163,7 +191,7 @@ public sealed class InstanceConnection : IDisposable
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "Health probe to {Url} failed", url);
+            Log.Write(OutageLevel, ex, "Health probe to {Url} failed", url);
             return false;
         }
     }

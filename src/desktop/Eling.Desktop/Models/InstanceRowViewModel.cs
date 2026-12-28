@@ -1,3 +1,5 @@
+using System;
+using System.Threading;
 using Eling.Desktop.Services;
 using ReactiveUI;
 using ReactiveUI.Reactive;
@@ -22,6 +24,8 @@ public sealed class InstanceRowViewModel : ReactiveObject
     private string _tokenSecretText = "";
     private bool _isTestingToken;
     private int _tokenEditVersion;
+    private readonly PingHistory _ping = new();
+    private int _isProbing;
 
     public InstanceRowViewModel(ElingInstance model, InstanceConnection connection, bool isActive = false)
     {
@@ -39,7 +43,21 @@ public sealed class InstanceRowViewModel : ReactiveObject
     public string AddressDisplay => _model.IsLocal ? "This PC" : _model.Url ?? "";
 
     /// <summary>The sidebar can cut a long name, so the tooltip has all of it.</summary>
-    public string SidebarTip => Name == AddressDisplay ? Name : $"{Name}\n{AddressDisplay}";
+    public string SidebarTip
+    {
+        get
+        {
+            var tip = Name == AddressDisplay ? Name : $"{Name}\n{AddressDisplay}";
+            return _ping.Summary.Length == 0 ? tip : $"{tip}\n{_ping.Summary}";
+        }
+    }
+
+    /// <summary>The last ping, such as "12 ms"; empty while the instance does not answer.</summary>
+    public string LatencyText => _ping.Text;
+
+    public string LatencyColor => _ping.Color;
+
+    public bool HasLatency => _ping.Text.Length > 0;
 
     /// <summary>The address as Settings shows it, below the name.</summary>
     public string AddressDescription => _model.IsLocal ? "The backend on this machine" : AddressDisplay;
@@ -173,5 +191,25 @@ public sealed class InstanceRowViewModel : ReactiveObject
 
     internal void SetActive(bool active) => IsActive = active;
 
-    internal void UpdateStatus(InstanceStatus status) => Status = status;
+    internal bool TryBeginProbe() => Interlocked.Exchange(ref _isProbing, 1) == 0;
+
+    internal void EndProbe() => Interlocked.Exchange(ref _isProbing, 0);
+
+    internal void UpdateStatus(InstanceStatus status)
+    {
+        Status = status;
+        if (status == InstanceStatus.Online && Connection.LatencyMs is { } milliseconds)
+        {
+            _ping.Add(milliseconds, DateTime.Now);
+        }
+        else
+        {
+            _ping.Clear();
+        }
+
+        this.RaisePropertyChanged(nameof(LatencyText));
+        this.RaisePropertyChanged(nameof(LatencyColor));
+        this.RaisePropertyChanged(nameof(HasLatency));
+        this.RaisePropertyChanged(nameof(SidebarTip));
+    }
 }

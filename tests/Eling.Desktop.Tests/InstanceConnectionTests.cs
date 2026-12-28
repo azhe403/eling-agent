@@ -72,6 +72,7 @@ public sealed class InstanceConnectionTests
         Assert.Equal(InstanceStatus.Online, status);
         Assert.Equal(InstanceStatus.Online, connection.Status);
         Assert.Equal(new Uri("http://192.168.1.10:4417/health"), handler.LastRequestUri);
+        Assert.NotNull(connection.LatencyMs);
         Assert.Equal(0, localBackend.ProbeCalls);
         Assert.Equal(0, localBackend.EnsureCalls);
     }
@@ -103,9 +104,11 @@ public sealed class InstanceConnectionTests
         var status = await connection.ProbeAsync();
 
         Assert.Equal(InstanceStatus.Online, status);
-        Assert.Equal(1, localBackend.ProbeCalls);
+        // One call finds the port, the second times it.
+        Assert.Equal(2, localBackend.ProbeCalls);
         Assert.Equal(0, localBackend.EnsureCalls);
-        Assert.Equal(new[] { 4417, 4317 }, localBackend.LastPorts);
+        Assert.Equal(new[] { 4417 }, localBackend.LastPorts);
+        Assert.NotNull(connection.LatencyMs);
     }
 
     [Fact]

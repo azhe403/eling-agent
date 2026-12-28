@@ -237,10 +237,15 @@
                                 <TextBlock Text="·" FontSize="10" Foreground="#6b7280" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding SseStatus}" FontSize="10" Foreground="#9ca3af"
                                            VerticalAlignment="Center"/>
+                                <TextBlock Text="·" FontSize="10" Foreground="#6b7280" VerticalAlignment="Center"
+                                           IsVisible="{Binding Instances.ActiveRow.HasLatency, FallbackValue=False}"/>
+                                <TextBlock Text="{Binding Instances.ActiveRow.LatencyText}" FontSize="10" VerticalAlignment="Center"
+                                           Foreground="{Binding Instances.ActiveRow.LatencyColor}"
+                                           IsVisible="{Binding Instances.ActiveRow.HasLatency, FallbackValue=False}"/>
                                 <TextBlock Text="▾" FontSize="10" Foreground="#9ca3af" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button.Flyout>
-                                <Flyout Placement="BottomEdgeAlignedRight">
+                                <Flyout Placement="BottomEdgeAlignedRight" Opened="InstanceFlyout_Opened">
                                     <StackPanel Width="240" Spacing="4">
                                         <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
                                             <ItemsControl ItemsSource="{Binding Instances.Items}">
@@ -250,12 +255,15 @@
                                                                 Click="InstanceRow_Click"
                                                                 Padding="10,6"
                                                                 ToolTip.Tip="{Binding SidebarTip}">
-                                                            <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                                                            <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
                                                                 <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
                                                                          Fill="{Binding StatusColor}"/>
                                                                 <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
                                                                            Margin="8,0,0,0" VerticalAlignment="Center"
                                                                            TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Grid.Column="2" Text="{Binding LatencyText}" FontSize="10"
+                                                                           Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                           Foreground="{Binding LatencyColor}"/>
                                                             </Grid>
                                                         </Button>
                                                     </DataTemplate>

@@ -387,6 +387,9 @@ public partial class MainWindow : Window
     private void SidebarSettings_Click(object? sender, RoutedEventArgs e) =>
         ShowOnly(this.FindControl<Control>("SettingsPanel"));
 
+    private void InstanceFlyout_Opened(object? sender, EventArgs e) =>
+        _ = _viewModel?.Instances.RefreshStatusesGuardedAsync();
+
     private void InstanceRow_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: InstanceRowViewModel row })

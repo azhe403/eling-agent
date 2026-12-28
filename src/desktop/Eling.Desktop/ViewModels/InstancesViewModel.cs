@@ -35,7 +35,6 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     private readonly Func<Action, bool> _uiDispatcher;
     private readonly List<InstanceConnection> _connections = [];
     private readonly DispatcherTimer _statusTimer;
-    private bool _isRefreshingStatuses;
 
     private InstanceRowViewModel? _activeRow;
     private bool _isAddFormOpen;
@@ -79,7 +78,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
 
         // The dots must reflect a backend that dies or comes up later, so the
         // catalog re-probes on its own instead of only at startup.
-        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _statusTimer.Tick += (_, _) => _ = RefreshStatusesGuardedAsync();
         _statusTimer.Start();
 
@@ -619,15 +618,9 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         }
     }
 
-    /// <summary>The 30 s timer tick: one refresh at a time, and never an unobserved failure.</summary>
-    private async Task RefreshStatusesGuardedAsync()
+    /// <summary>The 3 s tick and the opening drop-down: never an unobserved failure.</summary>
+    public async Task RefreshStatusesGuardedAsync()
     {
-        if (_isRefreshingStatuses)
-        {
-            return;
-        }
-
-        _isRefreshingStatuses = true;
         try
         {
             await RefreshStatusesAsync();
@@ -636,27 +629,33 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         {
             _logger.LogWarning(ex, "Periodic instance status refresh failed");
         }
-        finally
-        {
-            _isRefreshingStatuses = false;
-        }
     }
 
-    /// <summary>Probes every connection and updates each row's status dot.</summary>
-    public async Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
+    /// <summary>Probes every connection at once, so one that times out does not delay the others.</summary>
+    public Task RefreshStatusesAsync(CancellationToken cancellationToken = default) =>
+        Task.WhenAll(Items.ToList().Select(row => RefreshStatusAsync(row, cancellationToken)));
+
+    private async Task RefreshStatusAsync(InstanceRowViewModel row, CancellationToken cancellationToken)
     {
-        foreach (var row in Items.ToList())
+        // A backend slower than the tick is skipped, not probed twice; the others keep their pace.
+        if (!row.TryBeginProbe())
         {
-            try
-            {
-                var status = await row.Connection.ProbeAsync(cancellationToken);
-                _uiDispatcher(() => row.UpdateStatus(status));
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Failed to probe instance {Instance}", row.Model.Id);
-                _uiDispatcher(() => row.UpdateStatus(InstanceStatus.Offline));
-            }
+            return;
+        }
+
+        try
+        {
+            var status = await row.Connection.ProbeAsync(cancellationToken);
+            _uiDispatcher(() => row.UpdateStatus(status));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to probe instance {Instance}", row.Model.Id);
+            _uiDispatcher(() => row.UpdateStatus(InstanceStatus.Offline));
+        }
+        finally
+        {
+            row.EndProbe();
         }
     }
 
