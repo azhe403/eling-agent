@@ -255,6 +255,8 @@ public static class DashboardServices
         services.AddSingleton<IElasticsearchReadService>(sp => new ElasticsearchReadService(
             sp.GetRequiredService<IElasticsearchClientCache>(),
             sp.GetRequiredService<ILogger<ElasticsearchReadService>>()));
+        services.AddSingleton<IRabbitMqManagementService>(sp => new RabbitMqManagementService(
+            sp.GetRequiredService<IHttpClientFactory>()));
 
         services.AddSingleton(sp => new AppSettingsConnectionScanner(
             AppSettingsSourceResolver.Resolve(sp.GetRequiredService<IHostEnvironment>().ContentRootPath),

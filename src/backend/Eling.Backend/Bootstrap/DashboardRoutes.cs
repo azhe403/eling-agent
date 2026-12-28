@@ -119,6 +119,7 @@ public static class DashboardRoutes
         // The ES routes live in their own file to keep it reviewable; the URL
         // shape is the same /api/databases/{id}/es/... either way.
         app.MapDatabaseElasticsearchEndpoints();
+        app.MapDatabaseRabbitMqEndpoints();
         app.MapAuditRoutes();
         app.MapDocRoutes();
         app.MapControllers();
