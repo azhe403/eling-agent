@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.Diagnostics;
+using Eling.Backend.Agent.Services;
 using Eling.Core.Memory;
 using Microsoft.Extensions.Logging;
 using OpenAI;
@@ -12,51 +13,44 @@ using Polly.Timeout;
 namespace Eling.Backend.Judging;
 
 /// <summary>
-/// Calls a separate, user-configured OpenAI-compatible provider to judge memory
-/// relationships. Intentionally does not reuse the Desktop agent's gateway: that one
-/// serves the provider a chat has chosen, and coupling a memory-system
-/// decision to Desktop configuration is exactly what the separate setting avoids.
+/// Judges memory relationships with the saved AI provider the judge is set to: an OpenAI-compatible
+/// API, or Claude Code for saves only. Recall summaries never start Claude Code.
 /// </summary>
 /// <remarks>
-/// Fully orchestrated through a native Polly v8 pipeline: circuit breaker on the
-/// outside, retry with exponential backoff in the middle, and dynamic per-attempt
-/// escalating timeout (10s -> 15s) on the inside. Every failure mode throws, on purpose.
-/// The caller (<c>MemoryService</c>) owns the fallback: it degrades to the heuristic
-/// decision and records the reason.
+/// API calls go through a Polly pipeline: a circuit breaker, one retry with a 1.5x timeout, and a
+/// per-attempt timeout. Every failure throws; the caller (<c>MemoryService</c>) falls back to the heuristic.
 /// </remarks>
 public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
 {
     private static readonly ResiliencePropertyKey<int> BaseTimeoutKey = new("BaseTimeout");
     private static readonly ResiliencePropertyKey<int> AttemptIndexKey = new("AttemptIndex");
 
-    private readonly SemanticJudgeStore _semanticJudgeStore;
-    private readonly ILogger<ProviderSemanticJudge> _logger;
-    private readonly SmartSaveOptions _smartSave;
-
-    // Retry allows 1 retry attempt after the initial try (2 attempts total).
-    // Attempt 1 gets baseSeconds, attempt 2 gets 1.5x baseSeconds.
-    // If the second attempt also times out or fails, Polly retries are exhausted and
-    // the caller falls back to the heuristic decision.
+    // One retry after the first attempt: attempt 2 gets 1.5x the base timeout.
     private const int MaxRetryAttempts = 1;
 
-    // After five consecutive failures the breaker opens and calls fail fast for 30s, so
-    // a genuinely-down provider no longer stalls every save until process exit.
+    // Five consecutive failures open the breaker for 30s, so a down provider stops stalling saves.
     private const int CircuitOpenAfterConsecutiveFailures = 5;
     private static readonly TimeSpan CircuitBreakDuration = TimeSpan.FromSeconds(30);
 
+    private readonly SemanticJudgeStore _semanticStore;
+    private readonly ILogger<ProviderSemanticJudge> _logger;
+    private readonly SmartSaveOptions _smartSave;
+    private readonly ClaudeCodeJudgeCall? _claude;
     private readonly ResiliencePipeline<ClientResult<ChatCompletion>> _resiliencePipeline;
 
     public ProviderSemanticJudge(
         SemanticJudgeStore store,
         ILogger<ProviderSemanticJudge> logger,
-        SmartSaveOptions? options = null)
+        SmartSaveOptions? options = null,
+        ClaudeCodeJudgeCall? claude = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _semanticJudgeStore = store;
+        _semanticStore = store;
         _logger = logger;
         _smartSave = options ?? new SmartSaveOptions();
+        _claude = claude;
         _resiliencePipeline = BuildPipeline();
     }
 
@@ -68,40 +62,27 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
         ArgumentNullException.ThrowIfNull(incoming);
         ArgumentNullException.ThrowIfNull(candidates);
 
-        if (!_semanticJudgeStore.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
-        {
-            throw new InvalidOperationException("Semantic judge is not configured.");
-        }
-
+        var target = _semanticStore.ActiveTarget() ?? throw new InvalidOperationException("Semantic judge is not configured.");
         if (candidates.Count == 0)
         {
             return new SemanticJudgement(SemanticRelation.Unrelated, 0.0, "no candidates");
         }
 
-        // Single source of truth: if semantic-judge.json has a timeoutSeconds, that takes
-        // precedence without touching C# code. Otherwise, the single InitialJudgeTimeout
-        // in SmartSaveOptions controls attempt 1, and attempt 2 scales automatically (1.5x).
-        var baseSeconds = customTimeoutSeconds is > 0
-            ? customTimeoutSeconds.Value
-            : (int)_smartSave.InitialJudgeTimeout.TotalSeconds;
-
-        var client = CreateClient(baseUrl, model, apiKey);
-
-        var messages = new List<ChatMessage>
-        {
-            new SystemChatMessage(JudgePrompt.SystemInstructions),
-            new UserChatMessage(JudgePrompt.Build(incoming, candidates)),
-        };
-
         var started = Stopwatch.GetTimestamp();
         _logger.LogDebug(
-            "Judge calling model={Model} for {CandidateCount} candidate(s) of type {IncomingType} (baseTimeout={BaseSeconds}s)",
-            model,
+            "Judge calling model={Model} ({Kind}) for {CandidateCount} candidate(s) of type {IncomingType}",
+            target.Model,
+            target.Profile.Kind,
             candidates.Count,
-            incoming.Type,
-            baseSeconds);
+            incoming.Type);
 
-        var text = await CompleteChatAsync(client, messages, baseSeconds, "Judge", candidates.Count, cancellationToken);
+        var text = await AskAsync(
+            target,
+            JudgePrompt.SystemInstructions,
+            JudgePrompt.Build(incoming, candidates),
+            "Judge",
+            candidates.Count,
+            cancellationToken);
 
         // Null means the answer was unusable; the caller treats that as "create".
         var parsed = JudgePrompt.Parse(text, candidates);
@@ -116,8 +97,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
 
         var verdict = parsed.GetValueOrDefault();
 
-        // Never log the reason verbatim: it is model-authored and can echo memory text,
-        // and log files outlive the store they describe.
+        // The reason is not logged: it is model-authored and can echo memory text.
         _logger.LogInformation(
             "Judge verdict {Relation} confidence={Confidence:F2} target={TargetId} after {ElapsedMs} ms ({CandidateCount} candidate(s))",
             verdict.Relation,
@@ -140,40 +120,29 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
             return new MemorySummary([], "judge");
         }
 
-        if (!_semanticJudgeStore.TryGetConfig(out var baseUrl, out var model, out var apiKey, out var customTimeoutSeconds))
+        var target = _semanticStore.ActiveTarget() ?? throw new InvalidOperationException("Semantic judge is not configured.");
+
+        // Claude Code is started for saves only; a recall falls back to the deterministic index.
+        if (target.Profile.Kind == LlmProviderKind.ClaudeCode)
         {
-            throw new InvalidOperationException("Semantic judge is not configured.");
+            return new MemorySummary([], "judge");
         }
 
-        // Same timeout policy as the judge: config value wins, otherwise the
-        // escalating SmartSaveOptions timeouts apply inside the shared pipeline.
-        var baseSeconds = customTimeoutSeconds is > 0
-            ? customTimeoutSeconds.Value
-            : (int)_smartSave.InitialJudgeTimeout.TotalSeconds;
-
-        var client = CreateClient(baseUrl, model, apiKey);
-
-        var messages = new List<ChatMessage>
-        {
-            new SystemChatMessage(RecallSummaryPrompt.SystemInstructions),
-            new UserChatMessage(RecallSummaryPrompt.Build(items)),
-        };
-
         var started = Stopwatch.GetTimestamp();
-        _logger.LogDebug(
-            "Recall summary calling model={Model} for {ItemCount} item(s) (baseTimeout={BaseSeconds}s)",
-            model,
-            items.Count,
-            baseSeconds);
+        _logger.LogDebug("Recall summary calling model={Model} for {ItemCount} item(s)", target.Model, items.Count);
 
-        var text = await CompleteChatAsync(client, messages, baseSeconds, "Recall summary", items.Count, cancellationToken);
+        var text = await AskAsync(
+            target,
+            RecallSummaryPrompt.SystemInstructions,
+            RecallSummaryPrompt.Build(items),
+            "Recall summary",
+            items.Count,
+            cancellationToken);
 
         var paragraphs = RecallSummaryPrompt.Parse(text);
         if (paragraphs.Count == 0)
         {
-            // Unusable answer: not an error. The caller falls back to a
-            // deterministic digest, exactly as a save falls back to the
-            // heuristic when the judge cannot decide.
+            // Not an error: the caller falls back to the deterministic digest.
             _logger.LogWarning(
                 "Recall summary returned an unusable answer after {ElapsedMs} ms ({Length} chars)",
                 ElapsedMs(started),
@@ -190,6 +159,98 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
         return new MemorySummary(paragraphs, "judge");
     }
 
+    /// <summary>
+    /// Makes one small judge call with two made-up records, to check that a provider answers the way
+    /// the judge needs. The call is real, so it is only made when the user asks for it.
+    /// </summary>
+    public async Task<JudgeProbeResult> ProbeAsync(SemanticJudgeTarget target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        var incoming = new Memory(MemoryType.Fact, "Alpha service listens on port 1111.");
+        var candidate = new Memory(MemoryType.Fact, "Beta service listens on port 2222.");
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            var text = await AskAsync(
+                target,
+                JudgePrompt.SystemInstructions,
+                JudgePrompt.Build(incoming, [candidate]),
+                "Judge test",
+                1,
+                cancellationToken);
+            var parsed = JudgePrompt.Parse(text, [candidate]);
+            return parsed is null
+                ? new JudgeProbeResult(false, "The provider answered, but not in the form the judge needs.")
+                : new JudgeProbeResult(true, $"The judge answered \"{parsed.GetValueOrDefault().Relation}\" in {ElapsedMs(started)} ms.");
+        }
+        catch (TimeoutException)
+        {
+            return new JudgeProbeResult(false, $"The provider did not answer within {EffectiveSeconds(target)} seconds.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Logged by type; the message of a failed call can echo the response.
+            _logger.LogWarning("The judge test failed ({Reason})", ex.GetType().Name);
+            return new JudgeProbeResult(false, $"The provider could not be used ({ex.GetType().Name}). See the backend log.");
+        }
+    }
+
+    /// <summary>Runs one judge question on the target's kind of provider and returns the answer text.</summary>
+    private Task<string> AskAsync(
+        SemanticJudgeTarget target,
+        string systemPrompt,
+        string userPrompt,
+        string operation,
+        int itemCount,
+        CancellationToken cancellationToken) =>
+        target.Profile.Kind == LlmProviderKind.ClaudeCode
+            ? AskClaudeAsync(target, systemPrompt, userPrompt, cancellationToken)
+            : AskApiAsync(target, systemPrompt, userPrompt, operation, itemCount, cancellationToken);
+
+    private Task<string> AskClaudeAsync(
+        SemanticJudgeTarget target,
+        string systemPrompt,
+        string userPrompt,
+        CancellationToken cancellationToken)
+    {
+        if (_claude is null)
+        {
+            throw new InvalidOperationException("Claude Code is not available to the semantic judge.");
+        }
+
+        return _claude.AskAsync(
+            target.Profile,
+            target.Model,
+            systemPrompt,
+            userPrompt,
+            TimeSpan.FromSeconds(EffectiveSeconds(target)),
+            cancellationToken);
+    }
+
+    private Task<string> AskApiAsync(
+        SemanticJudgeTarget target,
+        string systemPrompt,
+        string userPrompt,
+        string operation,
+        int itemCount,
+        CancellationToken cancellationToken)
+    {
+        var client = CreateClient(target.Profile.BaseUrl!, target.Model, target.Profile.ApiKey ?? string.Empty);
+        var messages = new List<ChatMessage>
+        {
+            new SystemChatMessage(systemPrompt),
+            new UserChatMessage(userPrompt),
+        };
+        return CompleteChatAsync(client, messages, EffectiveSeconds(target), operation, itemCount, cancellationToken);
+    }
+
+    /// <summary>The stored timeout, or the default of the target's kind; the API default follows SmartSaveOptions.</summary>
+    private int EffectiveSeconds(SemanticJudgeTarget target) =>
+        target.TimeoutSeconds is > 0
+            ? target.TimeoutSeconds.Value
+            : SemanticJudgeTimeouts.ForKind(target.Profile.Kind, (int)_smartSave.InitialJudgeTimeout.TotalSeconds);
+
     private static ChatClient CreateClient(string baseUrl, string model, string apiKey)
         => new(
             model,
@@ -197,10 +258,8 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
             new OpenAIClientOptions { Endpoint = new Uri(baseUrl.TrimEnd('/') + "/") });
 
     /// <summary>
-    /// Runs one chat completion through the shared resilience pipeline and
-    /// returns the concatenated text parts. Every failure mode throws, on
-    /// purpose: the caller owns the fallback (heuristic decision for the
-    /// judge, deterministic digest for the summary).
+    /// Runs one chat completion through the resilience pipeline and returns its text parts. Every
+    /// failure throws, on purpose: the caller owns the fallback.
     /// </summary>
     private async Task<string> CompleteChatAsync(
         ChatClient client,
@@ -219,9 +278,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
                 async ctx => await client.CompleteChatAsync(messages, cancellationToken: ctx.CancellationToken),
                 context);
 
-            // Project the text parts without naming the SDK's content-part enum: a null
-            // Text is exactly a non-text part, and keeping to the stable surface is
-            // cheaper than tracking which SDK version renamed it.
+            // A text part is what the stable surface exposes; non-text parts are null here.
             return string.Concat(completion.Value.Content
                 .Select(part => part.Text)
                 .Where(value => !string.IsNullOrEmpty(value)));
@@ -276,7 +333,7 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
                     .Handle<TimeoutRejectedException>(),
                 OnRetry = args =>
                 {
-                    // Escalate the attempt index for the inner TimeoutGenerator
+                    // Escalates the attempt index read by the timeout generator below.
                     args.Context.Properties.Set(AttemptIndexKey, args.AttemptNumber + 1);
                     _logger.LogInformation(
                         "Judge attempt {Attempt} failed ({Reason}); retrying with escalated timeout",
@@ -302,5 +359,5 @@ public sealed class ProviderSemanticJudge : ISemanticJudge, ISemanticSummarizer
             .Build();
 
     private static long ElapsedMs(long started)
-        => (long)(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        => (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 }

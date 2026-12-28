@@ -1,22 +1,27 @@
 namespace Eling.Backend.Judging;
 
 /// <summary>
-/// Settings view for the judge, safe to hand to a UI or an HTTP response: it reports
-/// whether a key is present but never carries the key itself.
+/// What the judge settings page shows. It names the provider and never carries a key.
 /// </summary>
-/// <param name="Enabled">Whether the judge is switched on.</param>
-/// <param name="BaseUrl">Configured provider endpoint, if any.</param>
-/// <param name="Model">Configured model, if any.</param>
-/// <param name="HasApiKey">Whether an API key is stored. The key is never returned.</param>
-/// <param name="IsConfigured">
-/// True when enabling the judge would actually do something. Turning it on without a
-/// provider would silently degrade every save into a heuristic guess.
-/// </param>
-/// <param name="TimeoutSeconds">Configured initial attempt timeout, if specified.</param>
-public readonly record struct SemanticJudgeView(
-    bool Enabled,
-    string? BaseUrl,
-    string? Model,
-    bool HasApiKey,
-    bool IsConfigured,
-    int? TimeoutSeconds = null);
+public sealed record SemanticJudgeView
+{
+    public bool Enabled { get; init; }
+
+    public string? ProviderId { get; init; }
+
+    public string? ProviderName { get; init; }
+
+    /// <summary>The kind of the provider: <c>api</c> or <c>claude-code</c>.</summary>
+    public string? ProviderKind { get; init; }
+
+    public string? Model { get; init; }
+
+    /// <summary>The timeout in use: the stored one, or the default of the provider kind.</summary>
+    public int TimeoutSeconds { get; init; }
+
+    /// <summary>True when the judge is enabled and has a usable provider and model.</summary>
+    public bool IsConfigured { get; init; }
+
+    /// <summary>Why the provider cannot be used, or null when it can.</summary>
+    public string? Problem { get; init; }
+}

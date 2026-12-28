@@ -11,16 +11,14 @@ namespace Eling.Backend.Tests;
 [Collection(ElingDataDirCollection.Name)]
 public class JudgeEndpointsTests : IAsyncLifetime, IDisposable
 {
+    private const string Key = "secret-judge-key";
+
     private WebApplication? _app;
     private HttpClient? _client;
 
     public async Task InitializeAsync()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-
+        var port = GetFreePort();
         _app = TestAppBuilder.CreateSelfContained(dashboardPort: port);
         await _app.StartAsync();
         _client = new HttpClient(new EnvelopeTestHandler { InnerHandler = new HttpClientHandler() }) { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
@@ -29,87 +27,58 @@ public class JudgeEndpointsTests : IAsyncLifetime, IDisposable
     [Fact]
     public async Task GetConfig_ReturnsCurrentView()
     {
-        var client = _client!;
-        var res = await client.GetAsync("/api/judge/config");
+        var res = await _client!.GetAsync("/api/judge/config");
         res.EnsureSuccessStatusCode();
 
         var body = await res.Content.ReadAsStringAsync();
         Assert.Contains("enabled", body, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("hasApiKey", body, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("isConfigured", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("apiKey", body, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task PutConfig_UpdatesSettings_WithoutLeakingKey()
+    public async Task PutConfig_UsesASavedProvider_WithoutLeakingItsKey()
     {
         var client = _client!;
+        var providerId = await CreateApiProviderAsync(client, "http://127.0.0.1:9/v1");
+
         var put = await client.PutAsJsonAsync("/api/judge/config", new
         {
             enabled = true,
-            baseUrl = "https://ai.example.test/v1",
+            providerId,
             model = "judge-model-1",
-            apiKey = "secret-judge-key",
             timeoutSeconds = 12
         });
         put.EnsureSuccessStatusCode();
-
-        var get = await client.GetAsync("/api/judge/config");
-        get.EnsureSuccessStatusCode();
-        var body = await get.Content.ReadAsStringAsync();
+        var body = await put.Content.ReadAsStringAsync();
 
         Assert.Contains("\"enabled\":true", body);
-        Assert.Contains("\"hasApiKey\":true", body);
         Assert.Contains("\"isConfigured\":true", body);
         Assert.Contains("\"timeoutSeconds\":12", body);
         Assert.Contains("judge-model-1", body);
-        Assert.DoesNotContain("secret-judge-key", body);
+        Assert.DoesNotContain(Key, body);
     }
 
     [Fact]
-    public async Task PutConfig_EmptyApiKey_KeepsStoredKey()
+    public async Task PutConfig_UnknownProvider_IsBadRequest()
     {
-        var client = _client!;
-        var first = await client.PutAsJsonAsync("/api/judge/config", new
+        var res = await _client!.PutAsJsonAsync("/api/judge/config", new
         {
             enabled = true,
-            baseUrl = "https://ai.example.test/v1",
-            model = "judge-model-1",
-            apiKey = "original-secret-key",
-            timeoutSeconds = 10
-        });
-        first.EnsureSuccessStatusCode();
-
-        var second = await client.PutAsJsonAsync("/api/judge/config", new
-        {
-            enabled = true,
-            baseUrl = "https://ai.example.test/v1",
-            model = "judge-model-2",
-            apiKey = "",
-            timeoutSeconds = 15
-        });
-        second.EnsureSuccessStatusCode();
-
-        var get = await client.GetAsync("/api/judge/config");
-        get.EnsureSuccessStatusCode();
-        var body = await get.Content.ReadAsStringAsync();
-
-        Assert.Contains("\"hasApiKey\":true", body);
-        Assert.Contains("judge-model-2", body);
-        Assert.Contains("\"timeoutSeconds\":15", body);
-        Assert.DoesNotContain("original-secret-key", body);
-    }
-
-    [Fact]
-    public async Task Test_WhenBaseUrlMissing_ReturnsBadRequest()
-    {
-        var client = _client!;
-        var res = await client.PostAsJsonAsync("/api/judge/test", new
-        {
-            baseUrl = ""
+            providerId = "01h0000000000000000000000",
         });
 
-        // If not configured and empty baseUrl given, should return 400 Bad Request
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Test_WithNothingConfigured_ReportsNotOkWithoutCalling()
+    {
+        var res = await _client!.PostAsJsonAsync("/api/judge/test", new { });
+
+        res.EnsureSuccessStatusCode();
+        var body = await res.Content.ReadAsStringAsync();
+        Assert.Contains("\"ok\":false", body);
     }
 
     [Fact]
@@ -138,11 +107,12 @@ public class JudgeEndpointsTests : IAsyncLifetime, IDisposable
 
                 if (ctx.Request.Url?.AbsolutePath.EndsWith("/chat/completions") == true)
                 {
+                    var answer = "{\"relation\":\"unrelated\",\"confidence\":0.9,\"reason\":\"different services\",\"target\":\"none\"}";
                     var responseJson = JsonSerializer.Serialize(new
                     {
                         choices = new[]
                         {
-                            new { message = new { role = "assistant", content = "pong" } }
+                            new { message = new { role = "assistant", content = answer } }
                         }
                     });
                     var buffer = System.Text.Encoding.UTF8.GetBytes(responseJson);
@@ -157,16 +127,17 @@ public class JudgeEndpointsTests : IAsyncLifetime, IDisposable
         try
         {
             var client = _client!;
+            var providerId = await CreateApiProviderAsync(client, prefix);
             var res = await client.PostAsJsonAsync("/api/judge/test", new
             {
-                baseUrl = prefix,
+                providerId,
                 model = "test-model",
-                apiKey = "test-key"
             });
 
             res.EnsureSuccessStatusCode();
             var body = await res.Content.ReadAsStringAsync();
             Assert.Contains("\"ok\":true", body);
+            Assert.DoesNotContain(Key, body);
         }
         finally
         {
@@ -174,6 +145,23 @@ public class JudgeEndpointsTests : IAsyncLifetime, IDisposable
             listener.Stop();
             try { await stubTask; } catch (Exception ex) { TestLogs.Log("test cleanup: await stub task failed", ex); }
         }
+    }
+
+    private static async Task<string> CreateApiProviderAsync(HttpClient client, string baseUrl)
+    {
+        var res = await client.PostAsJsonAsync("/api/agent/provider/profiles", new
+        {
+            name = $"Judge test {Guid.NewGuid():N}",
+            kind = "api",
+            baseUrl,
+            model = "chat-model",
+            apiKey = Key,
+            enabled = true,
+        });
+        res.EnsureSuccessStatusCode();
+
+        using var document = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        return document.RootElement.GetProperty("id").GetString()!;
     }
 
     private static int GetFreePort()

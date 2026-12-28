@@ -1,4 +1,6 @@
 using Eling.Backend;
+using Eling.Backend.Agent.Infrastructure.ClaudeCode;
+using Eling.Backend.Agent.Services;
 using Eling.Backend.Apiker;
 using Eling.Backend.Bootstrap;
 using Eling.Backend.Codebase;
@@ -165,27 +167,35 @@ public static class McpServiceExtensions
         // The audit trail is a host concern (AddElingAuditTrail): it resolves the
         // machine-global store, which a core-graph-only harness must not touch.
 
-        // Semantic judge: a separate, per-user setting from the Desktop agent provider,
-        // resolved from <user-scope>/config so both the MCP host and the dashboard read
-        // the same file. Registered unconditionally so toggling it at runtime takes
-        // effect without a restart; while it is unconfigured the judge throws cheaply on
-        // the first call and MemoryService falls back to creating, which restores the
-        // historical heuristic behaviour.
+        // Semantic judge: per-user settings that name a saved AI provider and a model. The
+        // provider list is the same file the dashboard and desktop use, so the MCP host reads
+        // what the user saved. Unconfigured judges fail cheaply and MemoryService falls back.
+        services.TryAddSingleton(sp => new ProviderStore(
+            CentralAgentDirectory.Resolve(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ProviderStore>()
+                ?? NullLogger<ProviderStore>.Instance));
+        services.TryAddSingleton(new ClaudeCodeLocator(
+            () => Environment.GetEnvironmentVariable("PATH"),
+            () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        services.TryAddSingleton(sp => new ClaudeCodeJudgeCall(
+            sp.GetRequiredService<ClaudeCodeLocator>(),
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ClaudeCodeJudgeCall>()
+                ?? NullLogger<ClaudeCodeJudgeCall>.Instance));
         services.AddSingleton(sp => new SemanticJudgeStore(
             userScope,
+            sp.GetRequiredService<ProviderStore>(),
             sp.GetService<ILoggerFactory>()?.CreateLogger<SemanticJudgeStore>()
                 ?? NullLogger<SemanticJudgeStore>.Instance));
-        services.TryAddSingleton<ISemanticJudge>(sp => new ProviderSemanticJudge(
+        services.TryAddSingleton(sp => new ProviderSemanticJudge(
             sp.GetRequiredService<SemanticJudgeStore>(),
             sp.GetService<ILoggerFactory>()?.CreateLogger<ProviderSemanticJudge>()
-                ?? NullLogger<ProviderSemanticJudge>.Instance));
+                ?? NullLogger<ProviderSemanticJudge>.Instance,
+            options: null,
+            claude: sp.GetRequiredService<ClaudeCodeJudgeCall>()));
+        services.TryAddSingleton<ISemanticJudge>(sp => sp.GetRequiredService<ProviderSemanticJudge>());
 
-        // The recall-overflow summarizer is the same provider-backed judge: one
-        // configured provider serves both the save-time judgement and the
-        // recall digest, and an unconfigured provider fails the same cheap way,
-        // leaving the deterministic digest in charge.
-        services.TryAddSingleton<ISemanticSummarizer>(sp =>
-            (ProviderSemanticJudge)sp.GetRequiredService<ISemanticJudge>());
+        // The recall-overflow summarizer is the same judge; it never starts Claude Code.
+        services.TryAddSingleton<ISemanticSummarizer>(sp => sp.GetRequiredService<ProviderSemanticJudge>());
 
         // Logging falls back to a null logger so the judge stays constructible in tests
         // and in hosts with no logging configured; a real host always supplies one.
