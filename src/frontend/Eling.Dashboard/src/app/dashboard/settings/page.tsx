@@ -1,4 +1,6 @@
 import type { Metadata } from "next"
+import { Suspense } from "react"
+
 import { Settings } from "./Settings"
 import { pageTitle } from "@/lib/page-title"
 
@@ -9,5 +11,10 @@ export const metadata: Metadata = {
 }
 
 export default function SettingsPage() {
-  return <Settings />
+  // The section is read from the URL, which needs a Suspense boundary.
+  return (
+    <Suspense fallback={null}>
+      <Settings />
+    </Suspense>
+  )
 }
