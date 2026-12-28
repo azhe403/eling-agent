@@ -941,11 +941,11 @@ public sealed partial class ElingApiClient
         return null;
     }
 
+    /// <summary>An empty provider id or model clears it; the judge then reports what is missing.</summary>
     public async Task<JudgeConfigDto?> UpdateJudgeConfigAsync(
         bool enabled,
-        string? baseUrl,
+        string? providerId,
         string? model,
-        string? apiKey,
         int timeoutSeconds,
         CancellationToken cancellationToken = default)
     {
@@ -953,7 +953,7 @@ public sealed partial class ElingApiClient
         try
         {
             using var client = GetClient();
-            var payload = new { enabled, baseUrl, model, apiKey, timeoutSeconds };
+            var payload = new { enabled, providerId, model, timeoutSeconds };
             var response = await client.PutAsJsonAsync(url, payload, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
@@ -970,51 +970,24 @@ public sealed partial class ElingApiClient
         return null;
     }
 
-    public async Task<IReadOnlyList<string>?> FetchJudgeModelsAsync(
-        string? baseUrl,
-        string? apiKey,
-        CancellationToken cancellationToken = default)
-    {
-        const string url = "api/judge/models";
-        try
-        {
-            using var client = GetClient();
-            var payload = new { baseUrl, apiKey };
-            var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                var result = await ReadEnvelopeAsync<JudgeModelListDto>(response, cancellationToken);
-                return result?.Models ?? [];
-            }
-
-            await WarnOnFailureAsync("FetchJudgeModels", response, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching judge provider models");
-        }
-
-        return null;
-    }
-
-    public async Task<JudgeTestResultDto?> TestJudgeConnectionAsync(
-        string? baseUrl,
+    /// <summary>Runs one real judge call on the given saved provider and model; nothing is saved.</summary>
+    public async Task<JudgeTestResultDto?> TestJudgeAsync(
+        string? providerId,
         string? model,
-        string? apiKey,
         CancellationToken cancellationToken = default)
     {
         const string url = "api/judge/test";
         try
         {
             using var client = GetClient();
-            var payload = new { baseUrl, model, apiKey };
+            var payload = new { providerId, model };
             var response = await client.PostAsJsonAsync(url, payload, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return await ReadEnvelopeAsync<JudgeTestResultDto>(response, cancellationToken);
             }
 
-            await WarnOnFailureAsync("TestJudgeConnection", response, cancellationToken);
+            await WarnOnFailureAsync("TestJudge", response, cancellationToken);
         }
         catch (Exception ex)
         {

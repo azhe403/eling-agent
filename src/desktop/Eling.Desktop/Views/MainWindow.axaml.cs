@@ -141,7 +141,13 @@ public partial class MainWindow : Window
         this.FindControl<DatabasesView>("DatabasesPanel")?.DataContext = context?.Databases;
         this.FindControl<AuditTrailView>("AuditTrailPanel")?.DataContext = context?.Audit;
         this.FindControl<ToolsView>("ToolsPanel")?.DataContext = context?.Tools;
+        if (this.FindControl<JudgeView>("JudgePanel")?.DataContext is JudgeViewModel previousJudge)
+        {
+            previousJudge.OpenProvidersRequested -= OnOpenProvidersRequested;
+        }
+
         this.FindControl<JudgeView>("JudgePanel")?.DataContext = context?.Judge;
+        context?.Judge.OpenProvidersRequested += OnOpenProvidersRequested;
         this.FindControl<LogsView>("LogsPanel")?.DataContext = context?.Logs;
         this.FindControl<CommitLeaseView>("CommitLeasePanel")?.DataContext = context?.CommitLeases;
         this.FindControl<DocsView>("DocsPanel")?.DataContext = context?.Docs;

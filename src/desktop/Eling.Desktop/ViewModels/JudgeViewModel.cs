@@ -12,10 +12,8 @@ using ReactiveUI.Reactive;
 namespace Eling.Desktop.ViewModels;
 
 /// <summary>
-/// The Judge page: the semantic judge's provider settings, the model probe and
-/// the connection test. The dashboard's Judge page is the reference. The
-/// backend owns the configuration file; this page only edits it through the
-/// API, so the API key is write-only and reported as "stored or not".
+/// The Judge page: which saved AI provider and model the semantic judge uses, the timeout, and a
+/// test call. The providers are the AI Providers list; the judge keeps no endpoint or key of its own.
 /// </summary>
 public class JudgeViewModel : ViewModelBase
 {
@@ -27,12 +25,12 @@ public class JudgeViewModel : ViewModelBase
     private bool _testing;
     private bool _fetchingModels;
     private bool _enabled;
-    private string _baseUrl = "";
+    private bool _applyingConfig;
+    private ChatProviderDto? _selectedProvider;
     private string _model = "";
-    private string _apiKey = "";
     private string _timeoutSeconds = "10";
-    private bool _hasApiKey;
     private bool _isConfigured;
+    private string _problem = "";
     private string _statusMessage = "";
     private bool _statusIsError;
     private string _testMessage = "";
@@ -46,16 +44,23 @@ public class JudgeViewModel : ViewModelBase
 
         RefreshCommand = ReactiveCommand.CreateFromTask(LoadAsync);
         SaveCommand = ReactiveCommand.CreateFromTask(SaveAsync);
-        TestConnectionCommand = ReactiveCommand.CreateFromTask(TestConnectionAsync);
+        TestCommand = ReactiveCommand.CreateFromTask(TestAsync);
         FetchModelsCommand = ReactiveCommand.CreateFromTask(() => FetchModelsCoreAsync(showFeedback: true));
+        OpenProvidersCommand = ReactiveCommand.Create(OpenProviders);
     }
+
+    /// <summary>Raised by the link to AI Providers; the window shows that page.</summary>
+    public event Action? OpenProvidersRequested;
+
+    public ObservableCollection<ChatProviderDto> Providers { get; } = [];
 
     public ObservableCollection<string> AvailableModels { get; } = [];
 
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> RefreshCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SaveCommand { get; }
-    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> TestConnectionCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> TestCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> FetchModelsCommand { get; }
+    public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> OpenProvidersCommand { get; }
 
     public bool Loading
     {
@@ -107,17 +112,31 @@ public class JudgeViewModel : ViewModelBase
         }
     }
 
-    public string BaseUrl
+    /// <summary>The saved provider the judge calls. Choosing one loads its models.</summary>
+    public ChatProviderDto? SelectedProvider
     {
-        get => _baseUrl;
+        get => _selectedProvider;
         set
         {
-            if (_baseUrl == value) return;
-            this.RaiseAndSetIfChanged(ref _baseUrl, value);
+            if (ReferenceEquals(_selectedProvider, value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedProvider, value);
             this.RaisePropertyChanged(nameof(CanFetchModels));
             this.RaisePropertyChanged(nameof(CanTest));
+            this.RaisePropertyChanged(nameof(ProviderKindText));
+            if (_applyingConfig) return;
+
+            // The model of the old provider does not belong to the new one.
+            Model = "";
+            AvailableModels.Clear();
+            this.RaisePropertyChanged(nameof(HasModels));
+            if (value is not null)
+            {
+                _ = FetchModelsCoreAsync(showFeedback: false);
+            }
         }
     }
+
+    public string ProviderKindText => SelectedProvider?.Kind == "claude-code" ? "Claude Code" : SelectedProvider is null ? "" : "API";
 
     public string Model
     {
@@ -125,23 +144,10 @@ public class JudgeViewModel : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref _model, value);
     }
 
-    /// <summary>Write-only: sent on save, cleared afterwards, never read back.</summary>
-    public string ApiKey
-    {
-        get => _apiKey;
-        set => this.RaiseAndSetIfChanged(ref _apiKey, value);
-    }
-
     public string TimeoutSeconds
     {
         get => _timeoutSeconds;
         set => this.RaiseAndSetIfChanged(ref _timeoutSeconds, value);
-    }
-
-    public bool HasApiKey
-    {
-        get => _hasApiKey;
-        private set => this.RaiseAndSetIfChanged(ref _hasApiKey, value);
     }
 
     public bool IsConfigured
@@ -156,11 +162,24 @@ public class JudgeViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Why the judge cannot run yet; empty when it can.</summary>
+    public string Problem
+    {
+        get => _problem;
+        private set
+        {
+            this.RaiseAndSetIfChanged(ref _problem, value);
+            this.RaisePropertyChanged(nameof(HasProblem));
+        }
+    }
+
+    public bool HasProblem => !IsConfigured && !string.IsNullOrEmpty(Problem);
+
     public bool HasModels => AvailableModels.Count > 0;
 
-    public bool CanFetchModels => !FetchingModels && !string.IsNullOrWhiteSpace(BaseUrl);
+    public bool CanFetchModels => !FetchingModels && SelectedProvider is not null;
 
-    public bool CanTest => !Testing && (!string.IsNullOrWhiteSpace(BaseUrl) || IsConfigured);
+    public bool CanTest => !Testing && SelectedProvider is not null && !string.IsNullOrWhiteSpace(Model);
 
     public string BadgeText =>
         Loading ? "Loading..."
@@ -227,16 +246,26 @@ public class JudgeViewModel : ViewModelBase
         private set => this.RaiseAndSetIfChanged(ref _hasTestResult, value);
     }
 
-    public string TestResultTitle => TestOk ? "Connection Successful" : "Connection Failed";
+    public string TestResultTitle => TestOk ? "Judge Answered" : "Judge Test Failed";
 
     public string TestResultForeground => TestOk ? "#4ade80" : "#ef4444";
 
-    /// <summary>Reads the stored configuration, then pre-fetches the model list like the dashboard does.</summary>
+    /// <summary>Reads the stored configuration and the provider list, then loads the chosen provider's models.</summary>
     public async Task LoadAsync()
     {
         Loading = true;
         try
         {
+            var providers = await _apiClient.GetChatProvidersAsync();
+            if (providers.IsSuccess && providers.Value is { } list)
+            {
+                ReplaceProviders(list);
+            }
+            else
+            {
+                SetStatus(providers.Error.Length > 0 ? providers.Error : "Failed to load the AI providers.", true);
+            }
+
             var config = await _apiClient.GetJudgeConfigAsync();
             if (config is null)
             {
@@ -245,7 +274,7 @@ public class JudgeViewModel : ViewModelBase
             }
 
             ApplyConfig(config);
-            if (!string.IsNullOrWhiteSpace(BaseUrl))
+            if (SelectedProvider is not null)
             {
                 await FetchModelsCoreAsync(showFeedback: false);
             }
@@ -271,9 +300,8 @@ public class JudgeViewModel : ViewModelBase
             var timeout = int.TryParse(TimeoutSeconds, out var parsed) && parsed > 0 ? parsed : 10;
             var updated = await _apiClient.UpdateJudgeConfigAsync(
                 Enabled,
-                TrimmedOrNull(BaseUrl),
-                TrimmedOrNull(Model),
-                NullIfEmpty(ApiKey),
+                SelectedProvider?.Id ?? "",
+                TrimmedOrNull(Model) ?? "",
                 timeout);
             if (updated is null)
             {
@@ -282,7 +310,6 @@ public class JudgeViewModel : ViewModelBase
             }
 
             ApplyConfig(updated);
-            ApiKey = "";
             SetStatus("Semantic judge configuration saved successfully.", false);
         }
         catch (Exception ex)
@@ -296,7 +323,8 @@ public class JudgeViewModel : ViewModelBase
         }
     }
 
-    public async Task TestConnectionAsync()
+    /// <summary>Runs one real judge call on the chosen provider and model. Nothing is saved.</summary>
+    public async Task TestAsync()
     {
         if (Testing) return;
 
@@ -305,16 +333,13 @@ public class JudgeViewModel : ViewModelBase
         SetStatus("", false);
         try
         {
-            var result = await _apiClient.TestJudgeConnectionAsync(
-                TrimmedOrNull(BaseUrl),
-                TrimmedOrNull(Model),
-                NullIfEmpty(ApiKey));
-            ShowTestResult(result?.Ok ?? false, result?.Message ?? "Connection test failed.");
+            var result = await _apiClient.TestJudgeAsync(SelectedProvider?.Id, TrimmedOrNull(Model));
+            ShowTestResult(result?.Ok ?? false, result?.Message ?? "The judge test failed.");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to test the judge provider");
-            ShowTestResult(false, $"Connection test failed: {ex.Message}");
+            _logger.LogError(ex, "Failed to test the judge");
+            ShowTestResult(false, $"The judge test failed: {ex.Message}");
         }
         finally
         {
@@ -322,28 +347,30 @@ public class JudgeViewModel : ViewModelBase
         }
     }
 
+    public void OpenProviders() => OpenProvidersRequested?.Invoke();
+
     private async Task FetchModelsCoreAsync(bool showFeedback)
     {
-        var baseUrl = BaseUrl.Trim();
-        if (baseUrl.Length == 0) return;
+        var provider = SelectedProvider;
+        if (provider is null) return;
 
         FetchingModels = true;
         if (showFeedback) SetStatus("", false);
         try
         {
-            var models = await _apiClient.FetchJudgeModelsAsync(baseUrl, NullIfEmpty(ApiKey));
-            if (models is null)
+            var result = await _apiClient.FetchChatProviderModelsAsync(provider.Id);
+            if (result.Value is not { } list)
             {
-                if (showFeedback) SetStatus("Failed to fetch models from the provider.", true);
+                if (showFeedback) SetStatus(result.Error.Length > 0 ? result.Error : "Failed to fetch models from the AI provider.", true);
                 return;
             }
 
-            ApplyModels(models);
-            if (showFeedback) SetStatus($"Retrieved {models.Count} model(s) from provider.", false);
+            ApplyModels(list.Models);
+            if (showFeedback) SetStatus($"Retrieved {list.Models.Count} model(s) from the AI provider.", false);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to fetch the judge provider models");
+            _logger.LogError(ex, "Failed to fetch the models of the judge's provider");
             if (showFeedback) SetStatus($"Failed to fetch models: {ex.Message}", true);
         }
         finally
@@ -352,21 +379,36 @@ public class JudgeViewModel : ViewModelBase
         }
     }
 
+    private void ReplaceProviders(IReadOnlyList<ChatProviderDto> list)
+    {
+        Providers.Clear();
+        foreach (var provider in list)
+        {
+            Providers.Add(provider);
+        }
+    }
+
     private void ApplyConfig(JudgeConfigDto config)
     {
-        Enabled = config.Enabled;
-        BaseUrl = config.BaseUrl ?? "";
-        Model = config.Model ?? "";
-        HasApiKey = config.HasApiKey;
-        IsConfigured = config.IsConfigured;
-        TimeoutSeconds = config.TimeoutSeconds is { } timeout ? timeout.ToString() : "10";
+        _applyingConfig = true;
+        try
+        {
+            Enabled = config.Enabled;
+            SelectedProvider = config.ProviderId is null ? null : Providers.FirstOrDefault(p => p.Id == config.ProviderId);
+            Model = config.Model ?? "";
+            TimeoutSeconds = config.TimeoutSeconds.ToString();
+            IsConfigured = config.IsConfigured;
+            Problem = config.Problem ?? "";
+        }
+        finally
+        {
+            _applyingConfig = false;
+        }
     }
 
     /// <summary>
-    /// Keeps the response order, keeps the current selection when the provider
-    /// still offers it, and falls back to the first model otherwise - the same
-    /// choice the dashboard's Select makes. The selected model is always in the
-    /// list so the ComboBox can show it.
+    /// Keeps the response order, keeps the current selection when the provider still offers it, and
+    /// falls back to the first model otherwise, the same choice the dashboard makes.
     /// </summary>
     private void ApplyModels(IReadOnlyList<string> models)
     {
@@ -388,6 +430,7 @@ public class JudgeViewModel : ViewModelBase
 
         Model = next;
         this.RaisePropertyChanged(nameof(HasModels));
+        this.RaisePropertyChanged(nameof(CanTest));
     }
 
     private void ShowTestResult(bool ok, string message)
@@ -412,7 +455,4 @@ public class JudgeViewModel : ViewModelBase
 
     private static string? TrimmedOrNull(string value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static string? NullIfEmpty(string value) =>
-        string.IsNullOrEmpty(value) ? null : value.Trim();
 }

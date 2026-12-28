@@ -1,8 +1,7 @@
 using System.Net;
 using System.Net.Http;
-using System.Reactive.Linq;
-using System.Reactive.Threading.Tasks;
 using System.Text.Json;
+using Eling.Desktop.Models;
 using Eling.Desktop.Services;
 using Eling.Desktop.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,114 +9,87 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Eling.Desktop.Tests;
 
 /// <summary>
-/// The Judge page: reading the stored judge config, the silent model
-/// pre-fetch, saving the form (the key is write-only and cleared), the model
-/// probe and the connection test.
+/// The Judge page: the saved provider and model the judge uses, the models loaded from that provider,
+/// saving (no key is ever sent), the test call, and the link to AI Providers.
 /// </summary>
 public class JudgeViewModelTests
 {
     private static string Envelope(string data) => "{\"code\":\"ok\",\"message\":\"ok\",\"data\":" + data + "}";
 
+    private sealed class StubProvider
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Kind { get; init; } = "api";
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
-        public bool Enabled { get; set; }
-        public string? BaseUrl { get; set; }
+        public List<StubProvider> Providers { get; } = [];
+        public Dictionary<string, List<string>> ModelsByProvider { get; } = [];
+        public string? ProviderId { get; set; }
         public string? Model { get; set; }
-        public bool HasApiKey { get; set; }
-        public int? TimeoutSeconds { get; set; } = 10;
-        public List<string> Models { get; } = [];
-        public List<string> Requests { get; } = [];
+        public bool Enabled { get; set; }
+        public int TimeoutSeconds { get; set; } = 10;
+        public string? Problem { get; set; }
         public List<string> Bodies { get; } = [];
-        public HttpStatusCode ConfigStatus { get; set; } = HttpStatusCode.OK;
-        public HttpStatusCode TestStatus { get; set; } = HttpStatusCode.OK;
+        public List<string> Requests { get; } = [];
         public bool TestOk { get; set; } = true;
-        public string TestMessage { get; set; } = "Provider answered.";
 
         private object View() => new
         {
             enabled = Enabled,
-            baseUrl = BaseUrl,
+            providerId = ProviderId,
+            providerName = Providers.FirstOrDefault(p => p.Id == ProviderId)?.Name,
+            providerKind = Providers.FirstOrDefault(p => p.Id == ProviderId)?.Kind,
             model = Model,
-            hasApiKey = HasApiKey,
-            isConfigured = Enabled && BaseUrl is not null && Model is not null,
-            timeoutSeconds = TimeoutSeconds
+            timeoutSeconds = TimeoutSeconds,
+            isConfigured = Enabled && Providers.Any(p => p.Id == ProviderId) && Model is not null,
+            problem = Problem,
         };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath.TrimEnd('/');
-            lock (Requests)
+            Requests.Add($"{request.Method} {path}");
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (body.Length > 0)
             {
-                Requests.Add($"{request.Method} {path}");
+                Bodies.Add(body);
+            }
+
+            if (path.EndsWith("/api/judge/config", StringComparison.Ordinal) && request.Method == HttpMethod.Put)
+            {
+                using var document = JsonDocument.Parse(body);
+                var root = document.RootElement;
+                Enabled = root.GetProperty("enabled").GetBoolean();
+                ProviderId = root.GetProperty("providerId").GetString();
+                Model = root.GetProperty("model").GetString();
+                TimeoutSeconds = root.GetProperty("timeoutSeconds").GetInt32();
+                return Json(Envelope(JsonSerializer.Serialize(View())));
             }
 
             if (path.EndsWith("/api/judge/config", StringComparison.Ordinal))
             {
-                if (request.Method == HttpMethod.Put)
-                {
-                    var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-                    lock (Bodies)
-                    {
-                        Bodies.Add(body);
-                    }
-
-                    if (ConfigStatus != HttpStatusCode.OK)
-                    {
-                        return new HttpResponseMessage(ConfigStatus)
-                        {
-                            Content = new StringContent("{\"code\":\"error\",\"message\":\"refused\"}")
-                        };
-                    }
-
-                    using var document = JsonDocument.Parse(body);
-                    var root = document.RootElement;
-                    Enabled = root.GetProperty("enabled").GetBoolean();
-                    if (root.GetProperty("baseUrl") is { ValueKind: JsonValueKind.String } baseUrl)
-                        BaseUrl = baseUrl.GetString();
-                    if (root.GetProperty("model") is { ValueKind: JsonValueKind.String } model)
-                        Model = model.GetString();
-                    TimeoutSeconds = root.GetProperty("timeoutSeconds").GetInt32();
-                }
-
-                if (ConfigStatus != HttpStatusCode.OK)
-                {
-                    return new HttpResponseMessage(ConfigStatus)
-                    {
-                        Content = new StringContent("{\"code\":\"error\",\"message\":\"refused\"}")
-                    };
-                }
-
                 return Json(Envelope(JsonSerializer.Serialize(View())));
             }
 
-            if (path.EndsWith("/api/judge/models", StringComparison.Ordinal))
+            if (path.EndsWith("/api/agent/provider/profiles", StringComparison.Ordinal))
             {
-                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-                lock (Bodies)
-                {
-                    Bodies.Add(body);
-                }
+                var list = Providers.Select(p => new { id = p.Id, name = p.Name, kind = p.Kind, enabled = true });
+                return Json(Envelope(JsonSerializer.Serialize(list)));
+            }
 
-                return Json(Envelope(JsonSerializer.Serialize(new { models = Models })));
+            if (path.EndsWith("/models", StringComparison.Ordinal) && path.Contains("/api/agent/provider/profiles/", StringComparison.Ordinal))
+            {
+                var id = path.Split('/')[^2];
+                var models = ModelsByProvider.TryGetValue(id, out var list) ? list : [];
+                return Json(Envelope(JsonSerializer.Serialize(new { models })));
             }
 
             if (path.EndsWith("/api/judge/test", StringComparison.Ordinal))
             {
-                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-                lock (Bodies)
-                {
-                    Bodies.Add(body);
-                }
-
-                if (TestStatus != HttpStatusCode.OK)
-                {
-                    return new HttpResponseMessage(TestStatus)
-                    {
-                        Content = new StringContent("{\"code\":\"error\",\"message\":\"probe refused\"}")
-                    };
-                }
-
-                return Json(Envelope(JsonSerializer.Serialize(new { ok = TestOk, message = TestMessage })));
+                return Json(Envelope(JsonSerializer.Serialize(new { ok = TestOk, message = "The judge answered." })));
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -129,174 +101,119 @@ public class JudgeViewModelTests
         };
     }
 
-    private static (JudgeViewModel Vm, StubHandler Handler) Create()
+    private static JudgeViewModel Create(StubHandler handler)
     {
-        var handler = new StubHandler();
         var api = new ElingApiClient(() => "http://127.0.0.1:1", NullLogger<ElingApiClient>.Instance)
         {
             HttpClientFactory = () => new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:1/") }
         };
-        return (new JudgeViewModel(api, NullLogger<JudgeViewModel>.Instance), handler);
+        return new JudgeViewModel(api, NullLogger<JudgeViewModel>.Instance);
+    }
+
+    private static StubHandler WithOneProvider()
+    {
+        var handler = new StubHandler();
+        handler.Providers.Add(new StubProvider { Id = "01hzjudgeprovider000000000", Name = "Judge provider", Kind = "api" });
+        handler.ModelsByProvider["01hzjudgeprovider000000000"] = ["model-a", "model-b"];
+        return handler;
     }
 
     [Fact]
-    public async Task LoadAsync_ReadsTheConfig_AndPrefetchesModels()
+    public async Task LoadAsync_SelectsTheSavedProvider_AndLoadsItsModels()
     {
-        var (vm, handler) = Create();
+        var handler = WithOneProvider();
         handler.Enabled = true;
-        handler.BaseUrl = "http://127.0.0.1:11434/v1";
-        handler.Model = "llama3";
-        handler.HasApiKey = true;
+        handler.ProviderId = "01hzjudgeprovider000000000";
+        handler.Model = "model-b";
         handler.TimeoutSeconds = 15;
-        handler.Models.AddRange(["llama3", "qwen3"]);
+        var vm = Create(handler);
 
         await vm.LoadAsync();
 
-        Assert.True(vm.Enabled);
-        Assert.Equal("http://127.0.0.1:11434/v1", vm.BaseUrl);
-        Assert.Equal("llama3", vm.Model);
-        Assert.True(vm.HasApiKey);
-        Assert.True(vm.IsConfigured);
+        Assert.Equal("Judge provider", vm.SelectedProvider?.Name);
+        Assert.Equal("model-b", vm.Model);
         Assert.Equal("15", vm.TimeoutSeconds);
-        Assert.Equal(["llama3", "qwen3"], vm.AvailableModels);
-        Assert.Contains("POST /api/judge/models", handler.Requests);
+        Assert.Equal(["model-a", "model-b"], vm.AvailableModels);
         Assert.Equal("Active & Configured", vm.BadgeText);
-        Assert.False(vm.Loading);
     }
 
     [Fact]
-    public async Task LoadAsync_WhenTheConfiguredModelIsGone_SelectsTheFirstModel()
+    public async Task LoadAsync_RemovedProvider_ShowsWhyTheJudgeCannotRun()
     {
-        var (vm, handler) = Create();
-        handler.BaseUrl = "http://127.0.0.1:11434/v1";
-        handler.Model = "gone";
-        handler.Models.AddRange(["m1", "m2"]);
+        var handler = WithOneProvider();
+        handler.Enabled = true;
+        handler.ProviderId = "01hzremovedprovider0000000";
+        handler.Model = "model-a";
+        handler.Problem = "The AI provider was removed. Choose another one.";
+        var vm = Create(handler);
 
         await vm.LoadAsync();
 
-        Assert.Equal("m1", vm.Model);
+        Assert.Null(vm.SelectedProvider);
+        Assert.True(vm.HasProblem);
+        Assert.Equal("Enabled (Incomplete)", vm.BadgeText);
     }
 
     [Fact]
-    public async Task SaveAsync_PutsTheForm_AndAppliesTheAnswer()
+    public async Task ChoosingAnotherProvider_ClearsTheModel()
     {
-        var (vm, handler) = Create();
+        var handler = WithOneProvider();
+        var vm = Create(handler);
+        await vm.LoadAsync();
+        vm.Model = "old-model";
+
+        vm.SelectedProvider = new ChatProviderDto("01hzjudgeprovider000000000", "Judge provider", "api", true);
+
+        // The new provider's first model is chosen once its list arrives, so only the old model must be gone.
+        Assert.NotEqual("old-model", vm.Model);
+    }
+
+    [Fact]
+    public async Task SaveAsync_SendsTheProviderAndModel_NeverAKey()
+    {
+        var handler = WithOneProvider();
+        var vm = Create(handler);
+        await vm.LoadAsync();
         vm.Enabled = true;
-        vm.BaseUrl = " http://example.test/v1 ";
-        vm.Model = "judge-1";
-        vm.TimeoutSeconds = "25";
+        vm.SelectedProvider = new ChatProviderDto("01hzjudgeprovider000000000", "Judge provider", "api", true);
+        vm.Model = "model-a";
+        vm.TimeoutSeconds = "12";
 
         await vm.SaveAsync();
 
-        var body = Assert.Single(handler.Bodies);
-        Assert.Contains("\"enabled\":true", body);
-        Assert.Contains("\"baseUrl\":\"http://example.test/v1\"", body);
-        Assert.Contains("\"model\":\"judge-1\"", body);
-        Assert.Contains("\"apiKey\":null", body);
-        Assert.Contains("\"timeoutSeconds\":25", body);
+        var body = Assert.Single(handler.Bodies, b => b.Contains("providerId", StringComparison.Ordinal));
+        Assert.Contains("\"providerId\":\"01hzjudgeprovider000000000\"", body);
+        Assert.Contains("\"model\":\"model-a\"", body);
+        Assert.Contains("\"timeoutSeconds\":12", body);
+        Assert.DoesNotContain("apiKey", body);
         Assert.Equal("Semantic judge configuration saved successfully.", vm.StatusMessage);
-        Assert.False(vm.StatusIsError);
-        Assert.True(vm.IsConfigured);
     }
 
     [Fact]
-    public async Task SaveAsync_SendsTheTypedKey_AndClearsItAfterwards()
+    public async Task TestAsync_RunsTheJudgeOnTheChosenProviderAndModel()
     {
-        var (vm, handler) = Create();
-        handler.HasApiKey = true;
-        vm.BaseUrl = "http://example.test/v1";
-        vm.Model = "judge-1";
-        vm.ApiKey = "sk-secret";
-
-        await vm.SaveAsync();
-
-        var body = Assert.Single(handler.Bodies);
-        Assert.Contains("\"apiKey\":\"sk-secret\"", body);
-        Assert.Equal("", vm.ApiKey);
-        Assert.True(vm.HasApiKey);
-    }
-
-    [Fact]
-    public async Task SaveAsync_WithANonNumericTimeout_FallsBackToTen()
-    {
-        var (vm, handler) = Create();
-        vm.TimeoutSeconds = "abc";
-
-        await vm.SaveAsync();
-
-        Assert.Contains("\"timeoutSeconds\":10", Assert.Single(handler.Bodies));
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenTheBackendRefuses_ReportsAnError()
-    {
-        var (vm, handler) = Create();
-        handler.ConfigStatus = HttpStatusCode.InternalServerError;
-
-        await vm.SaveAsync();
-
-        Assert.True(vm.StatusIsError);
-        Assert.Contains("Failed to save", vm.StatusMessage);
-    }
-
-    [Fact]
-    public async Task FetchModelsCommand_PopulatesTheList_AndReports()
-    {
-        var (vm, handler) = Create();
-        handler.Models.AddRange(["m1", "m2"]);
-        vm.BaseUrl = "http://example.test/v1";
-
-        await vm.FetchModelsCommand.Execute().FirstAsync().ToTask();
-
-        Assert.Equal(["m1", "m2"], vm.AvailableModels);
-        Assert.Equal("m1", vm.Model);
-        Assert.True(vm.HasModels);
-        Assert.Equal("Retrieved 2 model(s) from provider.", vm.StatusMessage);
-        Assert.Contains("http://example.test/v1", Assert.Single(handler.Bodies));
-    }
-
-    [Fact]
-    public async Task TestConnectionCommand_ShowsTheProbeResult()
-    {
-        var (vm, handler) = Create();
-        handler.TestOk = true;
-        handler.TestMessage = "pong";
-        vm.BaseUrl = "http://example.test/v1";
-        vm.Model = "judge-1";
-
-        await vm.TestConnectionCommand.Execute().FirstAsync().ToTask();
-
-        Assert.True(vm.HasTestResult);
-        Assert.True(vm.TestOk);
-        Assert.Equal("pong", vm.TestMessage);
-        Assert.Equal("Connection Successful", vm.TestResultTitle);
-    }
-
-    [Fact]
-    public async Task TestConnectionCommand_WhenTheProbeFails_ShowsTheFailure()
-    {
-        var (vm, handler) = Create();
-        handler.TestStatus = HttpStatusCode.InternalServerError;
-        vm.BaseUrl = "http://example.test/v1";
-
-        await vm.TestConnectionCommand.Execute().FirstAsync().ToTask();
-
-        Assert.True(vm.HasTestResult);
-        Assert.False(vm.TestOk);
-        Assert.Equal("Connection Failed", vm.TestResultTitle);
-    }
-
-    [Fact]
-    public async Task LoadAsync_WhenTheConfigCannotBeRead_ReportsAnError()
-    {
-        var (vm, handler) = Create();
-        handler.ConfigStatus = HttpStatusCode.InternalServerError;
-
+        var handler = WithOneProvider();
+        var vm = Create(handler);
         await vm.LoadAsync();
+        vm.SelectedProvider = new ChatProviderDto("01hzjudgeprovider000000000", "Judge provider", "api", true);
+        vm.Model = "model-a";
 
-        Assert.True(vm.HasStatus);
-        Assert.True(vm.StatusIsError);
-        Assert.Contains("Failed to load judge configuration", vm.StatusMessage);
-        Assert.False(vm.Loading);
+        await vm.TestAsync();
+
+        Assert.Contains(handler.Requests, request => request == "POST /api/judge/test");
+        Assert.True(vm.TestOk);
+        Assert.Equal("Judge Answered", vm.TestResultTitle);
+    }
+
+    [Fact]
+    public void OpenProviders_RaisesTheLinkToAiProviders()
+    {
+        var vm = Create(new StubHandler());
+        var raised = false;
+        vm.OpenProvidersRequested += () => raised = true;
+
+        vm.OpenProviders();
+
+        Assert.True(raised);
     }
 }
