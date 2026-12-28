@@ -1,6 +1,10 @@
 #:include lib/DevSlotSelection.cs
 #:include lib/McpSubscription.cs
 #:include lib/McpClientSession.cs
+// The relay's own apphost goes under .bin-relay, never the repo's .bin. Directory.Build.props
+// points OutputPath at .bin for every project, and .bin is where dev builds and publishes put
+// libhostfxr/libhostpolicy: an apphost found there fails with "You must install or update .NET".
+#:property OutputPath=$(BaseOutputPath)
 
 using DevRelay;
 using System;

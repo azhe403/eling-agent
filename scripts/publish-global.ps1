@@ -14,9 +14,13 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 # Publishing writes intermediate output to $(ElingOutputRoot), which defaults to
 # .bin/ — the same folder a dev `dotnet watch` uses. Two writers on one folder
 # means the publish fails with MSB3021/3027 as soon as a dev server is running,
-# which is the common case rather than the rare one. Give this script its own
-# root so publishing never waits on a running dev process to release a lock.
-$env:ELING_OUTPUT_ROOT = ".bin-publish"
+# which is the common case rather than the rare one. Give this run its own
+# disposable root so publishing never waits on a running dev process to release
+# a lock. It must stay relative (Directory.Build.props resolves it against the
+# repo root), and it is removed when the run ends, success or failure: a
+# self-contained publish left in .bin breaks the dev relay's apphost.
+$publishRoot = ".bin-publish-$PID"
+$previousOutputRoot = $env:ELING_OUTPUT_ROOT
 
 $outDir = Join-Path $env:TEMP "eling-publish-global"
 $artifactsDir = Join-Path $env:TEMP "eling-publish-artifacts"
@@ -27,14 +31,27 @@ if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
 if (Test-Path $artifactsDir) { Remove-Item $artifactsDir -Recurse -Force }
 
 Write-Host "-- dotnet publish src/backend/Eling.Backend"
-dotnet publish (Join-Path $repoRoot "src/backend/Eling.Backend") `
-    -c $Configuration -r $Rid `
-    --self-contained true `
-    --artifacts-path $artifactsDir `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -o $outDir --nologo -v q
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for Eling.Backend" }
+$env:ELING_OUTPUT_ROOT = $publishRoot
+try {
+    dotnet publish (Join-Path $repoRoot "src/backend/Eling.Backend") `
+        -c $Configuration -r $Rid `
+        --self-contained true `
+        --artifacts-path $artifactsDir `
+        -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -o $outDir --nologo -v q
+    $publishExit = $LASTEXITCODE
+}
+finally {
+    $env:ELING_OUTPUT_ROOT = $previousOutputRoot
+    for ($i = 0; $i -lt 5; $i++) {
+        $publishPath = Join-Path $repoRoot $publishRoot
+        if (-not (Test-Path $publishPath)) { break }
+        Remove-Item $publishPath -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path $publishPath) { Start-Sleep -Milliseconds 300 }
+    }
+}
+if ($publishExit -ne 0) { throw "dotnet publish failed for Eling.Backend" }
 
 foreach ($expected in @("eling-backend.exe", "eling-dashboard-ui")) {
     if (-not (Test-Path (Join-Path $outDir $expected))) {

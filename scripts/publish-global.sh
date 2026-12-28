@@ -82,8 +82,19 @@ echo "== Publishing ($CONFIGURATION / $RID) =="
 rm -rf "$OUT_DIR" "$ARTIFACTS_DIR"
 mkdir -p "$OUT_DIR" "$ARTIFACTS_DIR"
 
+# Own disposable output root, removed on exit (success or failure). It must stay
+# relative: Directory.Build.props resolves it against the repo root. Without it the
+# self-contained publish writes libhostfxr/libhostpolicy into the repo's .bin, and
+# the dev relay's apphost (scripts/DevRelay.cs) then fails with "You must install
+# or update .NET". The root is only for this run, so it never shares .bin.
+PUBLISH_ROOT=".bin-publish-$$"
+cleanup_publish_root() { rm -rf "$REPO_ROOT/$PUBLISH_ROOT" >/dev/null 2>&1 || true; }
+trap cleanup_publish_root EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 echo "-- dotnet publish src/backend/Eling.Backend"
-dotnet publish "$REPO_ROOT/src/backend/Eling.Backend" \
+ELING_OUTPUT_ROOT="$PUBLISH_ROOT" dotnet publish "$REPO_ROOT/src/backend/Eling.Backend" \
   -c "$CONFIGURATION" -r "$RID" \
   --self-contained true \
   --artifacts-path "$ARTIFACTS_DIR" \
@@ -156,7 +167,7 @@ stop_smoke_process() {
   done
 }
 
-trap stop_smoke_process EXIT INT TERM
+trap 'stop_smoke_process; cleanup_publish_root' EXIT
 
 # Start eling with background I/O
 (
