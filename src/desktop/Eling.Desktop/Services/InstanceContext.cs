@@ -91,7 +91,7 @@ public sealed class InstanceContext : IDisposable
             return;
         }
 
-        var sse = new SseClient(address, _provider.GetRequiredService<ILogger<SseClient>>());
+        var sse = new SseClient(address, _provider.GetRequiredService<ILogger<SseClient>>(), Api.HttpClientFactory);
         sse.OnMemoryChanged += () =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = Memory.LoadMemoriesAsync());
         sse.OnRuntimesChanged += () =>

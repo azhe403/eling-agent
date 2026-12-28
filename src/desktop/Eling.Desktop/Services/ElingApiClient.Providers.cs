@@ -122,6 +122,17 @@ public sealed partial class ElingApiClient
                 _ => new ApiResult<T>(default, ApiFailure.Rejected, message)
             };
         }
+        catch (AccessRefusedException ex)
+        {
+            _logger.LogWarning(ex, "{Operation} was refused by Cloudflare Access", operation);
+            return new ApiResult<T>(default, ApiFailure.AccessRefused, AccessRefusedException.UserMessage);
+        }
+        catch (AccessRequiredException ex)
+        {
+            // Reported with the Access failure kind: the page only needs the message to say Access is in the way.
+            _logger.LogWarning(ex, "{Operation} is behind Cloudflare Access with no service token", operation);
+            return new ApiResult<T>(default, ApiFailure.AccessRefused, AccessRequiredException.UserMessage);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "{Operation} did not reach the backend", operation);

@@ -272,6 +272,10 @@
                                                      FontSize="11" Padding="8,4"/>
                                             <TextBox Text="{Binding Instances.NewInstanceAddress}" PlaceholderText="http://host:4417"
                                                      FontSize="11" Padding="8,4"/>
+                                            <TextBox Text="{Binding Instances.NewAccessClientId}" PlaceholderText="Access Client ID (optional)"
+                                                     FontSize="11" Padding="8,4"/>
+                                            <TextBox Text="{Binding Instances.NewAccessClientSecret}" PasswordChar="•" PlaceholderText="Access Client Secret (optional)"
+                                                     FontSize="11" Padding="8,4"/>
                                             <TextBlock Text="{Binding Instances.AddError}" FontSize="10" Foreground="#ef4444"
                                                        TextWrapping="Wrap"
                                                        IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>

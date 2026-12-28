@@ -82,6 +82,7 @@
                                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                 <Button Content="Test" Click="OnTestInstance"/>
                                                 <Button x:Name="RenameButton" Content="Rename" Click="OnStartRename"/>
+                                                <Button x:Name="TokenButton" Content="Access token" Click="OnStartToken" IsVisible="{Binding CanHaveAccessToken}"/>
                                                 <Button x:Name="RemoveButton" Content="Remove" Click="OnAskRemove" IsVisible="{Binding CanRemove}"/>
                                             </StackPanel>
                                         </controls:SettingRow>
@@ -90,6 +91,17 @@
                                             <Button Content="Save" Classes="primary" Click="OnSaveRename"/>
                                             <Button Content="Cancel" Click="OnCancelRename"/>
                                         </WrapPanel>
+                                        <StackPanel IsVisible="{Binding IsEditingToken}" Spacing="6">
+                                            <TextBlock Classes="hint" Text="Cloudflare Access service token. The secret is never shown again; leave it blank to keep the stored one."/>
+                                            <TextBox x:Name="TokenClientIdBox" Text="{Binding TokenClientIdText}" HorizontalAlignment="Stretch" PlaceholderText="Client ID" AutomationProperties.Name="Access Client ID"/>
+                                            <TextBox Text="{Binding TokenSecretText}" HorizontalAlignment="Stretch" PasswordChar="•" PlaceholderText="Client Secret" AutomationProperties.Name="Access Client Secret"/>
+                                            <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                                <Button Content="Save" Classes="primary" Click="OnSaveToken"/>
+                                                <Button Content="Cancel" Click="OnCancelToken"/>
+                                                <Button Content="Remove token" Classes="danger" Click="OnRemoveToken" IsVisible="{Binding HasAccessToken}"/>
+                                            </WrapPanel>
+                                            <controls:MessageText Message="{Binding TokenMessage}"/>
+                                        </StackPanel>
                                         <StackPanel IsVisible="{Binding IsRemoveAsked}" Spacing="8">
                                             <TextBlock Classes="setting" Text="{Binding RemoveQuestion}"/>
                                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -114,6 +126,8 @@
                                 <TextBox Text="{Binding NewInstanceName}" PlaceholderText="Office PC" MaxLength="64" AutomationProperties.Name="Instance name"/>
                                 <TextBlock Classes="hint" Text="Address"/>
                                 <TextBox Text="{Binding NewInstanceAddress}" PlaceholderText="http://192.168.1.10:4417" AutomationProperties.Name="Instance address"/>
+                                <TextBox Text="{Binding NewAccessClientId}" PlaceholderText="Access Client ID (optional)" AutomationProperties.Name="Access Client ID"/>
+                                <TextBox Text="{Binding NewAccessClientSecret}" PasswordChar="•" PlaceholderText="Access Client Secret (optional)" AutomationProperties.Name="Access Client Secret"/>
                                 <Button Content="Add" Classes="primary" Command="{Binding AddInstance}"/>
                                 <controls:MessageText Message="{Binding AddInstanceMessage}"/>
                             </StackPanel>

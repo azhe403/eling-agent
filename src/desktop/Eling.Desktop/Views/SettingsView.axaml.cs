@@ -104,6 +104,34 @@ public partial class SettingsView : UserControl
         this.FindControl<Button>("AddInstanceButton")?.Focus(NavigationMethod.Tab);
     }
 
+    private void OnStartToken(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.StartTokenEdit(row);
+        FocusIn(row, "TokenClientIdBox");
+    }
+
+    private void OnSaveToken(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.SaveAccessToken(row);
+        FocusIn(row, row.IsEditingToken ? "TokenClientIdBox" : "TokenButton");
+    }
+
+    private void OnCancelToken(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.CancelTokenEdit(row);
+        FocusIn(row, "TokenButton");
+    }
+
+    private void OnRemoveToken(object? sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        ViewModel?.Instances.RemoveAccessToken(row);
+        FocusIn(row, "TokenButton");
+    }
+
     /// <summary>The control that was used is gone from the row, so the focus goes to the one that follows it.</summary>
     private void FocusIn(InstanceRowViewModel row, string name) => Dispatcher.UIThread.Post(
         () =>

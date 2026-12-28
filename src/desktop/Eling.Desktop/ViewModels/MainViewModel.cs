@@ -322,7 +322,7 @@ public class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var stream = new NotificationStream(baseUrl, _loggerFactory.CreateLogger<NotificationStream>());
+        var stream = new NotificationStream(baseUrl, _loggerFactory.CreateLogger<NotificationStream>(), context.Api.HttpClientFactory);
         var center = NotificationCenter;
         stream.SnapshotReceived += snapshot =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() => center.ApplySnapshot(snapshot));

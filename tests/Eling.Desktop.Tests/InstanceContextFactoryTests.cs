@@ -28,7 +28,8 @@ public sealed class InstanceContextFactoryTests : IDisposable
         Environment.SetEnvironmentVariable("ELING_USER_SCOPE", _scopeDir);
         _settings = new DesktopSettingsStore(NullLogger<DesktopSettingsStore>.Instance);
         _supervisor = new BackendSupervisor(NullLogger<BackendSupervisor>.Instance);
-        _factory = new InstanceContextFactory(_settings, _supervisor, _loggerFactory);
+        var httpClients = new InstanceHttpClientFactory(new AccessCredentialStore(_scopeDir));
+        _factory = new InstanceContextFactory(_settings, _supervisor, _loggerFactory, httpClients);
     }
 
     public void Dispose()

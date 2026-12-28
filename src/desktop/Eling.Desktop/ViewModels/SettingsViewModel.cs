@@ -35,6 +35,8 @@ public sealed class SettingsViewModel : ViewModelBase
     private bool _isAddingInstance;
     private string _newInstanceName = "";
     private string _newInstanceAddress = "";
+    private string _newAccessClientId = "";
+    private string _newAccessClientSecret = "";
 
     public SettingsViewModel(
         Func<SettingsInstance?> activeInstance,
@@ -116,6 +118,12 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool IsAddingInstance { get => _isAddingInstance; private set => this.RaiseAndSetIfChanged(ref _isAddingInstance, value); }
     public string NewInstanceName { get => _newInstanceName; set => this.RaiseAndSetIfChanged(ref _newInstanceName, value); }
     public string NewInstanceAddress { get => _newInstanceAddress; set => this.RaiseAndSetIfChanged(ref _newInstanceAddress, value); }
+
+    /// <summary>Optional Cloudflare Access service token: the Client ID is saved with the instance.</summary>
+    public string NewAccessClientId { get => _newAccessClientId; set => this.RaiseAndSetIfChanged(ref _newAccessClientId, value); }
+
+    /// <summary>Optional Access Client Secret: kept in its own owner-only file, never shown again.</summary>
+    public string NewAccessClientSecret { get => _newAccessClientSecret; set => this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value); }
     public ControlMessage AddInstanceMessage { get; } = new();
     public ControlMessage InstanceAddedMessage { get; } = new();
 
@@ -213,7 +221,7 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public void AddInstance()
     {
-        if (Instances.TryAdd(NewInstanceName, NewInstanceAddress) is { } error)
+        if (Instances.TryAdd(NewInstanceName, NewInstanceAddress, NewAccessClientId, NewAccessClientSecret) is { } error)
         {
             AddInstanceMessage.Error(error);
             return;
@@ -223,6 +231,8 @@ public sealed class SettingsViewModel : ViewModelBase
         InstanceAddedMessage.Info($"“{NewInstanceName.Trim()}” was added.");
         NewInstanceName = "";
         NewInstanceAddress = "";
+        NewAccessClientId = "";
+        NewAccessClientSecret = "";
         IsAddingInstance = false;
     }
 

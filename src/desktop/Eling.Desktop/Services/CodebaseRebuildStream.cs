@@ -22,10 +22,10 @@ public sealed class CodebaseRebuildStream : IDisposable
     public event Action<CodebaseRebuildProgressDto>? ProgressChanged;
     public event Action<string>? StatusChanged;
 
-    public CodebaseRebuildStream(string baseUrl, ILogger<CodebaseRebuildStream> logger)
+    public CodebaseRebuildStream(string baseUrl, ILogger<CodebaseRebuildStream> logger, Func<HttpClient>? httpClientFactory = null)
     {
         _logger = logger;
-        _stream = new SseStream(baseUrl, "api/events/codebase-rebuild", logger);
+        _stream = new SseStream(baseUrl, "api/events/codebase-rebuild", logger, httpClientFactory);
         _stream.DataReceived += HandleData;
         _stream.StatusChanged += status => StatusChanged?.Invoke(status);
     }

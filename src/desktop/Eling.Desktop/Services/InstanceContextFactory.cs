@@ -16,7 +16,8 @@ namespace Eling.Desktop.Services;
 public sealed class InstanceContextFactory(
     DesktopSettingsStore settings,
     BackendSupervisor supervisor,
-    ILoggerFactory loggerFactory)
+    ILoggerFactory loggerFactory,
+    InstanceHttpClientFactory httpClients)
 {
     private readonly Dictionary<string, InstanceContext> _contexts = new(StringComparer.Ordinal);
     private readonly object _gate = new();
@@ -41,9 +42,11 @@ public sealed class InstanceContextFactory(
             services.AddSingleton(provider =>
             {
                 var address = provider.GetRequiredService<InstanceAddress>();
-                return new ElingApiClient(
+                var client = new ElingApiClient(
                     () => address.Current,
                     provider.GetRequiredService<ILogger<ElingApiClient>>());
+                client.HttpClientFactory = () => httpClients.Create(instance, address.Current);
+                return client;
             });
             services.AddSingleton<ChatViewModel>();
             services.AddSingleton<FoldersViewModel>();

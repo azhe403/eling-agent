@@ -16,6 +16,10 @@ public sealed class InstanceRowViewModel : ReactiveObject
     private bool _isRenaming;
     private bool _isRemoveAsked;
     private string _renameText = "";
+    private bool _hasAccessToken;
+    private bool _isEditingToken;
+    private string _tokenClientIdText = "";
+    private string _tokenSecretText = "";
 
     public InstanceRowViewModel(ElingInstance model, InstanceConnection connection, bool isActive = false)
     {
@@ -50,11 +54,13 @@ public sealed class InstanceRowViewModel : ReactiveObject
         }
     }
 
-    /// <summary>The status dot's fill: green online, red offline, grey unknown.</summary>
+    /// <summary>The status dot's fill: green online, red offline, amber when Access refuses the token, grey unknown.</summary>
     public string StatusColor => Status switch
     {
         InstanceStatus.Online => "#22c55e",
         InstanceStatus.Offline => "#ef4444",
+        InstanceStatus.AccessRefused => "#f59e0b",
+        InstanceStatus.AccessRequired => "#f59e0b",
         _ => "#6b7280",
     };
 
@@ -88,8 +94,41 @@ public sealed class InstanceRowViewModel : ReactiveObject
 
     public string RemoveQuestion => $"Remove “{Name}” from this app? The backend itself is not changed.";
 
+    /// <summary>Only a remote instance can take an Access token.</summary>
+    public bool CanHaveAccessToken => !_model.IsLocal;
+
+    /// <summary>A remote row whose Access token is stored. The secret itself is never shown.</summary>
+    public bool HasAccessToken
+    {
+        get => _hasAccessToken;
+        internal set => this.RaiseAndSetIfChanged(ref _hasAccessToken, value);
+    }
+
+    /// <summary>The token editor is open.</summary>
+    public bool IsEditingToken
+    {
+        get => _isEditingToken;
+        internal set => this.RaiseAndSetIfChanged(ref _isEditingToken, value);
+    }
+
+    public string TokenClientIdText
+    {
+        get => _tokenClientIdText;
+        set => this.RaiseAndSetIfChanged(ref _tokenClientIdText, value);
+    }
+
+    /// <summary>The secret typed into the editor; blank keeps the stored secret when saving.</summary>
+    public string TokenSecretText
+    {
+        get => _tokenSecretText;
+        set => this.RaiseAndSetIfChanged(ref _tokenSecretText, value);
+    }
+
     /// <summary>The result of this row's own buttons.</summary>
     public ControlMessage Message { get; } = new();
+
+    /// <summary>Errors of the Access token editor, shown inside it.</summary>
+    public ControlMessage TokenMessage { get; } = new();
 
     internal void Rename(string name)
     {

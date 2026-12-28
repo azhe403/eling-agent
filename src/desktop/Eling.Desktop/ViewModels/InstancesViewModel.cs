@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -23,11 +24,14 @@ namespace Eling.Desktop.ViewModels;
 public sealed class InstancesViewModel : ReactiveObject, IDisposable
 {
     private const int MaxNameLength = 64;
+    public const string AccessRefusedMessage = AccessRefusedException.UserMessage;
 
     private readonly DesktopSettingsStore _settings;
     private readonly ILocalBackend _localBackend;
     private readonly ILogger<InstancesViewModel> _logger;
     private readonly Func<HttpClient>? _httpClientFactory;
+    private readonly InstanceHttpClientFactory? _httpClients;
+    private readonly AccessCredentialStore? _credentials;
     private readonly Func<Action, bool> _uiDispatcher;
     private readonly List<InstanceConnection> _connections = [];
     private readonly DispatcherTimer _statusTimer;
@@ -37,6 +41,8 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     private bool _isAddFormOpen;
     private string _newInstanceName = "";
     private string _newInstanceAddress = "";
+    private string _newAccessClientId = "";
+    private string _newAccessClientSecret = "";
     private string _addError = "";
 
     public InstancesViewModel(
@@ -44,12 +50,16 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         ILocalBackend localBackend,
         ILogger<InstancesViewModel> logger,
         Func<HttpClient>? httpClientFactory = null,
-        Func<Action, bool>? uiDispatcher = null)
+        Func<Action, bool>? uiDispatcher = null,
+        InstanceHttpClientFactory? httpClients = null,
+        AccessCredentialStore? credentials = null)
     {
         _settings = settings;
         _localBackend = localBackend;
         _logger = logger;
         _httpClientFactory = httpClientFactory;
+        _httpClients = httpClients;
+        _credentials = credentials;
         // Status updates touch bound row properties, so they must land on the UI
         // thread in production. Tests have no message loop, so they inject an
         // inline dispatcher.
@@ -115,6 +125,20 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         set => this.RaiseAndSetIfChanged(ref _newInstanceAddress, value);
     }
 
+    /// <summary>The Cloudflare Access Client ID of the form; optional, not secret.</summary>
+    public string NewAccessClientId
+    {
+        get => _newAccessClientId;
+        set => this.RaiseAndSetIfChanged(ref _newAccessClientId, value);
+    }
+
+    /// <summary>The Access Client Secret of the form; held in memory until the instance is added, then cleared.</summary>
+    public string NewAccessClientSecret
+    {
+        get => _newAccessClientSecret;
+        set => this.RaiseAndSetIfChanged(ref _newAccessClientSecret, value);
+    }
+
     public string AddError
     {
         get => _addError;
@@ -128,15 +152,24 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
     public event Action<ElingInstance>? InstanceRemoved;
 
     /// <summary>Adds a remote instance from the sidebar form. Null on success, otherwise the validation error.</summary>
-    public string? AddInstance(string name, string address)
+    public string? AddInstance(string name, string address, string? accessClientId = null, string? accessClientSecret = null)
     {
-        var error = TryAdd(name, address);
+        var error = TryAdd(name, address, accessClientId, accessClientSecret);
         AddError = error ?? "";
+        if (error is null)
+        {
+            NewAccessClientId = "";
+            NewAccessClientSecret = "";
+        }
+
         return error;
     }
 
-    /// <summary>Adds a remote instance and leaves showing the validation error to the caller.</summary>
-    public string? TryAdd(string name, string address)
+    /// <summary>
+    /// Adds a remote instance and leaves showing the validation error to the caller.
+    /// The Access token is optional, but needs both parts and an HTTPS address.
+    /// </summary>
+    public string? TryAdd(string name, string address, string? accessClientId = null, string? accessClientSecret = null)
     {
         if (ValidateName(name, exclude: null) is { } nameError)
         {
@@ -154,9 +187,153 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
             return "An instance with this address already exists.";
         }
 
-        Items.Add(CreateRow(new ElingInstance(NewInstanceId(), name.Trim(), url), isActive: false));
+        var clientId = accessClientId?.Trim() ?? "";
+        var clientSecret = accessClientSecret?.Trim() ?? "";
+        var hasToken = clientId.Length > 0 || clientSecret.Length > 0;
+        if (hasToken && TokenError(url, clientId, clientSecret, hasStoredSecret: false) is { } tokenError)
+        {
+            return tokenError;
+        }
+
+        var id = NewInstanceId();
+        if (hasToken && !TrySaveToken(id, new AccessToken(clientId, clientSecret)))
+        {
+            return "Could not save the Access token; the instance was not added.";
+        }
+
+        Items.Add(CreateRow(new ElingInstance(id, name.Trim(), url), isActive: false));
         Persist();
         return null;
+    }
+
+    /// <summary>Opens a remote row's token editor. The stored secret is never loaded into it.</summary>
+    public void StartTokenEdit(InstanceRowViewModel row)
+    {
+        row.Message.Clear();
+        row.TokenMessage.Clear();
+        row.IsRemoveAsked = false;
+        row.IsRenaming = false;
+        row.TokenClientIdText = _credentials?.GetToken(row.Model.Id)?.ClientId ?? "";
+        row.TokenSecretText = "";
+        row.IsEditingToken = true;
+    }
+
+    public void CancelTokenEdit(InstanceRowViewModel row)
+    {
+        row.TokenMessage.Clear();
+        row.TokenSecretText = "";
+        row.IsEditingToken = false;
+    }
+
+    /// <summary>Saves a row's Access token. A blank secret keeps the stored one. Null on success, otherwise the error.</summary>
+    public string? SaveAccessToken(InstanceRowViewModel row)
+    {
+        if (row.Model.IsLocal || _credentials is null)
+        {
+            return ShowTokenError(row, "This instance cannot take an Access token.");
+        }
+
+        var clientId = row.TokenClientIdText.Trim();
+        var clientSecret = row.TokenSecretText.Trim();
+        if (clientId.Length == 0)
+        {
+            return ShowTokenError(row, "Enter the Client ID, or use Remove token.");
+        }
+
+        var stored = _credentials.GetToken(row.Model.Id);
+        if (clientSecret.Length == 0 && stored is null)
+        {
+            return ShowTokenError(row, "Enter the Client Secret.");
+        }
+
+        if (TokenError(row.Model.Url ?? "", clientId, clientSecret, hasStoredSecret: stored is not null) is { } error)
+        {
+            return ShowTokenError(row, error);
+        }
+
+        var secret = clientSecret.Length > 0 || stored is null ? clientSecret : stored.ClientSecret;
+        if (!TrySaveToken(row.Model.Id, new AccessToken(clientId, secret)))
+        {
+            return ShowTokenError(row, "Could not save the Access token.");
+        }
+
+        row.TokenSecretText = "";
+        row.TokenMessage.Clear();
+        row.IsEditingToken = false;
+        row.HasAccessToken = true;
+        row.Message.Info("Access token saved.");
+        return null;
+    }
+
+    /// <summary>Removes a row's Access token; the instance itself stays.</summary>
+    public void RemoveAccessToken(InstanceRowViewModel row)
+    {
+        if (!TryRemoveToken(row.Model.Id))
+        {
+            row.Message.Error("Could not remove the Access token.");
+            return;
+        }
+
+        row.HasAccessToken = false;
+        row.IsEditingToken = false;
+        row.TokenClientIdText = "";
+        row.TokenSecretText = "";
+        row.Message.Info("Access token removed.");
+    }
+
+    /// <summary>Null when a token is usable. A blank secret is accepted only when one is already stored.</summary>
+    private static string? TokenError(string url, string clientId, string clientSecret, bool hasStoredSecret)
+    {
+        if (clientId.Length == 0 || (clientSecret.Length == 0 && !hasStoredSecret))
+        {
+            return "Enter both the Client ID and the Client Secret, or neither.";
+        }
+
+        return url.StartsWith("https://", StringComparison.Ordinal) ? null : "A service token needs an https address.";
+    }
+
+    private string ShowTokenError(InstanceRowViewModel row, string error)
+    {
+        row.TokenMessage.Error(error);
+        return error;
+    }
+
+    private bool TrySaveToken(string instanceId, AccessToken token)
+    {
+        if (_credentials is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            _credentials.SaveToken(instanceId, token);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not save the Access token");
+            return false;
+        }
+    }
+
+    private bool TryRemoveToken(string instanceId)
+    {
+        if (_credentials is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            _credentials.RemoveToken(instanceId);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not remove the Access token");
+            return false;
+        }
     }
 
     public void StartRename(InstanceRowViewModel row)
@@ -252,6 +429,7 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         }
 
         _settings.RemoveInstanceUiState(row.Model.Id);
+        TryRemoveToken(row.Model.Id);
 
         if (ReferenceEquals(row, _activeRow))
         {
@@ -290,7 +468,13 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
         {
             var status = await row.Connection.ProbeAsync();
             _uiDispatcher(() => row.UpdateStatus(status));
-            return status == InstanceStatus.Online ? "Online" : "Offline";
+            return status switch
+            {
+                InstanceStatus.Online => "Online",
+                InstanceStatus.AccessRefused => AccessRefusedMessage,
+                InstanceStatus.AccessRequired => AccessRequiredException.UserMessage,
+                _ => "Offline",
+            };
         }
         catch (Exception ex)
         {
@@ -354,9 +538,15 @@ public sealed class InstancesViewModel : ReactiveObject, IDisposable
 
     private InstanceRowViewModel CreateRow(ElingInstance instance, bool isActive)
     {
-        var connection = new InstanceConnection(instance, _localBackend, _httpClientFactory);
+        var factory = _httpClients is null
+            ? _httpClientFactory
+            : () => _httpClients.Create(instance, instance.Url ?? string.Empty);
+        var connection = new InstanceConnection(instance, _localBackend, factory);
         _connections.Add(connection);
-        return new InstanceRowViewModel(instance, connection, isActive);
+        return new InstanceRowViewModel(instance, connection, isActive)
+        {
+            HasAccessToken = !instance.IsLocal && _credentials?.GetToken(instance.Id) is not null,
+        };
     }
 
     private void SetActive(InstanceRowViewModel row)

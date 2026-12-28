@@ -57,6 +57,8 @@ sealed class Program
         services.AddSingleton<DesktopSettingsStore>();
         services.AddSingleton(sp => SystemNotifications.Create(SystemNotifications.CurrentPlatform, sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<ITerminalLauncher>(sp => new TerminalLauncher(sp.GetRequiredService<ILogger<TerminalLauncher>>()));
+        services.AddSingleton<AccessCredentialStore>();
+        services.AddSingleton<InstanceHttpClientFactory>();
         services.AddSingleton<InstanceContextFactory>();
         services.AddSingleton<InstancesViewModel>();
         services.AddSingleton<MainViewModel>();

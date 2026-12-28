@@ -112,9 +112,23 @@ public sealed class InstanceConnection : IDisposable
             return Status;
         }
 
-        Status = await IsHealthyAsync(url, cancellationToken).ConfigureAwait(false)
-            ? InstanceStatus.Online
-            : InstanceStatus.Offline;
+        try
+        {
+            Status = await IsHealthyAsync(url, cancellationToken).ConfigureAwait(false)
+                ? InstanceStatus.Online
+                : InstanceStatus.Offline;
+        }
+        catch (AccessRefusedException ex)
+        {
+            Log.Warning(ex, "Access refused the service token for instance {Instance}", Instance.Id);
+            Status = InstanceStatus.AccessRefused;
+        }
+        catch (AccessRequiredException ex)
+        {
+            Log.Warning(ex, "Instance {Instance} is behind Access and has no service token", Instance.Id);
+            Status = InstanceStatus.AccessRequired;
+        }
+
         return Status;
     }
 
@@ -140,6 +154,11 @@ public sealed class InstanceConnection : IDisposable
         {
             // The caller asked for this cancellation; propagate it instead of
             // reporting a spurious Offline.
+            throw;
+        }
+        catch (Exception ex) when (ex is AccessRefusedException or AccessRequiredException)
+        {
+            // Not an outage: ProbeAsync reports it as its own status.
             throw;
         }
         catch (Exception ex)

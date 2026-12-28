@@ -412,7 +412,7 @@ public partial class MainWindow : Window
         }
 
         var instances = _viewModel.Instances;
-        if (instances.AddInstance(instances.NewInstanceName, instances.NewInstanceAddress) is null)
+        if (instances.AddInstance(instances.NewInstanceName, instances.NewInstanceAddress, instances.NewAccessClientId, instances.NewAccessClientSecret) is null)
         {
             instances.NewInstanceName = "";
             instances.NewInstanceAddress = "";

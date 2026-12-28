@@ -62,7 +62,11 @@ public class LogsViewModel : ViewModelBase, IDisposable
         _apiClient = apiClient;
         _logger = logger;
         _tailFactory = tailFactory
-            ?? (path => new LogTailStream(address.Current, path, loggerFactory.CreateLogger<LogTailStream>()));
+            ?? (path => new LogTailStream(
+                address.Current,
+                path,
+                loggerFactory.CreateLogger<LogTailStream>(),
+                apiClient.HttpClientFactory));
         // Stream events arrive on the SSE thread; collection updates must land
         // on the UI thread in production. Tests have no message loop, so they
         // inject an inline dispatcher.

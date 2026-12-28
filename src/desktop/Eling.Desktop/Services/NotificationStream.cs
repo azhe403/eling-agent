@@ -22,10 +22,10 @@ public sealed class NotificationStream : IDisposable
     public event Action<NotificationSnapshotDto>? SnapshotReceived;
     public event Action<string>? StatusChanged;
 
-    public NotificationStream(string baseUrl, ILogger<NotificationStream> logger)
+    public NotificationStream(string baseUrl, ILogger<NotificationStream> logger, Func<HttpClient>? httpClientFactory = null)
     {
         _logger = logger;
-        _stream = new SseStream(baseUrl, "api/events/notifications", logger);
+        _stream = new SseStream(baseUrl, "api/events/notifications", logger, httpClientFactory);
         _stream.DataReceived += HandleData;
         _stream.StatusChanged += status => StatusChanged?.Invoke(status);
     }

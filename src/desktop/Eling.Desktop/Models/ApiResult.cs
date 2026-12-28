@@ -10,7 +10,10 @@ public enum ApiFailure
     NotFound,
     Conflict,
     Rejected,
-    Unreachable
+    Unreachable,
+
+    /// <summary>Cloudflare Access refused the instance's service token before Eling answered.</summary>
+    AccessRefused
 }
 
 /// <summary>A backend call that keeps the reason it failed, so the page can say it beside the control.</summary>

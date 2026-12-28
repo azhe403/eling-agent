@@ -927,7 +927,8 @@ public class CodebaseViewModel : ViewModelBase, IDisposable
         if (_rebuildStream is not null) return;
         _rebuildStream = new CodebaseRebuildStream(
             _address.Current,
-            _loggerFactory.CreateLogger<CodebaseRebuildStream>());
+            _loggerFactory.CreateLogger<CodebaseRebuildStream>(),
+            _apiClient.HttpClientFactory);
         _rebuildStream.ProgressChanged += progress =>
             _uiDispatcher(() => ApplyRebuildProgress(progress));
         _rebuildStream.Start();
