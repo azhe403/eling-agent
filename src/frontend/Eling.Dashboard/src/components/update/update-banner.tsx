@@ -1,198 +1,40 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Download,
-  Loader2,
-  RefreshCw,
-  RotateCcw,
-} from "lucide-react"
+import { useState } from "react"
+import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw, RotateCcw } from "lucide-react"
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { useBackendRecovery } from "@/hooks/use-backend-recovery"
-import { ApiError, apiFetch } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { UpdateInstallDialog } from "./update-install-dialog"
+import { UpdateProgressBar } from "./update-progress-bar"
+import { describeUpdate, useUpdateStatus } from "./use-update-status"
 
-export interface UpdateInstallResult {
-  status: string
-  currentVersion: string
-  installedVersion: string
-  latestVersion: string | null
-  updateAvailable: boolean
-  restartRequired: boolean
-  releaseUrl: string | null
-  assetName: string | null
-  installDirectory: string
-  appliedAt: string | null
-  message: string
-  nextStep: string | null
-}
-
-export interface UpdateInstallState {
-  phase: string
-  percent: number
-  message: string | null
-  running: boolean
-  result: UpdateInstallResult | null
-  updatedAt: string
-}
-
-export interface UpdateLastRecord {
-  fromVersion: string
-  toVersion: string
-  installedVersion: string
-  appliedAt: string
-  status: string
-}
-
-export interface UpdateStatusView {
-  currentVersion: string
-  latestVersion: string | null
-  updateAvailable: boolean
-  releaseUrl: string | null
-  releaseNotes: string | null
-  checkedAt: string
-  channel: string
-  installedVersion: string | null
-  restartRequired: boolean
-  installSupported: boolean
-  lastUpdate: UpdateLastRecord | null
-  install: UpdateInstallState | null
-}
-
-const PHASE_LABEL: Record<string, string> = {
-  checking: "Checking the release…",
-  downloading: "Downloading…",
-  verifying: "Verifying the download…",
-  staging: "Unpacking…",
-  applying: "Installing…",
-}
+export type {
+  UpdateInstallResult,
+  UpdateInstallState,
+  UpdateLastRecord,
+  UpdateStatusView,
+} from "./use-update-status"
 
 /**
- * Dashboard-wide update strip: installed versus latest version, an Install
- * button that confirms first and then runs the backend's self-update, live
- * progress while it runs, and the outcome (including the restart it still
- * needs). It renders nothing when there is nothing to say.
- *
- * The install itself happens in the backend: this component only starts it and
- * polls, so the swap survives this page closing.
+ * Dashboard-wide update strip: versions, Install with confirmation, live progress
+ * and the outcome. It renders nothing when there is nothing to say.
  */
 export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: number }) {
-  const [status, setStatus] = useState<UpdateStatusView | null>(null)
-  const [install, setInstall] = useState<UpdateInstallState | null>(null)
-  const [checking, setChecking] = useState(false)
+  const { status, install, checking, error, checkNow, startInstall } = useUpdateStatus({
+    pollIntervalMs,
+  })
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
-  const absorb = useCallback((next: UpdateStatusView) => {
-    setStatus(next)
-    setInstall(next.install ?? null)
-  }, [])
-
-  const load = useCallback(async () => {
-    try {
-      absorb(await apiFetch<UpdateStatusView>("/api/update/status"))
-      setError(null)
-    } catch (e) {
-      // A hidden banner is fine before the backend is reachable; the manual
-      // Check button is where a real error belongs.
-      setError(e instanceof Error ? e.message : "Failed to load the update status.")
-    }
-  }, [absorb])
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void load()
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [load])
-
-  useBackendRecovery(() => void load())
-
-  // Poll only while an install runs; the backend owns the work, this is just
-  // the window into it.
-  useEffect(() => {
-    if (!install?.running) return
-    const timer = setTimeout(async () => {
-      try {
-        const next = await apiFetch<UpdateInstallState>("/api/update/install-status")
-        setInstall(next)
-        if (!next.running) void load()
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Lost track of the install.")
-      }
-    }, pollIntervalMs)
-    return () => clearTimeout(timer)
-  }, [install, pollIntervalMs, load])
-
-  const checkNow = useCallback(async () => {
-    setChecking(true)
-    setError(null)
-    try {
-      absorb(await apiFetch<UpdateStatusView>("/api/update/check", { method: "POST" }))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The update check failed.")
-    } finally {
-      setChecking(false)
-    }
-  }, [absorb])
-
-  const startInstall = useCallback(async () => {
-    setConfirmOpen(false)
-    setError(null)
-    try {
-      const started = await apiFetch<UpdateInstallState>("/api/update/install", { method: "POST" })
-      setInstall(started)
-    } catch (e) {
-      // 409 means another run already owns the slot: attach to it instead of
-      // reporting a failure.
-      if (e instanceof ApiError && e.status === 409) {
-        setInstall((current) =>
-          current ?? {
-            phase: "checking",
-            percent: 0,
-            message: "An update is already running.",
-            running: true,
-            result: null,
-            updatedAt: new Date().toISOString(),
-          }
-        )
-        return
-      }
-
-      setError(e instanceof Error ? e.message : "The install could not be started.")
-    }
-  }, [])
-
-  const updateAvailable = status?.updateAvailable === true
-  const restartRequired = status?.restartRequired === true
-  const running = install?.running === true
-  const failed = install?.phase === "failed" || install?.result?.status === "failed"
-  const finished = install?.result !== null && install?.result !== undefined && !running
-  const visible = updateAvailable || restartRequired || running || failed
+  const view = describeUpdate(status, install)
+  const failed = view.failed
+  const visible = view.updateAvailable || view.restartRequired || view.running || failed
 
   if (!visible) {
     return null
   }
 
-  const installed = status?.installedVersion ?? status?.currentVersion ?? "unknown"
-  const latest = status?.latestVersion ?? install?.result?.latestVersion ?? "unknown"
-  const percent = Math.max(0, Math.min(100, install?.percent ?? 0))
-  const phaseLabel = install?.message
-    ?? (install ? PHASE_LABEL[install.phase] : null)
-    ?? (running ? "Installing…" : null)
+  const { running, finished, updateAvailable, restartRequired, percent, phaseLabel } = view
 
   return (
     <div
@@ -228,8 +70,8 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
           </span>
 
           <span className="text-muted-foreground">
-            installed <code className="rounded bg-background/60 px-1">{installed}</code>
-            {" · "}latest <code className="rounded bg-background/60 px-1">{latest}</code>
+            installed <code className="rounded bg-background/60 px-1">{view.installed}</code>
+            {" · "}latest <code className="rounded bg-background/60 px-1">{view.latest}</code>
           </span>
 
           {status?.releaseUrl ? (
@@ -265,7 +107,7 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
           <Button
             size="sm"
             onClick={() => setConfirmOpen(true)}
-            disabled={!updateAvailable || running || status?.installSupported === false}
+            disabled={!view.canInstall}
             aria-label="Install the Eling update"
           >
             {running ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
@@ -276,19 +118,7 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
 
       {running ? (
         <div className="flex items-center gap-2">
-          <div
-            className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label="Update progress"
-          >
-            <div
-              className="h-full rounded-full bg-amber-500 transition-all"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
+          <UpdateProgressBar percent={percent} label="Update progress" />
           <span className="shrink-0 text-xs text-muted-foreground">
             {phaseLabel} {percent}%
           </span>
@@ -296,12 +126,7 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
       ) : null}
 
       {!running && finished ? (
-        <p
-          className={cn(
-            "text-xs",
-            failed ? "text-destructive" : "text-muted-foreground"
-          )}
-        >
+        <p className={cn("text-xs", failed ? "text-destructive" : "text-muted-foreground")}>
           {install?.result?.message}
           {install?.result?.nextStep ? ` ${install.result.nextStep}` : ""}
         </p>
@@ -317,31 +142,22 @@ export function UpdateBanner({ pollIntervalMs = 1000 }: { pollIntervalMs?: numbe
 
       {status?.installSupported === false ? (
         <p className="text-xs text-muted-foreground">
-          This Eling runs from a source checkout, so it has no installed release to
-          replace. The released build updates itself from here.
+          This Eling runs from a source checkout, so it has no installed release to replace. The
+          released build updates itself from here.
         </p>
       ) : null}
 
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent className="w-[94vw] sm:max-w-lg">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Install Eling {latest}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The backend binary and the dashboard UI on disk are replaced with the
-              verified release. Running processes keep the old version until they
-              restart, so the agent host has to restart afterwards to run the new one.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void startInstall()}>
-              Install update
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <UpdateInstallDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        latest={view.latest}
+        onConfirm={() => {
+          setConfirmOpen(false)
+          void startInstall()
+        }}
+      />
     </div>
   )
 }
