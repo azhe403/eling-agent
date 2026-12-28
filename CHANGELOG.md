@@ -115,6 +115,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 
 ### Fixed
 - **Shell Jobs row buttons on the desktop work**: Start, Stop, Restart and Forget did nothing when clicked, and long tags are now shown in full. Tests: `ShellJobsViewMarkupTests`.
+- **Shell Jobs log controls on the desktop** sit in one wrapping row, as on the dashboard.
 - **Publishing no longer breaks the dev relay**: `scripts/publish-global.sh` and `.ps1` build into their own `.bin-publish-<pid>` root, removed when the run ends, so a self-contained publish no longer leaves `libhostfxr`/`libhostpolicy` in `.bin`, where DevRelay's apphost failed with "You must install or update .NET". DevRelay's own build goes to `.bin-relay/bin/` instead of `.bin`; the slots, log and repo-root discovery are unchanged. Checks: `ShellJobLauncherTests`, `scripts/tests/test-affected-test-filter.sh`.
 - **The Linux dock recognizes Eling Desktop**: it shows the name and icon and can be pinned. The app writes its own application entry when it starts, and leaves one you wrote yourself. Tests: `LinuxDesktopEntryTests`.
 - **Icons in the collapsed desktop sidebar** stand in the middle, and those of Dashboard and Docs have the size of the others.

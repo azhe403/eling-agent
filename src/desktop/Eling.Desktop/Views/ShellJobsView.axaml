@@ -124,7 +124,7 @@
                 <Grid RowDefinitions="Auto,*">
                     <Border Grid.Row="0" BorderBrush="#2a2a2a" BorderThickness="0,0,0,1" Padding="10,6">
                         <StackPanel Spacing="6">
-                        <Grid ColumnDefinitions="*,Auto">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding SelectedCommand}" FontSize="11"
                                        FontFamily="Cascadia Code,Consolas,Menlo,DejaVu Sans Mono,monospace"
                                        Foreground="#9ca3af" TextTrimming="CharacterEllipsis"
@@ -133,53 +133,50 @@
                                        IsVisible="{Binding HasHealthBadge}"
                                        Foreground="{Binding HealthForeground}" FontSize="10"
                                        FontWeight="Bold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Classes="hint" Text="{Binding LogMatchText}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </Grid>
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                            <TextBox Text="{Binding LogQuery}" PlaceholderText="Search log" FontSize="12" Padding="8,5" AutomationProperties.Name="Search log"/>
-                            <TextBlock Grid.Column="1" Classes="hint" Text="{Binding LogMatchText}" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="2">
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0">
+                        <!-- One wrapping row, in the dashboard's order. -->
+                        <WrapPanel ItemSpacing="12" LineSpacing="6">
+                            <TextBox Text="{Binding LogQuery}" PlaceholderText="Search log" Width="224" FontSize="12" Padding="8,5" VerticalAlignment="Center" AutomationProperties.Name="Search log"/>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <TextBlock Text="Wrap" FontSize="11" VerticalAlignment="Center"/>
                                 <controls:SettingSwitch IsChecked="{Binding IsWrapped, Mode=OneWay}" Command="{Binding ToggleWrap}" AutomationProperties.Name="Wrap"/>
                             </StackPanel>
-                            </StackPanel>
-                        </Grid>
-                        <WrapPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <TextBlock Text="Auto scroll" FontSize="11" VerticalAlignment="Center"/>
                                 <controls:SettingSwitch IsChecked="{Binding IsFollowing, Mode=OneWay}" Command="{Binding ToggleFollowing}" AutomationProperties.Name="Auto scroll"/>
                             </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,0">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <TextBlock Text="Pause" FontSize="11" VerticalAlignment="Center"/>
                                 <controls:SettingSwitch IsChecked="{Binding IsPaused, Mode=OneWay}" Command="{Binding TogglePause}" AutomationProperties.Name="Pause"/>
                             </StackPanel>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <TextBlock Text="Restart policy" FontSize="11" Foreground="#a1a1a1" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <ComboBox ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedPolicy, Mode=TwoWay}" PlaceholderText="Restart policy"
-                                      Width="150" FontSize="11" IsEnabled="{Binding HasSelection}" Margin="0,0,6,0"
-                                      ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
-                            <Button Click="OnToggleAskBeforeRestart" Padding="8,5" AutomationProperties.Name="Ask before Start and Restart">
-                                <ToolTip.Tip><TextBlock Text="Ask before Start and Restart; click to switch"/></ToolTip.Tip>
-                                <Panel>
-                                    <controls:LineIcon Data="{StaticResource BellIcon}" Width="13" Height="13" IsVisible="{Binding AskBeforeRestart}"/>
-                                    <controls:LineIcon Data="{StaticResource BellOffIcon}" Width="13" Height="13" IsVisible="{Binding !AskBeforeRestart}"/>
-                                </Panel>
-                            </Button>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Button Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" FontSize="11" Padding="10,4" Margin="0,0,4,0">
-                                <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource PlayIcon}" Width="11" Height="11"/><TextBlock Text="Start"/></StackPanel>
-                            </Button>
-                            <Button Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" FontSize="11" Padding="10,4" Margin="0,0,4,0">
-                                <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource SquareIcon}" Width="11" Height="11"/><TextBlock Text="Stop"/></StackPanel>
-                            </Button>
-                            <Button Command="{Binding RestartCommand}" IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4" Margin="0,0,4,0" ToolTip.Tip="Rerun the stored command; a running job is stopped first">
-                                <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource RotateIcon}" Width="11" Height="11"/><TextBlock Text="Restart"/></StackPanel>
-                            </Button>
-                            <Button Command="{Binding ForgetCommand}" IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4" Margin="0,0,4,0">
-                                <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource TrashIcon}" Width="11" Height="11"/><TextBlock Text="Forget"/></StackPanel>
-                            </Button>
+                            <WrapPanel ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="Restart policy" FontSize="11" Foreground="#a1a1a1" VerticalAlignment="Center"/>
+                                <ComboBox ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedPolicy, Mode=TwoWay}" PlaceholderText="Restart policy"
+                                          Width="140" FontSize="11" IsEnabled="{Binding HasSelection}"
+                                          ToolTip.Tip="Restart policy: the supervisor starts and restarts this job on its own"/>
+                                <Button Click="OnToggleAskBeforeRestart" Padding="8,5" AutomationProperties.Name="Ask before Start and Restart">
+                                    <ToolTip.Tip><TextBlock Text="Ask before Start and Restart; click to switch"/></ToolTip.Tip>
+                                    <Panel>
+                                        <controls:LineIcon Data="{StaticResource BellIcon}" Width="13" Height="13" IsVisible="{Binding AskBeforeRestart}"/>
+                                        <controls:LineIcon Data="{StaticResource BellOffIcon}" Width="13" Height="13" IsVisible="{Binding !AskBeforeRestart}"/>
+                                    </Panel>
+                                </Button>
+                            </WrapPanel>
+                            <WrapPanel ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center">
+                                <Button Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" FontSize="11" Padding="10,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource PlayIcon}" Width="11" Height="11"/><TextBlock Text="Start"/></StackPanel>
+                                </Button>
+                                <Button Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" FontSize="11" Padding="10,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource SquareIcon}" Width="11" Height="11"/><TextBlock Text="Stop"/></StackPanel>
+                                </Button>
+                                <Button Command="{Binding RestartCommand}" IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4" ToolTip.Tip="Rerun the stored command; a running job is stopped first">
+                                    <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource RotateIcon}" Width="11" Height="11"/><TextBlock Text="Restart"/></StackPanel>
+                                </Button>
+                                <Button Command="{Binding ForgetCommand}" IsEnabled="{Binding CanRestart}" FontSize="11" Padding="10,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="5"><controls:LineIcon Data="{StaticResource TrashIcon}" Width="11" Height="11"/><TextBlock Text="Forget"/></StackPanel>
+                                </Button>
+                            </WrapPanel>
                         </WrapPanel>
                         <!-- Inline confirmation, so a restart never opens another window. -->
                         <Border Background="#2a2013" BorderBrush="#3a2f1a" BorderThickness="1"
