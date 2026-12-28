@@ -27,7 +27,7 @@ vi.mock("@/components/dashboard-header", () => ({
 
 vi.mock("@/components/workspaces/use-workspace-rows", () => ({
   useWorkspaceRows: () => ({
-    rows: [{ root: "/workspace/bbone", alive: true, repositoryRoot: null }],
+    rows: [{ root: "/workspace/acme", alive: true, repositoryRoot: null }],
     error: null,
     reload: vi.fn(),
   }),
@@ -42,7 +42,7 @@ vi.mock("@/components/workspaces/workspace-scope-panel", () => ({
     onSelectAll: () => void
   }) => (
     <nav aria-label="Workspace scope">
-      <button onClick={() => onSelectOnly("/workspace/bbone")}>Only svc</button>
+      <button onClick={() => onSelectOnly("/workspace/acme")}>Only svc</button>
       <button onClick={onSelectAll}>All workspaces</button>
     </nav>
   ),
@@ -58,7 +58,7 @@ vi.mock("@/components/workspaces/workspace-select", () => ({
   }) => (
     <div>
       Workspace select
-      <button onClick={() => onSelectOnly("/workspace/bbone")}>Pick svc</button>
+      <button onClick={() => onSelectOnly("/workspace/acme")}>Pick svc</button>
       <button onClick={onSelectAll}>Pick all</button>
     </div>
   ),
@@ -103,7 +103,7 @@ describe("ShellJobs page", () => {
       String(url).startsWith("/api/shell/jobs")
         ? Promise.resolve([
             job("a", "pnpm dev", "/workspace/eling-agent"),
-            job("b", "wails dev", "/workspace/bbone"),
+            job("b", "wails dev", "/workspace/acme"),
           ])
         : Promise.resolve({}),
     )
@@ -137,7 +137,7 @@ describe("ShellJobs page", () => {
     await waitFor(() => expect(screen.queryByText("pnpm dev")).toBeNull())
     expect(screen.getByText("wails dev")).toBeDefined()
     expect(nav.replace.mock.calls.at(-1)?.[0]).toContain("workspace=")
-    expect(window.localStorage.getItem("eling:shell-jobs:workspace")).toBe("/workspace/bbone")
+    expect(window.localStorage.getItem("eling:shell-jobs:workspace")).toBe("/workspace/acme")
   })
 
   it("narrows the list to the picked workspace and writes it to the address and storage", async () => {
@@ -150,7 +150,7 @@ describe("ShellJobs page", () => {
     await waitFor(() => expect(screen.queryByText("pnpm dev")).toBeNull())
     expect(screen.getByText("wails dev")).toBeDefined()
     expect(nav.replace.mock.calls.at(-1)?.[0]).toContain("workspace=")
-    expect(window.localStorage.getItem("eling:shell-jobs:workspace")).toBe("/workspace/bbone")
+    expect(window.localStorage.getItem("eling:shell-jobs:workspace")).toBe("/workspace/acme")
   })
 
   it("clears the address and storage again on All workspaces", async () => {
@@ -167,7 +167,7 @@ describe("ShellJobs page", () => {
   })
 
   it("resumes the saved workspace on a bare address, and the address wins when it carries one", async () => {
-    window.localStorage.setItem("eling:shell-jobs:workspace", "/workspace/bbone")
+    window.localStorage.setItem("eling:shell-jobs:workspace", "/workspace/acme")
     const resumed = render(<ShellJobs />)
     await screen.findByText("wails dev")
     expect(screen.queryByText("pnpm dev")).toBeNull()

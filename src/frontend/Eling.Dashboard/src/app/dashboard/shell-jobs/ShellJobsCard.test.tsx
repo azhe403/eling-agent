@@ -528,7 +528,7 @@ describe("ShellJobsCard", () => {
   it("resumes the saved sort even when the address carries another param", async () => {
     window.localStorage.setItem("eling:shell-jobs:sort", "status")
     window.localStorage.setItem("eling:shell-jobs:order", "desc")
-    nav.search = "workspace=%2Fworkspace%2Fbbone"
+    nav.search = "workspace=%2Fworkspace%2Facme"
 
     render(<ShellJobsCard />)
     await flush()
@@ -1064,10 +1064,10 @@ describe("ShellJobsCard", () => {
 
   describe("workspace scope", () => {
     const eling = "C:\\work\\eling-agent"
-    const bbone = "C:\\work\\bbone-rbac-mgmt-go"
+    const acme = "C:\\work\\acme-rbac-app"
     const scoped = [
       { ...jobs[0], id: "e", command: "pnpm dev", workingDirectory: eling, status: "Stopped" },
-      { ...jobs[0], id: "w", command: "wails dev", workingDirectory: bbone, status: "Stopped" },
+      { ...jobs[0], id: "w", command: "wails dev", workingDirectory: acme, status: "Stopped" },
     ]
 
     const serve = () =>
@@ -1086,7 +1086,7 @@ describe("ShellJobsCard", () => {
 
     it("keeps only the jobs whose directory is inside the selected workspace", async () => {
       serve()
-      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [bbone] }} />)
+      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [acme] }} />)
       await flush()
 
       expect(screen.getByText("wails dev")).toBeDefined()
@@ -1115,7 +1115,7 @@ describe("ShellJobsCard", () => {
 
     it("never sends the workspace to the server: the list request and its sort stay as they were", async () => {
       serve()
-      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [bbone] }} />)
+      render(<ShellJobsCard workspaceSelection={{ kind: "workspaces", roots: [acme] }} />)
       await flush()
 
       const listUrls = apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/shell/jobs"))

@@ -13,11 +13,11 @@ const node = (name: string, description?: string | null): ApikerNode => ({
 
 describe("moduleTreeLabel", () => {
   it("appends the description in parentheses", () => {
-    expect(moduleTreeLabel(node("IBL", "Iron Bird Logistics"))).toBe("IBL (Iron Bird Logistics)")
+    expect(moduleTreeLabel(node("ACM", "Acme Logistics"))).toBe("ACM (Acme Logistics)")
   })
 
   it("is just the name without a description", () => {
-    expect(moduleTreeLabel(node("IBL"))).toBe("IBL")
-    expect(moduleTreeLabel(node("IBL", "   "))).toBe("IBL")
+    expect(moduleTreeLabel(node("ACM"))).toBe("ACM")
+    expect(moduleTreeLabel(node("ACM", "   "))).toBe("ACM")
   })
 })

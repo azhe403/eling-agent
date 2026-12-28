@@ -12,7 +12,7 @@ const job = (workingDirectory: string) => ({ workingDirectory })
 
 describe("jobInWorkspace", () => {
   it("shows every job when all workspaces are selected", () => {
-    expect(jobInWorkspace(job("C:\\work\\bbone\\svc"), selectAll())).toBe(true)
+    expect(jobInWorkspace(job("C:\\work\\acme\\svc"), selectAll())).toBe(true)
     expect(jobInWorkspace(job(""), selectAll())).toBe(true)
   })
 
@@ -29,10 +29,10 @@ describe("jobInWorkspace", () => {
   })
 
   it("does not put another workspace's job under this one", () => {
-    const bbone = "C:\\work\\bbone\\bbone-rbac-mgmt\\bbone-rbac-mgmt-go"
+    const acme = "C:\\work\\acme\\acme-rbac\\acme-rbac-app"
 
-    expect(jobInWorkspace(job(bbone), selectOnly("C:\\work\\eling-agent"))).toBe(false)
-    expect(jobInWorkspace(job(bbone), selectOnly(bbone))).toBe(true)
+    expect(jobInWorkspace(job(acme), selectOnly("C:\\work\\eling-agent"))).toBe(false)
+    expect(jobInWorkspace(job(acme), selectOnly(acme))).toBe(true)
   })
 
   it("ignores case, trailing separators and the slash style", () => {

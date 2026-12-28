@@ -37,7 +37,7 @@ const environment: ApikerEnvironment = {
   id: "e1",
   moduleId: "m1",
   name: "dev",
-  baseUrl: "https://dev-bbauth.bluebird.id",
+  baseUrl: "https://dev-auth.acme.example",
   headers: [],
   isDefault: true,
   createdAt: "2026-12-01T00:00:00Z",
@@ -108,9 +108,9 @@ describe("RequestPanel", () => {
   it("shows the active base URL beside the editable path, read-only", () => {
     renderEditable(environment)
 
-    expect(screen.getByText("Base: https://dev-bbauth.bluebird.id")).toBeTruthy()
+    expect(screen.getByText("Base: https://dev-auth.acme.example")).toBeTruthy()
     // It is information, not an input: the URL is not editable in place.
-    expect(screen.queryByDisplayValue("https://dev-bbauth.bluebird.id")).toBeNull()
+    expect(screen.queryByDisplayValue("https://dev-auth.acme.example")).toBeNull()
   })
 
   it("says (no base URL) when the active environment has none", () => {
