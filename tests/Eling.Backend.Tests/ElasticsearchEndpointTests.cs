@@ -370,14 +370,14 @@ public sealed class ElasticsearchEndpointTests : IAsyncLifetime
     {
         var id = await RegisterConnection("es@local", DatabaseProvider.Elasticsearch, "http://127.0.0.1:9200/");
         _es.Error = new ElasticsearchUnauthenticatedException(403,
-            "authentication failed (403): action [indices:monitor/stats] is unauthorized for user [bbone.recdriver]");
+            "authentication failed (403): action [indices:monitor/stats] is unauthorized for user [acme.recdriver]");
 
         var response = await _client.GetAsync($"/api/databases/{id}/es/indices");
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("(403)", body);
-        Assert.DoesNotContain("bbone.recdriver", body);
+        Assert.DoesNotContain("acme.recdriver", body);
     }
 
     [Fact]

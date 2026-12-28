@@ -87,7 +87,7 @@ public sealed class RedisDatabaseListEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ListDatabases_ForARedisConnection_AnswersTheDatabaseList()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/databases");
 

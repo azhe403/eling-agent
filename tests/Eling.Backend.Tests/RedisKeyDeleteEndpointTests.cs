@@ -82,7 +82,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_OutOfRangeDatabase_BadRequestRefusesIndex()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.DeleteAsync($"/api/databases/{id}/keys/delete?database=16&key=user:1:email");
 
@@ -94,7 +94,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_BlankKey_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.DeleteAsync($"/api/databases/{id}/keys/delete?key=");
 
@@ -104,7 +104,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_Redis_AnswersDeletedTrue()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.DeleteAsync($"/api/databases/{id}/keys/delete?key=user:1:email");
 
@@ -136,7 +136,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKey_BlankKey_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/probe?key=");
 
@@ -146,7 +146,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKey_OutOfRangeDatabase_BadRequestRefusesIndex()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/probe?database=16&key=user:1:email");
 
@@ -160,7 +160,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     {
         _stub.ProbeBehavior = key => Task.FromResult(new RedisKeyProbeResult(
             key, true, 120, DateTimeOffset.UtcNow.AddSeconds(120)));
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/probe?key=user:1:email");
 
@@ -179,7 +179,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
         // A recheck is a question about a row already on screen; "it is gone" is
         // an answer, not a failure, so it is a 200 with exists:false.
         _stub.ProbeBehavior = key => Task.FromResult(new RedisKeyProbeResult(key, false, -1, null));
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/probe?key=user:1:email");
 
@@ -191,7 +191,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKeys_EmptyList_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.PostAsJsonAsync($"/api/databases/{id}/keys/probe", new { database = 0, keys = Array.Empty<string>() });
 
@@ -201,7 +201,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKeys_BlankKeysOnly_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.PostAsJsonAsync($"/api/databases/{id}/keys/probe", new { database = 0, keys = new[] { "", "" } });
 
@@ -221,7 +221,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKeys_OutOfRangeDatabase_BadRequestRefusesIndex()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.PostAsJsonAsync($"/api/databases/{id}/keys/probe", new { database = 16, keys = new[] { "a" } });
 
@@ -237,7 +237,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
             keys.Distinct(StringComparer.Ordinal)
                 .Select(k => new RedisKeyProbeResult(k, k != "gone:1", k == "gone:1" ? -1L : 60, null))
                 .ToList());
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         // The same key named twice is one key: it must not come back twice.
         var response = await _client.PostAsJsonAsync($"/api/databases/{id}/keys/probe", new
@@ -259,7 +259,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task ProbeKeys_TooManyKeys_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.PostAsJsonAsync($"/api/databases/{id}/keys/probe", new
         {
@@ -275,7 +275,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task PreviewPrefix_EmptyPrefix_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/preview?prefix=");
 
@@ -285,7 +285,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task PreviewPrefix_Redis_AnswersCappedList()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.GetAsync($"/api/databases/{id}/keys/preview?prefix=user%3A");
 
@@ -300,7 +300,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeletePrefix_EmptyPrefix_BadRequest()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.DeleteAsync($"/api/databases/{id}/keys/prefix?prefix=");
 
@@ -310,7 +310,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeletePrefix_Redis_AnswersCount()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
 
         var response = await _client.DeleteAsync($"/api/databases/{id}/keys/prefix?prefix=user%3A");
 
@@ -323,7 +323,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_MissingKey_NotFoundBody()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
         _stub.DeleteKeyBehavior = _ => Task.FromException<RedisKeyDeleteResult>(
             new KeyNotFoundException("key not found"));
 
@@ -337,7 +337,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_Unreachable_AnswersUnavailable()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
         _stub.DeleteKeyBehavior = _ => Task.FromException<RedisKeyDeleteResult>(
             new TimeoutException("Connection timeout expired."));
 
@@ -351,7 +351,7 @@ public sealed class RedisKeyDeleteEndpointTests : IAsyncLifetime
     [Fact]
     public async Task DeleteKey_CredentialsRejected_AnswersCredentialsRejected()
     {
-        var id = await RegisterConnection("dev-ibl-redis", DatabaseProvider.Redis, "dev-ibl-redis.internal:6379");
+        var id = await RegisterConnection("dev-app-redis", DatabaseProvider.Redis, "dev-app-redis.internal:6379");
         _stub.DeleteKeyBehavior = _ => Task.FromException<RedisKeyDeleteResult>(
             new RedisConnectionException(ConnectionFailureType.AuthenticationFailure, "WRONGPASS invalid username-password pair"));
 
