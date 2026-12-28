@@ -56,14 +56,20 @@ public interface IToolApprovalStore
     /// </summary>
     void Expire(string id);
 
-    /// <summary>The unexpired grant for a connection, or null.</summary>
-    ToolApprovalGrant? GrantFor(string connectionId);
+    /// <summary>The unexpired grants of a connection, oldest first; empty when none.</summary>
+    IReadOnlyList<ToolApprovalGrant> GrantsFor(string connectionId);
 
-    /// <summary>Replaces the connection's grant - one per connection.</summary>
-    void SaveGrant(ToolApprovalGrant grant);
+    /// <summary>
+    /// Adds a grant as its own row; it replaces one of the same connection only when both name the same operations.
+    /// Returns the stored grant, whose CreatedAt is a tick later when another row of the connection holds that instant.
+    /// </summary>
+    ToolApprovalGrant SaveGrant(ToolApprovalGrant grant);
 
-    /// <summary>Removes the connection's grant: true when one was removed.</summary>
+    /// <summary>Removes every grant of the connection: true when one was removed.</summary>
     bool RevokeGrant(string connectionId);
+
+    /// <summary>Removes only the grant created at <paramref name="createdAt"/>: true when one was removed.</summary>
+    bool RevokeGrant(string connectionId, DateTimeOffset createdAt);
 
     /// <summary>The machine-wide wait limit; the default when none was chosen.</summary>
     ToolApprovalSettings Settings();

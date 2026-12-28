@@ -1,9 +1,8 @@
 namespace Eling.Core.Approval;
 
 /// <summary>
-/// A temporary auto-allow window on one connection: a set of operation names
-/// (for example <c>redis.set</c>) that run without asking until
-/// <see cref="ExpiresAt"/>. One grant per connection; a newer one replaces it.
+/// A temporary auto-allow window on one connection: the operation names (for example <c>redis.set</c>)
+/// that run without asking until <see cref="ExpiresAt"/>. A connection may hold several, one row each.
 /// </summary>
 public sealed record ToolApprovalGrant(
     string ConnectionId,

@@ -319,36 +319,142 @@ public sealed class ToolApprovalStoreTests
     }
 
     [Fact]
-    public void Grant_Save_Replaces_Per_Connection_And_Revoke_Removes()
+    public void Grant_Save_Keeps_Existing_Grants_When_Operations_Only_Overlap()
     {
         // Arrange
         using var temp = new TempWorkspace();
         var time = new ManualTimeProvider(T0);
         var store = new ToolApprovalStore(temp.Root, time);
-
-        // Act & Assert - one grant per connection: a newer save replaces the older.
-        var first = new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0);
+        var first = new ToolApprovalGrant("conn-1", ["redis.set", "redis.expire"], T0.AddMinutes(10), T0);
         store.SaveGrant(first);
-        AssertGrant(first, store.GrantFor("conn-1"));
 
+        // Act - a newer grant overlaps on redis.set but names a different set.
+        var second = new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(30), T0.AddMinutes(1));
+        store.SaveGrant(second);
+
+        // Assert - the older grant is untouched, and the new one is its own row.
+        var grants = store.GrantsFor("conn-1");
+        Assert.Equal(2, grants.Count);
+        AssertGrant(first, grants[0]);
+        AssertGrant(second, grants[1]);
+    }
+
+    [Fact]
+    public void Grant_Save_Replaces_An_Existing_Grant_With_The_Same_Operations_In_Any_Order()
+    {
+        // Arrange
+        using var temp = new TempWorkspace();
+        var store = new ToolApprovalStore(temp.Root, new ManualTimeProvider(T0));
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.set", "redis.get"], T0.AddMinutes(10), T0));
+
+        // Act - the same two operations, listed the other way round, with a later expiry.
         var second = new ToolApprovalGrant("conn-1", ["redis.get", "redis.set"], T0.AddMinutes(30), T0.AddMinutes(1));
         store.SaveGrant(second);
-        AssertGrant(second, store.GrantFor("conn-1"));
 
-        // Another connection is untouched.
+        // Assert - one row remains: the newer one.
+        var grants = store.GrantsFor("conn-1");
+        Assert.Single(grants);
+        AssertGrant(second, grants[0]);
+    }
+
+    [Fact]
+    public void Grant_Save_Nudges_CreatedAt_So_Every_Row_Of_A_Connection_Has_Its_Own_Instant()
+    {
+        // Arrange - two different grants of one connection with the same creation instant.
+        using var temp = new TempWorkspace();
+        var store = new ToolApprovalStore(temp.Root, new ManualTimeProvider(T0));
+        var first = store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0));
+
+        // Act
+        var second = store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.expire"], T0.AddMinutes(10), T0));
+
+        // Assert - the second row is stored a tick later, and the two rows stay distinct.
+        Assert.NotEqual(first.CreatedAt, second.CreatedAt);
+        Assert.Equal(first.CreatedAt.AddTicks(1), second.CreatedAt);
+        var grants = store.GrantsFor("conn-1");
+        Assert.Equal(2, grants.Count);
+        Assert.Equal(2, grants.Select(g => g.CreatedAt.UtcTicks).Distinct().Count());
+
+        // Revoking by one instant removes exactly that row.
+        Assert.True(store.RevokeGrant("conn-1", first.CreatedAt));
+        AssertGrant(second, Assert.Single(store.GrantsFor("conn-1")));
+    }
+
+    [Fact]
+    public void Grant_Save_Leaves_Other_Connections_And_Expired_Grants_Alone()
+    {
+        // Arrange
+        using var temp = new TempWorkspace();
+        var store = new ToolApprovalStore(temp.Root, new ManualTimeProvider(T0));
+
+        // Act
         var other = new ToolApprovalGrant("conn-2", ["redis.delete"], T0.AddMinutes(10), T0);
         store.SaveGrant(other);
-        AssertGrant(other, store.GrantFor("conn-2"));
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.delete"], T0.AddMinutes(10), T0));
 
-        // An expired grant has no effect.
+        // Assert - another connection is untouched, and an expired grant covers nothing.
+        AssertGrant(other, Assert.Single(store.GrantsFor("conn-2")));
+        Assert.Empty(store.GrantsFor("conn-3"));
         store.SaveGrant(new ToolApprovalGrant("conn-3", ["redis.set"], T0, T0.AddMinutes(-5)));
-        Assert.Null(store.GrantFor("conn-3"));
+        Assert.Empty(store.GrantsFor("conn-3"));
+    }
 
-        // Revoke removes exactly that connection's grant.
+    [Fact]
+    public void GrantsFor_Returns_Only_Live_Grants_And_Expired_Ones_Are_Pruned()
+    {
+        // Arrange - two grants on one connection, one shorter than the other.
+        using var temp = new TempWorkspace();
+        var time = new ManualTimeProvider(T0);
+        var store = new ToolApprovalStore(temp.Root, time);
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0));
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.expire"], T0.AddMinutes(60), T0.AddMinutes(1)));
+
+        // Act - time passes the short one's expiry.
+        time.Advance(TimeSpan.FromMinutes(15));
+
+        // Assert - only the live grant is answered, and a save prunes the expired one from the file.
+        Assert.Equal(new[] { "redis.expire" }, Assert.Single(store.GrantsFor("conn-1")).Operations);
+        store.SaveGrant(new ToolApprovalGrant("conn-2", ["redis.set"], T0.AddMinutes(60), time.GetUtcNow()));
+        Assert.Single(store.GrantsFor("conn-1"));
+        Assert.DoesNotContain("redis.set", store.GrantsFor("conn-1").SelectMany(g => g.Operations));
+    }
+
+    [Fact]
+    public void Revoke_Removes_Only_The_Grant_Created_At_The_Given_Instant()
+    {
+        // Arrange - two grants on one connection, created a tick apart so the instant matters.
+        using var temp = new TempWorkspace();
+        var time = new ManualTimeProvider(T0);
+        var store = new ToolApprovalStore(temp.Root, time);
+        var older = new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(30), T0.AddTicks(12345));
+        var newer = new ToolApprovalGrant("conn-1", ["redis.expire"], T0.AddMinutes(30), T0.AddMinutes(1).AddTicks(6789));
+        store.SaveGrant(older);
+        store.SaveGrant(newer);
+
+        // Act & Assert - a reopened store reads the instant back from the JSON file.
+        var reopened = new ToolApprovalStore(temp.Root, time);
+        Assert.False(reopened.RevokeGrant("conn-1", T0.AddTicks(1)));
+        Assert.True(reopened.RevokeGrant("conn-1", reopened.GrantsFor("conn-1")[1].CreatedAt));
+        AssertGrant(older, Assert.Single(store.GrantsFor("conn-1")));
+        Assert.False(store.RevokeGrant("conn-2", T0));
+    }
+
+    [Fact]
+    public void Revoke_Connection_Removes_All_Of_Its_Grants_And_Nothing_Else()
+    {
+        // Arrange
+        using var temp = new TempWorkspace();
+        var store = new ToolApprovalStore(temp.Root, new ManualTimeProvider(T0));
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0));
+        store.SaveGrant(new ToolApprovalGrant("conn-1", ["redis.expire"], T0.AddMinutes(10), T0.AddMinutes(1)));
+        var other = new ToolApprovalGrant("conn-2", ["redis.delete"], T0.AddMinutes(10), T0);
+        store.SaveGrant(other);
+
+        // Act & Assert - the connection-wide revoke used when a connection changes.
         Assert.True(store.RevokeGrant("conn-1"));
-        Assert.Null(store.GrantFor("conn-1"));
+        Assert.Empty(store.GrantsFor("conn-1"));
         Assert.False(store.RevokeGrant("conn-1"));
-        AssertGrant(other, store.GrantFor("conn-2"));
+        AssertGrant(other, Assert.Single(store.GrantsFor("conn-2")));
     }
 
     [Fact]

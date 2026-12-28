@@ -76,7 +76,9 @@ public sealed class ToolApprovalStore : IToolApprovalStore
             // Opportunistic, under the same lock as the write: the queue
             // self-cleans whenever a request is filed, so it never grows
             // without a sweeper.
-            PruneFinishedLocked(document, _timeProvider.GetUtcNow());
+            var now = _timeProvider.GetUtcNow();
+            PruneFinishedLocked(document, now);
+            PruneExpiredGrantsLocked(document, now);
             document.Requests.RemoveAll(r => string.Equals(r.Id, request.Id, StringComparison.Ordinal));
             document.Requests.Add(request);
             return true;
@@ -211,29 +213,59 @@ public sealed class ToolApprovalStore : IToolApprovalStore
         });
     }
 
-    public ToolApprovalGrant? GrantFor(string connectionId)
+    public IReadOnlyList<ToolApprovalGrant> GrantsFor(string connectionId)
     {
-        if (string.IsNullOrWhiteSpace(connectionId)) return null;
+        if (string.IsNullOrWhiteSpace(connectionId)) return [];
 
         return Read(document =>
         {
             var now = _timeProvider.GetUtcNow();
-            var grant = document.Grants
-                .FirstOrDefault(g => string.Equals(g.ConnectionId, connectionId, StringComparison.Ordinal));
-            return grant is not null && now < grant.ExpiresAt ? grant : null;
+            return (IReadOnlyList<ToolApprovalGrant>)document.Grants
+                .Where(g => string.Equals(g.ConnectionId, connectionId, StringComparison.Ordinal) && now < g.ExpiresAt)
+                .OrderBy(g => g.CreatedAt)
+                .ToList();
         });
     }
 
-    public void SaveGrant(ToolApprovalGrant grant)
+    public ToolApprovalGrant SaveGrant(ToolApprovalGrant grant)
     {
         ArgumentNullException.ThrowIfNull(grant);
+        var stored = grant;
         Update(document =>
         {
-            document.Grants.RemoveAll(g => string.Equals(g.ConnectionId, grant.ConnectionId, StringComparison.Ordinal));
-            document.Grants.Add(grant);
+            var now = _timeProvider.GetUtcNow();
+            var pruned = PruneExpiredGrantsLocked(document, now);
+
+            // An expired grant, or one that names nothing, is not stored.
+            if (now >= grant.ExpiresAt || grant.Operations is not { Count: > 0 }) return pruned;
+
+            // Replaced only by a grant on the same connection that names exactly
+            // the same operations; every other grant of the connection stays as it is.
+            var named = grant.Operations.ToHashSet(StringComparer.Ordinal);
+            document.Grants.RemoveAll(g =>
+                string.Equals(g.ConnectionId, grant.ConnectionId, StringComparison.Ordinal)
+                && SameOperations(g.Operations, named));
+
+            // A row is identified by its connection and CreatedAt, so the new row
+            // takes an instant no other row of that connection holds.
+            stored = grant;
+            while (document.Grants.Any(g =>
+                string.Equals(g.ConnectionId, stored.ConnectionId, StringComparison.Ordinal)
+                && g.CreatedAt.UtcTicks == stored.CreatedAt.UtcTicks))
+            {
+                stored = stored with { CreatedAt = stored.CreatedAt.AddTicks(1) };
+            }
+
+            document.Grants.Add(stored);
             return true;
         });
+
+        return stored;
     }
+
+    /// <summary>Whether a stored grant names exactly the given operations, in any order.</summary>
+    private static bool SameOperations(IReadOnlyList<string>? operations, HashSet<string> named)
+        => operations is not null && new HashSet<string>(operations, StringComparer.Ordinal).SetEquals(named);
 
     public bool RevokeGrant(string connectionId)
     {
@@ -244,6 +276,23 @@ public sealed class ToolApprovalStore : IToolApprovalStore
         {
             revoked = document.Grants
                 .RemoveAll(g => string.Equals(g.ConnectionId, connectionId, StringComparison.Ordinal)) > 0;
+            return revoked;
+        });
+
+        return revoked;
+    }
+
+    public bool RevokeGrant(string connectionId, DateTimeOffset createdAt)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId)) return false;
+
+        var revoked = false;
+        Update(document =>
+        {
+            // Ticks, not the offset value: a round trip through JSON keeps the instant only.
+            revoked = document.Grants.RemoveAll(g =>
+                string.Equals(g.ConnectionId, connectionId, StringComparison.Ordinal)
+                && g.CreatedAt.UtcTicks == createdAt.UtcTicks) > 0;
             return revoked;
         });
 
@@ -264,7 +313,17 @@ public sealed class ToolApprovalStore : IToolApprovalStore
     }
 
     public void Cleanup(DateTimeOffset now)
-        => Update(document => PruneFinishedLocked(document, now));
+        => Update(document =>
+        {
+            // Both prunes run: a short-circuit would skip the grants once requests changed.
+            var requests = PruneFinishedLocked(document, now);
+            var grants = PruneExpiredGrantsLocked(document, now);
+            return requests || grants;
+        });
+
+    /// <summary>Removes grants that have expired; an expired grant covers nothing. True when one was removed.</summary>
+    private static bool PruneExpiredGrantsLocked(ToolApprovalDocument document, DateTimeOffset now)
+        => document.Grants.RemoveAll(g => now >= g.ExpiresAt) > 0;
 
     /// <summary>
     /// Removes requests that can no longer change and are past the retention

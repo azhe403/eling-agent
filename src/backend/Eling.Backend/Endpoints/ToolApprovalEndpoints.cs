@@ -39,13 +39,13 @@ public static class ToolApprovalEndpoints
         {
             var requests = approvals.Pending();
 
-            // The store answers a grant per connection, so the active list is
-            // the registry's connections crossed with it. A grant left behind
-            // by a deleted connection has nothing to show it on.
+            // The active list is the registry's connections crossed with the
+            // store's live grants. A grant left behind by a deleted connection
+            // has nothing to show it on.
             var grants = new List<ToolApprovalGrant>();
             foreach (var connection in await connections.ListAsync(ct))
             {
-                if (approvals.GrantFor(connection.Id) is { } grant) grants.Add(grant);
+                grants.AddRange(approvals.GrantsFor(connection.Id));
             }
 
             return Results.Ok(new { requests, grants, settings = approvals.Settings() });
@@ -123,19 +123,25 @@ public static class ToolApprovalEndpoints
 
             var now = DateTimeOffset.UtcNow;
             var grant = new ToolApprovalGrant(connection.Id, operations, now.AddMinutes(body.Minutes), now);
-            approvals.SaveGrant(grant);
+            var stored = approvals.SaveGrant(grant);
 
             await RecordAsync(audit, GrantAction, connection.Id, string.Join(", ", operations), ct);
-            return Results.Ok(grant);
+            return Results.Ok(stored);
         });
 
+        // Without createdAt every grant of the connection goes (a connection
+        // changed); with it only the grant created at that instant goes.
         group.MapDelete("/grants/{connectionId}", async (
             string connectionId,
+            DateTimeOffset? createdAt,
             IToolApprovalStore approvals,
             IAuditLogger audit,
             CancellationToken ct) =>
         {
-            if (!approvals.RevokeGrant(connectionId))
+            var revoked = createdAt is { } stamp
+                ? approvals.RevokeGrant(connectionId, stamp)
+                : approvals.RevokeGrant(connectionId);
+            if (!revoked)
             {
                 return Results.NotFound(new { error = $"Connection '{connectionId}' has no auto-allow grant to revoke." });
             }

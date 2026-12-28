@@ -58,8 +58,8 @@ public sealed class ToolApprovalGate : IToolApprovalGate
         // a person.
         if (request.AllowAuto && request.Environment != DatabaseEnvironment.Production)
         {
-            var grant = _toolApprovalStore.GrantFor(request.ConnectionId);
-            if (grant is not null && grant.Covers(request.Operation, now))
+            var grants = _toolApprovalStore.GrantsFor(request.ConnectionId);
+            if (grants.Any(grant => grant.Covers(request.Operation, now)))
             {
                 return new ToolApprovalOutcome(true, Auto: true);
             }

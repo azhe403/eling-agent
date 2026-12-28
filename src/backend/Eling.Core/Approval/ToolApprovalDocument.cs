@@ -16,7 +16,7 @@ public sealed class ToolApprovalDocument
     /// <summary>Every request still in the file, in any state.</summary>
     public List<ToolApprovalRequest> Requests { get; set; } = [];
 
-    /// <summary>Auto-allow grants: at most one per connection.</summary>
+    /// <summary>Auto-allow grants: a connection may hold several, each with its own operations and expiry.</summary>
     public List<ToolApprovalGrant> Grants { get; set; } = [];
 
     /// <summary>The machine-wide wait limit.</summary>

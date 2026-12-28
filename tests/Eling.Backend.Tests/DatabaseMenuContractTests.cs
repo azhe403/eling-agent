@@ -288,7 +288,7 @@ public sealed class DatabaseMenuContractTests : IAsyncLifetime
         var res = await _client.PutAsync($"/api/databases/{id}", Json("""{ "allowAgentInsert": false }"""));
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        Assert.Null(_approvals.GrantFor(id));
+        Assert.Empty(_approvals.GrantsFor(id));
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class DatabaseMenuContractTests : IAsyncLifetime
         var res = await _client.PutAsync($"/api/databases/{id}", Json("""{ "name": "renamed@local" }"""));
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        Assert.NotNull(_approvals.GrantFor(id));
+        Assert.NotEmpty(_approvals.GrantsFor(id));
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class DatabaseMenuContractTests : IAsyncLifetime
         var res = await _client.DeleteAsync($"/api/databases/{id}");
 
         Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
-        Assert.Null(_approvals.GrantFor(id));
+        Assert.Empty(_approvals.GrantsFor(id));
     }
 
     private void SaveGrant(string connectionId, string operation)

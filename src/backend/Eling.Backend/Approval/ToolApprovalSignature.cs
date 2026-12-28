@@ -30,9 +30,13 @@ public static class ToolApprovalSignature
                 .Append(';');
         }
 
-        foreach (var grant in (document.Grants ?? []).OrderBy(g => g.ConnectionId, StringComparer.Ordinal))
+        // A connection may hold several grants: each is told apart by its creation instant.
+        foreach (var grant in (document.Grants ?? [])
+            .OrderBy(g => g.ConnectionId, StringComparer.Ordinal)
+            .ThenBy(g => g.CreatedAt.UtcTicks))
         {
             builder.Append("g:").Append(grant.ConnectionId)
+                .Append(':').Append(grant.CreatedAt.UtcTicks)
                 .Append(':').Append(grant.ExpiresAt.UtcTicks)
                 .Append(':').Append(string.Join(',', grant.Operations ?? []))
                 .Append(';');

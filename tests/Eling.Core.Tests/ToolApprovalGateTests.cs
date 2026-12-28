@@ -21,7 +21,7 @@ public sealed class ToolApprovalGateTests
         var time = new SteppingTimeProvider(T0);
         var store = new FakeStore
         {
-            Grant = new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0),
+            Grants = { new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0) },
         };
         var gate = new ToolApprovalGate(store, time);
 
@@ -39,13 +39,56 @@ public sealed class ToolApprovalGateTests
     }
 
     [Fact]
+    public async Task Any_Live_Grant_Of_The_Connection_Covering_The_Operation_Approves()
+    {
+        // Arrange - an older grant names another operation; a newer one names this.
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore
+        {
+            Grants =
+            {
+                new ToolApprovalGrant("conn-1", ["redis.get"], T0.AddMinutes(30), T0),
+                new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0.AddMinutes(1)),
+            },
+        };
+        var gate = new ToolApprovalGate(store, time);
+
+        // Act
+        var outcome = await gate.RequestAsync(Request(), CancellationToken.None);
+
+        // Assert - the second grant answers; nothing was filed.
+        Assert.True(outcome.Auto);
+        Assert.Empty(store.Created);
+    }
+
+    [Fact]
+    public async Task Expired_Grant_Of_The_Connection_Does_Not_Approve()
+    {
+        // Arrange - the only grant covering the operation has expired.
+        var time = new SteppingTimeProvider(T0);
+        var store = new FakeStore
+        {
+            Grants = { new ToolApprovalGrant("conn-1", ["redis.set"], T0, T0.AddMinutes(-5)) },
+        };
+        store.Statuses.Enqueue(ToolApprovalStatus.Denied);
+        var gate = new ToolApprovalGate(store, time);
+
+        // Act
+        var outcome = await gate.RequestAsync(Request(), CancellationToken.None);
+
+        // Assert - it asked a person instead.
+        Assert.Single(store.Created);
+        Assert.False(outcome.Auto);
+    }
+
+    [Fact]
     public async Task Grant_For_Another_Operation_Still_Asks()
     {
         // Arrange - the grant names a different operation on the same connection.
         var time = new SteppingTimeProvider(T0);
         var store = new FakeStore
         {
-            Grant = new ToolApprovalGrant("conn-1", ["redis.get"], T0.AddMinutes(10), T0),
+            Grants = { new ToolApprovalGrant("conn-1", ["redis.get"], T0.AddMinutes(10), T0) },
         };
         store.Statuses.Enqueue(ToolApprovalStatus.Denied); // a person ends the wait
         var gate = new ToolApprovalGate(store, time);
@@ -162,7 +205,7 @@ public sealed class ToolApprovalGateTests
         var time = new SteppingTimeProvider(T0);
         var store = new FakeStore
         {
-            Grant = new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0),
+            Grants = { new ToolApprovalGrant("conn-1", ["redis.set"], T0.AddMinutes(10), T0) },
         };
         store.Statuses.Enqueue(ToolApprovalStatus.Approved); // a person answers
         var gate = new ToolApprovalGate(store, time);
@@ -296,7 +339,7 @@ public sealed class ToolApprovalGateTests
 
         public ToolApprovalSettings Wait { get; set; } = new(ToolApprovalSettings.Default);
 
-        public ToolApprovalGrant? Grant { get; set; }
+        public List<ToolApprovalGrant> Grants { get; } = [];
 
         public Queue<string> Statuses { get; } = new();
 
@@ -314,10 +357,10 @@ public sealed class ToolApprovalGateTests
 
         public ToolApprovalSettings Settings() => Wait;
 
-        public ToolApprovalGrant? GrantFor(string connectionId)
+        public IReadOnlyList<ToolApprovalGrant> GrantsFor(string connectionId)
         {
             GrantQueries.Add(connectionId);
-            return Grant;
+            return Grants;
         }
 
         public ToolApprovalRequest Create(ToolApprovalRequest request)
@@ -361,9 +404,11 @@ public sealed class ToolApprovalGateTests
 
         public void Complete(string id) => throw new NotSupportedException();
 
-        public void SaveGrant(ToolApprovalGrant grant) => throw new NotSupportedException();
+        public ToolApprovalGrant SaveGrant(ToolApprovalGrant grant) => throw new NotSupportedException();
 
         public bool RevokeGrant(string connectionId) => throw new NotSupportedException();
+
+        public bool RevokeGrant(string connectionId, DateTimeOffset createdAt) => throw new NotSupportedException();
 
         public void SaveSettings(ToolApprovalSettings settings) => throw new NotSupportedException();
 
