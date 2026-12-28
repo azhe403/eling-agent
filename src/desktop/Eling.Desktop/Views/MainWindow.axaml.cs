@@ -392,6 +392,7 @@ public partial class MainWindow : Window
         if (sender is Button { DataContext: InstanceRowViewModel row })
         {
             _viewModel?.Instances.Activate(row);
+            this.FindControl<Button>("InstanceButton")?.Flyout?.Hide();
         }
     }
 

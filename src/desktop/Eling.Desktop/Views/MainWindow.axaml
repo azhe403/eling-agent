@@ -21,7 +21,7 @@
 
             <!-- Left sidebar: dashboard-style navigation -->
             <Border Grid.Column="0" Classes.collapsed="{Binding IsSidebarCollapsed}" Background="#141416" BorderBrush="#252528" BorderThickness="0,0,1,0">
-                <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,Auto,*,Auto">
+                <Grid Width="{Binding SidebarWidth}" RowDefinitions="Auto,*,Auto">
 
                     <!-- Brand -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="16,16,10,14">
@@ -34,48 +34,8 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- Instance switcher: the active backend plus the add form -->
-                    <StackPanel Grid.Row="1" Spacing="4" Margin="8,0,8,10">
-                        <ItemsControl ItemsSource="{Binding Instances.Items}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="m:InstanceRowViewModel">
-                                    <Button Classes="nav" Classes.active="{Binding IsActive}"
-                                            Click="InstanceRow_Click"
-                                            Padding="10,6"
-                                            ToolTip.Tip="{Binding SidebarTip}">
-                                        <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                                            <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
-                                                     Fill="{Binding StatusColor}"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
-                                                       Margin="8,0,0,0" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsSidebarExpanded}"/>
-                                        </Grid>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <Button Classes="subtle" Click="ToggleAddInstance_Click" HorizontalAlignment="Left" Padding="6,2"
-                                IsVisible="{Binding IsSidebarExpanded}">
-                            <TextBlock Text="+ Add instance" FontSize="11" Foreground="#9ca3af"/>
-                        </Button>
-
-                        <StackPanel Spacing="4" IsVisible="{Binding Instances.IsAddFormOpen}">
-                            <TextBox Text="{Binding Instances.NewInstanceName}" PlaceholderText="Name"
-                                     FontSize="11" Padding="8,4"/>
-                            <TextBox Text="{Binding Instances.NewInstanceAddress}" PlaceholderText="http://host:4417"
-                                     FontSize="11" Padding="8,4"/>
-                            <TextBlock Text="{Binding Instances.AddError}" FontSize="10" Foreground="#ef4444"
-                                       TextWrapping="Wrap"
-                                       IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                            <Button Content="Add" Click="AddInstance_Click" FontSize="11" Padding="10,4"
-                                    HorizontalAlignment="Left"/>
-                        </StackPanel>
-                    </StackPanel>
-
                     <!-- Nav: scrolls when the window is too low for every page -->
-                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="2" Margin="8,0">
                         <Button Click="SidebarHome_Click" Classes="nav" Classes.active="{Binding IsHomeActive}" ToolTip.Tip="Dashboard" ToolTip.ServiceEnabled="{Binding IsSidebarCollapsed}">
                             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -183,7 +143,7 @@
                     </ScrollViewer>
 
                     <!-- Footer: connection status text -->
-                    <StackPanel Grid.Row="3" Spacing="8" Margin="10,8,10,12">
+                    <StackPanel Grid.Row="2" Spacing="8" Margin="10,8,10,12">
                         <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="#6b7280"
                                    TextWrapping="Wrap" MaxLines="2"
                                    ToolTip.Tip="{Binding ConnectionDetails}"
@@ -262,9 +222,10 @@
                                 </Flyout>
                             </Button.Flyout>
                         </Button>
-                        <Border Grid.Column="4" Background="#242424" BorderBrush="#333333" BorderThickness="1"
+                        <!-- Instance switcher: the pill shows the active backend; its flyout switches and adds. -->
+                        <Button x:Name="InstanceButton" Grid.Column="4" Background="#242424" BorderBrush="#333333" BorderThickness="1"
                                 CornerRadius="12" Padding="10,3" VerticalAlignment="Center"
-                                ToolTip.Tip="{Binding ConnectionDetails}">
+                                ToolTip.Tip="{Binding ConnectionDetails}" AutomationProperties.Name="Switch instance">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Ellipse Width="7" Height="7" VerticalAlignment="Center">
                                     <Ellipse.Fill>
@@ -276,8 +237,51 @@
                                 <TextBlock Text="·" FontSize="10" Foreground="#6b7280" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding SseStatus}" FontSize="10" Foreground="#9ca3af"
                                            VerticalAlignment="Center"/>
+                                <TextBlock Text="▾" FontSize="10" Foreground="#9ca3af" VerticalAlignment="Center"/>
                             </StackPanel>
-                        </Border>
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                    <StackPanel Width="240" Spacing="4">
+                                        <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding Instances.Items}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:InstanceRowViewModel">
+                                                        <Button Classes="nav" Classes.active="{Binding IsActive}"
+                                                                Click="InstanceRow_Click"
+                                                                Padding="10,6"
+                                                                ToolTip.Tip="{Binding SidebarTip}">
+                                                            <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                                                                <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                                                                         Fill="{Binding StatusColor}"/>
+                                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
+                                                                           Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                           TextTrimming="CharacterEllipsis"/>
+                                                            </Grid>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+
+                                        <Button Classes="subtle" Click="ToggleAddInstance_Click" HorizontalAlignment="Left" Padding="6,2">
+                                            <TextBlock Text="+ Add instance" FontSize="11" Foreground="#9ca3af"/>
+                                        </Button>
+
+                                        <StackPanel Spacing="4" IsVisible="{Binding Instances.IsAddFormOpen}">
+                                            <TextBox Text="{Binding Instances.NewInstanceName}" PlaceholderText="Name"
+                                                     FontSize="11" Padding="8,4"/>
+                                            <TextBox Text="{Binding Instances.NewInstanceAddress}" PlaceholderText="http://host:4417"
+                                                     FontSize="11" Padding="8,4"/>
+                                            <TextBlock Text="{Binding Instances.AddError}" FontSize="10" Foreground="#ef4444"
+                                                       TextWrapping="Wrap"
+                                                       IsVisible="{Binding Instances.AddError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <Button Content="Add" Click="AddInstance_Click" FontSize="11" Padding="10,4"
+                                                    HorizontalAlignment="Left"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
                     </Grid>
                 </Border>
 
