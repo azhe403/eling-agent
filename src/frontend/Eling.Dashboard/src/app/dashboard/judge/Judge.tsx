@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { DashboardHeader } from "@/components/dashboard-header"
 import {
   AlertCircle,
@@ -32,24 +33,27 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useBackendRecovery } from "@/hooks/use-backend-recovery"
-import { apiFetch, ApiError } from "@/lib/api"
+import { apiFetch } from "@/lib/api"
+import {
+  fetchProviderModels,
+  listProviders,
+} from "@/app/dashboard/settings/providers-api"
+import type { ProviderProfile } from "@/app/dashboard/settings/providers-model"
 
 interface JudgeView {
   enabled: boolean
-  baseUrl: string | null
+  providerId: string | null
+  providerName: string | null
+  providerKind: string | null
   model: string | null
-  hasApiKey: boolean
+  timeoutSeconds: number
   isConfigured: boolean
-  timeoutSeconds: number | null
+  problem: string | null
 }
 
 interface TestResponse {
   ok: boolean
   message: string
-}
-
-interface ModelsResponse {
-  models: string[]
 }
 
 export function Judge() {
@@ -59,87 +63,68 @@ export function Judge() {
   const [fetchingModels, setFetchingModels] = useState(false)
 
   const [enabled, setEnabled] = useState(false)
-  const [baseUrl, setBaseUrl] = useState("")
+  const [providerId, setProviderId] = useState("")
   const [model, setModel] = useState("")
-  const [apiKey, setApiKey] = useState("")
   const [timeoutSeconds, setTimeoutSeconds] = useState("10")
-  const [hasApiKey, setHasApiKey] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const [isConfigured, setIsConfigured] = useState(false)
 
+  const [providers, setProviders] = useState<ProviderProfile[]>([])
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [testResult, setTestResult] = useState<TestResponse | null>(null)
 
-  const fetchModelsForUrl = useCallback(
-    async (
-      targetBaseUrl: string,
-      currentModel: string,
-      key?: string,
-      showFeedback = false
-    ) => {
-      if (!targetBaseUrl.trim()) return
-      setFetchingModels(true)
-      if (showFeedback) setMessage(null)
+  const applyView = useCallback((view: JudgeView) => {
+    setEnabled(view.enabled)
+    setProviderId(view.providerId ?? "")
+    setModel(view.model ?? "")
+    setTimeoutSeconds(String(view.timeoutSeconds))
+    setProblem(view.problem)
+    setIsConfigured(view.isConfigured)
+  }, [])
 
-      try {
-        const payload = {
-          baseUrl: targetBaseUrl.trim() || null,
-          apiKey: key?.trim() || null,
-        }
-
-        const data = await apiFetch<ModelsResponse | undefined>("/api/judge/models", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        })
-        const list = data?.models ?? []
-        setAvailableModels(list)
-
-        if (list.length > 0) {
-          // If current model is empty or not in the fetched list, select the first item
-          if (!currentModel || !list.includes(currentModel)) {
-            setModel(list[0])
-          }
-        }
-
-        if (showFeedback) {
-          setMessage({
-            type: "success",
-            text: `Retrieved ${list.length} model(s) from provider.`,
-          })
-        }
-      } catch (err) {
-        if (showFeedback) {
-          setMessage({
-            type: "error",
-            text: err instanceof Error ? err.message : "Failed to fetch models from provider.",
-          })
-        }
-      } finally {
-        setFetchingModels(false)
+  const loadModels = useCallback(async (id: string, currentModel: string, showFeedback = false) => {
+    if (!id) return
+    setFetchingModels(true)
+    if (showFeedback) setMessage(null)
+    try {
+      const data = await fetchProviderModels(id)
+      const list = data?.models ?? []
+      setAvailableModels(list)
+      if (list.length > 0 && (!currentModel || !list.includes(currentModel))) {
+        setModel(list[0])
       }
-    },
-    []
-  )
+      if (showFeedback) {
+        setMessage({ type: "success", text: `Retrieved ${list.length} model(s) from the AI provider.` })
+      }
+    } catch (err) {
+      setAvailableModels([])
+      if (showFeedback) {
+        setMessage({
+          type: "error",
+          text: err instanceof Error ? err.message : "Failed to fetch models from the AI provider.",
+        })
+      }
+    } finally {
+      setFetchingModels(false)
+    }
+  }, [])
 
   // False until the stored configuration is in the form.
   const loaded = useRef(false)
 
+  // Callers set loading first; this function sets state only after its first await.
   const reload = useCallback(async () => {
-    setLoading(true)
     try {
-      const data = await apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" })
+      const [view, list] = await Promise.all([
+        apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" }),
+        listProviders(),
+      ])
       loaded.current = true
-      setEnabled(data?.enabled ?? false)
-      setBaseUrl(data?.baseUrl ?? "")
-      const initialModel = data?.model ?? ""
-      setModel(initialModel)
-      setHasApiKey(data?.hasApiKey ?? false)
-      setIsConfigured(data?.isConfigured ?? false)
-      setTimeoutSeconds(data?.timeoutSeconds != null ? String(data.timeoutSeconds) : "10")
-
-      if (data?.baseUrl) {
-        void fetchModelsForUrl(data.baseUrl, initialModel)
+      setProviders(list ?? [])
+      if (view) {
+        applyView(view)
+        if (view.providerId) await loadModels(view.providerId, view.model ?? "")
       }
     } catch (err) {
       setMessage({
@@ -149,46 +134,23 @@ export function Judge() {
     } finally {
       setLoading(false)
     }
-  }, [fetchModelsForUrl])
+  }, [applyView, loadModels])
 
+  // The first load: every state update comes after an await, so nothing renders synchronously.
   useEffect(() => {
     let ignore = false
-
     async function loadInitial() {
       try {
-        const data = await apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" })
+        const [view, list] = await Promise.all([
+          apiFetch<JudgeView | undefined>("/api/judge/config", { cache: "no-store" }),
+          listProviders(),
+        ])
         if (ignore) return
-
         loaded.current = true
-        setEnabled(data?.enabled ?? false)
-        setBaseUrl(data?.baseUrl ?? "")
-        const initialModel = data?.model ?? ""
-        setModel(initialModel)
-        setHasApiKey(data?.hasApiKey ?? false)
-        setIsConfigured(data?.isConfigured ?? false)
-        setTimeoutSeconds(data?.timeoutSeconds != null ? String(data.timeoutSeconds) : "10")
-
-        if (data?.baseUrl) {
-          const payload = {
-            baseUrl: data.baseUrl.trim() || null,
-          }
-          try {
-            const modelsData = await apiFetch<ModelsResponse | undefined>("/api/judge/models", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            })
-            const list = modelsData?.models ?? []
-            if (!ignore) {
-              setAvailableModels(list)
-              if (list.length > 0 && (!initialModel || !list.includes(initialModel))) {
-                setModel(list[0] ?? "")
-              }
-            }
-          } catch (modelsErr) {
-            // A non-2xx from the provider probe used to be ignored silently.
-            if (!(modelsErr instanceof ApiError)) throw modelsErr
-          }
+        setProviders(list ?? [])
+        if (view) {
+          applyView(view)
+          if (view.providerId) await loadModels(view.providerId, view.model ?? "")
         }
       } catch (err) {
         if (!ignore) {
@@ -198,25 +160,30 @@ export function Judge() {
           })
         }
       } finally {
-        if (!ignore) {
-          setLoading(false)
-        }
+        if (!ignore) setLoading(false)
       }
     }
-
     void loadInitial()
-
     return () => {
       ignore = true
     }
-  }, [])
+  }, [applyView, loadModels])
 
   // Only a form that never loaded: a reload would overwrite what is being typed.
   useBackendRecovery(() => {
     if (loaded.current) return
     setMessage(null)
+    setLoading(true)
     void reload()
   })
+
+  const handleProviderChange = (id: string) => {
+    setProviderId(id)
+    setModel("")
+    setAvailableModels([])
+    setTestResult(null)
+    void loadModels(id, "")
+  }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -224,31 +191,19 @@ export function Judge() {
     setSaving(true)
 
     try {
-      const payload = {
-        enabled,
-        baseUrl: baseUrl.trim() || null,
-        model: model.trim() || null,
-        apiKey: apiKey.trim() || null,
-        timeoutSeconds: Number(timeoutSeconds) > 0 ? Number(timeoutSeconds) : 10,
-      }
-
+      const seconds = Number(timeoutSeconds)
       const updated = await apiFetch<JudgeView | undefined>("/api/judge/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          enabled,
+          providerId,
+          model: model.trim(),
+          timeoutSeconds: seconds > 0 ? seconds : 10,
+        }),
       })
-      setEnabled(updated?.enabled ?? false)
-      setBaseUrl(updated?.baseUrl ?? "")
-      setModel(updated?.model ?? "")
-      setHasApiKey(updated?.hasApiKey ?? false)
-      setIsConfigured(updated?.isConfigured ?? false)
-      setTimeoutSeconds(updated?.timeoutSeconds != null ? String(updated.timeoutSeconds) : "10")
-      setApiKey("")
-
-      setMessage({
-        type: "success",
-        text: "Semantic judge configuration saved successfully.",
-      })
+      if (updated) applyView(updated)
+      setMessage({ type: "success", text: "Semantic judge configuration saved successfully." })
     } catch (err) {
       setMessage({
         type: "error",
@@ -259,28 +214,22 @@ export function Judge() {
     }
   }
 
-  const handleTestConnection = async () => {
+  const handleTest = async () => {
     setTesting(true)
     setTestResult(null)
     setMessage(null)
 
     try {
-      const payload = {
-        baseUrl: baseUrl.trim() || null,
-        model: model.trim() || null,
-        apiKey: apiKey.trim() || null,
-      }
-
       const data = await apiFetch<TestResponse | undefined>("/api/judge/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ providerId, model: model.trim() }),
       })
       setTestResult(data ?? null)
     } catch (err) {
       setTestResult({
         ok: false,
-        message: err instanceof Error ? err.message : "Connection test failed.",
+        message: err instanceof Error ? err.message : "The judge test failed.",
       })
     } finally {
       setTesting(false)
@@ -288,10 +237,11 @@ export function Judge() {
   }
 
   const handleFetchModels = async () => {
-    await fetchModelsForUrl(baseUrl, model, apiKey, true)
+    await loadModels(providerId, model, true)
   }
 
-  // Preserve the exact order of models from the fetch response
+  // The selected provider stays in the list even when it was removed, so the form does not blank out.
+  const selectedProvider = providers.find((p) => p.id === providerId)
   const displayedModels =
     availableModels.length > 0
       ? model && !availableModels.includes(model)
@@ -342,7 +292,10 @@ export function Judge() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void reload()}
+                onClick={() => {
+                  setLoading(true)
+                  void reload()
+                }}
                 disabled={loading}
                 title="Reload configuration"
               >
@@ -398,24 +351,47 @@ export function Judge() {
             </CardHeader>
 
             <CardContent className="flex flex-col gap-4">
-              {/* Provider Endpoint */}
+              {/* AI Provider */}
               <div className="flex flex-col gap-2">
-                <Label htmlFor="baseUrl" className="text-sm font-medium flex items-center gap-1.5">
-                  Provider Base URL
-                  <span className="text-muted-foreground font-normal text-xs">(OpenAI-compatible)</span>
-                </Label>
-                <Input
-                  id="baseUrl"
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.openai.com/v1 or http://127.0.0.1:11434/v1"
-                  required={enabled}
-                  autoComplete="off"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                />
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="provider" className="text-sm font-medium">
+                    AI Provider
+                  </Label>
+                  <Link
+                    href="/dashboard/settings?section=providers"
+                    className="text-xs text-primary underline-offset-4 hover:underline"
+                  >
+                    Manage AI providers
+                  </Link>
+                </div>
+                <Select
+                  value={providerId}
+                  onValueChange={(val) => {
+                    if (val) handleProviderChange(val)
+                  }}
+                  disabled={loading || providers.length === 0}
+                >
+                  <SelectTrigger id="provider" className="w-full">
+                    <SelectValue placeholder={providers.length === 0 ? "No AI providers saved" : "Select AI provider"}>
+                      {selectedProvider
+                        ? `${selectedProvider.name} (${selectedProvider.kind === "claude-code" ? "Claude Code" : "API"})`
+                        : undefined}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {providers.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                        {p.enabled ? "" : " (disabled)"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="text-xs text-muted-foreground">
-                  The root API endpoint where chat completions are accessible.
+                  The judge uses this saved provider, independent of the provider of the active chat.
+                  {selectedProvider?.kind === "claude-code"
+                    ? " Claude Code is started for saves only; recall summaries never use it."
+                    : ""}
                 </span>
               </div>
 
@@ -431,7 +407,7 @@ export function Judge() {
                     size="sm"
                     className="h-7 text-xs gap-1.5 px-2"
                     onClick={handleFetchModels}
-                    disabled={fetchingModels || !baseUrl.trim()}
+                    disabled={fetchingModels || !providerId}
                   >
                     {fetchingModels ? (
                       <Loader2 className="size-3 animate-spin" />
@@ -450,7 +426,7 @@ export function Judge() {
                     }}
                     disabled={fetchingModels || displayedModels.length === 0}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger id="model" className="w-full">
                       <SelectValue placeholder={fetchingModels ? "Fetching models..." : "Select model"} />
                     </SelectTrigger>
                     <SelectContent>
@@ -465,44 +441,16 @@ export function Judge() {
 
                 <span className="text-xs text-muted-foreground">
                   {displayedModels.length === 0
-                    ? "Click 'Fetch Models' to load available models from the provider endpoint."
-                    : "LLM model to invoke for semantic deduplication decisions."}
-                </span>
-              </div>
-
-              {/* API Key */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="apiKey" className="text-sm font-medium">
-                    API Key
-                  </Label>
-                  {hasApiKey && (
-                    <span className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="size-3.5" />
-                      Key stored on server
-                    </span>
-                  )}
-                </div>
-                <Input
-                  id="apiKey"
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={hasApiKey ? "Leave blank to keep stored API key" : "sk-..."}
-                  autoComplete="new-password"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                />
-                <span className="text-xs text-muted-foreground">
-                  Stored securely in <code className="bg-muted px-1 py-0.5 rounded text-[11px]">~/.config/eling/config/semantic-judge.json</code> and never returned to the browser.
+                    ? "Choose an AI provider, then its models load here."
+                    : "Model the judge asks for semantic deduplication decisions."}
                 </span>
               </div>
 
               {/* Timeout Seconds */}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="timeoutSeconds" className="text-sm font-medium flex items-center gap-1.5">
-                  Initial Attempt Timeout (seconds)
-                  <span className="text-muted-foreground font-normal text-xs" title="Escalates on second retry attempt via Polly">
+                  Timeout per judge call (seconds)
+                  <span className="text-muted-foreground font-normal text-xs" title="Used for each judge call">
                     <HelpCircle className="size-3.5 inline" />
                   </span>
                 </Label>
@@ -517,11 +465,19 @@ export function Judge() {
                   autoComplete="off"
                 />
                 <span className="text-xs text-muted-foreground">
-                  Attempt 1 timeout duration (default 10s). If it times out, Attempt 2 automatically scales to 1.5x before degrading safely to heuristic fallback.
+                  Default 10s for an API provider and 20s for Claude Code. A timed-out judge falls back to the heuristic.
                 </span>
               </div>
 
-              {/* Test connection result */}
+              {/* Why the judge cannot run yet */}
+              {problem && !isConfigured && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+                  <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                  <div className="flex-1">{problem}</div>
+                </div>
+              )}
+
+              {/* Test result */}
               {testResult && (
                 <div
                   className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs ${
@@ -536,7 +492,7 @@ export function Judge() {
                     <AlertCircle className="mt-0.5 size-4 shrink-0" />
                   )}
                   <div className="flex-1">
-                    <div className="font-semibold">{testResult.ok ? "Connection Successful" : "Connection Failed"}</div>
+                    <div className="font-semibold">{testResult.ok ? "Judge Answered" : "Judge Test Failed"}</div>
                     <div className="mt-0.5">{testResult.message}</div>
                   </div>
                 </div>
@@ -552,8 +508,8 @@ export function Judge() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleTestConnection}
-                disabled={testing || (!baseUrl.trim() && !isConfigured)}
+                onClick={handleTest}
+                disabled={testing || !providerId || !model.trim()}
                 className="gap-1.5"
               >
                 {testing ? (
@@ -561,7 +517,7 @@ export function Judge() {
                 ) : (
                   <PlugZap className="size-4" />
                 )}
-                Test Connection
+                Test Judge
               </Button>
             </CardFooter>
           </Card>
