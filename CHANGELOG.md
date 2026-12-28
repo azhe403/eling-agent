@@ -113,6 +113,7 @@ All notable changes to Eling are documented here. Follows [Keep a Changelog](htt
 - **Apiker presets and duplicate requests**: every request can keep named presets - saved sets of its own inputs (path/query values and toggles, body), stored in `<apiker>/presets.json`, saved/applied/deleted from a Presets bar; plus a Duplicate button that saves a copy as a separate request (scratchpad or module) with spec links dropped so reimports cannot collide.
 
 ### Fixed
+- **Shell Jobs row buttons on the desktop work**: Start, Stop, Restart and Forget did nothing when clicked, and long tags are now shown in full. Tests: `ShellJobsViewMarkupTests`.
 - **Publishing no longer breaks the dev relay**: `scripts/publish-global.sh` and `.ps1` build into their own `.bin-publish-<pid>` root, removed when the run ends, so a self-contained publish no longer leaves `libhostfxr`/`libhostpolicy` in `.bin`, where DevRelay's apphost failed with "You must install or update .NET". DevRelay's own build goes to `.bin-relay/bin/` instead of `.bin`; the slots, log and repo-root discovery are unchanged. Checks: `ShellJobLauncherTests`, `scripts/tests/test-affected-test-filter.sh`.
 - **The Linux dock recognizes Eling Desktop**: it shows the name and icon and can be pinned. The app writes its own application entry when it starts, and leaves one you wrote yourself. Tests: `LinuxDesktopEntryTests`.
 - **Icons in the collapsed desktop sidebar** stand in the middle, and those of Dashboard and Docs have the size of the others.

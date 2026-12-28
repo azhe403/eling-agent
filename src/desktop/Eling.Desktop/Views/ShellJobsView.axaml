@@ -62,23 +62,23 @@
                                                TextWrapping="Wrap" MaxLines="2"
                                                TextTrimming="CharacterEllipsis"
                                                ToolTip.Tip="{Binding Command}"/>
-                                    <Grid ColumnDefinitions="Auto,Auto,*">
-                                        <TextBlock Grid.Column="0" Text="{Binding Workspace}" FontSize="11" MaxWidth="160"
+                                    <!-- Badges are never cut: these lines wrap, as on the dashboard. -->
+                                    <WrapPanel ItemSpacing="6" LineSpacing="2">
+                                        <TextBlock Text="{Binding Workspace}" FontSize="11" MaxWidth="160"
                                                    Foreground="#a1a1a1" TextTrimming="CharacterEllipsis"
-                                                   ToolTip.Tip="{Binding WorkspaceTooltip}" Margin="0,0,6,0"/>
-                                        <Border Grid.Column="1" Background="#262626" CornerRadius="4"
+                                                   ToolTip.Tip="{Binding WorkspaceTooltip}" VerticalAlignment="Center"/>
+                                        <Border Background="#262626" CornerRadius="4"
                                                 Padding="4,0" IsVisible="{Binding HasTag}"
                                                 ToolTip.Tip="{Binding Tag}">
-                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
                                                 <controls:LineIcon Data="{StaticResource TagIcon}" Width="9" Height="9"
                                                           Foreground="#d1d5db" VerticalAlignment="Center"/>
-                                                <TextBlock Text="{Binding Tag}" FontSize="10.5"
-                                                           Foreground="#d1d5db" MaxWidth="60"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding Tag}" FontSize="10.5"
+                                                           Foreground="#d1d5db" TextWrapping="Wrap"/>
+                                            </Grid>
                                         </Border>
-                                    </Grid>
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                    </WrapPanel>
+                                    <WrapPanel ItemSpacing="4" LineSpacing="2">
                                         <Border Background="#262626" CornerRadius="4" Padding="4,0">
                                             <TextBlock Text="{Binding Status}" FontSize="10.5"
                                                        Foreground="{Binding StatusColor}"/>
@@ -88,7 +88,7 @@
                                                 ToolTip.Tip="{Binding PolicyTooltip}">
                                             <StackPanel Orientation="Horizontal" Spacing="3">
                                                 <controls:LineIcon Data="{StaticResource RotateIcon}" Width="9" Height="9" Foreground="#f59e0b"/>
-                                                <TextBlock Text="{Binding PolicyBadge}" FontSize="10.5" Foreground="#f59e0b" MaxWidth="90" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding PolicyBadge}" FontSize="10.5" Foreground="#f59e0b"/>
                                             </StackPanel>
                                         </Border>
                                         <TextBlock Text="·" FontSize="10.5" Foreground="#4b5563" VerticalAlignment="Center"/>
@@ -96,15 +96,15 @@
                                         <TextBlock Text="·" FontSize="10.5" Foreground="#4b5563" VerticalAlignment="Center"/>
                                         <TextBlock Text="{Binding StartedText}" FontSize="10.5"
                                                    Foreground="#a1a1a1" ToolTip.Tip="{Binding StartedTooltip}"/>
-                                    </StackPanel>
+                                    </WrapPanel>
                                     </StackPanel>
                                     <!-- Row actions: act on this row, never select it. -->
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2"
                                                 VerticalAlignment="Center" Margin="6,0,0,0">
-                                        <Button Click="OnRowStop" IsVisible="{Binding IsRunning}" Padding="5,3" ToolTip.Tip="Stop" AutomationProperties.Name="Stop"><controls:LineIcon Data="{StaticResource SquareIcon}" Width="11" Height="11"/></Button>
-                                        <Button Click="OnRowStart" IsVisible="{Binding !IsRunning}" Padding="5,3" ToolTip.Tip="Start" AutomationProperties.Name="Start"><controls:LineIcon Data="{StaticResource PlayIcon}" Width="11" Height="11"/></Button>
-                                        <Button Click="OnRowRestart" Padding="5,3" ToolTip.Tip="Restart" AutomationProperties.Name="Restart"><controls:LineIcon Data="{StaticResource RotateIcon}" Width="11" Height="11"/></Button>
-                                        <Button Click="OnRowForget" IsVisible="{Binding !IsRunning}" Padding="5,3" ToolTip.Tip="Forget" AutomationProperties.Name="Forget"><controls:LineIcon Data="{StaticResource TrashIcon}" Width="11" Height="11"/></Button>
+                                        <Button Tag="{Binding}" Click="OnRowStop" IsVisible="{Binding IsRunning}" Padding="5,3" ToolTip.Tip="Stop" AutomationProperties.Name="Stop"><controls:LineIcon Data="{StaticResource SquareIcon}" Width="11" Height="11"/></Button>
+                                        <Button Tag="{Binding}" Click="OnRowStart" IsVisible="{Binding !IsRunning}" Padding="5,3" ToolTip.Tip="Start" AutomationProperties.Name="Start"><controls:LineIcon Data="{StaticResource PlayIcon}" Width="11" Height="11"/></Button>
+                                        <Button Tag="{Binding}" Click="OnRowRestart" Padding="5,3" ToolTip.Tip="Restart" AutomationProperties.Name="Restart"><controls:LineIcon Data="{StaticResource RotateIcon}" Width="11" Height="11"/></Button>
+                                        <Button Tag="{Binding}" Click="OnRowForget" IsVisible="{Binding !IsRunning}" Padding="5,3" ToolTip.Tip="Forget" AutomationProperties.Name="Forget"><controls:LineIcon Data="{StaticResource TrashIcon}" Width="11" Height="11"/></Button>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
