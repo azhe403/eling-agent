@@ -202,7 +202,7 @@ One change, because its parts depend on each other: the tree rows, the tab ident
   - `const [redisDbs, setRedisDbs] = useState<Record<string, RedisDbInfo[]>>({})` — the database list per connection id.
   - `const fetchRedisDbs = async (connId: string) => void` — calls `fetchRedisDatabases(connId)`, stores the list under that id, and on failure raises `notifyDb("error", "Redis databases failed", message)` **without** clearing the list it already had.
   - The sidebar renders, under an expanded Redis connection, one row per database: `🗄`, the label `db3`, and `3 keys` right-aligned and muted. No chevron.
-  - A Redis tab is `{ connId, table: REDIS_TAB_TABLE, database: null, kind: "redis", redisDb: db.index }`, labelled `dev-ibl-redis · db3`.
+  - A Redis tab is `{ connId, table: REDIS_TAB_TABLE, database: null, kind: "redis", redisDb: db.index }`, labelled `dev-app-redis · db3`.
   - The `redisDb` state variable is **removed**. The database of the panel is read from the active tab: `const activeRedisDb = isRedisTab(activeTable) ? (activeTable.redisDb ?? 0) : 0`.
   - The panel's page cache and expansion set are keyed `` `${db}:${prefix || "(root)"}` `` instead of by prefix alone, so two open databases keep separate trees.
   - The panel's header reads `Redis · {connection name} · db{activeRedisDb}`; the chip row `db0 … db15` is deleted.
@@ -283,10 +283,10 @@ One change, because its parts depend on each other: the tree rows, the tab ident
 
 - [ ] **Step 2: Check the frontend.** `pnpm --prefix src/frontend/Eling.Dashboard exec tsc --noEmit` → clean; `pnpm --prefix src/frontend/Eling.Dashboard test` → green; `pnpm --prefix src/frontend/Eling.Dashboard exec eslint src/app/dashboard/databases` → no errors.
 
-- [ ] **Step 3: Check it in the browser**, against the dev backend on 4417 and the dashboard on 4427, with the Redis connection `dev-ibl-redis`:
+- [ ] **Step 3: Check it in the browser**, against the dev backend on 4417 and the dashboard on 4427, with the Redis connection `dev-app-redis`:
 
-  - expanding `dev-ibl-redis` lists `db3` with its key count and `db5`
-  - clicking `db3` opens a tab `dev-ibl-redis · db3` and the panel shows db3's keys
+  - expanding `dev-app-redis` lists `db3` with its key count and `db5`
+  - clicking `db3` opens a tab `dev-app-redis · db3` and the panel shows db3's keys
   - clicking `db5` opens a **second** tab; both stay open, and each keeps its own tree
   - the URL carries `redisDb=3` while the db3 tab is active
   - reloading that URL restores the same tab and the same keys

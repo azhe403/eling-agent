@@ -23,7 +23,7 @@
 - No `ShellGuard` relaxation. `RestrictToAllowedDirectories`, `ShellSessionRoot.Root`, `allowedDirectories`, `shell_disabled`, `guardrail_violation`, `command_blocked`, `not_found`, `sandbox_violation`, `invalid_argument` remain. `workspace sidebar` does not add `allowedDirectories`.
 - No `ShellJobStore` `workspaceId` addition, no `ShellJobRecord` schema change.
 - No new `GET /api/shell/jobs?workspace=` backend filter in this phase. No shell-config change. No auto-commit.
-- `wails dev` `C:\work\bbone\bbone-rbac-mgmt-go` still `sandbox_violation` from `C:\work\eling-agent` `Start` unless allowed separately. Filtering it under `bbone-rbac-mgmt-go` does not bypass `ShellGuard`.
+- `wails dev` `C:\work\acme\acme-rbac-app` still `sandbox_violation` from `C:\work\eling-agent` `Start` unless allowed separately. Filtering it under `acme-rbac-app` does not bypass `ShellGuard`.
 
 ## Approaches considered
 

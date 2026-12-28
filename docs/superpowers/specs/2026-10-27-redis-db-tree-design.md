@@ -73,11 +73,11 @@ spelled out with its unit — `3 keys`, not a bare `3`, which is ambiguous next 
 a database name.
 
 **Tabs.** `DbTab` gains `redisDb?: number`; a Redis tab is identified by
-`connId + redisDb`, deduped, labelled `dev-ibl-redis · db3`. `closeTab`'s
+`connId + redisDb`, deduped, labelled `dev-app-redis · db3`. `closeTab`'s
 active-tab comparison includes the database. `isRedisTab` keeps treating the
 `Redis keys` table name as Redis, for restored state.
 
-**Panel.** Header `Redis · dev-ibl-redis · db3`; prefix input and Browse root
+**Panel.** Header `Redis · dev-app-redis · db3`; prefix input and Browse root
 stay; the chip row is deleted. The database shown is the active tab's.
 
 **Caches.** `redisPages` and `redisExpanded` are keyed `db:prefix` so each open
@@ -104,7 +104,7 @@ payload as a free-floating value — it lives on the tab it belongs to.
 ## Verification
 
 - `RedisDatabaseIndex` unit tests: 0 and 15 accepted, -1 / 16 / "abc" refused.
-- Endpoint against `dev-ibl-redis` (db3) with curl, plus a non-Redis connection
+- Endpoint against `dev-app-redis` (db3) with curl, plus a non-Redis connection
   for the 400 and an out-of-range index for the 400.
 - Browser: db3 and db5 open together, reload restores both tabs and the active
   one's keys, URL carries `redisDb`, chips gone, panel still fits.

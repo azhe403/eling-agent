@@ -23,7 +23,7 @@
 
 ## Review Focus
 
-- A 42-character column name such as `monthly_contract_config_additional_revenue` must be fully visible in both the selected trigger and the popup item — neither clipped at 224px nor at 288px.
+- A 42-character column name such as `payment_contract_config_additional_revenue` must be fully visible in both the selected trigger and the popup item — neither clipped at 224px nor at 288px.
 - A popup whose trigger sits near the bottom of the viewport must flip above instead of showing only the 2–3 rows that fit below.
 - A table with more than ~8 columns must cap the popup and scroll, with the scroll arrows still rendered.
 - The sort-row column dropdown gets the same treatment as the condition-row column dropdown; they must not diverge.
@@ -82,5 +82,5 @@ Take `eling_commit_lease` before the `git add` and again immediately before the 
 - Implemented in `FilterPanel.tsx`: both column triggers now `max-w-80`; both column popups now `w-auto min-w-56 max-w-[min(90vw,32rem)] max-h-[min(20rem,70vh)]`. No other selects touched.
 - `pnpm exec tsc --noEmit` (in `src/frontend/Eling.Dashboard`): clean.
 - `pnpm exec vitest run --config vitest.temp.mts src/app/dashboard/databases/components/data-grid/FilterPanel.test.tsx`: 1 file / 19 tests passed. The throwaway `vitest.temp.mts` was deleted after the run (the checked-in `vitest.config.ts` hits the known vite 8 CJS/ESM issue).
-- Live browser check on dev server 4427 against `dev-ibl-postgres-billing` / `monthly_contract_config_additional_revenue`: the selected trigger renders the full 44-character `monthly_contract_config_additional_revenue_id` (trigger width 307px); the open popup measures 320px tall × ~362px wide with `overflow: hidden auto` and lists all 24 columns, scrolling beyond the visible ~8 rows. Operator/logic/order dropdowns unchanged.
+- Live browser check on dev server 4427 against `dev-app-postgres-billing` / `payment_contract_config_additional_revenue`: the selected trigger renders the full 44-character `payment_contract_config_additional_revenue_id` (trigger width 307px); the open popup measures 320px tall × ~362px wide with `overflow: hidden auto` and lists all 24 columns, scrolling beyond the visible ~8 rows. Operator/logic/order dropdowns unchanged.
 - Committed as `e7d37bd` (`fix(databases): auto-size filter column dropdowns`) with an Eling commit lease; pre-commit lint/typecheck passed (54 pre-existing warnings, 0 errors). Only `FilterPanel.tsx` was staged; unrelated untracked work in the checkout was left alone.

@@ -19,15 +19,15 @@
 - `Shell Jobs` `ShellJobStore` global `GET /api/shell/jobs`; `ShellJobRecord` no `workspaceId`; no persistence schema change; no arbitrary dashboard create route; no command editing; no auto-restart.
 - server sorts `GET /api/shell/jobs?sort=&order=`, `ShellJobSort`, `sort=name&order=asc` default, unknown falls back, `workspace` sort key unchanged `workspaceName(workingDirectory)`, `ShellJobSort.WorkspaceName`; client never re-sorts. `workspace` scope separate from `sort=workspace`.
 - `workspace` scope `All workspaces` + `WorkspaceSelection` `kind=all|workspaces`; URL `workspace`, localStorage, default `selectAll()`. `WorkspaceScopePanel`, `WorkspaceSelect`, `GET /api/coordinator/workspaces`, `useWorkspaceRows`, `allRoots`, `toggleRoots`. `workspace` scope does not group jobs client-side.
-- `ShellGuard.Validate`, `ShellSessionRoot.Root`, `RestrictToAllowedDirectories`, `allowedDirectories`, `shell_disabled`, `invalid_argument`, `not_found`, `sandbox_violation`, `guardrail_violation`, `command_blocked`, `ShellJobStatus.Lost` `internal_error`; `POST /api/shell/jobs/{id}/restart` `ShellJobLauncher.Start`, no `ShellGuard` bypass. `sandbox_violation` `wails dev` `C:\work\bbone\bbone-rbac-mgmt-go` from `C:\work\eling-agent` not fixed by sidebar. `ApiEnvelopeMiddleware` `{code,message,data}`.
+- `ShellGuard.Validate`, `ShellSessionRoot.Root`, `RestrictToAllowedDirectories`, `allowedDirectories`, `shell_disabled`, `invalid_argument`, `not_found`, `sandbox_violation`, `guardrail_violation`, `command_blocked`, `ShellJobStatus.Lost` `internal_error`; `POST /api/shell/jobs/{id}/restart` `ShellJobLauncher.Start`, no `ShellGuard` bypass. `sandbox_violation` `wails dev` `C:\work\acme\acme-rbac-app` from `C:\work\eling-agent` not fixed by sidebar. `ApiEnvelopeMiddleware` `{code,message,data}`.
 - `Start` / `Restart` `POST /api/shell/jobs/{id}/restart`, `startJob = restartJob`, `Stop` `POST /api/shell/jobs/{id}/stop`. `Start` / `Restart` not `Running`, `Stop` `Running`, `busy`, inline error. `ShellJobStore` `ShellJobSort` no changes.
 - `docs/sorting-standard.md`, `docs/watcher-standard.md`, `docs/persisted-state.md`, `docs/persisted-state` persisted URL > storage > default. `src/frontend/Eling.Dashboard/AGENTS.md` read Next docs.
 
 ## Review Focus
 
 1. `All workspaces` `ShellJobStore` global jobs shown. Filtering a workspace hides jobs but does not change `sortQuery`, selection controls, `Start` `Restart` `Stop`.
-2. `workingDirectory` under root matching is path-bounded `C:\A` vs `C:\AB`, `C:\A` vs `C:\A\b`, `C:\A` itself, case-insensitive Windows, `\` vs `/`, no `C:\work\bbone` matching `C:\work`, `workspaceName` no re-sort.
-3. `wails dev` `C:\work\bbone\bbone-rbac-mgmt-go`. Filtering `bbone-rbac-mgmt-go` displays it but `Start` `ShellGuard.Validate` `ShellSessionRoot.Root` `C:\work\eling-agent` `allowedDirectories` `C:\work` `restrictToAllowedDirectories=true` `sandbox_violation`. `no workspace bypass`.
+2. `workingDirectory` under root matching is path-bounded `C:\A` vs `C:\AB`, `C:\A` vs `C:\A\b`, `C:\A` itself, case-insensitive Windows, `\` vs `/`, no `C:\work\acme` matching `C:\work`, `workspaceName` no re-sort.
+3. `wails dev` `C:\work\acme\acme-rbac-app`. Filtering `acme-rbac-app` displays it but `Start` `ShellGuard.Validate` `ShellSessionRoot.Root` `C:\work\eling-agent` `allowedDirectories` `C:\work` `restrictToAllowedDirectories=true` `sandbox_violation`. `no workspace bypass`.
 4. `workspace` URL + localStorage `workspace` persisted; `sort=&order=` preserved; `jobQuery` + `logQuery` preserved; `All workspaces` restores. `jobQuery` no re-sort.
 5. `ShellGuard` no change; `POST /api/shell/jobs` no create; `ShellJobEndpointTests.Restart_OutsideAllowedDirectory_IsSandboxViolation_NoNewRecord`, `Restart_BlockedCommandPolicy`, `Restart_ShellDisabled`, `Restart_UnknownId`, `Restart_RunningJob` `ShellJobEndpointTests`, `ShellJobSortTests`, `ShellJobToolTests` `Start_RefusedByGuardrail`.
 6. `Shell Jobs` `ShellJobSort`, `ShellJobStore`, `ShellGuard`, `ShellJobLauncher`, `ShellJobEndpointTests`, `ShellJobSortTests` backend output unaffected.
@@ -47,7 +47,7 @@
 
 - [ ] **Step 1: Write failing pure tests**
 
-Add `shell-jobs-scope.test.ts`. `jobInWorkspace` `All workspaces`, single `C:\A`, `C:\A\b`, `C:\A` exact, `C:\AB` not, `/a/b` under `/a`, `/a/b` not `/ab`, case-insensitive, `.`, `..`, `""` no false match, `C:\work\bbone` not `C:\work`. `workspace` scope `kind=workspaces`, multiple roots. `ShellJobRecord` unaffected. `GET /api/shell/jobs` sortQuery separate.
+Add `shell-jobs-scope.test.ts`. `jobInWorkspace` `All workspaces`, single `C:\A`, `C:\A\b`, `C:\A` exact, `C:\AB` not, `/a/b` under `/a`, `/a/b` not `/ab`, case-insensitive, `.`, `..`, `""` no false match, `C:\work\acme` not `C:\work`. `workspace` scope `kind=workspaces`, multiple roots. `ShellJobRecord` unaffected. `GET /api/shell/jobs` sortQuery separate.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -79,7 +79,7 @@ Expected: PASS.
 
 - [ ] **Step 1: Write failing frontend tests**
 
-`ShellJobsCard.test.tsx`: default `workspaceSelection=selectAll`, `allRoots=[]`, existing tests. Add `workspace` `workingDirectory` `C:\A\b`, `C:\A`, `C:\AB`, `C:\work\bbone\bbone-rbac-mgmt-go`. `bbone-rbac-mgmt-go` selected `workspace` hides `eling-agent`; `All workspaces` shows; `jobQuery` combined; `sortQuery` still `?sort=&order=` no `workspace=` passed to `/api/shell/jobs`; `Shell Jobs`; `Start` `Restart` `Stop` disabled logic unaffected; no restart called on filter.
+`ShellJobsCard.test.tsx`: default `workspaceSelection=selectAll`, `allRoots=[]`, existing tests. Add `workspace` `workingDirectory` `C:\A\b`, `C:\A`, `C:\AB`, `C:\work\acme\acme-rbac-app`. `acme-rbac-app` selected `workspace` hides `eling-agent`; `All workspaces` shows; `jobQuery` combined; `sortQuery` still `?sort=&order=` no `workspace=` passed to `/api/shell/jobs`; `Shell Jobs`; `Start` `Restart` `Stop` disabled logic unaffected; no restart called on filter.
 `ShellJobs.test.tsx`: `WorkspaceScopePanel`, `WorkspaceSelect`, `All workspaces`, `useWorkspaceRows` `GET /api/coordinator/workspaces`, `useWorkspaceGroupMode`, `workspace` persisted, `selectOnly`, `toggleRoots`, `selectAll`, full-height `overflow-hidden`, no `ShellGuard` call, no `/api/shell/config` change.
 
 - [ ] **Step 2: Run tests to verify fail**
@@ -120,6 +120,6 @@ Expected clean. no `pnpm build`.
 
 - [ ] **Step 3: `ShellJobSort` no `workspace` conflict** `sort=workspace` `ShellJobSort.WorkspaceKey` + `workspace` `WorkspaceSelection` `workspace` `workspace=` only `GET /api/coordinator/workspaces`, not `/api/shell/jobs`. `GET /api/shell/jobs` `sort=&order=` no `workspace` `ShellJobSort`. `workspaceName`. no backend `GET /api/shell/jobs?workspace=`.
 
-- [ ] **Step 4: no `ShellGuard` error regression** `Start` `wails dev` `C:\work\bbone\bbone-rbac-mgmt-go`. `ShellSessionRoot.Root`. `allowedDirectories`. `RestrictToAllowedDirectories`. `sandbox_violation`. `workspace sidebar` not sandbox. no `ShellJobStore`.
+- [ ] **Step 4: no `ShellGuard` error regression** `Start` `wails dev` `C:\work\acme\acme-rbac-app`. `ShellSessionRoot.Root`. `allowedDirectories`. `RestrictToAllowedDirectories`. `sandbox_violation`. `workspace sidebar` not sandbox. no `ShellJobStore`.
 
 - [ ] **Step 5: No commit** no auto-commit. no `git add`. no `git commit`. no `SKIP_HOOK`. no `--no-verify`.

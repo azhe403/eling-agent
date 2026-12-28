@@ -177,7 +177,7 @@
 
 ## Phase 10 — Multi-workspace Markdown (NEXT, not started)
 
-**Decision (2026-11-24, user):** treat *every* Markdown file across *all* registered workspaces as a doc — not just the current workspace's `docs/**`. The bbone-impact-analysis workspace alone has 69 `.md` files that never surface in the Docs dashboard because the backend scans a single `workspaceRoot`.
+**Decision (2026-11-24, user):** treat *every* Markdown file across *all* registered workspaces as a doc — not just the current workspace's `docs/**`. The acme-analysis workspace alone has 69 `.md` files that never surface in the Docs dashboard because the backend scans a single `workspaceRoot`.
 
 **Why separate phase:** today `GET /api/docs` has no `workspace`/`roots` parameter, `DocsService.ListAsync` picks one index by `origin`, and the scanner enumerates from one root. The current four origins (`current`/`ancestor`/`shard`/`global`) are *storage locations*, not a workspace list. Adding a workspace selector is a backend+frontend+index change, not a UI patch. Sibling precedent: Codebase/Memories already do this via `WorkspaceScopePanel` + `WorkspaceSelect` fed by `useWorkspaceRows`.
 
@@ -185,7 +185,7 @@
 - [ ] 10.2 Coverage policy: allow paths outside the current workspace; decide whether `external` docs in another workspace stay read-only
 - [ ] 10.3 Identity: `DocId`/`origin` must disambiguate the same relPath in two workspaces (today it cannot)
 - [ ] 10.4 Frontend: workspace selector (wide `WorkspaceScopePanel`, narrow `WorkspaceSelect`) mirroring Codebase/Memories, wired into the list request
-- [ ] 10.5 Verify: selecting bbone-impact-analysis surfaces its 69 md docs; selecting none/`all` is explicit, never silent
+- [ ] 10.5 Verify: selecting acme-analysis surfaces its 69 md docs; selecting none/`all` is explicit, never silent
 - [ ] 10.6 Revisit the managed-vs-external distinction for docs read from another workspace's repository
 
 **Note:** this phase deliberately does NOT change the current single-workspace behaviour. The 2026-11-20 spec's storage/index model stands until this phase is approved.

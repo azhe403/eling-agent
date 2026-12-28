@@ -209,7 +209,7 @@
 
 - [ ] **Step 2: Check the frontend.** `pnpm --prefix src/frontend/Eling.Dashboard exec tsc --noEmit` → clean; `pnpm --prefix src/frontend/Eling.Dashboard test` → green; `pnpm --prefix src/frontend/Eling.Dashboard exec eslint src/app/dashboard/databases` → no errors.
 
-- [ ] **Step 3: Check it in the browser** against the dev backend on 4417 and the dashboard on 4427, with the Redis connection `dev-ibl-redis`:
+- [ ] **Step 3: Check it in the browser** against the dev backend on 4417 and the dashboard on 4427, with the Redis connection `dev-app-redis`:
   - right-side trash on a key row opens `Delete key?` without selecting; Cancel leaves everything; Yes removes just that key, inspector closes if it showed it, sidebar count drops by one
   - right-side trash on a `📁` row opens `Delete prefix?` with the total number and the capped scrollable list; Cancel leaves everything; Yes removes just that subtree, the list matches what disappeared, sidebar count drops to match
   - a `prefix` with >100 keys shows the truncated note
