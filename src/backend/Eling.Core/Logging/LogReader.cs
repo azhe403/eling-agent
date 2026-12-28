@@ -461,32 +461,42 @@ public static class LogReader
 
         long toRead = Math.Min(info.Length, maxBytes);
         long start = info.Length - toRead;
-        var buffer = new byte[toRead];
-        int read = 0;
-        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        // Rented, not allocated: a default-sized read is 256 KB, past the large-object threshold.
+        var buffer = ArrayPool<byte>.Shared.Rent((int)toRead);
+        string text;
+        try
         {
-            stream.Seek(start, SeekOrigin.Begin);
-            while (read < toRead)
+            int read = 0;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
-                int r = stream.Read(buffer, read, (int)(toRead - read));
-                if (r <= 0) break;
-                read += r;
+                stream.Seek(start, SeekOrigin.Begin);
+                while (read < toRead)
+                {
+                    int r = stream.Read(buffer, read, (int)(toRead - read));
+                    if (r <= 0) break;
+                    read += r;
+                }
             }
-        }
-        if (read == 0) return result;
+            if (read == 0) return result;
 
-        // If we started mid-file, drop the first (possibly partial) line.
-        int firstNewline = -1;
-        if (start > 0)
+            // If we started mid-file, drop the first (possibly partial) line.
+            int firstNewline = -1;
+            if (start > 0)
+            {
+                for (int i = 0; i < read; i++)
+                {
+                    if (buffer[i] == (byte)'\n') { firstNewline = i; break; }
+                }
+            }
+
+            int begin = firstNewline >= 0 ? firstNewline + 1 : 0;
+            text = System.Text.Encoding.UTF8.GetString(buffer, begin, read - begin);
+        }
+        finally
         {
-            for (int i = 0; i < read; i++)
-            {
-                if (buffer[i] == (byte)'\n') { firstNewline = i; break; }
-            }
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        int begin = firstNewline >= 0 ? firstNewline + 1 : 0;
-        var text = System.Text.Encoding.UTF8.GetString(buffer, begin, read - begin);
         var lines = text.Split('\n');
         var tailBuffer = new Queue<string>(tail + 1);
         foreach (var raw in lines)

@@ -7,24 +7,22 @@ namespace Eling.Core.Memory.Serialization;
 public class FileSystemIntentionStorage : IIntentionStorage
 {
     private readonly string _intentionsDir;
-    private readonly ISerializer _serializer;
-    private readonly IDeserializer _deserializer;
+    // Built on first use: YamlDotNet's reflection-based builders cost a lot of
+    // JIT and heap, and a process that never touches intentions never needs them.
+    private readonly Lazy<ISerializer> _serializer = new(() => new SerializerBuilder()
+        .WithNamingConvention(UnderscoredNamingConvention.Instance)
+        .WithTypeConverter(new LegacyTolerantDateTimeOffsetConverter())
+        .Build());
+    private readonly Lazy<IDeserializer> _deserializer = new(() => new DeserializerBuilder()
+        .WithNamingConvention(UnderscoredNamingConvention.Instance)
+        .IgnoreUnmatchedProperties()
+        .WithTypeConverter(new LegacyTolerantDateTimeOffsetConverter())
+        .Build());
 
     public FileSystemIntentionStorage(string rootPath = ".eling")
     {
         ArgumentNullException.ThrowIfNull(rootPath);
         _intentionsDir = Path.GetFullPath(Path.Combine(rootPath, "intentions"));
-
-        _serializer = new SerializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .WithTypeConverter(new LegacyTolerantDateTimeOffsetConverter())
-            .Build();
-
-        _deserializer = new DeserializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .WithTypeConverter(new LegacyTolerantDateTimeOffsetConverter())
-            .Build();
     }
 
     private string GetFilePath(MemoryId id)
@@ -60,7 +58,7 @@ public class FileSystemIntentionStorage : IIntentionStorage
             Tags = intention.Tags.Count > 0 ? intention.Tags.ToList() : null
         };
 
-        var yaml = _serializer.Serialize(frontMatter).TrimEnd();
+        var yaml = _serializer.Value.Serialize(frontMatter).TrimEnd();
         var markdown = $"---\n{yaml}\n---\n{intention.Description}";
 
         await File.WriteAllTextAsync(filePath, markdown);
@@ -152,7 +150,7 @@ public class FileSystemIntentionStorage : IIntentionStorage
         IntentionFrontMatter? frontMatter;
         try
         {
-            frontMatter = _deserializer.Deserialize<IntentionFrontMatter>(yamlBlock);
+            frontMatter = _deserializer.Value.Deserialize<IntentionFrontMatter>(yamlBlock);
         }
         catch
         {
