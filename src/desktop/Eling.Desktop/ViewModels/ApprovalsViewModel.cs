@@ -360,10 +360,18 @@ public class ApprovalsViewModel : ViewModelBase, IDisposable
 
     private async Task RevokeAsync(ApprovalGrantDto? grant)
     {
+        // Only this row's grant goes: a connection may hold several. A row without its
+        // createdAt is refused rather than revoked connection-wide.
         if (grant?.ConnectionId is not { Length: > 0 } connectionId) return;
+        if (grant.CreatedAt is not { } createdAt)
+        {
+            ActionError = "Revoke failed.";
+            return;
+        }
+
         await RunActionAsync(connectionId, async () =>
         {
-            if (!await _apiClient.RevokeApprovalGrantAsync(connectionId))
+            if (!await _apiClient.RevokeApprovalGrantAsync(connectionId, createdAt))
             {
                 ActionError = "Revoke failed.";
             }

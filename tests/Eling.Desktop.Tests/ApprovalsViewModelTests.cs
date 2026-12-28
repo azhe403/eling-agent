@@ -132,6 +132,21 @@ public class ApprovalsViewModelTests
     }
 
     [Fact]
+    public async Task Revoke_DeletesOnlyThatRows_Grant_By_Its_CreatedAt()
+    {
+        var (vm, handler) = Create();
+        await vm.LoadAsync();
+
+        await vm.RevokeCommand.Execute(vm.Grants[0]).FirstAsync().ToTask();
+
+        // The row's createdAt goes back exactly as the list answered it, URL-encoded.
+        Assert.Contains(
+            "DELETE /api/db-approvals/grants/c1?createdAt=2026-12-13T00%3A00%3A00.0000000%2B00%3A00",
+            handler.Requests);
+        Assert.False(vm.HasActionError);
+    }
+
+    [Fact]
     public async Task WaitLimit_ValidatesTheRange_ThenClearsTheDraftOnSave()
     {
         var (vm, handler) = Create();

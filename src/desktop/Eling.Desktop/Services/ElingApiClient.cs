@@ -1098,9 +1098,17 @@ public sealed partial class ElingApiClient
         return SendApprovalCommandAsync("GrantApproval", url, HttpMethod.Put, new { minutes, operations }, cancellationToken);
     }
 
-    public Task<bool> RevokeApprovalGrantAsync(string connectionId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Revokes only the grant created at <paramref name="createdAt"/>. The instant
+    /// goes back exactly as the list answered it ("O" keeps all 100 ns ticks).
+    /// </summary>
+    public Task<bool> RevokeApprovalGrantAsync(
+        string connectionId,
+        DateTimeOffset createdAt,
+        CancellationToken cancellationToken = default)
     {
-        var url = $"api/db-approvals/grants/{Uri.EscapeDataString(connectionId)}";
+        var stamp = createdAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        var url = $"api/db-approvals/grants/{Uri.EscapeDataString(connectionId)}?createdAt={Uri.EscapeDataString(stamp)}";
         return SendApprovalCommandAsync("RevokeApprovalGrant", url, HttpMethod.Delete, null, cancellationToken);
     }
 
