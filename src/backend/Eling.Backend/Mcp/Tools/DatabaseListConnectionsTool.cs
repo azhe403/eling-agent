@@ -56,7 +56,10 @@ public sealed class DatabaseListConnectionsTool
             AllowAgentUpdate: c.AllowAgentUpdate,
             AllowAgentDelete: c.AllowAgentDelete,
             AllowAgentDdl: c.AllowAgentDdl,
-            AllowAgentDrop: c.AllowAgentDrop)).ToList();
+            AllowAgentDrop: c.AllowAgentDrop,
+            AllowRabbitMqPublish: c.AllowRabbitMqPublish,
+            AllowRabbitMqConsume: c.AllowRabbitMqConsume)).ToList();
+
 
         var unimported = new List<McpDetectedCandidate>();
         if (_appSettingsConnectionScanner is not null)

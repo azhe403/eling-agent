@@ -28,6 +28,9 @@ public static class DatabaseConnectionStringFactory
     /// <summary>The port Elasticsearch listens on unless the connection says otherwise.</summary>
     public const int DefaultElasticsearchPort = 9200;
 
+    /// <summary>The port the RabbitMQ management HTTP API listens on unless the connection says otherwise.</summary>
+    public const int DefaultRabbitMqPort = 15672;
+
     /// <summary>
     /// Reads a stored connection string back into its fields, or returns
     /// <c>null</c> when the string cannot be read as this provider - the
@@ -46,7 +49,8 @@ public static class DatabaseConnectionStringFactory
             DatabaseProvider.Sqlite => ParseSqlite(connectionString),
             DatabaseProvider.Redis => ParseRedis(connectionString),
             DatabaseProvider.PostgreSql => ParsePostgreSql(connectionString),
-            DatabaseProvider.Elasticsearch => ParseElasticsearch(connectionString),
+            DatabaseProvider.Elasticsearch => ParseHttpEndpoint(connectionString),
+            DatabaseProvider.RabbitMq => ParseHttpEndpoint(connectionString),
             _ => null,
         };
     }
@@ -65,7 +69,8 @@ public static class DatabaseConnectionStringFactory
         DatabaseProvider.Sqlite => BuildSqlite(fields),
         DatabaseProvider.Redis => BuildRedis(fields),
         DatabaseProvider.PostgreSql => BuildPostgreSql(fields),
-        DatabaseProvider.Elasticsearch => BuildElasticsearch(fields),
+        DatabaseProvider.Elasticsearch => BuildHttpEndpoint(fields, DefaultElasticsearchPort),
+        DatabaseProvider.RabbitMq => BuildHttpEndpoint(fields, DefaultRabbitMqPort),
         _ => throw new ArgumentException($"provider '{provider}' is not supported.", nameof(provider)),
     };
 
@@ -91,7 +96,8 @@ public static class DatabaseConnectionStringFactory
         DatabaseProvider.Sqlite => UpdateSqlite(storedConnectionString, entered),
         DatabaseProvider.Redis => UpdateRedis(storedConnectionString, entered),
         DatabaseProvider.PostgreSql => UpdatePostgreSql(storedConnectionString, entered),
-        DatabaseProvider.Elasticsearch => UpdateElasticsearch(storedConnectionString, entered),
+        DatabaseProvider.Elasticsearch => UpdateHttpEndpoint(storedConnectionString, entered, DefaultElasticsearchPort),
+        DatabaseProvider.RabbitMq => UpdateHttpEndpoint(storedConnectionString, entered, DefaultRabbitMqPort),
         _ => throw new ArgumentException($"provider '{provider}' is not supported.", nameof(provider)),
     };
 
@@ -690,9 +696,9 @@ public static class DatabaseConnectionStringFactory
         return parts.Length == 2 && int.TryParse(parts[1], out var p) ? p : null;
     }
 
-    private static ManualConnectionFields? ParseElasticsearch(string connectionString)
+    private static ManualConnectionFields? ParseHttpEndpoint(string connectionString)
     {
-        var uri = TryCreateElasticsearchUri(connectionString);
+        var uri = TryCreateHttpUri(connectionString);
         if (uri is null)
         {
             return null;
@@ -722,16 +728,16 @@ public static class DatabaseConnectionStringFactory
         return new ManualConnectionFields(host, uri.Port, null, username, password, null);
     }
 
-    private static string BuildElasticsearch(ManualConnectionFields fields) =>
-        AssembleElasticsearchUri("http", fields);
+    private static string BuildHttpEndpoint(ManualConnectionFields fields, int defaultPort) =>
+        AssembleHttpUri("http", fields, defaultPort);
 
-    private static string UpdateElasticsearch(string storedConnectionString, ManualConnectionFields entered)
+    private static string UpdateHttpEndpoint(string storedConnectionString, ManualConnectionFields entered, int defaultPort)
     {
-        var stored = TryCreateElasticsearchUri(storedConnectionString);
+        var stored = TryCreateHttpUri(storedConnectionString);
         if (stored is null)
         {
             // The stored string is not readable as Elasticsearch: build a fresh one.
-            return BuildElasticsearch(entered);
+            return BuildHttpEndpoint(entered, defaultPort);
         }
 
         string? storedUsername, storedPassword;
@@ -742,7 +748,7 @@ public static class DatabaseConnectionStringFactory
         catch (UriFormatException)
         {
             // The stored string cannot be decoded either: build a fresh one.
-            return BuildElasticsearch(entered);
+            return BuildHttpEndpoint(entered, defaultPort);
         }
 
         // A blank field keeps what was stored, so a form that only knows the
@@ -758,7 +764,7 @@ public static class DatabaseConnectionStringFactory
 
         // The stored scheme survives the update: an https endpoint stays https.
         // Elasticsearch has no database to rewrite, so one is never assembled.
-        return AssembleElasticsearchUri(
+        return AssembleHttpUri(
             stored.Scheme,
             host,
             port,
@@ -766,18 +772,18 @@ public static class DatabaseConnectionStringFactory
             NullIfBlank(entered.Password) ?? storedPassword);
     }
 
-    private static string AssembleElasticsearchUri(string scheme, ManualConnectionFields fields)
+    private static string AssembleHttpUri(string scheme, ManualConnectionFields fields, int defaultPort)
     {
         var host = NullIfBlank(fields.Host)
             ?? throw new ArgumentException("host must not be blank.", nameof(fields));
 
-        var port = fields.Port ?? DefaultElasticsearchPort;
+        var port = fields.Port ?? defaultPort;
         if (port < 1 || port > 65535)
         {
             throw new ArgumentException("port must be between 1 and 65535.", nameof(fields));
         }
 
-        return AssembleElasticsearchUri(
+        return AssembleHttpUri(
             scheme,
             host,
             port,
@@ -785,7 +791,7 @@ public static class DatabaseConnectionStringFactory
             NullIfBlank(fields.Password));
     }
 
-    private static string AssembleElasticsearchUri(string scheme, string host, int port, string? username, string? password)
+    private static string AssembleHttpUri(string scheme, string host, int port, string? username, string? password)
     {
         // Userinfo components are percent-encoded on build: '@', ':', '%', '/',
         // '=' and '&' all survive the round trip inside a credential.
@@ -845,7 +851,7 @@ public static class DatabaseConnectionStringFactory
         password = NullIfBlank(Uri.UnescapeDataString(userInfo[(separator + 1)..]));
     }
 
-    private static Uri? TryCreateElasticsearchUri(string connectionString)
+    private static Uri? TryCreateHttpUri(string connectionString)
     {
         if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var uri))
         {

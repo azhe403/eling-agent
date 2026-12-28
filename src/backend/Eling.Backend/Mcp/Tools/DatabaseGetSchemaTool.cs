@@ -40,7 +40,12 @@ public sealed class DatabaseGetSchemaTool
         {
             throw new KeyNotFoundException("connection not found");
         }
+        if (row.Provider == DatabaseProvider.RabbitMq)
+        {
+            throw new InvalidOperationException(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+        }
         if (row.Provider == DatabaseProvider.Redis)
+
         {
             throw new InvalidOperationException(RedisRequirement.NotSql(row, "use redis_scan"));
         }

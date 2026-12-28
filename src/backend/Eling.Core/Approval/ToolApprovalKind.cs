@@ -10,4 +10,6 @@ public static class ToolApprovalKind
     public const string Sql = "sql";
 
     public const string Redis = "redis";
+
+    public const string RabbitMq = "rabbitmq";
 }

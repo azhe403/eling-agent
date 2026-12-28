@@ -128,7 +128,11 @@ public static class McpHostBuilder
             // tool family: the adapter files the Redis request and maps the
             // answer back, so a grant or a person's decision behaves identically
             // for Redis and SQL connections.
+            services.AddSingleton<IRabbitMqApprovalGate>(sp => new SharedRabbitMqApprovalGate(
+                sp.GetRequiredService<IToolApprovalGate>(),
+                TimeProvider.System));
             services.AddSingleton<IRedisApprovalGate>(sp => new SharedRedisApprovalGate(
+
                 sp.GetRequiredService<IToolApprovalGate>(),
                 TimeProvider.System));
             // The mutation pipeline behind redis_set/redis_expire/redis_delete:
@@ -149,6 +153,10 @@ public static class McpHostBuilder
             services.AddSingleton<IElasticsearchReadService>(sp => new ElasticsearchReadService(
                 sp.GetRequiredService<IElasticsearchClientCache>(),
                 sp.GetRequiredService<ILogger<ElasticsearchReadService>>()));
+            // RabbitMQ management API over the shared HTTP client factory; no pooled state to invalidate.
+            services.AddHttpClient();
+            services.AddSingleton<IRabbitMqManagementService>(sp => new RabbitMqManagementService(
+                sp.GetRequiredService<IHttpClientFactory>()));
             // The resolver hands back the workspace directory when it holds any
             // appsettings file, so the scanner sees appsettings.json AND the
             // environment files next to it. It used to point at appsettings.json

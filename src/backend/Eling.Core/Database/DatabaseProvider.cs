@@ -6,5 +6,6 @@ public enum DatabaseProvider
     MySql,
     Redis,
     PostgreSql,
-    Elasticsearch
+    Elasticsearch,
+    RabbitMq
 }

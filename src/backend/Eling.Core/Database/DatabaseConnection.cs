@@ -24,7 +24,11 @@ public sealed record DatabaseConnection(
     bool AllowAgentDelete = false,
     /// <summary>CREATE and ALTER; a statement that drops something needs <see cref="AllowAgentDrop"/>.</summary>
     bool AllowAgentDdl = false,
-    bool AllowAgentDrop = false)
+    bool AllowAgentDrop = false,
+    /// <summary>Publishing to a RabbitMQ queue or exchange; off by default.</summary>
+    bool AllowRabbitMqPublish = false,
+    /// <summary>Removing messages from a RabbitMQ queue; off by default, independent of publish.</summary>
+    bool AllowRabbitMqConsume = false)
 {
     public static DatabaseConnection Create(
         string name,
@@ -43,7 +47,9 @@ public sealed record DatabaseConnection(
         bool allowAgentUpdate = false,
         bool allowAgentDelete = false,
         bool allowAgentDdl = false,
-        bool allowAgentDrop = false)
+        bool allowAgentDrop = false,
+        bool allowRabbitMqPublish = false,
+        bool allowRabbitMqConsume = false)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -86,7 +92,9 @@ public sealed record DatabaseConnection(
             allowAgentUpdate,
             allowAgentDelete,
             allowAgentDdl,
-            allowAgentDrop);
+            allowAgentDrop,
+            allowRabbitMqPublish,
+            allowRabbitMqConsume);
     }
 
     /// <summary>

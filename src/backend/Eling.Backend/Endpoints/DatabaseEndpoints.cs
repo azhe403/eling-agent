@@ -101,7 +101,9 @@ public static class DatabaseEndpoints
                     allowAgentUpdate: req.AllowAgentUpdate,
                     allowAgentDelete: req.AllowAgentDelete,
                     allowAgentDdl: req.AllowAgentDdl,
-                    allowAgentDrop: req.AllowAgentDrop);
+                    allowAgentDrop: req.AllowAgentDrop,
+                    allowRabbitMqPublish: req.AllowRabbitMqPublish,
+                    allowRabbitMqConsume: req.AllowRabbitMqConsume);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -147,6 +149,8 @@ public static class DatabaseEndpoints
             var allowAgentDelete = req.AllowAgentDelete ?? existing.AllowAgentDelete;
             var allowAgentDdl = req.AllowAgentDdl ?? existing.AllowAgentDdl;
             var allowAgentDrop = req.AllowAgentDrop ?? existing.AllowAgentDrop;
+            var allowRabbitMqPublish = req.AllowRabbitMqPublish ?? existing.AllowRabbitMqPublish;
+            var allowRabbitMqConsume = req.AllowRabbitMqConsume ?? existing.AllowRabbitMqConsume;
 
             try
             {
@@ -167,8 +171,11 @@ public static class DatabaseEndpoints
                     AllowAgentUpdate = allowAgentUpdate,
                     AllowAgentDelete = allowAgentDelete,
                     AllowAgentDdl = allowAgentDdl,
-                    AllowAgentDrop = allowAgentDrop
+                    AllowAgentDrop = allowAgentDrop,
+                    AllowRabbitMqPublish = allowRabbitMqPublish,
+                    AllowRabbitMqConsume = allowRabbitMqConsume
                 };
+
                 await store.UpsertAsync(updated, ct);
                 readCache.InvalidateConnection(id);
                 redisReadCache.InvalidateConnection(id);
@@ -276,6 +283,7 @@ public static class DatabaseEndpoints
             ILoggerFactory loggerFactory,
             IRedisConnectionPool redisPool,
             IElasticsearchReadService esService,
+            IServiceProvider serviceProvider,
             CancellationToken ct = default) =>
         {
             var logger = loggerFactory.CreateLogger("Database");
@@ -300,6 +308,11 @@ public static class DatabaseEndpoints
             // The ES branch sits above the adapter seam on purpose: the adapter
             // factory throws for Elasticsearch, so anything below it would
             // answer 400 instead of testing the cluster.
+            if (conn.Provider == DatabaseProvider.RabbitMq)
+            {
+                return Results.Ok(await RabbitMqConnectionTester.TestAsync(serviceProvider.GetRequiredService<IRabbitMqManagementService>(), conn, ct));
+            }
+
             if (conn.Provider == DatabaseProvider.Elasticsearch)
             {
                 var tested = await TestElasticsearchAsync(esService, conn, logger, ct);
@@ -335,6 +348,7 @@ public static class DatabaseEndpoints
             ILoggerFactory loggerFactory,
             IRedisConnectionPool redisPool,
             IElasticsearchReadService esService,
+            IServiceProvider serviceProvider,
             CancellationToken ct = default) =>
         {
             var logger = loggerFactory.CreateLogger("Database");
@@ -363,6 +377,17 @@ public static class DatabaseEndpoints
             // factory throws for Elasticsearch, so anything below it would
             // answer 400 instead of testing the cluster. The Redis branches
             // keep their existing order (unchanged this round).
+            if (row.Provider == DatabaseProvider.RabbitMq)
+            {
+                var connRmq = row with { ConnectionString = connectionString };
+                var testedRmq = await RabbitMqConnectionTester.TestAsync(serviceProvider.GetRequiredService<IRabbitMqManagementService>(), connRmq, ct);
+                if (testedRmq.Ok)
+                {
+                    await store.MarkConnectedAsync(id, DateTimeOffset.UtcNow, ct);
+                }
+                return Results.Ok(testedRmq);
+            }
+
             if (row.Provider == DatabaseProvider.Elasticsearch)
             {
                 var conn2 = row with { ConnectionString = connectionString };
@@ -380,6 +405,7 @@ public static class DatabaseEndpoints
 
             try
             {
+                if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
                 if (row.Provider == DatabaseProvider.Redis)
                 {
                     var conn2 = row with { ConnectionString = connectionString };
@@ -415,6 +441,7 @@ public static class DatabaseEndpoints
         {
             var row = await store.FindAsync(id, ct);
             if (row is null) return ConnectionNotFoundResult.Create(id, httpContext);
+            if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
             if (row.Provider == DatabaseProvider.Redis)
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use redis_scan"));
             if (row.Provider == DatabaseProvider.Elasticsearch)
@@ -451,6 +478,7 @@ public static class DatabaseEndpoints
             {
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/index for the mapping or /es/indices for the index list"));
             }
+            if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -581,6 +609,7 @@ public static class DatabaseEndpoints
             {
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/documents"));
             }
+            if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -831,6 +860,7 @@ public static class DatabaseEndpoints
             {
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/search"));
             }
+            if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -913,6 +943,7 @@ public static class DatabaseEndpoints
             {
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "ES connections are read-only"));
             }
+            if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "mutations are not supported"));
@@ -1078,7 +1109,9 @@ public static class DatabaseEndpoints
         c.AllowAgentUpdate,
         c.AllowAgentDelete,
         c.AllowAgentDdl,
-        c.AllowAgentDrop);
+        c.AllowAgentDrop,
+        c.AllowRabbitMqPublish,
+        c.AllowRabbitMqConsume);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

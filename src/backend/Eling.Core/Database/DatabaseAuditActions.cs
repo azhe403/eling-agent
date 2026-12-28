@@ -51,4 +51,14 @@ public static class DatabaseAuditActions
     public const string EsSearch = "es_search";
 
     public const string EsCount = "es_count";
+
+    public const string RmqList = "rmq_list";
+
+    public const string RmqInspect = "rmq_inspect";
+
+    public const string RmqPeek = "rmq_peek";
+
+    public const string RmqPublish = "rmq_publish";
+
+    public const string RmqConsume = "rmq_consume";
 }

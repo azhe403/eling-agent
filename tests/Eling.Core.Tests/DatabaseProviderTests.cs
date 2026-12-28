@@ -45,8 +45,8 @@ public sealed class DatabaseProviderTests
     }
 
     [Fact]
-    public void AllFive_Present()
+    public void AllSix_Present()
     {
-        Assert.Equal(5, Enum.GetValues<DatabaseProvider>().Length);
+        Assert.Equal(6, Enum.GetValues<DatabaseProvider>().Length);
     }
 }

@@ -23,7 +23,9 @@ public sealed record DatabaseConnectionView(
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
     bool AllowAgentDdl = false,
-    bool AllowAgentDrop = false);
+    bool AllowAgentDrop = false,
+    bool AllowRabbitMqPublish = false,
+    bool AllowRabbitMqConsume = false);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -53,7 +55,9 @@ public sealed record CreateDatabaseConnectionRequest(
     bool AllowAgentUpdate = false,
     bool AllowAgentDelete = false,
     bool AllowAgentDdl = false,
-    bool AllowAgentDrop = false);
+    bool AllowAgentDrop = false,
+    bool AllowRabbitMqPublish = false,
+    bool AllowRabbitMqConsume = false);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -71,7 +75,9 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? AllowAgentUpdate = null,
     bool? AllowAgentDelete = null,
     bool? AllowAgentDdl = null,
-    bool? AllowAgentDrop = null);
+    bool? AllowAgentDrop = null,
+    bool? AllowRabbitMqPublish = null,
+    bool? AllowRabbitMqConsume = null);
 
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,

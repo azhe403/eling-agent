@@ -165,7 +165,7 @@ public static class ToolApprovalEndpoints
     /// when it may. On success <paramref name="operations"/> is the cleaned,
     /// de-duplicated list in request order.
     /// </summary>
-    private static string? GrantRefusal(
+    internal static string? GrantRefusal(
         DatabaseConnection connection,
         IReadOnlyList<string>? requested,
         int minutes,
@@ -189,6 +189,10 @@ public static class ToolApprovalEndpoints
 
         foreach (var operation in named)
         {
+            if (operation == RabbitMqApprovalOperations.Consume)
+            {
+                return "a consume is never auto-allowed; approve it once when it asks.";
+            }
             if (operation == DatabaseWriteService.DeleteOperation)
             {
                 return "a delete is never auto-allowed; approve it once when it asks.";
@@ -196,7 +200,9 @@ public static class ToolApprovalEndpoints
             if (connection.ReadOnly
                 && operation is DatabaseWriteService.InsertOperation
                     or DatabaseWriteService.UpdateOperation
-                    or DatabaseWriteService.DdlOperation)
+                    or DatabaseWriteService.DdlOperation
+                    or RabbitMqApprovalOperations.Publish)
+
             {
                 return $"connection '{connection.Name}' is read-only; no grant can allow writes on it.";
             }
@@ -206,6 +212,8 @@ public static class ToolApprovalEndpoints
                 RedisApprovalOperations.Set => connection.AllowRedisSet,
                 RedisApprovalOperations.Expire => connection.AllowRedisExpire,
                 RedisApprovalOperations.Delete => connection.AllowRedisDelete,
+                RabbitMqApprovalOperations.Publish => connection.AllowRabbitMqPublish,
+
                 DatabaseWriteService.InsertOperation => connection.AllowAgentInsert,
                 DatabaseWriteService.UpdateOperation => connection.AllowAgentUpdate,
                 DatabaseWriteService.DdlOperation => connection.AllowAgentDdl,
