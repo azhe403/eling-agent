@@ -20,19 +20,19 @@ public class ApikerSourceNameTests
     public void Override_Wins_AndIsTrimmed()
     {
         Assert.Equal("My API",
-            ApikerSourceName.Effective(Source("s1", title: "IBL", version: "v1", nameOverride: "  My API  ")));
+            ApikerSourceName.Effective(Source("s1", title: "ACM", version: "v1", nameOverride: "  My API  ")));
     }
 
     [Fact]
     public void NoOverride_UsesTitleAndVersion()
     {
-        Assert.Equal("IBL | v2", ApikerSourceName.Effective(Source("s1", title: "IBL", version: "v2")));
+        Assert.Equal("ACM | v2", ApikerSourceName.Effective(Source("s1", title: "ACM", version: "v2")));
     }
 
     [Fact]
     public void TitleWithoutVersion_IsTheTitle()
     {
-        Assert.Equal("IBL", ApikerSourceName.Effective(Source("s1", title: "IBL")));
+        Assert.Equal("ACM", ApikerSourceName.Effective(Source("s1", title: "ACM")));
     }
 
     [Fact]
@@ -57,6 +57,6 @@ public class ApikerSourceNameTests
     [Fact]
     public void BlankOverride_FallsBackToTheGeneratedName()
     {
-        Assert.Equal("IBL", ApikerSourceName.Effective(Source("s1", title: "IBL", nameOverride: "   ")));
+        Assert.Equal("ACM", ApikerSourceName.Effective(Source("s1", title: "ACM", nameOverride: "   ")));
     }
 }

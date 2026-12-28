@@ -35,12 +35,12 @@ public class ApikerTreeTests
     public void Build_CarriesTheDescription_AndLeavesItNullWhenAbsent()
     {
         var snapshot = Snapshot(
-            Module("described", null, "Iron Bird Logistics"),
+            Module("described", null, "Acme Logistics"),
             Module("plain", null));
 
         var nodes = ApikerTree.Build(snapshot);
 
-        Assert.Equal("Iron Bird Logistics", Assert.Single(nodes, n => n.Id == "described").Description);
+        Assert.Equal("Acme Logistics", Assert.Single(nodes, n => n.Id == "described").Description);
         Assert.Null(Assert.Single(nodes, n => n.Id == "plain").Description);
     }
 
