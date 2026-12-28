@@ -14,7 +14,7 @@ public static class ChatProviderResolver
         var resolved = Choose(list, chat, providerId, model);
         return resolved.Profile.Kind == LlmProviderKind.Api && string.IsNullOrWhiteSpace(resolved.Profile.BaseUrl)
             ? throw new AgentTurnException(
-                $"The provider '{resolved.Profile.Name}' has no base URL yet. Add it under Chat providers.",
+                $"The provider '{resolved.Profile.Name}' has no base URL yet. Add it under AI Providers.",
                 TurnFailureCode.NoProvider)
             : resolved;
     }
@@ -81,7 +81,7 @@ public static class ChatProviderResolver
         }
 
         var first = FindDefault(list, chat)
-            ?? throw new AgentTurnException("There is no chat provider yet. Add or enable one under Chat providers.", TurnFailureCode.NoProvider);
+            ?? throw new AgentTurnException("There is no chat provider yet. Add or enable one under AI Providers.", TurnFailureCode.NoProvider);
         return new ResolvedProvider(first, ChooseModel(chat, model) ?? first.Model);
     }
 

@@ -47,7 +47,7 @@ public sealed class ClaudeCodeLocator(Func<string?> readPathVariable, Func<strin
         }
 
         return new ClaudeCodeProgram(null, candidates.Count > 0
-            ? "Claude Code was found only inside the folder of this chat, and is not started from there. Set the path of the program under Chat providers."
+            ? "Claude Code was found only inside the folder of this chat, and is not started from there. Set the path of the program under AI Providers."
             : "Claude Code was not found. Install it, or set the path of the program.");
     }
 

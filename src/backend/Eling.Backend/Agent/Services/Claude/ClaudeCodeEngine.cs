@@ -166,7 +166,7 @@ public sealed class ClaudeCodeEngine(
         catch (Exception ex) when (ex is FileNotFoundException or System.ComponentModel.Win32Exception)
         {
             logger.LogWarning(ex, "Claude Code could not be started");
-            throw ClaudeFailure.NotInstalled("Claude Code could not be started. Check the path of the program under Chat providers.");
+            throw ClaudeFailure.NotInstalled("Claude Code could not be started. Check the path of the program under AI Providers.");
         }
     }
 
@@ -251,7 +251,7 @@ public sealed class ClaudeCodeEngine(
         // What setsid and the shell return for a file that is no program.
         if (state.Result is null && exit.ExitCode is 126 or 127)
         {
-            return ClaudeFailure.NotInstalled("Claude Code could not be started. Check the path of the program under Chat providers.");
+            return ClaudeFailure.NotInstalled("Claude Code could not be started. Check the path of the program under AI Providers.");
         }
 
         var failure = ClaudeFailure.Describe(state.Result, state.ErrorCode, state.Limit);
