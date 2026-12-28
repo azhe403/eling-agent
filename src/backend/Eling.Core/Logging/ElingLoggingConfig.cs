@@ -55,6 +55,15 @@ public static class ElingLoggingConfig
             format);
     }
 
+    /// <summary>
+    /// The request lines of a health check that went fine. Desktop clients ask every
+    /// few seconds, so keeping them would bury everything else in the log.
+    /// </summary>
+    public static bool IsRoutineHealthCheck(LogEvent logEvent) =>
+        logEvent.Level < LogEventLevel.Warning
+        && logEvent.Properties.TryGetValue("RequestPath", out var path)
+        && path is ScalarValue { Value: "/health" };
+
     public static LoggerConfiguration ConfigureElingDefaults(
         this LoggerConfiguration configuration,
         RollingDailyFileSink sink,
@@ -67,6 +76,7 @@ public static class ElingLoggingConfig
         return configuration
             .MinimumLevel.Debug()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
+            .Filter.ByExcluding(IsRoutineHealthCheck)
             .Enrich.FromLogContext()
             .Enrich.WithProperty("ProcessId", effectiveProcessId)
             .Enrich.WithProperty("ProjectId", effectiveProjectId)

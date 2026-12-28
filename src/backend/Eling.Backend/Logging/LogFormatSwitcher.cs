@@ -138,6 +138,7 @@ public sealed class LogFormatSwitcher : IDisposable
         return configuration
             .MinimumLevel.Debug()
             .MinimumLevel.Override("Microsoft", LogEventLevel.Information)
+            .Filter.ByExcluding(ElingLoggingConfig.IsRoutineHealthCheck)
             .Enrich.FromLogContext()
             .Enrich.WithProperty("ProcessId", effectiveProcessId)
             .Enrich.WithProperty("ProjectId", effectiveProjectId)
