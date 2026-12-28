@@ -6,9 +6,11 @@ import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { DataBackupCard } from "./DataBackupCard"
 import { LogsCard } from "./LogsCard"
+import { ProvidersCard } from "./ProvidersCard"
 import { UpdatesCard } from "./UpdatesCard"
 
 const SECTIONS = [
+  { id: "providers", label: "AI Providers" },
   { id: "logs", label: "Logs" },
   { id: "backup", label: "Data backup" },
   { id: "updates", label: "Updates" },
@@ -58,6 +60,9 @@ export function Settings() {
 
         {/* Panels stay mounted while hidden, so a running install or backup keeps its state. */}
         <div className="flex min-w-0 flex-1 flex-col gap-4 md:max-w-2xl">
+          <div hidden={section !== "providers"}>
+            <ProvidersCard />
+          </div>
           <div hidden={section !== "logs"}>
             <LogsCard />
           </div>

@@ -14,6 +14,7 @@ vi.mock("@/components/dashboard-header", () => ({
   DashboardHeader: ({ label }: { label: string }) => <div>{label}</div>,
 }))
 
+vi.mock("./ProvidersCard", () => ({ ProvidersCard: () => <div>providers panel</div> }))
 vi.mock("./LogsCard", () => ({ LogsCard: () => <div>logs panel</div> }))
 vi.mock("./DataBackupCard", () => ({ DataBackupCard: () => <div>backup panel</div> }))
 vi.mock("./UpdatesCard", () => ({ UpdatesCard: () => <div>updates panel</div> }))
@@ -23,7 +24,8 @@ function panelHidden(text: string): boolean {
 }
 
 describe("asSettingsSection", () => {
-  it("accepts the three sections and falls back to logs otherwise", () => {
+  it("accepts the four sections and falls back to logs otherwise", () => {
+    expect(asSettingsSection("providers")).toBe("providers")
     expect(asSettingsSection("backup")).toBe("backup")
     expect(asSettingsSection("updates")).toBe("updates")
     expect(asSettingsSection("logs")).toBe("logs")
@@ -39,10 +41,17 @@ describe("Settings", () => {
     nav.section = null
   })
 
-  it("lists only Logs, Data backup and Updates, in that order", () => {
+  it("lists AI Providers first, then Logs, Data backup and Updates", () => {
     render(<Settings />)
     const links = screen.getAllByRole("button").map((b) => b.textContent)
-    expect(links).toEqual(["Logs", "Data backup", "Updates"])
+    expect(links).toEqual(["AI Providers", "Logs", "Data backup", "Updates"])
+  })
+
+  it("shows the AI Providers section named in the URL", () => {
+    nav.section = "providers"
+    render(<Settings />)
+    expect(panelHidden("providers panel")).toBe(false)
+    expect(panelHidden("logs panel")).toBe(true)
   })
 
   it("opens Logs when the URL has no section", () => {
