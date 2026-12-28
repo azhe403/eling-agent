@@ -32,7 +32,7 @@ export type ApprovalRequest = {
   approval: string | null
 }
 
-/** One auto-allow grant: operations on a connection until `expiresAt`. Mirrors `ToolApprovalGrant`. */
+/** One auto-allow grant: operations on a connection until `expiresAt`; a connection may hold several. Mirrors `ToolApprovalGrant`. */
 export type ApprovalGrant = {
   connectionId: string
   operations: string[]
@@ -49,6 +49,9 @@ export type ApprovalSnapshot = {
   grants: ApprovalGrant[]
   settings: ApprovalSettings
 }
+
+/** Sent only with a write-access save on a read-only connection: `false` turns the flag off. */
+export type ReadOnlyClear = { readOnly?: false }
 
 /** The subset of a database connection this page reads. */
 export type ApprovalConnection = {
@@ -129,14 +132,13 @@ export function parsePayload(text: string): ApprovalPayload | null {
 }
 
 /**
- * The Redis operations a connection may be auto-allowed: only a Redis
- * connection, never a Production one, and only the operations its own
- * permission flags allow. The server refuses anything else, so the form
- * never offers it.
+ * The Redis operations a connection may be auto-allowed: a Redis connection
+ * that is neither Production nor read-only, and only the flags it allows.
+ * The server refuses anything else, so the form never offers it.
  */
 export function permittedRedisOperations(connection: ApprovalConnection): RedisOperation[] {
   if (connection.provider !== "Redis") return []
-  if (connection.environment === "Production") return []
+  if (connection.environment === "Production" || connection.readOnly) return []
   const permitted: RedisOperation[] = []
   if (connection.allowRedisSet) permitted.push("redis.set")
   if (connection.allowRedisExpire) permitted.push("redis.expire")
@@ -171,6 +173,14 @@ export function permittedRabbitMqOperations(connection: ApprovalConnection): Rab
   return connection.allowRabbitMqPublish ? ["rmq.publish"] : []
 }
 
+/** Providers with agent write operations; Elasticsearch has none. */
+const AGENT_WRITE_PROVIDERS = ["Sqlite", "MySql", "PostgreSql", "Redis", "RabbitMq"]
+
+/** Whether agents have any write operation on this connection's provider. */
+export function hasAgentWriteOperations(connection: ApprovalConnection): boolean {
+  return AGENT_WRITE_PROVIDERS.includes(connection.provider)
+}
+
 const jsonBody = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -191,11 +201,18 @@ export const approvalsApi = {
       allowAgentDelete: boolean
       allowAgentDdl: boolean
       allowAgentDrop: boolean
-    },
+    } & ReadOnlyClear,
   ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
   /** Saves the agent's RabbitMQ publish and consume permissions - the same endpoint the Databases form uses. */
-  setRabbitMqPermissions: (id: string, permissions: { allowRabbitMqPublish: boolean; allowRabbitMqConsume: boolean }) =>
-    apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
+  setRabbitMqPermissions: (
+    id: string,
+    permissions: { allowRabbitMqPublish: boolean; allowRabbitMqConsume: boolean } & ReadOnlyClear,
+  ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
+  /** Saves the agent's Redis Set, Expire and Delete permissions - the same endpoint the Databases form uses. */
+  setRedisPermissions: (
+    id: string,
+    permissions: { allowRedisSet: boolean; allowRedisExpire: boolean; allowRedisDelete: boolean } & ReadOnlyClear,
+  ) => apiFetch<ApprovalConnection>(`/api/databases/${encodeURIComponent(id)}`, jsonBody("PUT", permissions)),
 
   /** Approve one request; an auto-allow window opens with it when given. */
   approve: (id: string, autoAllow?: AutoAllow) =>
@@ -205,14 +222,18 @@ export const approvalsApi = {
     ),
   deny: (id: string) =>
     apiFetch<ApprovalRequest>(`/api/db-approvals/${encodeURIComponent(id)}/deny`, { method: "POST" }),
-  /** Replace the connection's grant with this window. */
+  /** Add this window as its own grant; it replaces one only when both name the same operations. */
   grant: (connectionId: string, window: AutoAllow) =>
     apiFetch<ApprovalGrant>(
       `/api/db-approvals/grants/${encodeURIComponent(connectionId)}`,
       jsonBody("PUT", window),
     ),
-  revoke: (connectionId: string) =>
-    apiFetch<void>(`/api/db-approvals/grants/${encodeURIComponent(connectionId)}`, { method: "DELETE" }),
+  /** Revoke only this row's grant, identified by its createdAt as the list answered it. */
+  revoke: (grant: ApprovalGrant) =>
+    apiFetch<void>(
+      `/api/db-approvals/grants/${encodeURIComponent(grant.connectionId)}?createdAt=${encodeURIComponent(grant.createdAt)}`,
+      { method: "DELETE" },
+    ),
   saveSettings: (waitSeconds: number) =>
     apiFetch<ApprovalSettings>("/api/db-approvals/settings", jsonBody("PUT", { waitSeconds })),
 }

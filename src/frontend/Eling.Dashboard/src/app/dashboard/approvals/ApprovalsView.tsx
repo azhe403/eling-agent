@@ -20,6 +20,7 @@ import { relativeTime } from "@/lib/date-utils"
 
 import {
   approvalsApi,
+  hasAgentWriteOperations,
   isDestructiveRequest,
   permittedRabbitMqOperations,
   permittedRedisOperations,
@@ -29,8 +30,9 @@ import {
   type ApprovalRequest,
   type ApprovalSnapshot,
   type AutoAllow,
+  type ReadOnlyClear,
 } from "./approvals-client"
-import { EnableWriteDialog, type RabbitMqPermissions, type WritePermissions } from "./EnableWriteDialog"
+import { EnableWriteDialog, type RabbitMqPermissions, type RedisPermissions, type WritePermissions } from "./EnableWriteDialog"
 import { PayloadDetails } from "./PayloadDetails"
 
 /**
@@ -137,8 +139,8 @@ export function ApprovalsView() {
   const grant = (connectionId: string, autoAllow: AutoAllow) =>
     void run(connectionId, () => approvalsApi.grant(connectionId, autoAllow))
 
-  const revoke = (connectionId: string) =>
-    void run(connectionId, () => approvalsApi.revoke(connectionId))
+  const revoke = (grant: ApprovalGrant) =>
+    void run(grant.connectionId, () => approvalsApi.revoke(grant))
 
   const saveSettings = async (waitSeconds: number) => {
     await run("settings", () => approvalsApi.saveSettings(waitSeconds))
@@ -288,7 +290,7 @@ function GrantPanel({
   grants: ApprovalGrant[]
   busy: boolean
   onGrant: (connectionId: string, autoAllow: AutoAllow) => void
-  onRevoke: (connectionId: string) => void
+  onRevoke: (grant: ApprovalGrant) => void
   /** A grant ran out; the list is stale. */
   onExpired: () => void
   /** Re-reads the connection list after write access was enabled here. */
@@ -326,15 +328,22 @@ function GrantPanel({
 
   // Writes the permission set through the Databases endpoint, then re-reads the
   // connections: the callout goes away and the grant controls light up.
-  const enableWrite = async (permissions: WritePermissions | RabbitMqPermissions) => {
+  // A read-only connection also gets readOnly:false, and only then: the flags alone would not take effect.
+  const enableWrite = async (
+    permissions: WritePermissions | RabbitMqPermissions | RedisPermissions,
+    clearReadOnly: boolean,
+  ) => {
     if (!connection) return
     setWriteBusy(true)
     setWriteFailure(null)
+    const readOnly: ReadOnlyClear = clearReadOnly ? { readOnly: false } : {}
     try {
-      if (connection.provider === "RabbitMq" && "allowRabbitMqPublish" in permissions) {
-        await approvalsApi.setRabbitMqPermissions(connection.id, permissions)
+      if (connection.provider === "Redis" && "allowRedisSet" in permissions) {
+        await approvalsApi.setRedisPermissions(connection.id, { ...permissions, ...readOnly })
+      } else if (connection.provider === "RabbitMq" && "allowRabbitMqPublish" in permissions) {
+        await approvalsApi.setRabbitMqPermissions(connection.id, { ...permissions, ...readOnly })
       } else if ("allowAgentInsert" in permissions) {
-        await approvalsApi.setConnectionPermissions(connection.id, permissions)
+        await approvalsApi.setConnectionPermissions(connection.id, { ...permissions, ...readOnly })
       }
       setWriteDialogOpen(false)
       await onConnectionsChanged()
@@ -407,6 +416,8 @@ function GrantPanel({
             >
               {connection.environment === "Production" ? (
                 <span>Production connections cannot be auto-allowed.</span>
+              ) : !hasAgentWriteOperations(connection) ? (
+                <span className="font-medium">Agents have no write operations on {connection.provider} connections.</span>
               ) : (
                 <>
                   <span className="font-medium">This connection is read-only for agents.</span>
@@ -431,7 +442,7 @@ function GrantPanel({
                       busy={writeBusy}
                       failure={writeFailure}
                       onCancel={() => setWriteDialogOpen(false)}
-                      onConfirm={(permissions) => void enableWrite(permissions)}
+                      onConfirm={(permissions, clearReadOnly) => void enableWrite(permissions, clearReadOnly)}
 
                     />
                   )}
@@ -458,7 +469,7 @@ function GrantPanel({
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Active grants</p>
             <ul className="flex flex-col gap-2">
               {grants.map((grant) => (
-                <li key={grant.connectionId} className="flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm">
+                <li key={`${grant.connectionId}|${grant.createdAt}`} className="flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm">
                   <span className="font-medium">
                     {connections.find((row) => row.id === grant.connectionId)?.name ?? grant.connectionId}
                   </span>
@@ -471,7 +482,7 @@ function GrantPanel({
                     size="sm"
                     className="ml-auto"
                     disabled={busy}
-                    onClick={() => onRevoke(grant.connectionId)}
+                    onClick={() => onRevoke(grant)}
                   >
                     Revoke
                   </Button>

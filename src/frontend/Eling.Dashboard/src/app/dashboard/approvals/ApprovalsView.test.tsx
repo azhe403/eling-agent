@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { ApprovalsView } from "./ApprovalsView"
+import type { ApprovalGrant } from "./approvals-client"
 
 vi.mock("@/components/dashboard-header", () => ({
   DashboardHeader: ({ children, label }: { children?: React.ReactNode; label: string }) => (
@@ -78,7 +79,7 @@ const consumeRequest = request({
 
 const snapshot = {
   requests: [setRequest, deleteRequest, rawRequest, publishRequest, consumeRequest],
-  grants: [],
+  grants: [] as ApprovalGrant[],
   settings: { waitSeconds: 50 },
 }
 
@@ -120,6 +121,71 @@ const connections = [
     allowAgentDelete: false,
     allowAgentDdl: false,
     allowAgentDrop: false,
+  },
+  {
+    id: "conn-redis-off",
+    name: "Redis Off",
+    provider: "Redis",
+    environment: "Development",
+    allowRedisSet: false,
+    allowRedisExpire: false,
+    allowRedisDelete: false,
+  },
+  {
+    id: "conn-redis-ro",
+    name: "Redis Locked",
+    provider: "Redis",
+    environment: "Development",
+    readOnly: true,
+    allowRedisSet: true,
+    allowRedisExpire: true,
+    allowRedisDelete: true,
+  },
+  {
+    id: "conn-redis-idle",
+    name: "Redis Idle",
+    provider: "Redis",
+    environment: "Development",
+    allowRedisSet: false,
+    allowRedisExpire: false,
+    allowRedisDelete: false,
+  },
+  {
+    id: "conn-es",
+    name: "Search Dev",
+    provider: "Elasticsearch",
+    environment: "Development",
+  },
+  {
+    id: "conn-redis-sealed",
+    name: "Redis Sealed",
+    provider: "Redis",
+    environment: "Development",
+    readOnly: true,
+    allowRedisSet: false,
+    allowRedisExpire: false,
+    allowRedisDelete: false,
+  },
+  {
+    id: "conn-pg-sealed",
+    name: "Pg Sealed",
+    provider: "PostgreSql",
+    environment: "Development",
+    readOnly: true,
+    allowAgentInsert: true,
+    allowAgentUpdate: false,
+    allowAgentDelete: false,
+    allowAgentDdl: false,
+    allowAgentDrop: false,
+  },
+  {
+    id: "conn-rmq-sealed",
+    name: "Rabbit Sealed",
+    provider: "RabbitMq",
+    environment: "Development",
+    readOnly: true,
+    allowRabbitMqPublish: true,
+    allowRabbitMqConsume: false,
   },
   {
     id: "conn-long",
@@ -180,14 +246,11 @@ beforeEach(() => {
         new Response(envelope(data), { status: 200, headers: { "Content-Type": "application/json" } })
       if (url === "/api/db-approvals") return ok(snapshot)
       if (url === "/api/databases") return ok(connections)
-      if (url === "/api/databases/conn-sql" && init?.method === "PUT") {
+      const put = /^\/api\/databases\/([^/]+)$/.exec(url)
+      if (put && init?.method === "PUT") {
+        // The Databases endpoint merges the sent flags into the stored row.
+        const index = connections.findIndex((row) => row.id === put[1])
         const body = JSON.parse(String(init.body)) as Record<string, boolean>
-        connections[3] = { ...connections[3], ...body }
-        return ok(connections[3])
-      }
-      if (url === "/api/databases/conn-rmq-off" && init?.method === "PUT") {
-        const body = JSON.parse(String(init.body)) as Record<string, boolean>
-        const index = connections.findIndex((row) => row.id === "conn-rmq-off")
         connections[index] = { ...connections[index], ...body }
         return ok(connections[index])
       }
@@ -364,6 +427,31 @@ describe("ApprovalsView", () => {
     )
   })
 
+  it("lists every grant of a connection and revokes only the clicked row", async () => {
+    const granted = snapshot.grants
+    snapshot.grants = [
+      { connectionId: "conn-dev", operations: ["redis.set"], expiresAt: "2026-12-08T11:00:00Z", createdAt: "2026-12-08T10:00:00Z" },
+      { connectionId: "conn-dev", operations: ["redis.expire"], expiresAt: "2026-12-08T12:00:00Z", createdAt: "2026-12-08T10:30:00Z" },
+    ]
+    try {
+      await renderLoaded()
+      const revokes = screen.getAllByRole("button", { name: "Revoke" })
+      expect(revokes).toHaveLength(2)
+
+      fireEvent.click(revokes[1])
+
+      await waitFor(() =>
+        expect(calls).toContainEqual({
+          url: "/api/db-approvals/grants/conn-dev?createdAt=2026-12-08T10%3A30%3A00Z",
+          method: "DELETE",
+        }),
+      )
+      expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1)
+    } finally {
+      snapshot.grants = granted
+    }
+  })
+
   it("offers only publish for a RabbitMQ connection, never consume", async () => {
     await renderLoaded()
     await chooseConnection(/Rabbit Dev/)
@@ -389,6 +477,124 @@ describe("ApprovalsView", () => {
     expect(within(consumeCard).getByText("Count")).toBeTruthy()
     expect(within(consumeCard).getByText("1")).toBeTruthy()
     expect(consumeCard.getAttribute("data-tone")).toBe("danger")
+  })
+
+  it("offers Set, Expire and Delete in the write dialog for a Redis connection, and no SQL boxes", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis NoWrite/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("checkbox", { name: "Set" })).toBeTruthy()
+    expect(screen.getByRole("checkbox", { name: "Expire" })).toBeTruthy()
+    expect(screen.getByRole("checkbox", { name: "Delete" })).toBeTruthy()
+    for (const label of ["Insert", "Update", "Create / alter", "Drop", "Publish", "Consume"]) {
+      expect(screen.queryByRole("checkbox", { name: label })).toBeNull()
+    }
+  })
+
+  it("saves the Redis Set and Expire flags through the Databases endpoint and leaves the SQL flags out", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Off/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    // Not read-only: no note, and the save never carries a readOnly key.
+    expect(screen.queryByRole("note")).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Set" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Expire" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/databases/conn-redis-off",
+        body: { allowRedisSet: true, allowRedisExpire: true, allowRedisDelete: false },
+      }),
+    )
+  })
+
+  it("disables Enable writes until at least one switch is ticked", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Idle/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("button", { name: "Enable writes" }).hasAttribute("disabled")).toBe(true)
+    fireEvent.click(screen.getByRole("checkbox", { name: "Delete" }))
+    expect(screen.getByRole("button", { name: "Enable writes" }).hasAttribute("disabled")).toBe(false)
+  })
+
+  it("turns off Read-only on a read-only Redis connection when saving, and the callout goes away", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Sealed/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("note").textContent).toContain("Confirming also turns off Read-only for Redis Sealed")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Set" }))
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/databases/conn-redis-sealed",
+        body: { readOnly: false, allowRedisSet: true, allowRedisExpire: false, allowRedisDelete: false },
+      }),
+    )
+    await waitFor(() => expect(screen.queryByText("This connection is read-only for agents.")).toBeNull())
+  })
+
+  it("turns off Read-only on a read-only SQL connection when saving the insert flag", async () => {
+    await renderLoaded()
+    await chooseConnection(/Pg Sealed/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("note").textContent).toContain("Confirming also turns off Read-only for Pg Sealed")
+    // The stored insert flag is already on, so confirming is enabled without a tick.
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/databases/conn-pg-sealed",
+        body: {
+          readOnly: false,
+          allowAgentInsert: true,
+          allowAgentUpdate: false,
+          allowAgentDelete: false,
+          allowAgentDdl: false,
+          allowAgentDrop: false,
+        },
+      }),
+    )
+  })
+
+  it("turns off Read-only on a read-only RabbitMQ connection when saving publish", async () => {
+    await renderLoaded()
+    await chooseConnection(/Rabbit Sealed/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("note").textContent).toContain("Confirming also turns off Read-only for Rabbit Sealed")
+    fireEvent.click(screen.getByRole("button", { name: "Enable writes" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/databases/conn-rmq-sealed",
+        body: { readOnly: false, allowRabbitMqPublish: true, allowRabbitMqConsume: false },
+      }),
+    )
+  })
+
+  it("offers no Redis grant on a read-only Redis connection, and says it is read-only", async () => {
+    await renderLoaded()
+    await chooseConnection(/Redis Locked/)
+
+    expect(screen.getByText("This connection is read-only for agents.")).toBeTruthy()
+    expect(screen.queryByRole("checkbox", { name: "redis.set" })).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: "redis.delete" })).toBeNull()
+  })
+
+  it("offers no write dialog for an Elasticsearch connection", async () => {
+    await renderLoaded()
+    await chooseConnection(/Search Dev/)
+
+    expect(screen.getByText("Agents have no write operations on Elasticsearch connections.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Enable write access" })).toBeNull()
+    expect(screen.queryByRole("checkbox", { name: "Insert" })).toBeNull()
   })
 
   it("enables RabbitMQ publish and consume from the callout and saves only those flags", async () => {
