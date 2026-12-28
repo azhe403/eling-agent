@@ -471,7 +471,7 @@ public static class McpServiceExtensions
             options.ServerInstructions = ServerInstructions.Default;
         })
         .WithStdioServerTransport()
-        .WithToolsFromAssembly()
+        .WithElingTools()
         .WithRequestFilters(filters =>
         {
             // Telemetry stays outermost so blocked calls are still logged
