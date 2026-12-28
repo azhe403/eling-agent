@@ -13,7 +13,7 @@
     <!-- The section list is on the left; code-behind puts it on top when the page is narrow. -->
     <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*">
         <WrapPanel x:Name="SectionList" Orientation="Vertical" Margin="10,14,10,6" AutomationProperties.Name="Settings sections">
-            <Button x:Name="ChatProvidersTab" Classes="nav" Classes.active="{Binding IsChatProviders}" Command="{Binding ShowChatProviders}" Content="Chat providers" Margin="0,0,2,2"/>
+            <Button x:Name="ChatProvidersTab" Classes="nav" Classes.active="{Binding IsChatProviders}" Command="{Binding ShowChatProviders}" Content="AI Providers" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApprovals}" Command="{Binding ShowApprovals}" Content="Approvals" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsInstances}" Command="{Binding ShowInstances}" Content="Instances" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApp}" Command="{Binding ShowApp}" Content="App" Margin="0,0,2,2"/>
@@ -25,9 +25,9 @@
         <ScrollViewer x:Name="SectionScroll" Grid.Column="1" Grid.RowSpan="2" HorizontalScrollBarVisibility="Disabled">
             <Panel HorizontalAlignment="Stretch" Margin="14,16,20,20">
 
-                <!-- Chat providers -->
+                <!-- AI Providers -->
                 <StackPanel IsVisible="{Binding IsChatProviders}" MaxWidth="940">
-                    <TextBlock Text="Chat providers" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                    <TextBlock Text="AI Providers" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
                     <TextBlock Classes="hint" Text="{Binding ProvidersIntro}" IsVisible="{Binding HasInstance}" Margin="0,0,0,14"/>
                     <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>
                     <views:ChatProvidersView x:Name="ProvidersPanel" DataContext="{Binding Providers}" IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasInstance}"/>

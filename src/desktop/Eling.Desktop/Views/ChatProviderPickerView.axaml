@@ -72,7 +72,7 @@
                                 <TextBlock Classes="hint" Text="{Binding ModelsError}" Foreground="#f87171" AutomationProperties.LiveSetting="Polite"/>
                                 <WrapPanel ItemSpacing="6" LineSpacing="6">
                                     <Button x:Name="RetryModelsButton" Content="Try again" FontSize="12" Padding="8,3" Command="{Binding RefreshModels}"/>
-                                    <Button Content="Open Chat providers" FontSize="12" Padding="8,3" Click="OnOpenProviders"/>
+                                    <Button Content="Open AI Providers" FontSize="12" Padding="8,3" Click="OnOpenProviders"/>
                                 </WrapPanel>
                             </StackPanel>
                             <Button x:Name="RefreshModelsButton" Classes="nav" IsVisible="{Binding CanRefreshModels}" Command="{Binding RefreshModels}">

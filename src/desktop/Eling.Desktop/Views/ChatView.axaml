@@ -168,7 +168,7 @@
                     </StackPanel>
                     <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" ItemSpacing="10" LineSpacing="6" Margin="0,6,0,0">
                         <views:ChatProviderPickerView x:Name="PickerPanel" DataContext="{Binding Picker}"/>
-                        <Button Content="Open Chat providers" Classes="primary" VerticalAlignment="Center"
+                        <Button Content="Open AI Providers" Classes="primary" VerticalAlignment="Center"
                                 Command="{Binding OpenProvidersCommand}" IsVisible="{Binding Picker.NeedsSettings}"/>
                     </WrapPanel>
                 </Grid>
@@ -420,7 +420,7 @@
                            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                 <Button Content="Retry" FontSize="11" Padding="8,2" Classes="subtle"
                         IsVisible="{Binding HasRetry}" Click="OnRetryClick"/>
-                <Button x:Name="FixProviderButton" Content="Open Chat providers" FontSize="11" Padding="8,2"
+                <Button x:Name="FixProviderButton" Content="Open AI Providers" FontSize="11" Padding="8,2"
                         IsVisible="{Binding CanFixProvider}" Command="{Binding OpenProvidersCommand}"/>
             </WrapPanel>
             </DockPanel>

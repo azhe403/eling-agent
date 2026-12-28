@@ -280,7 +280,7 @@
                 <Grid x:Name="ProviderLayout" ColumnDefinitions="220,*" RowDefinitions="*,Auto">
                     <ScrollViewer x:Name="ProviderList" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="8">
-                            <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource ItemTemplate}" AutomationProperties.Name="Chat providers"/>
+                            <ItemsControl x:Name="RowList" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource ItemTemplate}" AutomationProperties.Name="AI Providers"/>
                             <ContentControl x:Name="DraftHost" Content="{Binding Draft}" ContentTemplate="{StaticResource ItemTemplate}"
                                             IsVisible="{Binding HasDraft}" HorizontalContentAlignment="Stretch"/>
                             <Button x:Name="AddButton" Classes="nav" Content="+ Add provider" Command="{Binding ToggleAdd}" IsEnabled="{Binding CanAdd}" Margin="0,4,0,6"/>
