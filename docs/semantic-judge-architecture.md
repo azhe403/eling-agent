@@ -97,10 +97,10 @@ Available relations:
 | `unrelated` | Distinct topic with no directive relationship | Create as an independent memory |
 
 ### Stage 4: Polly Resilience Pipeline (Escalating Timeouts)
-To handle latency variance and inference delays across cloud and local providers, invocations are orchestrated through Polly v8:
-1. **Escalating Attempt Timeouts:**
-   - **Attempt 1 (10s):** Comfortably covers normal provider inference latency (~3.5s - 5.5s) on the first try without premature cutoffs.
-   - **Attempt 2 (15s):** Provides an extended fallback attempt if the provider experiences transient queuing or network latency.
+For an API provider, invocations are orchestrated through Polly v8. A Claude Code provider is not wrapped in this pipeline: it is one isolated process call, stopped at its timeout (default 20s, see §4), with no retry.
+1. **Escalating Attempt Timeouts (API providers):**
+   - **Attempt 1 (10s by default):** Comfortably covers normal provider inference latency (~3.5s - 5.5s) on the first try without premature cutoffs. The timeout is `timeoutSeconds` when set.
+   - **Attempt 2 (1.5x the first, 15s by default):** Provides an extended fallback attempt if the provider experiences transient queuing or network latency.
 2. **Backoff Delay:** Exponential backoff (200ms -> capped at 1s) between attempts.
 3. **Circuit Breaker:** If 5 consecutive operations fail, the circuit opens for 30 seconds. Subsequent saves fail-fast (0ms) to fallback without hammering a degraded endpoint.
 4. **Outer Fail-Safe Budget (`JudgeTimeout`):** Configured with a default of **30 seconds** in `SmartSaveOptions` as an overarching cancellation deadline.
@@ -134,24 +134,43 @@ Candidates are matched by words, so the same rule written in two languages can s
 
 ## 4. Configuration & Credential Isolation
 
-Semantic Judge configuration is persisted per-user:
+The judge does not hold an endpoint or key of its own. It points at a **saved AI provider** (an API provider or a Claude Code provider, from the AI Providers list) plus one of that provider's models. Its settings are persisted per-user:
 📁 `~/.config/eling/config/semantic-judge.json`
 *(On Windows: `C:\Users\<username>\.config\eling\config\semantic-judge.json`)*
 
 ```json
 {
   "enabled": true,
-  "baseUrl": "https://provider-endpoint/v1",
+  "providerId": "01hz...",
   "model": "model-name",
-  "apiKey": "sk-..."
+  "timeoutSeconds": 10
 }
 ```
 
+- `providerId` names a provider in the AI Providers file, which is separate from the active chat's provider. `timeoutSeconds` is optional; when absent, the default of the provider kind applies (10 s for an API provider, 20 s for Claude Code).
+- A removed or disabled provider, or a missing model, makes the judge report "not configured" with a reason (`GET /api/judge/config`, field `problem`). Saves keep working: they fall back to the heuristic, as in Stage 6.
+- The Judge page of the dashboard and the desktop Judge view choose the provider and model from the same lists as the AI Providers settings. The test button runs one real judge call with two made-up records and saves nothing.
+
+### Migration from the older file
+Earlier versions stored `baseUrl`, `model` and `apiKey` in this file. On start the store moves them into an API provider named `Semantic judge`:
+1. It looks for an existing `Semantic judge` API provider with the same address and key first, so a repeated run reuses it instead of adding a second one.
+2. Only after that succeeds, the file gets `providerId` and loses `baseUrl` and `apiKey`. A failed move (for example an address that is not a web address) keeps the values in the file and tries again on the next start, so nothing is lost.
+3. The key is never written to a log; the migration logs only the exception type.
+
+### Claude Code isolation
+A Claude Code provider runs the program once per save, with everything that could add context or side effects switched off (`ClaudeCodeJudgeArguments`):
+- `--print --output-format json --json-schema ...` with the judge's own `--system-prompt`, and the made-up or real record on stdin.
+- `--tools ""` (no tools), `--strict-mcp-config` (no MCP servers), `--setting-sources ""` (no user or project settings, hooks included), `--disable-slash-commands`, and `--no-session-persistence` (no saved session).
+- `--bare` is **not** used: it would stop the subscription sign-in from being read.
+- The process starts from the folder of the program, never from a project; the environment drops inherited Claude session variables and disables auto memory and background tasks.
+- Claude Code is started through the same program resolution as the chat provider (`ClaudeCodeLocator`). Eling never reads or writes Claude credentials.
+- The call is stopped when its timeout passes. The structured answer is read from the JSON envelope and is never logged, because it can echo memory text.
+
 ### Security & Architecture Principles:
-1. **Git Isolation:** Stored in the user's home configuration directory (`~/.config/eling`), **never** inside a project `.eling/` folder, ensuring API keys cannot be accidentally committed to source control.
-2. **Domain Separation:** Completely decoupled from Eling Desktop's `agent-provider.json` so the headless MCP server does not depend on desktop application state.
+1. **Git Isolation:** Stored in the user's home configuration directory (`~/.config/eling`), **never** inside a project `.eling/` folder, ensuring API keys cannot be accidentally committed to source control. The key itself lives in the AI Providers file in the central agent directory, which is not in any project either.
+2. **Domain Separation:** The judge keeps no state of Eling Desktop's `agent-provider.json`; it reads the AI Providers file that the MCP server and the dashboard share, so the headless MCP server does not depend on desktop application state.
 3. **Auto-Template:** If the configuration file is missing or deleted, the backend automatically scaffolds a clean, indented template on startup.
-4. **Credential Redaction:** API keys are never exposed in log outputs or API responses (represented solely by a boolean `hasApiKey`). Outgoing error strings from providers are automatically sanitized to mask tokens and authorization headers.
+4. **Credential Redaction:** API keys are never exposed in log outputs or API responses (judge views report only the provider's name, kind and a problem text). Outgoing error strings from providers are automatically sanitized to mask tokens and authorization headers.
 
 ---
 
@@ -184,7 +203,7 @@ Example log output:
 
 ## 6. Recall Summaries (judge reuse)
 
-The same provider-backed judge also digests memory for the **recall** path. When `recall` surfaces more relevant hits than `recallLimit`, the overflow is indexed per memory type, and the judge adds a prose digest: `ProviderSemanticJudge` implements `ISemanticSummarizer` alongside `ISemanticJudge`, sharing the config store, the Polly pipeline, and the circuit breaker — one configured provider, two callers. The register-time rationale is identical to §4: the judge is a per-user setting, decoupled from the Desktop agent gateway.
+The same provider-backed judge also digests memory for the **recall** path. When `recall` surfaces more relevant hits than `recallLimit`, the overflow is indexed per memory type, and the judge adds a prose digest: `ProviderSemanticJudge` implements `ISemanticSummarizer` alongside `ISemanticJudge`, sharing the config store, the Polly pipeline, and the circuit breaker — one configured provider, two callers. The exception is a Claude Code provider: it is used for saves only, and a recall summary never starts the Claude Code program; the overflow is then indexed without paragraphs. The register-time rationale is identical to §4: the judge is a per-user setting, decoupled from the Desktop agent gateway.
 
 Two contracts, deliberately different shapes:
 
