@@ -47,9 +47,9 @@ public sealed class ScopedMemoryService : IScopedMemoryService
 
     /// <summary>
     /// Resolves the logical name (last path segment) of an ancestor scope to its
-    /// root. Opt-in: requires this workspace to have its own <c>.eling</c> scope,
-    /// never creates a scope, and throws <see cref="InvalidProjectTargetException"/>
-    /// when the name is unknown or no own scope exists.
+    /// root. Works without an own <c>.eling</c> in this workspace, never creates a
+    /// scope, and throws <see cref="InvalidProjectTargetException"/> when the name is
+    /// unknown or the chain has no levels at all.
     /// </summary>
     public string ResolveAncestorProjectRoot(string projectName)
     {
@@ -297,7 +297,8 @@ public sealed class ScopedMemoryService : IScopedMemoryService
         }
         if (kind == MemoryScopeKind.Project && !HasOwnScope)
         {
-            throw new ProjectScopeNotInitializedException(_cwd);
+            // Without an own scope every chain level is an ancestor, so each one is a named parent.
+            throw new ProjectScopeNotInitializedException(_cwd, _levels.Select(l => ProjectNameOf(l.Scope.Root)).ToList());
         }
 
         var primaryService = kind == MemoryScopeKind.Project ? _levels[0].Service : _globalMemoryService;

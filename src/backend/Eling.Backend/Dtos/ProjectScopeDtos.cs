@@ -17,11 +17,10 @@ namespace Eling.Backend.Dtos;
 /// </param>
 /// <param name="Name">The directory's last segment, for the dropdown label.</param>
 /// <param name="Writable">
-/// Whether a save targeting this scope is legal from here. An ancestor is
-/// writable only when this workspace has its own scope — the rule
-/// <c>ResolveAncestorProjectRoot</c> enforces. A scope outside this workspace's
-/// chain is never a write target, but it is always readable, which is why it is
-/// listed at all.
+/// Whether a save targeting this scope is legal from here. Every scope in this
+/// workspace's chain is writable, with or without its own <c>.eling</c>, since
+/// <c>ResolveAncestorProjectRoot</c> never requires one. A scope outside the chain
+/// is read-only, but listed because it is always readable.
 /// </param>
 /// <param name="HasLiveRuntime">Whether a process is currently serving this scope.</param>
 public sealed record ProjectScopeDto(

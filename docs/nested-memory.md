@@ -8,7 +8,7 @@
 
 ## Overview
 
-Eling supports saving memories into **ancestor (nested) scopes** from a workspace that already has its own `.eling`. This lets a child project (e.g. a monorepo package) share memories upward into a parent project's memory tree without requiring separate initialization.
+Eling supports saving memories into **ancestor (nested) scopes** from any workspace that has an ancestor `.eling`, with or without its own. A child project (e.g. a monorepo package) can share memories upward into a parent project's memory tree without `.eling` of its own; such a write never creates one (`memory_init_project` is not needed just to write to a parent).
 
 The mechanism is opt-in via the `project` parameter on `memory_save` (and symmetrically on `memory_delete`). It does **not** create new scopes — it only writes into scopes that already exist in the ancestor chain.
 

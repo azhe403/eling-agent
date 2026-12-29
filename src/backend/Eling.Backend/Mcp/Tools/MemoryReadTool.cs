@@ -42,11 +42,11 @@ public sealed class MemoryReadTool
         _logger = logger;
     }
 
-    [McpServerTool(Name = "memory_get"), Description("Retrieve one or more memories by ID. Provide 'id' for a single memory or 'ids' for a batch (max 50), not both. Per-id failures in a batch are reported in the result, never thrown. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
+    [McpServerTool(Name = "memory_get"), Description("Retrieve one or more memories by ID. Provide 'id' for a single memory or 'ids' for a batch (max 50), not both. Per-id failures in a batch are reported in the result, never thrown. Provide 'project' to target an existing ancestor scope; this works without an own .eling in this workspace and never creates a scope.")]
     public async Task<MemoryGetResult> GetByIdAsync(
         [Description("The ULID of the memory to retrieve. Use 'ids' for a batch.")] string? id = null,
         [Description("Scope: project, project-local, global, or merged. Defaults to 'project' — but saves now default to 'project-local', so pass scope explicitly or use 'merged' to reach memories regardless of tier.")] string scope = "project",
-        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null,
+        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Works without an own .eling in this workspace; never creates a scope. Do not call memory_init_project just to write to a parent.")] string? project = null,
         [Description("Batch: the ULIDs to retrieve (max 50). Provide this OR 'id', not both. Malformed or missing ids are reported per id in the result.")] IReadOnlyList<string>? ids = null)
     {
         try

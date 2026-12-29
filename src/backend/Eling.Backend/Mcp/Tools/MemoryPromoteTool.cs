@@ -26,12 +26,12 @@ public sealed class MemoryPromoteTool
         _memoryChangeNotifier = notifier ?? NullMemoryChangeNotifier.Instance;
     }
 
-    [McpServerTool(Name = "memory_copy_to_project"), Description("Copy a memory to the current project. Use operation='copy' to keep source, 'move' to delete source. Provide 'project' to target an existing ancestor scope; this requires the current workspace to already have its own .eling scope.")]
+    [McpServerTool(Name = "memory_copy_to_project"), Description("Copy a memory to the current project. Use operation='copy' to keep source, 'move' to delete source. Provide 'project' to target an existing ancestor scope; this works without an own .eling in this workspace and never creates a scope.")]
     public async Task<Memory?> CopyToProjectAsync(
         [Description("The ULID of the memory to copy")] string id,
         [Description("Source scope: global or project. Defaults to 'global'.")] string sourceScope = "global",
         [Description("Operation: 'copy' (default, keeps source) or 'move' (deletes source).")] string operation = "copy",
-        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null)
+        [Description("Optional logical name of an ancestor project to target (e.g. the parent .eling). Works without an own .eling in this workspace; never creates a scope. Do not call memory_init_project just to write to a parent.")] string? project = null)
     {
         try
         {

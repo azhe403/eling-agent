@@ -38,7 +38,7 @@ public sealed class MemoryStatusTool
         [Description("The ULID of the memory. Use 'ids' for a batch.")] string? id = null,
         [Description("Batch: the ULIDs to change (max 50). Provide this OR 'id', not both. Malformed or missing ids are reported per id in the result.")] IReadOnlyList<string>? ids = null,
         [Description("Optional scope to look in: project, project-local, or global. When omitted, each id is looked up in project-local, then project, then global.")] string? scope = null,
-        [Description("Optional logical name of an ancestor project that holds the memory (e.g. the parent .eling). Requires this workspace to already have its own .eling scope; never creates a scope.")] string? project = null)
+        [Description("Optional logical name of an ancestor project that holds the memory (e.g. the parent .eling). Works without an own .eling in this workspace; never creates a scope. Do not call memory_init_project just to write to a parent.")] string? project = null)
     {
         try
         {

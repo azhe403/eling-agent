@@ -77,21 +77,30 @@ public sealed class ProjectScopeCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task AncestorIsListedAndWritableOnlyWithOwnScope()
+    public async Task ChainScopesAreWritableWithOrWithoutOwnScope_OutsideScopeIsReadOnly()
     {
         var ancestor = NewScopeDir("repo");
         var own = NewScopeDir(Path.Combine("repo", "service"));
+        var loose = NewPlainDir(Path.Combine("repo", "loose"));
+        var elsewhere = NewScopeDir("other");
         using var store = NewStore("writable.db");
-        var catalog = new ProjectScopeCatalog(RegistryFor(store));
+        var registry = RegistryFor(store);
+        var now = DateTimeOffset.UtcNow;
+        registry.RecordWorkspacesForTest([new RegisteredWorkspace(string.Empty, elsewhere, elsewhere, true, now, now)]);
+        var catalog = new ProjectScopeCatalog(registry);
 
-        // A workspace with its own scope can write to every level of its chain.
+        // Own scope: every level of the chain, and the scope outside it.
         var withOwn = await catalog.ListAsync(own);
-        Assert.All(withOwn.Scopes, s => Assert.True(s.Writable));
+        Assert.True(withOwn.Scopes.Single(s => s.Root == Path.GetFullPath(own)).Writable);
+        Assert.True(withOwn.Scopes.Single(s => s.Root == Path.GetFullPath(ancestor)).Writable);
+        Assert.False(withOwn.Scopes.Single(s => s.Root == Path.GetFullPath(elsewhere)).Writable);
 
-        // Without one, the chain head is not a write target — the rule
-        // ResolveAncestorProjectRoot enforces on the write path.
-        var withoutOwn = await catalog.ListAsync(Path.Combine(ancestor, "loose"));
-        Assert.All(withoutOwn.Scopes, s => Assert.False(s.Writable));
+        // No own scope: the ancestor is still a write target, and the folder
+        // stays without a .eling because listing never creates one.
+        var withoutOwn = await catalog.ListAsync(loose);
+        Assert.True(withoutOwn.Scopes.Single(s => s.Root == Path.GetFullPath(ancestor)).Writable);
+        Assert.False(withoutOwn.Scopes.Single(s => s.Root == Path.GetFullPath(elsewhere)).Writable);
+        Assert.False(Directory.Exists(Path.Combine(loose, ProjectScope.DataDirectoryName)));
     }
 
     /// <summary>

@@ -60,7 +60,7 @@ public sealed class ProjectScopeCatalog(RuntimeRegistry registry)
         foreach (var level in chain.Levels)
         {
             placed.Add(RootKeys.Of(level.Root));
-            ordered.Add(ToDto(level.Root, chain.HasOwnScope, liveRoots));
+            ordered.Add(ToDto(level.Root, writable: true, liveRoots));
         }
 
         // Remembered workspaces join as scopes only when the folder still holds a
@@ -75,7 +75,7 @@ public sealed class ProjectScopeCatalog(RuntimeRegistry registry)
             }
 
             if (!placed.Add(RootKeys.Of(workspace.WorkspaceRoot))) continue;
-            ordered.Add(ToDto(workspace.WorkspaceRoot, hasOwnScope: false, liveRoots));
+            ordered.Add(ToDto(workspace.WorkspaceRoot, writable: false, liveRoots));
         }
 
         return new ProjectScopeListDto(fullCwd, ordered.AsReadOnly());
@@ -83,18 +83,16 @@ public sealed class ProjectScopeCatalog(RuntimeRegistry registry)
 
     private static ProjectScopeDto ToDto(
         string root,
-        bool hasOwnScope,
+        bool writable,
         HashSet<string> liveRoots)
     {
         var rootKey = RootKeys.Of(root);
         return new ProjectScopeDto(
             root,
             NameOf(root),
-            // Same rule ScopedMemoryService.ResolveAncestorProjectRoot applies:
-            // a chain scope is a write target only when this workspace has its
-            // own. A scope from elsewhere is never a write target — but it is
-            // always readable, which is why it is listed.
-            hasOwnScope,
+            // A scope in this workspace's chain is a write target, with or without
+            // its own .eling. A scope from elsewhere is read-only, but listed.
+            writable,
             liveRoots.Contains(rootKey));
     }
 

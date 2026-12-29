@@ -47,7 +47,7 @@ public interface IScopedMemoryService
     bool IsInitialized { get; }
     string Cwd { get; }
 
-    // Ancestor targeting (opt-in; requires this workspace to have its own scope)
+    // Ancestor targeting: works without an own scope; never creates one
     bool HasOwnScope { get; }
     string ResolveAncestorProjectRoot(string projectName);
     Task<ScopedMemorySaveResult> SaveToProjectAsync(Memory memory, string targetProjectRoot);

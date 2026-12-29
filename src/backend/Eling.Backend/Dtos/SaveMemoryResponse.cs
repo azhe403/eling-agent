@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Eling.Core;
+using Eling.Core.Exceptions;
 using Eling.Core.Memory;
 
 namespace Eling.Backend.Dtos;
@@ -83,12 +84,12 @@ public sealed class SaveMemoryResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; set; }
 
-    public static SaveMemoryResponse FromInitRequired(string cwd) => new()
+    public static SaveMemoryResponse FromInitRequired(string cwd, IReadOnlyList<string>? parentNames = null) => new()
     {
         Action = "init-required",
         Scope = "project",
         InitRequired = true,
-        Message = $"No project scope initialized at '{cwd}'. Ask the user for approval, then call memory_init_project."
+        Message = ProjectScopeNotInitializedException.MessageFor(cwd, parentNames)
     };
 
 
