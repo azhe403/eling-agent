@@ -60,64 +60,46 @@ public static class ApikerTree
         return result;
     }
 
-    /// <summary>Nested tree rows for the dashboard, roots first.</summary>
-    public static IReadOnlyList<ApikerModuleNode> Build(ApikerSnapshot snapshot) =>
-        Build(snapshot, null, null);
-
     /// <summary>
-    /// Nested tree rows for the dashboard, roots first, siblings ordered in memory.
-    /// <paramref name="sort"/> is a column key (<c>sortOrder</c> or <c>name</c>; unknown
-    /// falls back to <c>sortOrder</c>); <paramref name="order"/> is <c>asc</c> or
-    /// <c>desc</c> (anything else is <c>asc</c>). Read-only: the stored snapshot is
-    /// never modified, and ties always break by name ascending.
+    /// Nested tree rows for the dashboard, roots first. Every level is listed A-Z by
+    /// name, case-insensitive, whatever sort or order a client asks for. Read-only:
+    /// the stored snapshot is never modified.
     /// </summary>
-    public static IReadOnlyList<ApikerModuleNode> Build(ApikerSnapshot snapshot, string? sort, string? order)
+    public static IReadOnlyList<ApikerModuleNode> Build(ApikerSnapshot snapshot)
     {
         var children = snapshot.Modules
             .GroupBy(m => m.ParentId ?? "", StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
-        var sortKey = string.Equals(sort, "name", StringComparison.OrdinalIgnoreCase) ? "name" : "sortOrder";
-        var descending = string.Equals(order, "desc", StringComparison.OrdinalIgnoreCase);
-
-        return BuildLevel(children, "", new HashSet<string>(StringComparer.Ordinal), sortKey, descending);
+        return BuildLevel(children, "", new HashSet<string>(StringComparer.Ordinal));
     }
 
     private static IReadOnlyList<ApikerModuleNode> BuildLevel(
         Dictionary<string, List<ApikerModule>> children,
         string parentKey,
-        HashSet<string> visited,
-        string sortKey,
-        bool descending)
+        HashSet<string> visited)
     {
         if (!children.TryGetValue(parentKey, out var level)) return [];
 
         var nodes = new List<ApikerModuleNode>();
-        foreach (var module in SortSiblings(level, sortKey, descending))
+        foreach (var module in SortByName(level))
         {
             if (!visited.Add(module.Id)) continue;
             nodes.Add(new ApikerModuleNode(
                 module.Id,
                 module.Name,
                 module.ParentId,
-                BuildLevel(children, module.Id, visited, sortKey, descending),
+                BuildLevel(children, module.Id, visited),
                 module.Description));
         }
         return nodes;
     }
 
-    private static IEnumerable<ApikerModule> SortSiblings(List<ApikerModule> level, string sortKey, bool descending)
-    {
-        if (sortKey == "name")
-        {
-            var named = level.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Name, StringComparer.Ordinal);
-            return descending ? named.Reverse() : named;
-        }
-
-        // Tie-break always name A-Z, regardless of direction (sorting-standard).
-        var ordered = descending ? level.OrderByDescending(m => m.SortOrder) : level.OrderBy(m => m.SortOrder);
-        return ordered.ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Name, StringComparer.Ordinal);
-    }
+    // Name A-Z ignoring case; the exact name and then the id break ties.
+    private static IEnumerable<ApikerModule> SortByName(List<ApikerModule> level) =>
+        level.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(m => m.Name, StringComparer.Ordinal)
+            .ThenBy(m => m.Id, StringComparer.Ordinal);
 
     private static Dictionary<string, ApikerModule> Index(ApikerSnapshot snapshot)
     {

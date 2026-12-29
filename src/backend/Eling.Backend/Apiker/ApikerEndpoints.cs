@@ -18,8 +18,9 @@ public static class ApikerEndpoints
     {
         var group = app.MapGroup("/api/apiker");
 
-        group.MapGet("/tree", (JsonApikerStore store, string? sort, string? order) =>
-            Results.Ok(ApikerTree.Build(store.GetSnapshot(), sort, order)));
+        // Module order is always A-Z; any sort or order query parameters are ignored.
+        group.MapGet("/tree", (JsonApikerStore store) =>
+            Results.Ok(ApikerTree.Build(store.GetSnapshot())));
 
         group.MapGet("/approvals", (JsonApikerStore store) =>
             Results.Ok(ApikerApprovalStore.For(store.StorageDirectory).Pending()));
@@ -58,7 +59,9 @@ public static class ApikerEndpoints
             var snapshot = store.GetSnapshot();
             var module = snapshot.Modules.FirstOrDefault(m => m.Id == id);
             if (module is null) return Results.NotFound("module not found");
-            var requests = snapshot.Requests.Where(r => r.ModuleId == id).ToList();
+            // Folders read A-Z; OrderBy is stable, so requests keep their order inside a folder.
+            var requests = snapshot.Requests.Where(r => r.ModuleId == id)
+                .OrderBy(r => r.Folder, ApikerFolderOrder.Comparer).ToList();
             var envs = snapshot.Environments.Where(e => e.ModuleId == id).ToList();
             var spec = ApikerImportService.OrderedSources(snapshot, id);
             return Results.Ok(new { module, requests, environments = envs, specSources = spec, specSource = spec.FirstOrDefault() });

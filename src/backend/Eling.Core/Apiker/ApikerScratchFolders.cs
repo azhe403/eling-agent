@@ -24,5 +24,5 @@ public static class ApikerScratchFolders
             .Concat(snapshot.ScratchEntries.Select(e => e.Folder).OfType<string>())
             .SelectMany(p => WithAncestors(p))
             .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.OrdinalIgnoreCase)];
+            .Order(ApikerFolderOrder.Comparer)];
 }

@@ -167,6 +167,58 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task GetTree_SortAndOrderParams_StillListsModulesAZ()
+    {
+        await CreateModule("beta", null);
+        await CreateModule("Alpha", null);
+
+        var tree = await _client!.GetFromJsonAsync<List<ApikerModuleNode>>("/api/apiker/tree?sort=name&order=desc", WebJson);
+
+        Assert.Equal(["Alpha", "beta"], tree!.Select(n => n.Name));
+    }
+
+    [Fact]
+    public async Task ModuleDetail_FoldersAZ_AndRequestsKeepTheirOrderInsideAFolder()
+    {
+        var module = await CreateModule("FolderOrder", null);
+        var requests = new[]
+        {
+            new { Name = "Root", Folder = (string?)null },
+            new { Name = "One", Folder = (string?)"zeta/inner" },
+            new { Name = "Two", Folder = (string?)"beta" },
+            new { Name = "Three", Folder = (string?)"Alpha" },
+            new { Name = "Zed", Folder = (string?)"Alpha" },
+            new { Name = "Able", Folder = (string?)"Alpha" },
+            new { Name = "Four", Folder = (string?)"zeta/Apple" },
+        };
+        foreach (var request in requests)
+        {
+            var created = await _client!.PostAsJsonAsync($"/api/apiker/modules/{module.Id}/requests",
+                new ApikerManualRequest("GET", $"/{request.Name.ToLowerInvariant()}", request.Name, request.Folder), WebJson);
+            created.EnsureSuccessStatusCode();
+        }
+
+        var detail = await _client!.GetFromJsonAsync<JsonElement>($"/api/apiker/modules/{module.Id}", WebJson);
+        var names = detail.GetProperty("requests").EnumerateArray().Select(r => r.GetProperty("name").GetString()).ToList();
+
+        Assert.Equal(["Root", "Three", "Zed", "Able", "Two", "Four", "One"], names);
+    }
+
+    [Fact]
+    public async Task ScratchFolders_ListAZSegmentBySegment()
+    {
+        foreach (var folder in new[] { "zeta/inner", "beta", "Alpha/two", "alpha-x", "zeta/Apple" })
+        {
+            (await _client!.PostAsJsonAsync("/api/apiker/scratchpad/folders", new ApikerScratchFolderRequest(folder), WebJson))
+                .EnsureSuccessStatusCode();
+        }
+
+        var folders = await _client!.GetFromJsonAsync<List<string>>("/api/apiker/scratchpad/folders", WebJson);
+
+        Assert.Equal(["Alpha", "Alpha/two", "alpha-x", "beta", "zeta", "zeta/Apple", "zeta/inner"], folders);
+    }
+
+    [Fact]
     public async Task ImportOpenApi_File_CreatesSpecAndRequest()
     {
         var module = await CreateModule("SpecModule", null);

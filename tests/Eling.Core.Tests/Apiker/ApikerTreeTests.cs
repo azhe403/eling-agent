@@ -45,6 +45,25 @@ public class ApikerTreeTests
     }
 
     [Fact]
+    public void Build_EveryLevel_IsNameAscendingIgnoringCase()
+    {
+        var snapshot = Snapshot(
+            Module("skill", null),
+            Module("eling-backend", null),
+            Module("doc", null),
+            Module("Eling API", null),
+            Module("zeta", "skill"),
+            Module("Alpha", "skill"),
+            Module("beta", "skill"));
+
+        var nodes = ApikerTree.Build(snapshot);
+
+        Assert.Equal(["doc", "Eling API", "eling-backend", "skill"], nodes.Select(n => n.Name));
+        var skill = Assert.Single(nodes, n => n.Name == "skill");
+        Assert.Equal(["Alpha", "beta", "zeta"], skill.Children.Select(n => n.Name));
+    }
+
+    [Fact]
     public void Descendants_IncludesTransitiveChildren_NotSelf()
     {
         var snapshot = Snapshot(
