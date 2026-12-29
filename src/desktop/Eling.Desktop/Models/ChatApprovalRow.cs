@@ -37,6 +37,8 @@ public sealed class ChatApprovalRow : ChatMessageRow
         SessionScopeText = request.Reason == UncheckedReason
             ? "“Allow for this chat” covers only this one call."
             : DescribeSessionScope(request.Name);
+        Patterns = [.. (request.Suggestions ?? []).Select(pattern => new ApprovalPatternRow(pattern))];
+        PatternNote = request.PatternNote ?? "";
         _submit = submit;
     }
 
@@ -45,6 +47,17 @@ public sealed class ChatApprovalRow : ChatMessageRow
     public string ToolName { get; }
     public string Reason { get; }
     public IReadOnlyList<ToolArgument> Details { get; }
+
+    /// <summary>Patterns that can be saved so that such commands are not asked again in any workspace.</summary>
+    public IReadOnlyList<ApprovalPatternRow> Patterns { get; }
+
+    public bool HasPatterns => Patterns.Count > 0;
+
+    /// <summary>Why no pattern is offered for a command.</summary>
+    public string PatternNote { get; }
+
+    /// <summary>The patterns the current answer saves; empty for every other answer.</summary>
+    public IReadOnlyList<string> PatternsToSave { get; private set; } = [];
 
     /// <summary>What an "allow for this chat" answer covers from then on.</summary>
     public string SessionScopeText { get; }
@@ -70,7 +83,7 @@ public sealed class ChatApprovalRow : ChatMessageRow
 
     public string OutcomeText => _decision switch
     {
-        ApprovalDecision.Allow => "Allowed",
+        ApprovalDecision.Allow => PatternsToSave.Count > 0 ? "Allowed, patterns saved" : "Allowed",
         ApprovalDecision.AllowSession => "Allowed for this chat",
         ApprovalDecision.Deny => "Denied",
         null => _isExpired ? "Not answered: the turn ended" : "",
@@ -80,6 +93,20 @@ public sealed class ChatApprovalRow : ChatMessageRow
     public Task AllowAsync() => DecideAsync(ApprovalDecision.Allow);
 
     public Task AllowForChatAsync() => DecideAsync(ApprovalDecision.AllowSession);
+
+    public Task AllowAndSaveAsync()
+    {
+        var selected = Patterns.Where(row => row.IsSelected && !string.IsNullOrWhiteSpace(row.Pattern))
+            .Select(row => row.Pattern.Trim())
+            .ToList();
+        if (selected.Count == 0)
+        {
+            Error = "Select at least one pattern.";
+            return Task.CompletedTask;
+        }
+
+        return DecideAsync(ApprovalDecision.Allow, selected);
+    }
 
     public Task DenyAsync() => DecideAsync(ApprovalDecision.Deny);
 
@@ -118,9 +145,10 @@ public sealed class ChatApprovalRow : ChatMessageRow
         (details.LastOrDefault(detail => detail.Name == "scope")?.DisplayValue ?? "project-local")
         + (details.LastOrDefault(detail => detail.Name == "project") is { } project ? $", project {project.DisplayValue}" : "");
 
-    private async Task DecideAsync(string decision)
+    private async Task DecideAsync(string decision, IReadOnlyList<string>? patterns = null)
     {
         if (!CanAnswer) return;
+        PatternsToSave = patterns ?? [];
         _isSubmitting = true;
         Error = "";
         RaiseStateChanged();
@@ -134,6 +162,7 @@ public sealed class ChatApprovalRow : ChatMessageRow
         }
         else if (IsPending)
         {
+            PatternsToSave = [];
             Error = failure;
         }
 

@@ -72,6 +72,17 @@ public class AgentApiTests
     }
 
     [Fact]
+    public async Task AllowRules_AreReadFromTheEnvelopeTheBackendSends()
+    {
+        var client = CreateClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":"ok","message":"read","data":["git status *"]}""")
+        }));
+
+        Assert.Equal(["git status *"], await client.GetAllowRulesAsync());
+    }
+
+    [Fact]
     public async Task ChatViewModel_StreamsRowsIncrementally_InOrder()
     {
         var handler = new StubHandler(request =>

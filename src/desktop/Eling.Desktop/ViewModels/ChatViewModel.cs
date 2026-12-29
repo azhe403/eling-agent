@@ -131,6 +131,8 @@ public class ChatViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public AllowRulesViewModel AllowRules { get; }
+
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> LoadCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> SendCommand { get; }
     public ReactiveCommand<System.Reactive.Unit, System.Reactive.Unit> StopCommand { get; }
@@ -173,6 +175,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
             return false;
         });
 
+        AllowRules = new AllowRulesViewModel(apiClient);
         Picker = new ChatProviderPickerViewModel(apiClient, logger, _current, _uiDispatcher);
         Picker.OpenProvidersRequested += () => OpenProvidersRequested?.Invoke();
 
@@ -805,7 +808,7 @@ public class ChatViewModel : ViewModelBase, IDisposable
     {
         _logger.LogInformation("Chat approval {Id} answered {Decision}", card.ApprovalId, decision);
         var note = decision == ApprovalDecision.Deny && !string.IsNullOrWhiteSpace(card.Note) ? card.Note.Trim() : null;
-        return _apiClient.DecideApprovalAsync(session.ChatId ?? "", card.ApprovalId, decision, note);
+        return _apiClient.DecideApprovalAsync(session.ChatId ?? "", card.ApprovalId, decision, note, patterns: card.PatternsToSave);
     }
 
     public void Dispose()

@@ -26,6 +26,11 @@ public partial class ChatView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
+    private void AllowRulesFlyout_Opened(object? sender, EventArgs e)
+    {
+        if (DataContext is ChatViewModel vm) _ = vm.AllowRules.LoadAsync();
+    }
+
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);

@@ -305,6 +305,26 @@
                                         <TextBlock Text="{Binding Reason}" FontSize="12" Foreground="#cbd5e1" TextWrapping="Wrap" Margin="0,0,0,6"
                                                    IsVisible="{Binding Reason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                         <ItemsControl ItemsSource="{Binding Details}" ItemTemplate="{StaticResource ToolArgumentTemplate}"/>
+                                        <StackPanel IsVisible="{Binding IsPending}" IsEnabled="{Binding CanAnswer}" Margin="0,0,0,6">
+                                            <StackPanel IsVisible="{Binding HasPatterns}">
+                                                <TextBlock Text="Always allow (all workspaces)" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="#9ca3af" Margin="0,0,0,2"/>
+                                                <ItemsControl ItemsSource="{Binding Patterns}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="models:ApprovalPatternRow">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,1">
+                                                                <CheckBox IsChecked="{Binding IsSelected}" MinWidth="0"/>
+                                                                <TextBox Text="{Binding Pattern}" MinWidth="260" FontSize="12" FontFamily="monospace"/>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <Button Content="Allow and save patterns" Command="{Binding AllowAndSaveAsync}" Margin="0,4,0,0"
+                                                        ToolTip.Tip="Run this call, and never ask again, in any workspace, for commands that match the selected patterns. * means any further arguments."/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding PatternNote}" FontSize="11" Foreground="#9ca3af" TextWrapping="Wrap"
+                                                       IsVisible="{Binding PatternNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        </StackPanel>
                                         <TextBlock Text="{Binding Error}" FontSize="12" Foreground="#fca5a5" TextWrapping="Wrap" Margin="0,0,0,6"
                                                    IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                         <WrapPanel IsVisible="{Binding IsPending}" IsEnabled="{Binding CanAnswer}">
@@ -393,6 +413,30 @@
                             <Button x:Name="AutoModeButton" Content="Auto" Classes="subtle mode auto" Classes.selected="{Binding IsAutoApproval}"
                                     Command="{Binding AutoApprovalCommand}"
                                     ToolTip.Tip="Run every tool without asking, in this chat only. Applies from the next message."/>
+                            <Button Content="Rules" Classes="subtle mode" ToolTip.Tip="Commands that run without asking">
+                                <Button.Flyout>
+                                    <Flyout Placement="TopEdgeAlignedLeft" Opened="AllowRulesFlyout_Opened">
+                                        <StackPanel DataContext="{Binding AllowRules}" x:DataType="vm:AllowRulesViewModel" MinWidth="320" Spacing="4">
+                                            <TextBlock Text="Always allowed, in every workspace" FontSize="12" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Status}" FontSize="11" Foreground="#9ca3af"
+                                                       IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <ScrollViewer MaxHeight="260">
+                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="models:AllowRuleRow">
+                                                            <Grid ColumnDefinitions="*,Auto" Margin="0,1">
+                                                                <TextBlock Text="{Binding Pattern}" FontSize="12" FontFamily="monospace" VerticalAlignment="Center"/>
+                                                                <Button Grid.Column="1" Content="Remove" Classes="subtle" FontSize="11" Padding="8,2"
+                                                                        Command="{Binding RemoveAsync}" Margin="8,0,0,0"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
                         </StackPanel>
                     </Border>
                     <TextBox Grid.Column="1" x:Name="InputBox" Text="{Binding Input}" PlaceholderText="Ask about the project... (Enter to send, Shift+Enter for new line)"

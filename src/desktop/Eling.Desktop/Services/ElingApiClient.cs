@@ -1463,13 +1463,14 @@ public sealed partial class ElingApiClient
         string approvalId,
         string decision,
         string? note,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? patterns = null)
     {
         try
         {
             using var client = GetClient();
             var url = $"api/agent/chats/{Uri.EscapeDataString(chatId)}/approvals/{Uri.EscapeDataString(approvalId)}";
-            using var response = await client.PostAsJsonAsync(url, new { decision, note }, JsonOptions, cancellationToken);
+            using var response = await client.PostAsJsonAsync(url, new { decision, note, patterns }, JsonOptions, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return null;
@@ -1484,6 +1485,49 @@ public sealed partial class ElingApiClient
         {
             _logger.LogError(ex, "Error answering approval {Id}", approvalId);
             return $"Could not reach the backend: {ex.Message}";
+        }
+    }
+
+    /// <summary>Null when the list could not be read.</summary>
+    public async Task<IReadOnlyList<string>?> GetAllowRulesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            using var response = await client.GetAsync("api/agent/allow-rules", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Reading the allow patterns returned {StatusCode}", (int)response.StatusCode);
+                return null;
+            }
+
+            return await ReadEnvelopeAsync<List<string>>(response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error reading the allow patterns");
+            return null;
+        }
+    }
+
+    public async Task<bool> RemoveAllowRuleAsync(string pattern, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            var url = $"api/agent/allow-rules?pattern={Uri.EscapeDataString(pattern)}";
+            using var response = await client.DeleteAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Removing an allow pattern returned {StatusCode}", (int)response.StatusCode);
+            }
+
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error removing an allow pattern");
+            return false;
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 namespace Eling.Desktop.Models;
 
 public abstract record ChatStreamEvent;
@@ -21,7 +22,9 @@ public record StreamApproval(
     string CallId,
     string Name,
     string Arguments,
-    string? Reason) : ChatStreamEvent;
+    string? Reason,
+    IReadOnlyList<string>? Suggestions = null,
+    string? PatternNote = null) : ChatStreamEvent;
 
 public record StreamApprovalResolved(
     string ApprovalId,
