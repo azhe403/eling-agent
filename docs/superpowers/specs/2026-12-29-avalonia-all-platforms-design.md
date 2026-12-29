@@ -171,6 +171,43 @@ Node and pnpm leave the repository, not only `Eling.Dashboard`:
 
 Running Node projects through Eling shell jobs stays: that is a feature for users' own code.
 
+### Step 0 compares Avalonia and Uno
+
+Both build the same three screens with invented data: a table of 5,000 rows, a code editor with syntax
+highlighting, and a list-and-detail layout that stacks when narrow. .NET MAUI is not tried: it has no
+supported Linux desktop and no browser target.
+
+| Measure | How |
+|---|---|
+| download size and load time, first and cached | measured on the same machine and browser |
+| table scrolling and tab memory | measured |
+| highlighting editor in the browser | works or not, with the package used |
+| copy and paste, find, keyboard | tried by hand |
+| existing views that carry over | counted from what the screens needed |
+| build time and memory on Linux | measured |
+
+Avalonia stays the choice unless Uno is clearly better on a measure the owner cares about.
+
+### Step 0 result (2026-12-30)
+
+**Avalonia is chosen.** Tried with Avalonia 12.2.2 and Uno 7.0.22. Details:
+`2026-12-30-avalonia-vs-uno-trial-results.md`.
+
+| Measure | Avalonia | Uno |
+|---|---|---|
+| first-visit download, compressed | 5.57 MB | 11.06 MB |
+| clean publish | 52 s | 117 s |
+| table of 5,000 rows, scrolled by hand in a regular browser | smooth | slow with the toolkit `DataGrid` |
+| highlighting editor | `AvaloniaEdit` with XSHD works | Monaco did not start |
+
+- `AvaloniaEdit` needs its theme included (`avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml`).
+- `TextMate` needs `Onigwrap` 1.0.11 or newer in the browser head. The grammar engine then tokenizes, but
+  `AvaloniaEdit.TextMate` 12.0.0 keeps the page busy for over a minute and never finishes. The browser head
+  therefore needs its own colorizer that tokenizes line by line. This is not yet proven and is the first task
+  of step 3.
+- The embedded browser used during the trial stalls Uno and slows Avalonia; judge only in a regular browser.
+- Not measured: tab memory in a regular browser, a tunneled connection, a phone keyboard.
+
 ### Step 0 questions
 
 1. Download size and time to first screen, compressed, over a local and a tunneled connection, for a first
@@ -195,9 +232,10 @@ owner. The limits are set by the owner from the trial's numbers; none are assume
 
 | Risk | Handling |
 |---|---|
-| Editor or highlighting fails in the browser | step 0, before anything moves |
+| `TextMate` highlighting fails in the browser | own colorizer, proven at the start of step 3 |
 | Large download | measured in step 0; trimming and compression |
 | Browser text behaves unlike HTML (find, translate, accessibility) | accepted only after the trial |
+| The UI is one canvas: no element inspection or selector based automation in the browser | accepted; feedback by screenshot, views tested in Avalonia |
 | Moving almost every file collides with other work | step 1 runs alone, on a clean tree |
 
 ## Decisions to check
