@@ -1,6 +1,10 @@
 #:include lib/DevSlotSelection.cs
 #:include lib/McpSubscription.cs
 #:include lib/McpClientSession.cs
+#:include lib/DevRetryBackoff.cs
+#:include lib/DevSlotMarkers.cs
+#:include lib/DevRelayLeaderLock.cs
+#:include lib/DevBackendHealth.cs
 // The relay's own apphost goes under .bin-relay, never the repo's .bin. Directory.Build.props
 // points OutputPath at .bin for every project, and .bin is where dev builds and publishes put
 // libhostfxr/libhostpolicy: an apphost found there fails with "You must install or update .NET".
@@ -13,6 +17,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -27,14 +32,32 @@ var backendCsproj = Path.Combine(repoRoot, "src", "backend", "Eling.Backend", "E
 var slotA = Path.Combine(repoRoot, ".bin-dev-a");
 var slotB = Path.Combine(repoRoot, ".bin-dev-b");
 var logPath = Path.Combine(repoRoot, ".bin-dev-relay.log");
+var leaderPath = Path.Combine(repoRoot, ".bin-dev-relay.leader");
+var unhealthyGrace = TimeSpan.FromSeconds(45);
+var startupGrace = TimeSpan.FromSeconds(120);
 
 string currentSlot = "a";
+string currentSlotDir = slotA;
+string lastGoodSlot = "a";
 Process? currentChild = null;
 StreamWriter? activeChildIn = null;
 bool isRestarting = false;
-bool isBuilding = false;
 var session = new McpClientSession();
-bool rebuildAfterStart = false;
+
+// Build and health state. stateLock guards the fields the file watcher also writes.
+var stateLock = new object();
+bool sourceDirty = false;
+bool deferLogged = false;
+DateTime nextBuildUtc = DateTime.UtcNow;
+int buildFailures = 0;
+string lastFailureSummary = "";
+DevRelayLeaderLock? leader = null;
+DateTime childStartedUtc = DateTime.UtcNow;
+DateTime healthGraceUntilUtc = DateTime.MinValue;
+DateTime? unhealthySinceUtc = null;
+Process? handledDeadChild = null;
+DateTime nextRespawnUtc = DateTime.MinValue;
+int respawnFailures = 0;
 
 // Every backend generation (and the pnpm/next tree it spawns for 4427) joins this
 // job. KILL_ON_JOB_CLOSE makes the OS reap the whole tree when the relay dies for
@@ -47,7 +70,15 @@ var outbox = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { Singl
 void Log(string message)
 {
     var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
-    try { File.AppendAllText(logPath, line + Environment.NewLine); } catch { }
+    try
+    {
+        File.AppendAllText(logPath, line + Environment.NewLine);
+    }
+    catch (IOException ex)
+    {
+        Console.Error.WriteLine($"[DevRelay] Log file unavailable: {ex.Message}");
+    }
+
     Console.Error.WriteLine(line);
 }
 
@@ -68,7 +99,10 @@ AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             currentChild.Kill(entireProcessTree: true);
         }
     }
-    catch { }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"[DevRelay] Could not stop the backend on exit: {ex.Message}");
+    }
 };
 
 // 1. Start outbox consumer (writes to OpenCode stdout)
@@ -82,7 +116,10 @@ _ = Task.Run(async () =>
 });
 
 // 2. Start initial child backend
-await StartChildAsync(initialSlot, initialSlot == "a" ? slotA : slotB, isReplay: false);
+await StartChildAsync(initialSlot, DirOf(initialSlot), isReplay: false);
+lastGoodSlot = initialSlot;
+sourceDirty = IsStale(DirOf(initialSlot));
+nextBuildUtc = DateTime.UtcNow.AddSeconds(5);
 
 // 3. Keep FileSystemWatcher and Timer rooted in top-level variables (prevent GC collection!)
 var backendDir = Path.Combine(repoRoot, "src", "backend");
@@ -122,10 +159,7 @@ if (Directory.Exists(backendDir))
         lock (timerLock)
         {
             debounceTimer?.Dispose();
-            debounceTimer = new Timer(_ =>
-            {
-                _ = TriggerRebuildAsync();
-            }, null, 600, Timeout.Infinite);
+            debounceTimer = new Timer(_ => OnSourceChanged(), null, 600, Timeout.Infinite);
         }
     }
 
@@ -140,17 +174,9 @@ else
     Log($"[DevRelay] WARNING: Backend dir not found: {backendDir}");
 }
 
-if (rebuildAfterStart)
-{
-    // Not before the client is connected: the build would compete with the
-    // starting backend for the CPU and eat into the connect timeout.
-    var firstChild = currentChild!;
-    _ = Task.Run(async () =>
-    {
-        await Task.WhenAny(session.Connected, firstChild.WaitForExitAsync());
-        await TriggerRebuildAsync();
-    });
-}
+// The supervisor restarts a dead or unhealthy backend and retries failed builds.
+// Only the relay holding the leader lock acts on 4417 and the build slots.
+_ = Task.Run(SupervisorLoopAsync);
 
 // 4. Main inbox loop (reads from OpenCode stdin)
 var clientIn = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
@@ -187,7 +213,10 @@ try
         currentChild.Kill(entireProcessTree: true);
     }
 }
-catch { }
+catch (Exception ex)
+{
+    Log($"[DevRelay] Could not stop the backend on disconnect: {ex.Message}");
+}
 
 Log("[DevRelay] OpenCode disconnected. Shutting down.");
 return 0;
@@ -196,88 +225,261 @@ return 0;
 // Helper Methods
 // ============================================================================
 
-async Task TriggerRebuildAsync()
+string DirOf(string slot) => slot == "a" ? slotA : slotB;
+
+string OtherSlot(string slot) => slot == "a" ? "b" : "a";
+
+// Runs for every relay: each one respawns its own dead backend. Only the leader
+// builds and restarts the backend that serves 4417.
+async Task SupervisorLoopAsync()
 {
-    if (isBuilding)
+    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+    while (await timer.WaitForNextTickAsync())
     {
-        Log("[DevRelay] Build already in progress, skipping duplicate trigger.");
+        try
+        {
+            await SupervisorTickAsync();
+        }
+        catch (Exception ex)
+        {
+            Log($"[DevRelay] Supervisor step failed; retrying in 2 s: {ex.Message}");
+        }
+    }
+}
+
+async Task SupervisorTickAsync()
+{
+    await RespawnOwnChildAsync();
+
+    if (leader == null)
+    {
+        leader = DevRelayLeaderLock.TryAcquire(leaderPath);
+        if (leader == null) return;
+
+        // A live child already runs from the good slot; otherwise the newest build wins.
+        lock (stateLock)
+        {
+            lastGoodSlot = currentChild is { HasExited: false }
+                ? currentSlot
+                : (BuiltUtc(slotA) >= BuiltUtc(slotB) ? "a" : "b");
+            sourceDirty |= IsStale(DirOf(lastGoodSlot));
+            nextBuildUtc = DateTime.UtcNow;
+        }
+        Log("[DevRelay] This relay is now the leader: it supervises 4417 and builds.");
+    }
+
+    await BuildIfDueAsync();
+    await SuperviseBackendAsync();
+}
+
+// A dead child is respawned from the last slot whose build succeeded. Repeated
+// quick deaths back off; a child that lived a minute resets the count.
+async Task RespawnOwnChildAsync()
+{
+    var child = currentChild;
+    if (child is not { HasExited: true }) return;
+
+    if (!ReferenceEquals(child, handledDeadChild))
+    {
+        handledDeadChild = child;
+        var lived = DateTime.UtcNow - childStartedUtc;
+        respawnFailures = lived > TimeSpan.FromMinutes(1) ? 1 : respawnFailures + 1;
+        var delay = DevRetryBackoff.Delay(respawnFailures - 1);
+        nextRespawnUtc = DateTime.UtcNow + delay;
+        Log($"[DevRelay] Backend PID {child.Id} on slot {currentSlot.ToUpper()} exited (code {child.ExitCode}); respawning in {delay.TotalSeconds:0} s.");
+    }
+
+    if (DateTime.UtcNow < nextRespawnUtc) return;
+
+    var slot = RunnableSlot();
+    if (slot == null) return;
+    await RestartChildAsync(slot, DirOf(slot));
+}
+
+// The last successful slot, or the other one when only it has a binary.
+string? RunnableSlot()
+{
+    foreach (var slot in new[] { lastGoodSlot, OtherSlot(lastGoodSlot) })
+    {
+        if (HasBinary(DirOf(slot))) return slot;
+    }
+
+    return null;
+}
+
+void OnSourceChanged()
+{
+    lock (stateLock)
+    {
+        sourceDirty = true;
+        nextBuildUtc = DateTime.UtcNow;
+    }
+}
+
+bool IsStale(string slotDir) => !HasBinary(slotDir) || NewestSourceUtc(repoRoot) > BuiltUtc(slotDir);
+
+async Task BuildIfDueAsync()
+{
+    bool due;
+    lock (stateLock) due = sourceDirty && DateTime.UtcNow >= nextBuildUtc;
+    if (!due) return;
+
+    // Never build into the slot the last good binary lives in, nor into a slot a
+    // peer backend is running from (that copy would be locked or overwrite a live dll).
+    var target = OtherSlot(lastGoodSlot);
+    var targetDir = DirOf(target);
+    if (IsSlotInUse(targetDir))
+    {
+        lock (stateLock) nextBuildUtc = DateTime.UtcNow.AddSeconds(10);
+        if (!deferLogged) Log($"[DevRelay] Slot {target.ToUpper()} is serving another backend; the build waits until it is free.");
+        deferLogged = true;
         return;
     }
 
-    isBuilding = true;
+    deferLogged = false;
+    lock (stateLock) sourceDirty = false;
+    if (buildFailures == 0) Log($"[DevRelay] Compiling into slot {target.ToUpper()}...");
+    var startedUtc = DateTime.UtcNow;
+
+    string? errorText;
     try
     {
-        var nextSlot = (currentSlot == "a") ? "b" : "a";
-        var nextDir = (nextSlot == "a") ? slotA : slotB;
-
-        // Never write into a slot whose backend is running: Windows locks the
-        // mapped assemblies and the copy fails with MSB3026/MSB3027.
-        if (!DevSlotSelection.CanBuildInto(IsSlotInUse(nextDir)))
-        {
-            Log($"[DevRelay] Slot {nextSlot.ToUpper()} is in use by a running backend; skipping this build instead of hitting a locked copy.");
-            return;
-        }
-
-        Log($"[DevRelay] Source is newer than the running backend. Compiling into slot {nextSlot.ToUpper()}...");
-        var buildStartedUtc = DateTime.UtcNow;
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            WorkingDirectory = repoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-
-        psi.ArgumentList.Add("build");
-        psi.ArgumentList.Add(backendCsproj);
-        psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add("Debug");
-        psi.ArgumentList.Add("-o");
-        psi.ArgumentList.Add(nextDir);
-        psi.ArgumentList.Add("-v");
-        psi.ArgumentList.Add("q");
-        psi.ArgumentList.Add("--nologo");
-
-        using var proc = Process.Start(psi);
-        if (proc == null) return;
-
-        // Read stdout and stderr concurrently to prevent pipe buffer deadlocks!
-        var outTask = proc.StandardOutput.ReadToEndAsync();
-        var errTask = proc.StandardError.ReadToEndAsync();
-        await Task.WhenAll(outTask, errTask, proc.WaitForExitAsync());
-
-        var outText = await outTask;
-        var errText = await errTask;
-
-        if (proc.ExitCode != 0)
-        {
-            Log($"[DevRelay] Build FAILED (exit code {proc.ExitCode}). Current backend on slot {currentSlot.ToUpper()} remains active.");
-            if (!string.IsNullOrWhiteSpace(errText)) Log($"[DevRelay Build Err] {errText.Trim()}");
-            if (!string.IsNullOrWhiteSpace(outText)) Log($"[DevRelay Build Out] {outText.Trim()}");
-            return;
-        }
-
-        MarkBuilt(nextDir, buildStartedUtc);
-        Log($"[DevRelay] Build SUCCEEDED. Auto-applying changes to slot {nextSlot.ToUpper()}...");
-
-        // Replacing the backend before it answered the client would restart the
-        // client's connect timeout; one that already died has nothing to wait for.
-        if (currentChild is { HasExited: false } starting)
-        {
-            await Task.WhenAny(session.Connected, starting.WaitForExitAsync());
-        }
-        await RestartChildAsync(nextSlot, nextDir);
+        errorText = await RunBuildAsync(targetDir);
     }
     catch (Exception ex)
     {
-        Log($"[DevRelay] Error during rebuild: {ex.Message}");
+        errorText = ex.Message;
     }
-    finally
+
+    if (errorText != null)
     {
-        isBuilding = false;
+        int failures;
+        lock (stateLock)
+        {
+            sourceDirty = true;
+            failures = ++buildFailures;
+            nextBuildUtc = DateTime.UtcNow + DevRetryBackoff.Delay(failures);
+        }
+        ReportBuildFailure(target, errorText, failures);
+        return;
     }
+
+    MarkBuilt(targetDir, startedUtc);
+    lock (stateLock)
+    {
+        buildFailures = 0;
+        lastGoodSlot = target;
+    }
+    Log($"[DevRelay] Build SUCCEEDED. Auto-applying changes to slot {target.ToUpper()}...");
+
+    // Replacing a backend that has not answered the client yet would restart the
+    // client's connect timeout. An idle client never answers, so the wait is bounded.
+    if (currentChild is { HasExited: false } starting)
+    {
+        await Task.WhenAny(session.Connected, starting.WaitForExitAsync(), Task.Delay(TimeSpan.FromSeconds(20)));
+    }
+    await RestartChildAsync(target, targetDir);
+}
+
+void ReportBuildFailure(string target, string errorText, int failures)
+{
+    var summary = SummarizeBuildErrors(errorText);
+    var delay = DevRetryBackoff.Delay(failures);
+    var serving = lastGoodSlot.ToUpper();
+    if (failures == 1 || summary != lastFailureSummary)
+    {
+        Log($"[DevRelay] Build FAILED into slot {target.ToUpper()} (attempt {failures}): {summary}. Slot {serving} keeps serving; retry in {delay.TotalSeconds:0} s.");
+        foreach (var line in errorText.Split('\n').Where(l => l.Trim().Length > 0).Take(40))
+        {
+            Log($"[DevRelay Build] {line.Trim()}");
+        }
+    }
+    else if (DevRetryBackoff.ShouldLog(failures))
+    {
+        Log($"[DevRelay] Build still failing (attempt {failures}, same error); retry in {delay.TotalSeconds:0} s.");
+    }
+
+    lastFailureSummary = summary;
+}
+
+string SummarizeBuildErrors(string text)
+{
+    foreach (var raw in text.Split('\n'))
+    {
+        var line = raw.Trim();
+        if (line.Contains(": error ", StringComparison.Ordinal)) return line;
+    }
+
+    return "build exited without an error line";
+}
+
+// Returns null on success, otherwise the build's output.
+async Task<string?> RunBuildAsync(string targetDir)
+{
+    var psi = new ProcessStartInfo
+    {
+        FileName = "dotnet",
+        WorkingDirectory = repoRoot,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false
+    };
+
+    psi.ArgumentList.Add("build");
+    psi.ArgumentList.Add(backendCsproj);
+    psi.ArgumentList.Add("-c");
+    psi.ArgumentList.Add("Debug");
+    psi.ArgumentList.Add("-o");
+    psi.ArgumentList.Add(targetDir);
+    psi.ArgumentList.Add("-v");
+    psi.ArgumentList.Add("q");
+    psi.ArgumentList.Add("--nologo");
+
+    using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start dotnet build.");
+
+    // Read stdout and stderr concurrently to prevent pipe buffer deadlocks!
+    var outTask = proc.StandardOutput.ReadToEndAsync();
+    var errTask = proc.StandardError.ReadToEndAsync();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+    var timedOut = false;
+    try
+    {
+        await proc.WaitForExitAsync(timeout.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        // A hung build would stall the supervisor, so it is killed and retried.
+        timedOut = true;
+        proc.Kill(entireProcessTree: true);
+    }
+
+    var outText = await outTask;
+    var errText = await errTask;
+    if (timedOut) return "dotnet build did not finish within 10 minutes; it was killed.";
+    if (proc.ExitCode == 0) return null;
+    return $"{errText}\n{outText}";
+}
+
+// Replaces a backend that is alive but not answering 4417 once the grace has passed.
+// A healthy backend of any relay counts; this relay only ever restarts its own child.
+async Task SuperviseBackendAsync()
+{
+    var now = DateTime.UtcNow;
+    if (await DevBackendHealth.IsHealthyAsync(4417, CancellationToken.None))
+    {
+        unhealthySinceUtc = null;
+        return;
+    }
+
+    unhealthySinceUtc ??= now;
+    if (now < healthGraceUntilUtc || now - unhealthySinceUtc.Value < unhealthyGrace) return;
+
+    var slot = RunnableSlot();
+    if (slot == null) return;
+
+    Log($"[DevRelay] Port 4417 has no healthy backend for {(now - unhealthySinceUtc.Value).TotalSeconds:0} s; restarting this relay's backend on slot {slot.ToUpper()}.");
+    unhealthySinceUtc = null;
+    await RestartChildAsync(slot, DirOf(slot));
 }
 
 async Task StartChildAsync(string slot, string slotDir, bool isReplay)
@@ -285,18 +487,13 @@ async Task StartChildAsync(string slot, string slotDir, bool isReplay)
     await relayLock.WaitAsync();
     try
     {
-        currentSlot = slot;
-        var psi = CreateChildPsi(slotDir, repoRoot);
-        currentChild = Process.Start(psi) ?? throw new InvalidOperationException("Failed to spawn backend process.");
-        activeChildIn = new StreamWriter(currentChild.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
-        job?.Assign(currentChild);
-
-        Log($"[DevRelay] Spawned backend on slot {slot.ToUpper()} (PID {currentChild.Id})");
-        AttachChildPipes(currentChild, isReplay);
+        var child = SpawnChild(slot, slotDir);
+        Log($"[DevRelay] Spawned backend on slot {slot.ToUpper()} (PID {child.Id})");
+        AttachChildPipes(child, isReplay);
 
         if (isReplay && session.InitializeLine is { } initialize)
         {
-            await activeChildIn.WriteLineAsync(initialize);
+            await activeChildIn!.WriteLineAsync(initialize);
             await activeChildIn.FlushAsync();
         }
     }
@@ -306,54 +503,74 @@ async Task StartChildAsync(string slot, string slotDir, bool isReplay)
     }
 }
 
+// Caller holds relayLock.
+Process SpawnChild(string slot, string slotDir)
+{
+    var child = Process.Start(CreateChildPsi(slotDir, repoRoot))
+        ?? throw new InvalidOperationException("Failed to spawn backend process.");
+    currentSlot = slot;
+    currentSlotDir = slotDir;
+    currentChild = child;
+    childStartedUtc = DateTime.UtcNow;
+    healthGraceUntilUtc = childStartedUtc + startupGrace;
+    activeChildIn = new StreamWriter(child.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
+    job?.Assign(child);
+    DevSlotMarkers.Mark(slotDir, child.Id);
+    return child;
+}
+
 async Task RestartChildAsync(string nextSlot, string nextDir)
 {
     await relayLock.WaitAsync();
     isRestarting = true;
     try
     {
-        if (currentChild != null && !currentChild.HasExited)
+        var previous = currentChild;
+        var killedLive = previous is { HasExited: false };
+        if (previous != null)
+        {
+            DevSlotMarkers.Unmark(currentSlotDir, previous.Id);
+        }
+
+        if (previous != null && killedLive)
         {
             try
             {
                 // Only the backend process: the dashboard dev server runs as a
-                // shell job under it and must outlive the restart. The job
-                // object still reaps everything when the relay itself exits.
-                currentChild.Kill();
-                await currentChild.WaitForExitAsync();
+                // shell job under it and must outlive the restart.
+                previous.Kill();
+                await previous.WaitForExitAsync();
             }
-            catch { }
+            catch (InvalidOperationException ex)
+            {
+                Log($"[DevRelay] Backend PID {previous.Id} was already gone: {ex.Message}");
+            }
+
+            // The old backend may still hold 4417; 4427 stays bound on purpose.
+            await WaitPortFreeAsync(4417, TimeSpan.FromSeconds(15));
         }
 
-        // The backend owns 4417; wait for that port, not 4427 - the dashboard
-        // job keeps 4427 bound on purpose across the restart.
-        await WaitPortFreeAsync(4417, TimeSpan.FromSeconds(15));
-
-        currentSlot = nextSlot;
-        var psi = CreateChildPsi(nextDir, repoRoot);
-        currentChild = Process.Start(psi) ?? throw new InvalidOperationException("Failed to spawn backend process.");
-        activeChildIn = new StreamWriter(currentChild.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
-        job?.Assign(currentChild);
-
-        Log($"[DevRelay] Restarted backend on slot {nextSlot.ToUpper()} (PID {currentChild.Id})");
+        var child = SpawnChild(nextSlot, nextDir);
+        Log($"[DevRelay] Restarted backend on slot {nextSlot.ToUpper()} (PID {child.Id})");
+        var input = activeChildIn!;
 
         if (session.InitializeLine is { } initialize)
         {
-            AttachChildPipes(currentChild, isReplay: session.InitializeAnswered);
-            await activeChildIn.WriteLineAsync(initialize);
-            await activeChildIn.FlushAsync();
+            AttachChildPipes(child, isReplay: session.InitializeAnswered);
+            await input.WriteLineAsync(initialize);
+            await input.FlushAsync();
         }
         else
         {
             // No handshake to replay (MCP 2026-07-28), but the subscriptions died
             // with the old backend.
-            AttachChildPipes(currentChild, isReplay: false);
+            AttachChildPipes(child, isReplay: false);
             var subscriptions = session.ReopenSubscriptions();
             foreach (var subscription in subscriptions)
             {
-                await activeChildIn.WriteLineAsync(subscription);
+                await input.WriteLineAsync(subscription);
             }
-            await activeChildIn.FlushAsync();
+            await input.FlushAsync();
             Log($"[DevRelay] Client uses no initialize handshake; reopened {subscriptions.Count} subscription(s).");
         }
     }
@@ -379,7 +596,10 @@ void AttachChildPipes(Process child, bool isReplay)
                 await Console.Error.WriteLineAsync(errLine);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log($"[DevRelay] Backend stderr closed: {ex.Message}");
+        }
     });
 
     // Stdout forwarding
@@ -428,7 +648,10 @@ void AttachChildPipes(Process child, bool isReplay)
                 if (session.OnBackendLine(line, generation) is { } reply) outbox.Writer.TryWrite(reply);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log($"[DevRelay] Backend stdout closed: {ex.Message}");
+        }
     });
 }
 
@@ -466,8 +689,10 @@ ProcessStartInfo CreateChildPsi(string slotDir, string root)
 
 bool IsSlotInUse(string slotDir)
 {
-    // A running backend keeps its exe and dll mapped, so an exclusive open
-    // fails exactly while that slot is live. No process is touched.
+    // Markers cover Linux, where an open of a mapped dll is not blocked. The
+    // exclusive open below covers Windows, where it is.
+    if (DevSlotMarkers.IsServing(slotDir)) return true;
+
     foreach (var name in new[] { "eling-backend.exe", "eling-backend.dll" })
     {
         var path = Path.Combine(slotDir, name);
@@ -522,7 +747,6 @@ string EnsureInitialSlot(string dirA, string dirB, string csproj, string root)
         }
 
         Log($"[DevRelay] Slot {slot.ToUpper()} is stale; starting it now and rebuilding in the background.");
-        rebuildAfterStart = true;
         return slot;
     }
 
