@@ -18,6 +18,12 @@ public interface IElasticsearchReadService
         bool includeSystem,
         CancellationToken ct);
 
+    /// <summary>The document count of each named index, from one search with a terms aggregation on _index.</summary>
+    Task<IReadOnlyDictionary<string, long>> CountDocsByIndexAsync(
+        DatabaseConnection connection,
+        IReadOnlyList<string> indices,
+        CancellationToken ct);
+
     Task<ElasticsearchIndexDetail> GetIndexDetailAsync(
         DatabaseConnection connection,
         string index,

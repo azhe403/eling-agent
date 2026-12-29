@@ -49,8 +49,8 @@ public sealed class ElasticsearchReadServiceTests
         var app = visible.Single(i => i.Name == "logs-app-2026");
         Assert.Equal("green", app.Health);
         Assert.Equal("open", app.Status);
-        Assert.Equal(124312, app.DocsCount);
-        Assert.Equal(48211320, app.StoreSizeBytes);
+        Assert.Equal<long?>(124312, app.DocsCount);
+        Assert.Equal<long?>(48211320, app.StoreSizeBytes);
         Assert.Equal(1, app.PrimaryShards);
         Assert.Equal(1, app.Replicas);
         Assert.Contains("GET /_cat/indices", Assert.Single(handler.RequestedPaths));
@@ -61,6 +61,84 @@ public sealed class ElasticsearchReadServiceTests
             withSystem.Select(i => i.Name).ToArray());
     }
 
+    [Fact]
+    public async Task ListIndices_WithheldCountsStayUnknown_AndRealZeroStaysZero()
+    {
+        var cat = """[{"index":"logs-hidden","health":"green","status":"open","docs.count":null,"pri":"1","rep":"0"},{"index":"logs-empty","health":"green","status":"open","docs.count":"0","store.size":"0","pri":"1","rep":"0"}]""";
+        var (service, _) = CreateService(_ => JsonResponse(HttpStatusCode.OK, cat));
+
+        var indices = await service.ListIndicesAsync(MakeConnection(), includeSystem: false, CancellationToken.None);
+
+        var hidden = indices.Single(i => i.Name == "logs-hidden");
+        Assert.Null(hidden.DocsCount);
+        Assert.Null(hidden.StoreSizeBytes);
+        var empty = indices.Single(i => i.Name == "logs-empty");
+        Assert.Equal<long?>(0, empty.DocsCount);
+        Assert.Equal<long?>(0, empty.StoreSizeBytes);
+    }
+
+    [Fact]
+    public async Task GetIndexDetail_Pattern_KeysMappingsByEachMatchedIndex()
+    {
+        var (service, _) = CreateService(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/_mapping", StringComparison.Ordinal))
+            {
+                return JsonResponse(HttpStatusCode.OK, """{"logs-app-2026":{"mappings":{"properties":{"message":{"type":"text"}}}},"logs-sys-2026":{"mappings":{"properties":{"level":{"type":"keyword"}}}}}""");
+            }
+
+            if (path.EndsWith("/_settings", StringComparison.Ordinal))
+            {
+                return JsonResponse(HttpStatusCode.OK, """{"logs-app-2026":{"settings":{}},"logs-sys-2026":{"settings":{}}}""");
+            }
+
+            if (path.Contains("/_stats", StringComparison.Ordinal)) return JsonResponse(HttpStatusCode.OK, CannedStatsResponse);
+            throw new InvalidOperationException($"unexpected request {path}");
+        });
+
+        var detail = await service.GetIndexDetailAsync(MakeConnection(), "logs-*", CancellationToken.None);
+
+        Assert.True(detail.Mappings.TryGetProperty("logs-app-2026", out _));
+        Assert.True(detail.Mappings.TryGetProperty("logs-sys-2026", out _));
+    }
+
+
+    [Fact]
+    public async Task CountDocsByIndex_ReadsTheTypedKeyBuckets_AndLeavesOutANameTheReplyDoesNotCount()
+    {
+        // The client asks for typed_keys, so the cluster names the terms aggregation "sterms#by_index".
+        const string typedReply = """
+        {"took":3,"timed_out":false,"_shards":{"total":2,"successful":2,"skipped":0,"failed":0},
+         "hits":{"total":{"value":5,"relation":"eq"},"max_score":null,"hits":[]},
+         "aggregations":{"sterms#by_index":{"doc_count_error_upper_bound":0,"sum_other_doc_count":0,
+           "buckets":[{"key":"app-2026.12.23","doc_count":1234567}]}}}
+        """;
+        var (service, handler) = CreateService(_ => JsonResponse(HttpStatusCode.OK, typedReply));
+
+        var counts = await service.CountDocsByIndexAsync(
+            MakeConnection(),
+            ["app-2026.12.23", "app-2026.12.24"],
+            CancellationToken.None);
+
+        Assert.Equal(1234567, counts["app-2026.12.23"]);
+        Assert.False(counts.ContainsKey("app-2026.12.24"));
+        Assert.Contains("typed_keys=true", handler.RequestedUris.Single());
+        Assert.Contains("_search", handler.RequestedUris.Single());
+        Assert.Contains("app-2026.12.24", handler.RequestedUris.Single());
+    }
+
+    [Fact]
+    public async Task CountDocsByIndex_ReplyWithoutTheAggregation_IsAnError_NotZero()
+    {
+        var (service, _) = CreateService(_ => JsonResponse(HttpStatusCode.OK,
+            """{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":0,"relation":"eq"},"hits":[]}}"""));
+
+        var exception = await Assert.ThrowsAsync<ElasticsearchApiException>(
+            () => service.CountDocsByIndexAsync(MakeConnection(), ["app-2026.12.23"], CancellationToken.None));
+
+        Assert.Contains("aggregations", exception.Reason);
+    }
     [Fact]
     public async Task GetIndexDetail_Missing_Throws404Shaped()
     {

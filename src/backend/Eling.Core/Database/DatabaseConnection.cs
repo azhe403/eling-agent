@@ -28,7 +28,11 @@ public sealed record DatabaseConnection(
     /// <summary>Publishing to a RabbitMQ queue or exchange; off by default.</summary>
     bool AllowRabbitMqPublish = false,
     /// <summary>Removing messages from a RabbitMQ queue; off by default, independent of publish.</summary>
-    bool AllowRabbitMqConsume = false)
+    bool AllowRabbitMqConsume = false,
+    /// <summary>Elasticsearch only: the index list opens grouped into data-view rows; off by default.</summary>
+    bool ShowIndicesAsDataViews = false,
+    /// <summary>Elasticsearch only: the hand-written data views the index list shows first.</summary>
+    IReadOnlyList<ElasticsearchDataView>? DataViews = null)
 {
     public static DatabaseConnection Create(
         string name,
@@ -49,7 +53,9 @@ public sealed record DatabaseConnection(
         bool allowAgentDdl = false,
         bool allowAgentDrop = false,
         bool allowRabbitMqPublish = false,
-        bool allowRabbitMqConsume = false)
+        bool allowRabbitMqConsume = false,
+        bool showIndicesAsDataViews = false,
+        IReadOnlyList<ElasticsearchDataView>? dataViews = null)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -94,7 +100,9 @@ public sealed record DatabaseConnection(
             allowAgentDdl,
             allowAgentDrop,
             allowRabbitMqPublish,
-            allowRabbitMqConsume);
+            allowRabbitMqConsume,
+            showIndicesAsDataViews && provider == DatabaseProvider.Elasticsearch,
+            provider == DatabaseProvider.Elasticsearch ? ElasticsearchDataViewRules.NormalizeAll(dataViews) : []);
     }
 
     /// <summary>

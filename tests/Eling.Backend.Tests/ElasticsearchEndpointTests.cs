@@ -51,6 +51,7 @@ public sealed class ElasticsearchEndpointTests : IAsyncLifetime
             sp.GetRequiredService<IDatabaseReadCache>(),
             sp.GetRequiredService<ILogger<DatabaseReadService>>()));
         builder.Services.AddSingleton<IElasticsearchReadService>(_es);
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(_es.CountDocsByIndexAsync, TimeProvider.System));
         // The database route table binds the Redis pool and the ES client cache
         // as handler parameters; a host without them cannot build it at all.
         builder.Services.AddSingleton<IRedisConnectionPool>(new RedisConnectionPool());
@@ -342,6 +343,51 @@ public sealed class ElasticsearchEndpointTests : IAsyncLifetime
         Assert.True(document.RootElement.TryGetProperty("tookMs", out _));
         Assert.Equal("logs-*", _es.CountIndex);
     }
+
+    [Fact]
+    public async Task Counts_ExplicitNames_AreCountedOnceThenKept()
+    {
+        var id = await RegisterConnection("es@local", DatabaseProvider.Elasticsearch, "http://127.0.0.1:9200/");
+        _es.Counts = new Dictionary<string, long> { ["app-2026.12.23"] = 5, ["app-2026.12.24"] = 0 };
+        const string body = """{"indices":["app-2026.12.23","app-2026.12.24"]}""";
+
+        var first = await _client.PostAsync($"/api/databases/{id}/es/counts", Json(body));
+        var second = await _client.PostAsync($"/api/databases/{id}/es/counts", Json(body));
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        using var document = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        var counts = document.RootElement.GetProperty("counts");
+        Assert.Equal(5, counts.GetProperty("app-2026.12.23").GetInt64());
+        Assert.Equal(0, counts.GetProperty("app-2026.12.24").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        // The second request is answered from the kept counts: no new search reached the cluster.
+        Assert.Single(_es.CountCalls);
+    }
+
+    [Fact]
+    public async Task Counts_Wildcards_AreRefused()
+    {
+        var id = await RegisterConnection("es@local", DatabaseProvider.Elasticsearch, "http://127.0.0.1:9200/");
+
+        var response = await _client.PostAsync($"/api/databases/{id}/es/counts", Json("""{"indices":["app-*"]}"""));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(_es.CountCalls);
+    }
+
+    [Fact]
+    public async Task IndicesList_DropsTheKeptCounts()
+    {
+        var id = await RegisterConnection("es@local", DatabaseProvider.Elasticsearch, "http://127.0.0.1:9200/");
+        const string body = """{"indices":["app-2026.12.23"]}""";
+        await _client.PostAsync($"/api/databases/{id}/es/counts", Json(body));
+        await _client.GetAsync($"/api/databases/{id}/es/indices");
+
+        await _client.PostAsync($"/api/databases/{id}/es/counts", Json(body));
+
+        Assert.Equal(2, _es.CountCalls.Count);
+    }
+
 
     [Fact]
     public async Task UnavailableCluster_Answers503()

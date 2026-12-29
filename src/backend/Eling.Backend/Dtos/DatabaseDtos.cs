@@ -25,7 +25,9 @@ public sealed record DatabaseConnectionView(
     bool AllowAgentDdl = false,
     bool AllowAgentDrop = false,
     bool AllowRabbitMqPublish = false,
-    bool AllowRabbitMqConsume = false);
+    bool AllowRabbitMqConsume = false,
+    bool ShowIndicesAsDataViews = false,
+    IReadOnlyList<Eling.Core.Database.ElasticsearchDataView>? DataViews = null);
 
 /// <summary>
 /// The stored connection read back into fields, so the dashboard can pre-fill
@@ -57,7 +59,9 @@ public sealed record CreateDatabaseConnectionRequest(
     bool AllowAgentDdl = false,
     bool AllowAgentDrop = false,
     bool AllowRabbitMqPublish = false,
-    bool AllowRabbitMqConsume = false);
+    bool AllowRabbitMqConsume = false,
+    bool ShowIndicesAsDataViews = false,
+    IReadOnlyList<Eling.Core.Database.ElasticsearchDataView>? DataViews = null);
 
 public sealed record UpdateDatabaseConnectionRequest(
     string? Name,
@@ -77,7 +81,9 @@ public sealed record UpdateDatabaseConnectionRequest(
     bool? AllowAgentDdl = null,
     bool? AllowAgentDrop = null,
     bool? AllowRabbitMqPublish = null,
-    bool? AllowRabbitMqConsume = null);
+    bool? AllowRabbitMqConsume = null,
+    bool? ShowIndicesAsDataViews = null,
+    IReadOnlyList<Eling.Core.Database.ElasticsearchDataView>? DataViews = null);
 
 public sealed record TestDatabaseConnectionRequest(
     string? ConnectionString = null,

@@ -103,7 +103,9 @@ public static class DatabaseEndpoints
                     allowAgentDdl: req.AllowAgentDdl,
                     allowAgentDrop: req.AllowAgentDrop,
                     allowRabbitMqPublish: req.AllowRabbitMqPublish,
-                    allowRabbitMqConsume: req.AllowRabbitMqConsume);
+                    allowRabbitMqConsume: req.AllowRabbitMqConsume,
+                    showIndicesAsDataViews: req.ShowIndicesAsDataViews,
+                    dataViews: req.DataViews);
                 await store.UpsertAsync(conn, ct);
                 return Results.Created($"/api/databases/{conn.Id}", ToView(conn));
             }
@@ -151,6 +153,8 @@ public static class DatabaseEndpoints
             var allowAgentDrop = req.AllowAgentDrop ?? existing.AllowAgentDrop;
             var allowRabbitMqPublish = req.AllowRabbitMqPublish ?? existing.AllowRabbitMqPublish;
             var allowRabbitMqConsume = req.AllowRabbitMqConsume ?? existing.AllowRabbitMqConsume;
+            var showIndicesAsDataViews = (req.ShowIndicesAsDataViews ?? existing.ShowIndicesAsDataViews) && existing.Provider == DatabaseProvider.Elasticsearch;
+            IReadOnlyList<Eling.Core.Database.ElasticsearchDataView> dataViews = existing.Provider != DatabaseProvider.Elasticsearch ? [] : ElasticsearchDataViewRules.NormalizeAll(req.DataViews ?? existing.DataViews);
 
             try
             {
@@ -173,7 +177,9 @@ public static class DatabaseEndpoints
                     AllowAgentDdl = allowAgentDdl,
                     AllowAgentDrop = allowAgentDrop,
                     AllowRabbitMqPublish = allowRabbitMqPublish,
-                    AllowRabbitMqConsume = allowRabbitMqConsume
+                    AllowRabbitMqConsume = allowRabbitMqConsume,
+                    ShowIndicesAsDataViews = showIndicesAsDataViews,
+                    DataViews = dataViews
                 };
 
                 await store.UpsertAsync(updated, ct);
@@ -1111,7 +1117,9 @@ public static class DatabaseEndpoints
         c.AllowAgentDdl,
         c.AllowAgentDrop,
         c.AllowRabbitMqPublish,
-        c.AllowRabbitMqConsume);
+        c.AllowRabbitMqConsume,
+        c.ShowIndicesAsDataViews,
+        c.DataViews ?? []);
 
     /// <summary>
     /// The stored connection read back into fields so the dashboard can

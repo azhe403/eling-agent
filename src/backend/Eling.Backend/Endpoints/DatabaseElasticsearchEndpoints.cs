@@ -6,6 +6,7 @@ using Eling.Backend.Dtos;
 using Eling.Core.Audit;
 using Eling.Core.Database;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Eling.Backend.Endpoints;
 
@@ -39,6 +40,7 @@ public static class DatabaseElasticsearchEndpoints
         group.MapGet("/{id}/es/histogram", HistogramAsync);
         group.MapPost("/{id}/es/search", SearchAsync);
         group.MapPost("/{id}/es/count", CountAsync);
+        group.MapPost("/{id}/es/counts", CountsAsync);
 
         return app;
     }
@@ -48,6 +50,7 @@ public static class DatabaseElasticsearchEndpoints
         HttpContext httpContext,
         IDatabaseConnectionStore store,
         IElasticsearchReadService esService,
+        [FromServices] ElasticsearchDocCountCache docCounts,
         IAuditLogger auditLogger,
         ILoggerFactory loggerFactory,
         bool includeSystem = false,
@@ -56,6 +59,9 @@ public static class DatabaseElasticsearchEndpoints
         var sw = Stopwatch.StartNew();
         var gate = await OpenElasticAsync(id, httpContext, store, "es_indices", ct);
         if (gate.Http is not null) return gate.Http;
+
+        // A fresh list is the refresh the user asked for: the kept document counts go with it.
+        docCounts.Invalidate(id);
 
         try
         {
@@ -309,6 +315,46 @@ public static class DatabaseElasticsearchEndpoints
             await AuditFailureAsync(auditLogger, DatabaseAuditActions.EsSearch, id, index, ex, sw, ct);
             return TranslateElasticFailure(ex, loggerFactory, "es search");
         }
+    }
+
+    private const int MaxCountsPerRequest = 500;
+
+    /// <summary>Document counts for the explicit names of one opened date family; never a wildcard, never the whole list.</summary>
+    private static async Task<IResult> CountsAsync(
+        string id,
+        HttpContext httpContext,
+        ElasticsearchCountsRequest req,
+        IDatabaseConnectionStore store,
+        IElasticsearchReadService esService,
+        [FromServices] ElasticsearchDocCountCache docCounts,
+        IAuditLogger auditLogger,
+        CancellationToken ct = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var gate = await OpenElasticAsync(id, httpContext, store, "es_search / es_mapping", ct);
+        if (gate.Http is not null) return gate.Http;
+        var row = gate.Row!;
+
+        var names = req?.Indices ?? [];
+        if (names.Length == 0)
+        {
+            return await DeniedAsync(auditLogger, DatabaseAuditActions.EsCount, id, null, "indices is required", sw, ct);
+        }
+
+        if (names.Length > MaxCountsPerRequest)
+        {
+            return await DeniedAsync(auditLogger, DatabaseAuditActions.EsCount, id, null, "at most 500 indices per request", sw, ct);
+        }
+
+        if (names.Any(name => string.IsNullOrWhiteSpace(name) || name.Contains('*') || name.Contains(',')))
+        {
+            return await DeniedAsync(auditLogger, DatabaseAuditActions.EsCount, id, null, "explicit index names only", sw, ct);
+        }
+
+        var counts = await docCounts.GetAsync(row, names, ct);
+        sw.Stop();
+        await AuditAsync(auditLogger, DatabaseAuditActions.EsCount, id, null, counts.Count, AuditOutcome.Success, (int)sw.ElapsedMilliseconds, ct);
+        return Results.Ok(new { counts, tookMs = (long)sw.ElapsedMilliseconds });
     }
 
     private static async Task<IResult> CountAsync(

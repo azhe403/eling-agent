@@ -60,6 +60,7 @@ public sealed class DatabaseMenuContractTests : IAsyncLifetime
             _root,
             sp.GetRequiredService<ILogger<JsonRedisReadCache>>()));
         builder.Services.AddSingleton<IElasticsearchReadService>(new StubElasticsearchReadService());
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync, TimeProvider.System));
         builder.Services.AddSingleton<IElasticsearchClientCache>(new ElasticsearchClientCache(TimeSpan.FromDays(30)));
         var scanner = new AppSettingsConnectionScanner(_root);
         builder.Services.AddSingleton(scanner);

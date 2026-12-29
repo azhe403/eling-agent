@@ -20,6 +20,9 @@ public sealed record ElasticsearchSearchRequest(
 /// Request body for POST /{id}/es/count: the read-only DSL console count.
 /// A missing query means <c>match_all</c>.
 /// </summary>
+/// <summary>The explicit index names of one opened date family, at most a batch of them.</summary>
+public sealed record ElasticsearchCountsRequest(string[]? Indices);
+
 public sealed record ElasticsearchCountRequest(
     string? Index,
     JsonElement? Query);

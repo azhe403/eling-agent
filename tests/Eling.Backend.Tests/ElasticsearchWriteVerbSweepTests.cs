@@ -34,6 +34,7 @@ public sealed class ElasticsearchWriteVerbSweepTests : IAsyncLifetime
         builder.Services.AddSingleton<IAuditLogger>(Eling.Core.Audit.NullAuditLogger.Instance);
         builder.Services.AddSingleton<IDatabaseConnectionStore>(_store);
         builder.Services.AddSingleton<IElasticsearchReadService>(new StubElasticsearchReadService());
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync, TimeProvider.System));
         builder.WebHost.UseTestServer();
         _app = builder.Build();
         _app.MapDatabaseElasticsearchEndpoints();

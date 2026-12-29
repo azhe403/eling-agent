@@ -127,10 +127,11 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
                     var health = item.GetProperty("health").GetString()?.ToLowerInvariant() ?? "unknown";
                     var status = item.GetProperty("status").GetString()?.ToLowerInvariant() ?? "unknown";
 
+                    // A null count means the cluster withheld it (no monitor privilege), not zero.
                     var docs = ReadCatNumber(item, "docs.count");
                     var storeBytes = ReadCatNumber(item, "store.size");
-                    var primaryShards = (int)ReadCatNumber(item, "pri");
-                    var replicas = (int)ReadCatNumber(item, "rep");
+                    var primaryShards = (int)(ReadCatNumber(item, "pri") ?? 0);
+                    var replicas = (int)(ReadCatNumber(item, "rep") ?? 0);
 
                     indices.Add(new ElasticsearchIndexInfo(name, health, status, docs, storeBytes, primaryShards, replicas));
                 }
@@ -138,6 +139,73 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         }
 
         return indices.OrderBy(i => i.Name, StringComparer.Ordinal).ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<string, long>> CountDocsByIndexAsync(
+        DatabaseConnection connection,
+        IReadOnlyList<string> indices,
+        CancellationToken ct)
+    {
+        if (indices.Count == 0) return new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var name in indices) EnsureIndexName(name);
+
+        var client = _elasticsearchClientCache.GetOrCreate(connection);
+        var body = new JsonObject
+        {
+            ["size"] = 0,
+            ["track_total_hits"] = false,
+            ["aggs"] = new JsonObject
+            {
+                ["by_index"] = new JsonObject { ["terms"] = new JsonObject { ["field"] = "_index", ["size"] = indices.Count } },
+            },
+        };
+
+        // The names travel in the path as one comma list: explicit names only, so a family never
+        // counts another family that a wildcard would also match.
+        var response = await SendSearchAsync(client, string.Join(',', indices), body, typedKeys: false, ct, "index counts");
+        var bytes = response.ApiCallDetails?.ResponseBodyInBytes;
+        if (bytes is null || bytes.Length == 0)
+        {
+            throw new ElasticsearchUnavailableException("the cluster did not return a response body");
+        }
+
+        // The client always asks for typed_keys, so the terms aggregation comes back as
+        // "sterms#by_index". A reply without it is an error, never a count of zero.
+        return ReadTermsCounts(bytes, "by_index");
+    }
+
+    /// <summary>The doc_count of each bucket of a terms aggregation whose name carries an optional typed-key prefix.</summary>
+    private static Dictionary<string, long> ReadTermsCounts(byte[] bytes, string aggregationName)
+    {
+        using var doc = JsonDocument.Parse(bytes);
+        if (!doc.RootElement.TryGetProperty("aggregations", out var aggregations))
+        {
+            throw new ElasticsearchApiException(500, "the cluster returned no aggregations block");
+        }
+
+        JsonElement? aggregation = null;
+        foreach (var property in aggregations.EnumerateObject())
+        {
+            // The typed key is "<variant>#<name>", e.g. "sterms#by_index".
+            if (property.Name == aggregationName || property.Name.EndsWith("#" + aggregationName, StringComparison.Ordinal))
+            {
+                aggregation = property.Value;
+                break;
+            }
+        }
+
+        if (aggregation is not { } found || !found.TryGetProperty("buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array)
+        {
+            throw new ElasticsearchApiException(500, $"the cluster response carries no '{aggregationName}' buckets");
+        }
+
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var bucket in buckets.EnumerateArray())
+        {
+            counts[bucket.GetProperty("key").GetString() ?? string.Empty] = bucket.GetProperty("doc_count").GetInt64();
+        }
+
+        return counts;
     }
 
     public async Task<ElasticsearchIndexDetail> GetIndexDetailAsync(
@@ -756,14 +824,32 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
     }
 
     /// <summary>
-    /// The Cat API sends its numbers as text ("120"), also in JSON. A value is missing or null when the
-    /// user lacks the permission for it, and then counts as 0.
+    /// The Cat API sends its numbers as text ("120"), also in JSON. A value that is missing, null or
+    /// unreadable is null: the user may lack the monitor privilege, and that is not a count of 0.
     /// </summary>
-    private static long ReadCatNumber(JsonElement item, string name)
+    private static long? ReadCatNumber(JsonElement item, string name)
     {
-        if (!item.TryGetProperty(name, out var value)) return 0;
+        if (!item.TryGetProperty(name, out var value)) return null;
         var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
-        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    /// <summary>The property of every index a pattern matched, keyed by each concrete index name.</summary>
+    private static JsonElement ExtractPatternObject(JsonElement root, string pattern, string property)
+    {
+        var merged = new JsonObject();
+        foreach (var entry in root.EnumerateObject())
+        {
+            if (entry.Value.TryGetProperty(property, out var value)) merged[entry.Name] = JsonNode.Parse(value.GetRawText());
+        }
+
+        if (merged.Count == 0)
+        {
+            throw new ElasticsearchApiException(404, $"index '{pattern}' is not present in the cluster response");
+        }
+
+        using var copy = JsonDocument.Parse(merged.ToJsonString());
+        return copy.RootElement.Clone();
     }
 
     private static JsonElement ExtractRawObject(byte[]? body, string index, string property)
@@ -776,6 +862,8 @@ public sealed class ElasticsearchReadService : IElasticsearchReadService
         using var doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty(index, out var indexEntry))
         {
+            // A pattern or a comma list answers once per matched index, so its block is merged by name.
+            if (index.Contains('*', StringComparison.Ordinal) || index.Contains(',', StringComparison.Ordinal)) return ExtractPatternObject(doc.RootElement, index, property);
             throw new ElasticsearchApiException(404, $"index '{index}' is not present in the cluster response");
         }
 

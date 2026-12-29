@@ -62,6 +62,7 @@ public sealed class DatabaseBrowseEndpointTests : IAsyncLifetime
         // The route table binds the ES read service and client cache as handler
         // parameters; a host without them cannot build it.
         builder.Services.AddSingleton<IElasticsearchReadService>(new StubElasticsearchReadService());
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync, TimeProvider.System));
         builder.Services.AddSingleton<IElasticsearchClientCache>(new ElasticsearchClientCache(TimeSpan.FromDays(30)));
         builder.Services.AddSingleton<IRedisReadCache>(sp => new JsonRedisReadCache(
             _root,

@@ -49,6 +49,7 @@ public sealed class DatabaseConnectionSortEndpointTests : IAsyncLifetime
             sp.GetRequiredService<ILogger<DatabaseReadService>>()));
         builder.Services.AddSingleton<IRedisConnectionPool>(new RedisConnectionPool());
         builder.Services.AddSingleton<IElasticsearchReadService>(new StubElasticsearchReadService());
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync, TimeProvider.System));
         builder.Services.AddSingleton<IElasticsearchClientCache>(new ElasticsearchClientCache(TimeSpan.FromDays(30)));
         builder.Services.AddSingleton<IRedisReadCache>(sp => new JsonRedisReadCache(
             _root,

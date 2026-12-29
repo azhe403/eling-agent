@@ -87,6 +87,24 @@ internal sealed class StubElasticsearchReadService : IElasticsearchReadService
             });
     }
 
+    public List<string[]> CountCalls { get; } = [];
+
+    public IReadOnlyDictionary<string, long>? Counts { get; set; }
+
+    public Task<IReadOnlyDictionary<string, long>> CountDocsByIndexAsync(
+        DatabaseConnection connection,
+        IReadOnlyList<string> indices,
+        CancellationToken ct)
+    {
+        CountCalls.Add(indices.ToArray());
+        if (Error is not null)
+        {
+            throw Error;
+        }
+
+        return Task.FromResult(Counts ?? (IReadOnlyDictionary<string, long>)indices.ToDictionary(name => name, _ => 1L));
+    }
+
     public Task<ElasticsearchIndexDetail> GetIndexDetailAsync(
         DatabaseConnection connection,
         string index,

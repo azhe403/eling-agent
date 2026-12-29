@@ -48,6 +48,7 @@ public sealed class DatabaseRefusalElasticsearchTests : IAsyncLifetime
             sp.GetRequiredService<IDatabaseReadCache>(),
             sp.GetRequiredService<ILogger<DatabaseReadService>>()));
         builder.Services.AddSingleton<IElasticsearchReadService>(_es);
+        builder.Services.AddSingleton(sp => new ElasticsearchDocCountCache(sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync, TimeProvider.System));
         // The route table binds the Redis pool and the ES client cache as
         // handler parameters; a host without them cannot build it.
         builder.Services.AddSingleton<IRedisConnectionPool>(new RedisConnectionPool());

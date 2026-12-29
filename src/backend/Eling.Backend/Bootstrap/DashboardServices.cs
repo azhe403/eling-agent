@@ -247,14 +247,18 @@ public static class DashboardServices
             sp.GetRequiredService<IRedisReadCache>(),
             sp.GetRequiredService<ILogger<RedisKeyReadService>>()));
 
-        // ES gets the Redis treatment (pooled transport + service), minus a
-        // read cache: cluster data is never cached in v1. The client cache is
+        // ES gets the Redis treatment (pooled transport + service). The one cached read
+        // is the document count of an opened date family (ElasticsearchDocCountCache). The client cache is
         // invalidated on PUT/DELETE of the connection, like the Redis pool.
         services.AddSingleton<IElasticsearchClientCache>(sp =>
             new ElasticsearchClientCache(logger: sp.GetService<ILogger<ElasticsearchClientCache>>()));
         services.AddSingleton<IElasticsearchReadService>(sp => new ElasticsearchReadService(
             sp.GetRequiredService<IElasticsearchClientCache>(),
             sp.GetRequiredService<ILogger<ElasticsearchReadService>>()));
+        services.AddSingleton(sp => new ElasticsearchDocCountCache(
+            sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync,
+            TimeProvider.System,
+            sp.GetService<ILogger<ElasticsearchDocCountCache>>()));
         services.AddSingleton<IRabbitMqManagementService>(sp => new RabbitMqManagementService(
             sp.GetRequiredService<IHttpClientFactory>()));
 
