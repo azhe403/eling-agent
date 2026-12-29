@@ -2060,9 +2060,8 @@ public sealed partial class ElingApiClient
     }
 
     /// <summary>The Apiker module tree, roots first; the tree carries each module's description.</summary>
-    public async Task<IReadOnlyList<ApikerModuleNodeDto>?> GetApikerTreeAsync(bool isDescending = false, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ApikerModuleNodeDto>?> GetApikerTreeAsync(CancellationToken cancellationToken = default)
     {
-        var url = $"api/apiker/tree?sort=name&order={(isDescending ? "desc" : "asc")}";
         try
         {
             using var client = GetClient();
@@ -2089,7 +2088,7 @@ public sealed partial class ElingApiClient
         try
         {
             using var client = GetClient();
-            var response = await client.GetAsync(url, cancellationToken);
+            var response = await client.GetAsync("api/apiker/tree", cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return await ReadEnvelopeAsync<ApikerModuleDetailDto>(response, cancellationToken);

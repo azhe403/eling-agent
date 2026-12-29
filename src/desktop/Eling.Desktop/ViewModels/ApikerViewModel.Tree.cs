@@ -20,32 +20,13 @@ public partial class ApikerViewModel
     private IReadOnlyList<ApikerRequestDto> _playgroundEntries = [];
     private IReadOnlyList<string> _playgroundFolders = [];
     private string _detailText = "";
-    private bool _isSortedDescending;
-
-    public bool IsSortedDescending
-    {
-        get => _isSortedDescending;
-        private set
-        {
-            this.RaiseAndSetIfChanged(ref _isSortedDescending, value);
-            this.RaisePropertyChanged(nameof(SortArrow));
-        }
-    }
 
     public bool ShowsModuleSettings => HasModule && !HasSelectedRequest;
 
     public bool ShowsNothing => !HasSelection && !HasSelectedRequest;
 
-    public string SortArrow => IsSortedDescending ? "↓" : "↑";
-
     /// <summary>A reimport owns the method and path, so the backend refuses to change them.</summary>
     public bool IsRequestLocked => SelectedRequest?.IsTracked == true;
-
-    public Task ToggleSortAsync()
-    {
-        IsSortedDescending = !IsSortedDescending;
-        return LoadAsync();
-    }
 
     /// <summary>Reads every module, since the tree shows the requests of all of them. One that cannot be read keeps what is known.</summary>
     private async Task ReadWorkspaceAsync(IReadOnlyList<ApikerModuleNodeDto> tree)
@@ -175,7 +156,7 @@ public partial class ApikerViewModel
         var rows = new List<ApikerTreeRow>();
         var isPlaygroundOpen = !_collapsedSet.Contains(ApikerTreeRow.PlaygroundId);
         rows.Add(WithMenu(ApikerTreeRow.ForPlayground(_playgroundEntries.Count, isPlaygroundOpen)));
-        if (isPlaygroundOpen) AddRequests("", _playgroundEntries, _playgroundFolders.Order(StringComparer.OrdinalIgnoreCase), 1);
+        if (isPlaygroundOpen) AddRequests("", _playgroundEntries, _playgroundFolders, 1);
         AddModules(_moduleTree, 0);
         return rows;
 

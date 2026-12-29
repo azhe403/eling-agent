@@ -24,8 +24,8 @@ public sealed class ApikerFolderNode
     /// <summary>The requests in this folder and every folder below it.</summary>
     public int Total { get; private set; }
 
-    /// <param name="requests">In stored order, which the folders keep.</param>
-    /// <param name="paths">Folders to show even when they are empty.</param>
+    /// <param name="requests">In the order the server sends them.</param>
+    /// <param name="paths">Folders to show even when they are empty, in the order the server sends them.</param>
     public static ApikerFolderNode Build(IEnumerable<ApikerRequestRow> requests, IEnumerable<string> paths)
     {
         var root = new ApikerFolderNode("", "");

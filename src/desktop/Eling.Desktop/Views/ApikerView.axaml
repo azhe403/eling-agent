@@ -86,12 +86,6 @@
                             </Button>
                         </Grid>
                         <TextBlock Text="Pick an endpoint to open it as a tab." Foreground="#a1a1a1" TextWrapping="Wrap"/>
-                        <Border BorderBrush="#1affffff" BorderThickness="1" CornerRadius="8" Padding="8,4">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="Name" FontSize="12" Foreground="#a1a1a1" VerticalAlignment="Center"/>
-                                <Button Content="{Binding SortArrow}" Command="{Binding ToggleSortAsync}" Padding="8,1" ToolTip.Tip="Change the order of the modules" AutomationProperties.Name="Order"/>
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
                     <ListBox x:Name="Tree" ItemsSource="{Binding ModuleRows}"
                              SelectedItem="{Binding SelectedTreeRow, Mode=TwoWay}"

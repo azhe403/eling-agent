@@ -388,7 +388,7 @@ public partial class ApikerViewModel : ViewModelBase
         Loading = true;
         try
         {
-            var tree = await _apiClient.GetApikerTreeAsync(IsSortedDescending);
+            var tree = await _apiClient.GetApikerTreeAsync();
             if (tree is null)
             {
                 SetStatus("Failed to load the Apiker tree.", true);
