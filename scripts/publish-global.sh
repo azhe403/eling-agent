@@ -188,7 +188,8 @@ if [ -p "$FIFO_IN" ] && [ -p "$FIFO_OUT" ]; then
 fi
 
 HEALTH=""
-for _ in {1..15}; do
+# A cold start can take well past 15s; the loop ends as soon as /health answers.
+for _ in {1..90}; do
   sleep 1
   if command -v curl >/dev/null 2>&1; then
     HEALTH=$(curl -s -m 2 http://127.0.0.1:4317/health || true)
