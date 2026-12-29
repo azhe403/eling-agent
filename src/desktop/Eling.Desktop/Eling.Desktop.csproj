@@ -42,4 +42,16 @@
     <PackageReference Include="Polly.Core" Version="8.9.1" />
     <PackageReference Include="CliWrap" Version="3.12.0" />
   </ItemGroup>
+  <!-- Avalonia rewrites the compiled dll in place. After a failed XAML step the next build would skip
+       compiling, report success and ship a dll that crashes at startup, so compile it again. -->
+  <Target Name="_RecompileAfterFailedXaml" BeforeTargets="CoreCompile" Condition="Exists('$(IntermediateOutputPath)xaml-compile.pending')">
+    <Delete Files="@(IntermediateAssembly)" />
+  </Target>
+  <Target Name="_MarkXamlPending" BeforeTargets="CompileAvaloniaXaml">
+    <Touch Files="$(IntermediateOutputPath)xaml-compile.pending" AlwaysCreate="true" />
+  </Target>
+  <Target Name="_ClearXamlPending" AfterTargets="CompileAvaloniaXaml">
+    <Delete Files="$(IntermediateOutputPath)xaml-compile.pending" />
+  </Target>
+
 </Project>
