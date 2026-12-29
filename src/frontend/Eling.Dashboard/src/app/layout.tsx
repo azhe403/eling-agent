@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { InlineScript } from "@/components/inline-script";
+import { DemoBadge } from "@/components/ui/demo-badge";
 import { ThemeProvider } from "@/components/theme-provider";
 import { getSidebarInlineScript } from "@/lib/sidebar-state";
 import { APP_TITLE } from "@/lib/page-title";
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           disableTransitionOnChange
         >
           {children}
+          <DemoBadge />
         </ThemeProvider>
       </body>
     </html>

@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { AlertCircle, ArrowDown, ArrowUp, Bell, BellOff, Loader2, Play, RotateCw, Square, Tag, Trash2 } from "lucide-react"
 
@@ -374,7 +375,7 @@ export function ShellJobsCard({ workspaceSelection = selectAll() }: { workspaceS
 
     if (paused) return
 
-    const source = new EventSource(jobStreamUrl(selectedId))
+    const source = openEventSource(jobStreamUrl(selectedId))
     source.onmessage = (event: MessageEvent<string>) => {
       const frame = JSON.parse(event.data) as { reset: boolean; lines: string[]; status: ShellJobRecord["status"] }
       setTail((prev) => ({

@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   AlertCircle,
@@ -209,7 +210,7 @@ export function CommitLease() {
     let es: EventSource | null = null
     let initErrorTimer: ReturnType<typeof setTimeout> | null = null
     try {
-      es = new EventSource("/api/events/commit-lease")
+      es = openEventSource("/api/events/commit-lease")
 
       es.onopen = () => setStreamStatus("connected")
 

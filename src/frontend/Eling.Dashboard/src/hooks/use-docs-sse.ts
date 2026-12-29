@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { useBackendEpoch } from "@/hooks/use-backend-recovery"
@@ -44,7 +45,7 @@ export function useDocsSse(
         "%c[DOCS SSE INIT] 🔄 Connecting to /api/events/docs...",
         "color: #d97706; font-weight: bold;"
       )
-      es = new EventSource("/api/events/docs")
+      es = openEventSource("/api/events/docs")
 
       es.onopen = () => {
         setStatus("connected")

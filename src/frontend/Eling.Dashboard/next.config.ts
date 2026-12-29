@@ -4,6 +4,11 @@ const isDev = process.env.NODE_ENV === "development";
 const backendPort = process.env.ELING_BACKEND_PORT || "4417";
 
 const nextConfig: NextConfig = {
+  // Pins the demo flag at build time: a build without it inlines "0", so the demo
+  // branches (and their sample data) are dropped from the normal bundle.
+  env: {
+    NEXT_PUBLIC_ELING_DEMO: process.env.NEXT_PUBLIC_ELING_DEMO ?? "0",
+  },
   // Next.js allows the hostname the dev server was started with, plus
   // "localhost". The dev script binds 0.0.0.0, so a tab opened on
   // http://127.0.0.1:4427 is a DIFFERENT hostname and the dev server answers

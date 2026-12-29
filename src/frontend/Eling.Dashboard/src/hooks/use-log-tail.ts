@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { useBackendEpoch } from "@/hooks/use-backend-recovery"
@@ -89,7 +90,7 @@ export function useLogTail(params: {
 
     let es: EventSource | null = null
     try {
-      es = new EventSource(`/api/logs/tail?${qs.toString()}`)
+      es = openEventSource(`/api/logs/tail?${qs.toString()}`)
       esRef.current = es
       setStatus("connecting")
 

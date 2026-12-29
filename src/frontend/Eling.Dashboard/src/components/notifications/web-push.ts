@@ -7,6 +7,7 @@
  * backend has the channel disabled - each case comes back as a `PushResult`
  * the panel can explain, never as an exception thrown into the provider.
  */
+import { DEMO_MODE } from "@/lib/demo/demo-mode"
 import { apiFetch } from "@/lib/api"
 
 /** Per-browser opt-in; the subscription itself is the server-side truth. */
@@ -33,6 +34,8 @@ export type PushResult =
 
 /** True when this browser can subscribe at all. */
 export function pushSupported(): boolean {
+  // The demo has no backend to hold a subscription, so push is reported unsupported.
+  if (DEMO_MODE) return false
   return (
     typeof window !== "undefined" &&
     "serviceWorker" in navigator &&

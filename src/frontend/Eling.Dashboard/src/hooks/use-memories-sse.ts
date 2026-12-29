@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { useBackendEpoch } from "@/hooks/use-backend-recovery"
@@ -65,7 +66,7 @@ export function useMemoriesSse(
         "%c[SSE INIT] 🔄 Connecting to /api/events/memories...",
         "color: #d97706; font-weight: bold;"
       )
-      es = new EventSource("/api/events/memories")
+      es = openEventSource("/api/events/memories")
 
       es.onopen = () => {
         setStatus("connected")

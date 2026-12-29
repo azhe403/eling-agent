@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useEffect, useRef, useState } from "react"
 
 import { useBackendEpoch } from "@/hooks/use-backend-recovery"
@@ -66,7 +67,7 @@ export function useCodebaseRebuildSse(
     if (typeof window === "undefined") return
     let es: EventSource | null = null
     try {
-      es = new EventSource("/api/events/codebase-rebuild")
+      es = openEventSource("/api/events/codebase-rebuild")
 
       es.onopen = () => {
         setStatus("connected")

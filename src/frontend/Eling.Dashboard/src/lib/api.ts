@@ -97,6 +97,11 @@ async function fetchWithRetry(path: string, init?: RequestInit): Promise<Respons
  * "invalid_response". On 204 or an empty 2xx body, resolves `undefined`.
  */
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  // The literal test (not the imported constant) lets the build fold it away, so the sample data is not in a normal bundle.
+  if (process.env.NEXT_PUBLIC_ELING_DEMO === "1") {
+    const { demoFetch } = await import("@/lib/demo/demo-fetch")
+    return demoFetch<T>(path, init)
+  }
   const res = await fetchWithRetry(path, init)
   const text = await res.text()
   let body: unknown = null

@@ -1,3 +1,4 @@
+import { openEventSource } from "@/lib/event-source"
 import { reportBackendDown } from "@/lib/backend-recovery"
 
 /**
@@ -54,7 +55,7 @@ function connect() {
     startSlowPoll()
     return
   }
-  const source = new EventSource(STREAM_URL)
+  const source = openEventSource(STREAM_URL)
   eventSource = source
   source.onopen = () => {
     stopSlowPoll()

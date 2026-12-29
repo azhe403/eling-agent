@@ -7,6 +7,8 @@
  * backend answers, and every subscriber is told once.
  */
 
+import { DEMO_MODE } from "@/lib/demo/demo-mode"
+
 export const PROBE_MS = 2_000
 const PROBE_MAX_MS = 30_000
 /** Going down again this soon after a recovery counts as the same trouble. */
@@ -30,6 +32,8 @@ export function subscribeBackendRecovery(listener: () => void): () => void {
 }
 
 export function reportBackendDown(): void {
+  // Demo mode has no backend to probe; a probe would only report failures for a server that is not there.
+  if (DEMO_MODE) return
   if (probing) return
   probing = true
   // A health check that passes while a page still cannot load would otherwise

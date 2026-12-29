@@ -1,5 +1,6 @@
 "use client"
 
+import { openEventSource } from "@/lib/event-source"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useBackendEpoch, useBackendRecovery } from "@/hooks/use-backend-recovery"
 import { apiFetch, ApiError } from "@/lib/api"
@@ -63,7 +64,7 @@ export function useSqlFiles(onRemote: (files: SqlFileRow[]) => void) {
     if (typeof window === "undefined") return
     let source: EventSource | null = null
     try {
-      source = new EventSource("/api/events/sql-files")
+      source = openEventSource("/api/events/sql-files")
       source.onmessage = (event) => {
         if (event.data === "connected") return
         try {
