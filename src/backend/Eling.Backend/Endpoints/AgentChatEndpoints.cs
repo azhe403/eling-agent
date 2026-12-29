@@ -106,8 +106,41 @@ public static class AgentChatEndpoints
         var allowRules = app.MapGroup("/api/agent/allow-rules");
         allowRules.MapGet("/", (AllowRuleStore store) =>
             store.TryList() is { } patterns
-                ? Results.Ok(patterns)
+                ? Results.Ok(patterns.OrderBy(pattern => pattern, StringComparer.OrdinalIgnoreCase).ThenBy(pattern => pattern, StringComparer.Ordinal))
                 : Results.Problem(statusCode: 500, title: "The allow patterns cannot be read. See the backend log."));
+        allowRules.MapPost("/", (AgentApprovalBroker approvals, AllowRuleRequest req) =>
+        {
+            if (req.Pattern is not { } pattern)
+            {
+                return Results.BadRequest("A pattern is one plain command, optionally ending in *.");
+            }
+
+            var saved = approvals.AddPatterns([pattern]);
+            logger.LogInformation("Allow pattern added: result={Result}", saved);
+            return saved switch
+            {
+                PatternSaveResult.Saved => Results.NoContent(),
+                PatternSaveResult.InvalidPattern => Results.BadRequest("A pattern is one plain command, optionally ending in *."),
+                _ => Results.Problem(statusCode: 500, title: "The pattern could not be saved. See the backend log.")
+            };
+        });
+        allowRules.MapPut("/", (AgentApprovalBroker approvals, string pattern, AllowRuleRequest req) =>
+        {
+            if (req.Pattern is not { } replacement)
+            {
+                return Results.BadRequest("A pattern is one plain command, optionally ending in *.");
+            }
+
+            var edited = approvals.EditPattern(pattern, replacement);
+            logger.LogInformation("Allow pattern edited: result={Result}", edited);
+            return edited switch
+            {
+                PatternEditResult.Edited => Results.NoContent(),
+                PatternEditResult.NotFound => Results.NotFound("This pattern is not saved. Reload the list."),
+                PatternEditResult.InvalidPattern => Results.BadRequest("A pattern is one plain command, optionally ending in *."),
+                _ => Results.Problem(statusCode: 500, title: "The pattern could not be changed. See the backend log.")
+            };
+        });
         allowRules.MapDelete("/", (AllowRuleStore store, string pattern) =>
             store.Remove(pattern)
                 ? Results.NoContent()

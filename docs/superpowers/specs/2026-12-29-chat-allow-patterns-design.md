@@ -29,7 +29,7 @@ stop being asked is `auto`, which allows everything.
 - Allow a family of commands, such as `git status *`, from the approval card.
 - Suggest the patterns from the command being asked about, so nothing has to be typed.
 - Keep a saved pattern for later chats, in every workspace.
-- List and remove saved patterns.
+- List, add, edit and remove saved patterns, from a Settings sub-section on the desktop.
 
 ## Non-goals
 
@@ -190,10 +190,20 @@ The `approval` event gains:
 Anything but 204 saves nothing and leaves the approval waiting. After saving, every other waiting
 approval that is now covered is allowed too, in any chat and workspace.
 
-New routes: `GET /api/agent/allow-rules` returns the patterns;
-`DELETE /api/agent/allow-rules?pattern=` removes one.
+Routes for the saved list:
 
-The log gets the number of patterns saved and the result, never the command.
+| Route | Body | Result |
+|---|---|---|
+| `GET /api/agent/allow-rules` | | 200 with the patterns, in the order the server sorts them (A-Z) |
+| `POST /api/agent/allow-rules` | `{ "pattern": "..." }` | 204 saved; 400 with the reason when the pattern is invalid; 500 when not saved |
+| `PUT /api/agent/allow-rules?pattern=<old>` | `{ "pattern": "<new>" }` | 204 replaced; 400 when the new pattern is invalid, and the old one stays; 404 when the old one is not saved; 500 when not saved |
+| `DELETE /api/agent/allow-rules?pattern=` | | 204 removed; 500 when not saved |
+
+A replacement is one write of the file under the store's lock, and the new pattern is checked before the
+file is touched. A file that cannot be read is never overwritten. After a POST or a PUT that saved, waiting
+approvals that the list now covers are allowed, as after a save from a card.
+
+The log gets the number of patterns saved and the result, never the command or the pattern text.
 
 ## Desktop
 
@@ -218,6 +228,22 @@ Always allow (all workspaces)
 - A `Rules` button beside `Ask` / `Auto` opens the saved patterns, each with `Remove`,
   and says when there are none or they cannot be loaded.
 - With an older backend there are no suggestions, and the card looks as it does today.
+
+### Settings: Allow patterns
+
+A sub-section of the desktop Settings page, after Approvals, laid out like the others. It is not in the
+sidebar and not in the dashboard.
+
+- Lists the saved patterns in the server's order. Each row has `Edit` and `Remove`; `Edit` turns the row into a
+  text box with `Save` and `Cancel`.
+- An add field with `Add pattern` sits below the list. A refused pattern shows the backend's reason beside the
+  field, and the text stays.
+- A refused replacement shows the reason on its row, which stays in edit mode with the text kept.
+- A short hint says that `*` only at the end allows any further arguments, and that the patterns apply to every workspace.
+- States said plainly: no patterns yet; the list could not be loaded; the backend predates allow patterns, so
+  nothing can be changed here (the add field and the edit buttons are hidden); and the instance is not connected.
+- The `Rules` button in Chat shows the same list. It reloads each time it opens, so a change made in Settings
+  shows there. Chat keeps only `Remove` there.
 
 ## Security
 

@@ -33,6 +33,35 @@ public sealed class AllowRuleStore(
 
     public bool Remove(string pattern) => Change(saved => saved.Remove(pattern));
 
+    /// <summary>
+    /// Swaps one saved pattern for another in a single write. An invalid replacement is refused before the
+    /// file is touched, so the old pattern never disappears without its replacement.
+    /// </summary>
+    public PatternEditResult Replace(string pattern, string replacement)
+    {
+        if (AllowPattern.Parse(replacement) is null) return PatternEditResult.InvalidPattern;
+        var text = replacement.Trim();
+        lock (_gate)
+        {
+            try
+            {
+                using var fileLock = ProviderFileLock.Acquire(_filePath, logger);
+                if (Load() is not { } document) return PatternEditResult.NotSaved;
+                var index = document.Patterns.IndexOf(pattern);
+                if (index < 0) return PatternEditResult.NotFound;
+                document.Patterns[index] = text;
+                document.Patterns = document.Patterns.Distinct(StringComparer.Ordinal).ToList();
+                Write(document);
+                return PatternEditResult.Edited;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The allow pattern could not be replaced in {Path}", _filePath);
+                return PatternEditResult.NotSaved;
+            }
+        }
+    }
+
     private bool Change(Action<List<string>> change)
     {
         lock (_gate)
@@ -42,9 +71,7 @@ public sealed class AllowRuleStore(
                 using var fileLock = ProviderFileLock.Acquire(_filePath, logger);
                 if (Load() is not { } document) return false;
                 change(document.Patterns);
-                var temporary = _filePath + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonDefaults.Shared));
-                File.Move(temporary, _filePath, overwrite: true);
+                Write(document);
                 return true;
             }
             catch (Exception ex)
@@ -53,6 +80,13 @@ public sealed class AllowRuleStore(
                 return false;
             }
         }
+    }
+
+    private void Write(AllowRuleDocument document)
+    {
+        var temporary = _filePath + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonDefaults.Shared));
+        File.Move(temporary, _filePath, overwrite: true);
     }
 
     private AllowRuleDocument? Load()

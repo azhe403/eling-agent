@@ -32,7 +32,25 @@ public sealed class AgentApprovalBroker(CommandAllowRules? rules = null)
             return PatternSaveResult.UnknownApproval;
         }
 
-        if (approval.Command is null || patterns.Any(pattern => AllowPattern.Parse(pattern) is null))
+        if (approval.Command is null)
+        {
+            return PatternSaveResult.InvalidPattern;
+        }
+
+        var saved = AddPatterns(patterns);
+        if (saved != PatternSaveResult.Saved)
+        {
+            return saved;
+        }
+
+        TryResolve(chatId, approvalId, new ApprovalAnswer(ApprovalDecision.Allow, null));
+        return PatternSaveResult.Saved;
+    }
+
+    /// <summary>Saves patterns from a card or the settings page, and releases every waiting call they now cover.</summary>
+    public PatternSaveResult AddPatterns(IReadOnlyList<string> patterns)
+    {
+        if (patterns.Any(pattern => AllowPattern.Parse(pattern) is null))
         {
             return PatternSaveResult.InvalidPattern;
         }
@@ -42,14 +60,29 @@ public sealed class AgentApprovalBroker(CommandAllowRules? rules = null)
             return PatternSaveResult.NotSaved;
         }
 
+        ReleaseCovered();
+        return PatternSaveResult.Saved;
+    }
+
+    /// <summary>Replaces one saved pattern, and releases every waiting call the new one covers.</summary>
+    public PatternEditResult EditPattern(string pattern, string replacement)
+    {
+        var result = Rules?.Store.Replace(pattern, replacement) ?? PatternEditResult.NotSaved;
+        if (result == PatternEditResult.Edited)
+        {
+            ReleaseCovered();
+        }
+
+        return result;
+    }
+
+    private void ReleaseCovered()
+    {
         var allow = new ApprovalAnswer(ApprovalDecision.Allow, null);
-        TryResolve(chatId, approvalId, allow);
         foreach (var waiting in _pending.Values.Where(other => IsAllowedByRule(other.Workspace, other.Command)).ToList())
         {
             TryResolve(waiting.ChatId, waiting.Id, allow);
         }
-
-        return PatternSaveResult.Saved;
     }
 
     public PendingApproval Open(string chatId, string sessionGrantKey, string workspace = "", CommandRequest? command = null)
