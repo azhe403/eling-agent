@@ -86,7 +86,10 @@ public sealed class ShellAgentTool(IFileSystemService fs, ILogger<ShellAgentTool
             ReadString(doc.RootElement, "command").Trim(),
             directory
         });
-        return new(new ToolApproval("Runs a command with your user account.", grant));
+        var command = new CommandRequest(
+            ReadString(doc.RootElement, "command").Trim(),
+            OperatingSystem.IsWindows() ? ShellDialect.Cmd : ShellDialect.Posix);
+        return new(new ToolApproval("Runs a command with your user account.", grant, command));
     }
 
     public IAgentTool BindTo(AgentWorkspace workspace) => new ShellAgentTool(workspace.FileSystem, logger);

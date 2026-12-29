@@ -19,7 +19,8 @@ public record TurnToolCall(ToolCallDto Call) : TurnStreamEvent;
 public record TurnApprovalRequested(
     string ApprovalId,
     ToolCallDto Call,
-    string Reason) : TurnStreamEvent;
+    string Reason,
+    ApprovalPatterns? Patterns = null) : TurnStreamEvent;
 
 public record TurnApprovalResolved(
     string ApprovalId,

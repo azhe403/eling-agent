@@ -7,16 +7,54 @@ namespace Eling.Backend.Agent.Services;
 /// Connects a turn waiting for an approval with the request that answers it, and remembers the
 /// "allow for this session" answers. In memory only: both end with the backend process.
 /// </summary>
-public sealed class AgentApprovalBroker
+public sealed class AgentApprovalBroker(CommandAllowRules? rules = null)
 {
     private readonly ConcurrentDictionary<string, PendingApproval> _pending = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, bool>> _sessionGrants = new(StringComparer.Ordinal);
 
     public int PendingCount => _pending.Count;
 
-    public PendingApproval Open(string chatId, string sessionGrantKey)
+    /// <summary>The saved patterns; null where none are kept.</summary>
+    public CommandAllowRules? Rules { get; } = rules;
+
+    public bool IsAllowedByRule(string workspace, CommandRequest? command) =>
+        command is not null && Rules?.IsAllowed(workspace, command) == true;
+
+    public ApprovalPatterns? Offer(string workspace, CommandRequest? command) =>
+        command is null ? null : Rules?.Offer(workspace, command);
+
+    /// <summary>Saves the patterns, allows this call, and releases every other waiting call they now cover.</summary>
+    public PatternSaveResult AllowAndSave(string chatId, string approvalId, IReadOnlyList<string> patterns)
     {
-        var approval = new PendingApproval(chatId, sessionGrantKey, closed => _pending.TryRemove(closed.Id, out _));
+        if (!_pending.TryGetValue(approvalId, out var approval)
+            || !string.Equals(approval.ChatId, chatId, StringComparison.Ordinal))
+        {
+            return PatternSaveResult.UnknownApproval;
+        }
+
+        if (approval.Command is null || patterns.Any(pattern => AllowPattern.Parse(pattern) is null))
+        {
+            return PatternSaveResult.InvalidPattern;
+        }
+
+        if (Rules?.Store.Add(patterns) != true)
+        {
+            return PatternSaveResult.NotSaved;
+        }
+
+        var allow = new ApprovalAnswer(ApprovalDecision.Allow, null);
+        TryResolve(chatId, approvalId, allow);
+        foreach (var waiting in _pending.Values.Where(other => IsAllowedByRule(other.Workspace, other.Command)).ToList())
+        {
+            TryResolve(waiting.ChatId, waiting.Id, allow);
+        }
+
+        return PatternSaveResult.Saved;
+    }
+
+    public PendingApproval Open(string chatId, string sessionGrantKey, string workspace = "", CommandRequest? command = null)
+    {
+        var approval = new PendingApproval(chatId, sessionGrantKey, closed => _pending.TryRemove(closed.Id, out _), workspace, command);
         _pending[approval.Id] = approval;
         return approval;
     }

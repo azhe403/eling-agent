@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
 using Eling.Backend.Dtos;
 using Eling.Core.Serialization;
@@ -80,10 +81,37 @@ public static class AgentChatEndpoints
                 return Results.BadRequest("Unknown decision. Use allow, allow_session or deny.");
             }
 
+            if (req.Patterns is { Count: > 0 } patterns)
+            {
+                if (decision != ApprovalDecision.Allow)
+                {
+                    return Results.BadRequest("Patterns can only be saved with allow.");
+                }
+
+                var saved = approvals.AllowAndSave(chatId, approvalId, patterns);
+                logger.LogInformation("Allow patterns of chat {Id}: count={Count}, result={Result}", chatId, patterns.Count, saved);
+                return saved switch
+                {
+                    PatternSaveResult.Saved => Results.NoContent(),
+                    PatternSaveResult.UnknownApproval => Results.NotFound("This approval is unknown or already answered."),
+                    PatternSaveResult.InvalidPattern => Results.BadRequest("A pattern is one plain command, optionally ending in *."),
+                    _ => Results.Problem(statusCode: 500, title: "The patterns could not be saved. See the backend log.")
+                };
+            }
+
             return approvals.TryResolve(chatId, approvalId, new ApprovalAnswer(decision, req.Note))
                 ? Results.NoContent()
                 : Results.NotFound("This approval is unknown or already answered.");
         });
+        var allowRules = app.MapGroup("/api/agent/allow-rules");
+        allowRules.MapGet("/", (AllowRuleStore store) =>
+            store.TryList() is { } patterns
+                ? Results.Ok(patterns)
+                : Results.Problem(statusCode: 500, title: "The allow patterns cannot be read. See the backend log."));
+        allowRules.MapDelete("/", (AllowRuleStore store, string pattern) =>
+            store.Remove(pattern)
+                ? Results.NoContent()
+                : Results.Problem(statusCode: 500, title: "The pattern could not be removed. See the backend log."));
         chats.MapPost("/stream", async (HttpContext ctx, AgentTurnService turns, SendMessageRequest req, CancellationToken ct) =>
         {
             ctx.Response.Headers.ContentType = "text/event-stream";
@@ -168,7 +196,9 @@ public static class AgentChatEndpoints
             callId = approval.Call.Id,
             name = approval.Call.Name,
             arguments = approval.Call.Arguments,
-            reason = approval.Reason
+            reason = approval.Reason,
+            suggestions = approval.Patterns?.Suggestions,
+            patternNote = approval.Patterns?.Note
         }),
         TurnApprovalResolved resolved => new SSEEventFrame("approval_resolved", new
         {

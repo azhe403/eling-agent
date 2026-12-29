@@ -64,7 +64,10 @@ public sealed class ClaudeTurnPermissions(
     private async Task<string?> FindDenialAsync(ToolCallDto call, JsonElement input, CancellationToken ct)
     {
         var grant = JsonSerializer.Serialize(new[] { "claude-code", call.Name, ComparedInput(call.Name, input) });
-        if (turn.ApprovalMode == ApprovalMode.Auto || approvals.IsGranted(turn.Chat.Id, grant))
+        var command = ReadCommand(call.Name, input);
+        if (turn.ApprovalMode == ApprovalMode.Auto
+            || approvals.IsGranted(turn.Chat.Id, grant)
+            || approvals.IsAllowedByRule(turn.Chat.Workspace, command))
         {
             return null;
         }
@@ -74,8 +77,9 @@ public sealed class ClaudeTurnPermissions(
             return "This call needs the user's approval, and this request cannot ask for it.";
         }
 
-        using var pending = approvals.Open(turn.Chat.Id, grant);
-        await recorder.RequestApprovalAsync(call, new TurnApprovalRequested(pending.Id, call, Describe(call.Name)), OutputDelay, ct);
+        using var pending = approvals.Open(turn.Chat.Id, grant, turn.Chat.Workspace, command);
+        var request = new TurnApprovalRequested(pending.Id, call, Describe(call.Name), approvals.Offer(turn.Chat.Workspace, command));
+        await recorder.RequestApprovalAsync(call, request, OutputDelay, ct);
         ApprovalAnswer answer;
         try
         {
@@ -101,6 +105,15 @@ public sealed class ClaudeTurnPermissions(
             ? DeniedMessage
             : $"The user denied this call. The user's note: {answer.Note.Trim()}";
     }
+
+    /// <summary>The command line that patterns are matched against. A call that leaves the sandbox is always asked.</summary>
+    private static CommandRequest? ReadCommand(string tool, JsonElement input) =>
+        tool == "Bash"
+        && input.TryGetProperty("command", out var line)
+        && line.ValueKind == JsonValueKind.String
+        && !(input.TryGetProperty("dangerouslyDisableSandbox", out var unsandboxed) && unsandboxed.ValueKind == JsonValueKind.True)
+            ? new CommandRequest(line.GetString()!, ShellDialect.Posix)
+            : null;
 
     /// <summary>
     /// What "allow for this chat" compares. The description of a command is free text that the model words

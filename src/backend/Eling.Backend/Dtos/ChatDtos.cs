@@ -39,7 +39,8 @@ public record ChatSelectionRequest(
 
 public record ApprovalDecisionRequest(
     string? Decision,
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<string>? Patterns = null);
 
 public record ToolCallDto(
     string Id,

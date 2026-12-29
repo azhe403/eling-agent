@@ -6,7 +6,9 @@ namespace Eling.Backend.Agent.Services;
 public sealed class PendingApproval(
     string chatId,
     string sessionGrantKey,
-    Action<PendingApproval> close) : IDisposable
+    Action<PendingApproval> close,
+    string workspace = "",
+    CommandRequest? command = null) : IDisposable
 {
     // Continuations must not run on the request thread that answers the approval.
     private readonly TaskCompletionSource<ApprovalAnswer> _answer =
@@ -17,6 +19,11 @@ public sealed class PendingApproval(
     public string ChatId { get; } = chatId;
 
     public string SessionGrantKey { get; } = sessionGrantKey;
+
+    public string Workspace { get; } = workspace;
+
+    /// <summary>Null when the call is not a command line.</summary>
+    public CommandRequest? Command { get; } = command;
 
     public Task<ApprovalAnswer> WaitAsync(CancellationToken ct) => _answer.Task.WaitAsync(ct);
 

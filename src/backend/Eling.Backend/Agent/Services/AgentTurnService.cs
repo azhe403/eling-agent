@@ -324,7 +324,9 @@ public sealed class AgentTurnService(
     /// <summary>Asks the user when needed. Returns the text for the model when the call must not run.</summary>
     private async Task<string?> FindDenialAsync(AgentTurn turn, ToolApproval? approval, ToolCallDto call, CancellationToken ct)
     {
-        if (approval is null || approvals.IsGranted(turn.Chat.Id, approval.SessionGrantKey))
+        if (approval is null
+            || approvals.IsGranted(turn.Chat.Id, approval.SessionGrantKey)
+            || approvals.IsAllowedByRule(turn.Chat.Workspace, approval.Command))
         {
             return null;
         }
@@ -334,8 +336,9 @@ public sealed class AgentTurnService(
             return "error: denied. This tool needs the user's approval, and this request cannot ask for it.";
         }
 
-        using var pending = approvals.Open(turn.Chat.Id, approval.SessionGrantKey);
-        await turn.EmitAsync(new TurnApprovalRequested(pending.Id, call, approval.Reason));
+        using var pending = approvals.Open(turn.Chat.Id, approval.SessionGrantKey, turn.Chat.Workspace, approval.Command);
+        var patterns = approvals.Offer(turn.Chat.Workspace, approval.Command);
+        await turn.EmitAsync(new TurnApprovalRequested(pending.Id, call, approval.Reason, patterns));
         var answer = await pending.WaitAsync(ct);
         logger.LogInformation("Agent tool approval: name={Name}, decision={Decision}", call.Name, answer.Decision);
         await turn.EmitAsync(new TurnApprovalResolved(pending.Id, call.Id, ApprovalWire.Format(answer.Decision)));

@@ -1,5 +1,6 @@
 using Eling.Backend.Agent.Ports;
 using Eling.Backend.Agent.Services;
+using Eling.Backend.Agent.Services.Tools;
 using Eling.Backend.FileSystem;
 using Eling.Core.FileSystem;
 using Eling.Core.Scope;
@@ -103,7 +104,42 @@ public class AgentChatStreamTests : IDisposable
         Assert.Contains(events, e => e is TurnDone);
     }
 
-    private Harness CreateHarness()
+    [Fact]
+    public async Task SavedPattern_IsOfferedOnTheCall_AndTheNextMatchingCallIsNotAsked()
+    {
+        var store = new AllowRuleStore(Path.Combine(_tempDir, "rules"), NullLogger<AllowRuleStore>.Instance);
+        var broker = new AgentApprovalBroker(new CommandAllowRules(store));
+        var shell = new ShellAgentTool(new FileSystemService(_workspace), NullLogger<ShellAgentTool>.Instance);
+        var harness = CreateHarness([shell], broker);
+        Attach(harness.Registry, _workspace);
+        harness.Gateway.Enqueue([new ChatToolRequest(new ToolCallRequest("t1", "shell", """{"command":"git status --short"}"""))]);
+        harness.Gateway.Enqueue([new ChatTextDelta("one")]);
+        harness.Gateway.Enqueue([new ChatToolRequest(new ToolCallRequest("t2", "shell", """{"command":"git status"}"""))]);
+        harness.Gateway.Enqueue([new ChatTextDelta("two")]);
+        var asked = new List<TurnApprovalRequested>();
+        var ran = 0;
+        var chatId = "";
+        Task OnEvent(TurnStreamEvent ev)
+        {
+            if (ev is TurnStarted started) chatId = started.ChatId;
+            if (ev is TurnToolResult) ran++;
+            if (ev is TurnApprovalRequested approval)
+            {
+                asked.Add(approval);
+                Assert.Equal(PatternSaveResult.Saved, broker.AllowAndSave(chatId, approval.ApprovalId, approval.Patterns!.Suggestions));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        var first = await harness.Turns.RunTurnAsync(_workspace, null, "go", CancellationToken.None, OnEvent);
+        await harness.Turns.RunTurnAsync(_workspace, first.ChatId, "again", CancellationToken.None, OnEvent);
+
+        Assert.Equal(["git status *"], Assert.Single(asked).Patterns!.Suggestions);
+        Assert.Equal(2, ran);
+    }
+
+    private Harness CreateHarness(IReadOnlyList<IAgentTool>? agentTools = null, AgentApprovalBroker? broker = null)
     {
         var dataDir = Path.Combine(_tempDir, "data-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(dataDir);
@@ -126,14 +162,14 @@ public class AgentChatStreamTests : IDisposable
 
         var recall = sp.GetRequiredService<IRecallService>();
 
-        var tools = Array.Empty<IAgentTool>();
+        var tools = agentTools ?? [];
         var turns = new AgentTurnService(
             gateway,
             tools,
             chats,
             provider,
             new AgentStubWorkspaceFactory(recall, memory),
-            new AgentApprovalBroker(),
+            broker ?? new AgentApprovalBroker(),
             new AgentTurnGate(),
             new AgentNoClaudeEngine(),
             NullLogger<AgentTurnService>.Instance);

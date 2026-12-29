@@ -306,6 +306,10 @@ public static class DashboardServices
         services.AddHostedService(sp => sp.GetRequiredService<ClaudeCodeInstaller>());
         services.AddElingAgentTools();
         // Process-wide: the request that answers an approval is not the one that waits for it.
+        services.AddSingleton(sp => new AllowRuleStore(
+            CentralAgentDirectory.Resolve(),
+            sp.GetRequiredService<ILogger<AllowRuleStore>>()));
+        services.AddSingleton<CommandAllowRules>();
         services.AddSingleton<AgentApprovalBroker>();
         services.AddSingleton<AgentTurnGate>();
         services.AddScoped<AgentTurnService>();
