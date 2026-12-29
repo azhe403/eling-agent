@@ -33,6 +33,7 @@ public class DatabaseConnectionFormViewModel : ViewModelBase
     {
         _storedConnection = stored;
         GroupOptions = groups.ToList();
+        foreach (var view in stored?.DataViews ?? []) DataViews.Add(new DataViewFormRow(view.Name, view.Pattern));
         if (stored is null) return;
 
         var details = stored.Details;
@@ -58,6 +59,7 @@ public class DatabaseConnectionFormViewModel : ViewModelBase
         AllowRedisSet = stored.AllowRedisSet;
         AllowRedisExpire = stored.AllowRedisExpire;
         AllowRedisDelete = stored.AllowRedisDelete;
+        ShowIndicesAsDataViews = stored.ShowIndicesAsDataViews;
     }
 
     public static IReadOnlyList<string> Providers { get; } = ["Sqlite", "MySql", "Redis", "PostgreSql", "Elasticsearch"];
@@ -161,6 +163,8 @@ public class DatabaseConnectionFormViewModel : ViewModelBase
     public bool AllowRedisSet { get; set; }
     public bool AllowRedisExpire { get; set; }
     public bool AllowRedisDelete { get; set; }
+    /// <summary>Elasticsearch only: the index list opens grouped into data-view rows.</summary>
+    public bool ShowIndicesAsDataViews { get; set; }
 
     public IReadOnlyList<string> GroupOptions { get; }
 
@@ -172,6 +176,14 @@ public class DatabaseConnectionFormViewModel : ViewModelBase
     public bool ShowServerFields => !IsRaw && !IsSqlite;
     public bool ShowDatabaseField => ShowServerFields && Provider != "Elasticsearch";
     public bool ShowRedisFlags => IsEdit && Provider == "Redis";
+    public bool ShowEsFlags => Provider == "Elasticsearch";
+
+    /// <summary>The hand-written data views of an Elasticsearch connection, edited in the form.</summary>
+    public ObservableCollection<DataViewFormRow> DataViews { get; } = [];
+
+    public void AddDataView() => DataViews.Add(new DataViewFormRow("", ""));
+
+    public void RemoveDataView(DataViewFormRow row) => DataViews.Remove(row);
 
     public string PasswordHint => IsNew ? "password" : "password (leave empty to keep the stored one)";
 
@@ -238,6 +250,8 @@ public class DatabaseConnectionFormViewModel : ViewModelBase
             body["group"] = Group.Trim();
         }
 
+        body["showIndicesAsDataViews"] = ShowEsFlags && ShowIndicesAsDataViews;
+        if (ShowEsFlags) body["dataViews"] = DataViews.Select(view => new Dictionary<string, object?> { ["name"] = view.Name, ["pattern"] = view.Pattern }).ToList();
         if (!IsRaw) body["manual"] = ManualFields();
         else if (IsNew || ConnectionString.Trim().Length > 0) body["connectionString"] = ConnectionString;
         return body;

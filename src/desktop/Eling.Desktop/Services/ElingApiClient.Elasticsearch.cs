@@ -43,6 +43,10 @@ public sealed partial class ElingApiClient
         CancellationToken cancellationToken = default) =>
         CallAsync<EsSearchDto>("SearchEs", HttpMethod.Post, $"{DatabaseUrl(id)}/es/search", new { index, size, query, aggs }, cancellationToken);
 
+    /// <summary>The document counts of explicit index names, counted on demand for one opened family.</summary>
+    public Task<ApiResult<EsDocCountsDto>> GetEsDocCountsAsync(string id, IReadOnlyList<string> indices, CancellationToken cancellationToken = default) =>
+        CallAsync<EsDocCountsDto>("GetEsDocCounts", HttpMethod.Post, $"{DatabaseUrl(id)}/es/counts", new { indices }, cancellationToken);
+
     public Task<ApiResult<EsCountDto>> CountEsAsync(string id, string index, JsonElement? query, CancellationToken cancellationToken = default) =>
         CallAsync<EsCountDto>("CountEs", HttpMethod.Post, $"{DatabaseUrl(id)}/es/count", new { index, query }, cancellationToken);
 

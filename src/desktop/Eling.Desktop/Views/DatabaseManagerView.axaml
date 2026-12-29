@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Eling.Desktop.ViewModels"
+             xmlns:m="using:Eling.Desktop.Models"
              x:Class="Eling.Desktop.Views.DatabaseManagerView"
              x:DataType="vm:DatabaseManagerViewModel">
 
@@ -74,6 +75,25 @@
                                                 <CheckBox Content="Allow expire" IsChecked="{Binding AllowRedisExpire}" Margin="0,0,16,0"/>
                                                 <CheckBox Content="Allow delete" IsChecked="{Binding AllowRedisDelete}"/>
                                             </WrapPanel>
+                                        </StackPanel>
+                                        <StackPanel IsVisible="{Binding ShowEsFlags}">
+                                            <TextBlock Text="Elasticsearch" Classes="hint"/>
+                                            <CheckBox Content="Show indices as data views (the index list opens grouped, with a search)" IsChecked="{Binding ShowIndicesAsDataViews}"/>
+                                        </StackPanel>
+                                        <StackPanel IsVisible="{Binding ShowEsFlags}" Spacing="6">
+                                            <TextBlock Text="Data views (the index list shows them first; a name defaults to the pattern)" Classes="hint"/>
+                                            <ItemsControl ItemsSource="{Binding DataViews}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:DataViewFormRow">
+                                                        <Grid ColumnDefinitions="180,*,Auto" ColumnSpacing="6" Margin="0,0,0,4">
+                                                            <TextBox Text="{Binding Name}" PlaceholderText="name (defaults to the pattern)"/>
+                                                            <TextBox Grid.Column="1" Text="{Binding Pattern}" PlaceholderText="pattern, e.g. app-*,logs-app*"/>
+                                                            <Button Grid.Column="2" Content="Remove" Click="OnRemoveDataView"/>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <Button Content="Add data view" Click="OnAddDataView" HorizontalAlignment="Left"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </DataTemplate>

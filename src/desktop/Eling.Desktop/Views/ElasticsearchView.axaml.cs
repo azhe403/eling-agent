@@ -22,8 +22,15 @@ public partial class ElasticsearchView : UserControl
 
     private async void OnIndexClicked(object? sender, RoutedEventArgs e)
     {
-        if (Page is { } page && sender is Control { DataContext: EsIndexRow row }) await page.SelectIndexAsync(row.Name);
+        if (Page is { } page && sender is Control { DataContext: EsIndexRow row }) await page.OpenRowAsync(row);
     }
+
+    private async void OnGroupToggleClicked(object? sender, RoutedEventArgs e)
+    {
+        if (Page is { } page && sender is Control { DataContext: EsIndexRow { IsGroup: true } row }) await page.ToggleGroupAsync(row);
+    }
+
+    private void OnClearIndexQuery(object? sender, RoutedEventArgs e) => Page?.ClearIndexQuery();
 
     private void OnViewClicked(object? sender, RoutedEventArgs e)
     {

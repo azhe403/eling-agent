@@ -13,6 +13,10 @@
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         </Style>
+        <Style Selector="TextBlock.match">
+            <Setter Property="Foreground" Value="#f59e0b"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
         <Style Selector="Button.esRow.selected /template/ ContentPresenter">
             <Setter Property="Background" Value="#262626"/>
             <Setter Property="BorderBrush" Value="#fafafa"/>
@@ -42,18 +46,46 @@
                         </Button>
                     </Grid>
                     <CheckBox Content="System indices" IsChecked="{Binding IsSystemIncluded}"/>
+                    <CheckBox Content="Group by date" IsChecked="{Binding IsGroupedByDate}" ToolTip.Tip="Fold dated indices into one row per family"/>
+                    <TextBox Text="{Binding IndexQuery}" PlaceholderText="Search indices" IsVisible="{Binding IsGroupedByDate}" AutomationProperties.Name="Search indices">
+                        <TextBox.InnerLeftContent>
+                            <controls:LineIcon Data="{StaticResource SearchIcon}" Width="12" Height="12" Foreground="#a1a1a1" Margin="8,0,0,0"/>
+                        </TextBox.InnerLeftContent>
+                        <TextBox.InnerRightContent>
+                            <Button Background="Transparent" Padding="6" Click="OnClearIndexQuery" ToolTip.Tip="Clear the search" IsVisible="{Binding IndexQuery, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <controls:LineIcon Data="{StaticResource CloseIcon}" Width="10" Height="10"/>
+                            </Button>
+                        </TextBox.InnerRightContent>
+                    </TextBox>
                     <TextBlock Text="Loading…" Classes="hint" IsVisible="{Binding IsLoadingIndices}"/>
                 </StackPanel>
                 <ScrollViewer>
                     <ItemsControl ItemsSource="{Binding Indices}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="m:EsIndexRow">
-                                <Button Classes="esRow" Classes.selected="{Binding IsSelected}" Click="OnIndexClicked" ToolTip.Tip="{Binding Tooltip}">
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                                        <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="hint" FontSize="10" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Button>
+                                <Grid ColumnDefinitions="Auto,Auto,*">
+                                    <Border Grid.Column="0" Width="{Binding Indent}"/>
+                                    <Button Grid.Column="1" Background="Transparent" Padding="4,2" Click="OnGroupToggleClicked" IsVisible="{Binding IsGroup}" ToolTip.Tip="Expand or collapse">
+                                        <TextBlock Text="{Binding Chevron}" FontSize="10"/>
+                                    </Button>
+                                    <Button Grid.Column="2" Classes="esRow" Classes.selected="{Binding IsSelected}" Click="OnIndexClicked" ToolTip.Tip="{Binding Tooltip}">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                            <ItemsControl ItemsSource="{Binding Parts}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal"/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:EsNamePart">
+                                                        <TextBlock Text="{Binding Text}" FontSize="12" Classes.match="{Binding IsMatch}"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="hint" FontSize="10" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Button>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

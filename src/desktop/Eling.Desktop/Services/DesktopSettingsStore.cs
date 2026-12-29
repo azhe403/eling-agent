@@ -134,6 +134,33 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         }
     }
 
+    /// <summary>Whether the Elasticsearch index list folds dated indices into one row per family.</summary>
+    public bool GetEsGroupByDate()
+    {
+        try
+        {
+            return ReadDocument()?.EsGroupByDate ?? false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to read Elasticsearch grouping");
+            return false;
+        }
+    }
+
+    public void SetEsGroupByDate(bool grouped)
+    {
+        try
+        {
+            var current = ReadDocument();
+            WriteDocument(current with { EsGroupByDate = grouped });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to save Elasticsearch grouping");
+        }
+    }
+
     public bool GetSidebarCollapsed()
     {
         try
@@ -478,7 +505,8 @@ public sealed class DesktopSettingsStore(ILogger<DesktopSettingsStore> logger)
         Dictionary<string, InstanceUiState>? InstanceUiStates = null,
         bool? OsToastEnabled = null,
         bool? AskBeforeRestart = null,
-        bool? AutoApprovalForNewChats = null);
+        bool? AutoApprovalForNewChats = null,
+        bool? EsGroupByDate = null);
 
     public sealed record WindowBounds(
         double X,

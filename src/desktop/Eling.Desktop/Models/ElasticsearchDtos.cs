@@ -7,8 +7,8 @@ public sealed record EsIndexDto(
     string Name,
     string Health,
     string Status,
-    long DocsCount,
-    long StoreSizeBytes);
+    long? DocsCount,
+    long? StoreSizeBytes);
 
 public sealed record EsIndexDetailDto(
     string Name,
@@ -36,6 +36,10 @@ public sealed record EsHistogramDto(
 public sealed record EsBucketDto(
     long KeyMs,
     long DocCount);
+
+/// <summary>The counts of the named indices; a name missing from the answer could not be counted.</summary>
+public sealed record EsDocCountsDto(
+    Dictionary<string, long> Counts);
 
 public sealed record EsCountDto(
     long Count,

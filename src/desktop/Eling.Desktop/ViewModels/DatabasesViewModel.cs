@@ -45,7 +45,7 @@ public partial class DatabasesViewModel : ViewModelBase, IDisposable
     private string _browseStatus = "";
     private int _browseGeneration;
 
-    public DatabasesViewModel(ElingApiClient apiClient, ILogger<DatabasesViewModel> logger)
+    public DatabasesViewModel(ElingApiClient apiClient, ILogger<DatabasesViewModel> logger, DesktopSettingsStore? settingsStore = null)
     {
         _apiClient = apiClient;
         _logger = logger;
@@ -62,7 +62,7 @@ public partial class DatabasesViewModel : ViewModelBase, IDisposable
         Files = new SqlFilesViewModel(apiClient, logger, () => _connectionList, ShowSqlText);
         Completion = new SqlCompletionViewModel(apiClient);
         Redis = new RedisViewModel(apiClient, logger);
-        Elasticsearch = new ElasticsearchViewModel(apiClient, logger);
+        Elasticsearch = new ElasticsearchViewModel(apiClient, logger, settingsStore);
         InitializeLayout(apiClient);
     }
 

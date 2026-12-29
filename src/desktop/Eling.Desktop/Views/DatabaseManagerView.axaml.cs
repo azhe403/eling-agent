@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Eling.Desktop.Models;
 using Eling.Desktop.ViewModels;
 
 namespace Eling.Desktop.Views;
@@ -22,6 +24,13 @@ public partial class DatabaseManagerView : UserControl
     }
 
     /// <summary>The harmless button gets the focus, so that Escape and Enter leave without a change.</summary>
+    private void OnAddDataView(object? sender, RoutedEventArgs e) => (DataContext as DatabaseManagerViewModel)?.Form?.AddDataView();
+
+    private void OnRemoveDataView(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: DataViewFormRow row }) (DataContext as DatabaseManagerViewModel)?.Form?.RemoveDataView(row);
+    }
+
     private void OnOverlayChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != IsVisibleProperty || !Overlay.IsVisible) return;

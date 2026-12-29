@@ -28,7 +28,9 @@ public sealed record DatabaseConnectionDto(
     bool AllowRedisExpire = false,
     bool AllowRedisDelete = false,
     bool AllowAgentDdl = false,
-    bool AllowAgentDrop = false)
+    bool AllowAgentDrop = false,
+    bool ShowIndicesAsDataViews = false,
+    IReadOnlyList<EsDataViewDto>? DataViews = null)
 {
     public bool IsSqlite => string.Equals(Provider, "Sqlite", StringComparison.OrdinalIgnoreCase);
 
