@@ -3,7 +3,7 @@ import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ConnMode, Provider } from "@/app/dashboard/databases/types"
+import { ConnMode, ElasticsearchDataView, Provider } from "@/app/dashboard/databases/types"
 import { showSqlPermissionOptions } from "@/app/dashboard/databases/utils/connection-helpers"
 import { ConnectionFormFields } from "./ConnectionFormFields"
 
@@ -59,6 +59,7 @@ export interface ConnectionFormProps {
   allowAgentDrop?: boolean
   allowRabbitMqPublish?: boolean
   allowRabbitMqConsume?: boolean
+  showIndicesAsDataViews?: boolean
   onNameChange: (value: string) => void
   onGroupChange: (value: string) => void
   onReadOnlyChange: (value: boolean) => void
@@ -69,6 +70,9 @@ export interface ConnectionFormProps {
   onAllowAgentDropChange?: (value: boolean) => void
   onAllowRabbitMqPublishChange?: (value: boolean) => void
   onAllowRabbitMqConsumeChange?: (value: boolean) => void
+  onShowIndicesAsDataViewsChange?: (value: boolean) => void
+  dataViews?: ElasticsearchDataView[]
+  onDataViewsChange?: (value: ElasticsearchDataView[]) => void
   onEnvironmentChange: (value: string) => void
   onProviderChange: (value: string | null) => void
   onModeChange: (mode: ConnMode) => void
@@ -137,6 +141,10 @@ export const ConnectionForm = ({
   onAllowAgentDropChange,
   onAllowRabbitMqPublishChange,
   onAllowRabbitMqConsumeChange,
+  showIndicesAsDataViews,
+  onShowIndicesAsDataViewsChange,
+  dataViews,
+  onDataViewsChange,
   onEnvironmentChange,
   onProviderChange,
   onModeChange,
@@ -205,6 +213,10 @@ export const ConnectionForm = ({
           onAllowRedisSetChange={onAllowRedisSetChange}
           onAllowRabbitMqPublishChange={onAllowRabbitMqPublishChange}
           onAllowRabbitMqConsumeChange={onAllowRabbitMqConsumeChange}
+          showIndicesAsDataViews={showIndicesAsDataViews}
+          onShowIndicesAsDataViewsChange={onShowIndicesAsDataViewsChange}
+          dataViews={dataViews}
+          onDataViewsChange={onDataViewsChange}
 
           onAllowRedisExpireChange={onAllowRedisExpireChange}
           onAllowRedisDeleteChange={onAllowRedisDeleteChange}

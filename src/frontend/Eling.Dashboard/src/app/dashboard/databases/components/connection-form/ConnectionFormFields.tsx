@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DatabaseCombobox } from "@/app/dashboard/databases/DatabaseCombobox"
-import { ConnMode, Provider } from "@/app/dashboard/databases/types"
+import { ConnMode, ElasticsearchDataView, Provider } from "@/app/dashboard/databases/types"
 import { showBrowseFile, showDatabaseField } from "@/app/dashboard/databases/utils/connection-helpers"
 
 
@@ -44,6 +44,10 @@ export interface ConnectionFormFieldsProps {
   onAllowRedisDeleteChange?: (value: boolean) => void
   allowRabbitMqPublish?: boolean
   allowRabbitMqConsume?: boolean
+  showIndicesAsDataViews?: boolean
+  onShowIndicesAsDataViewsChange?: (value: boolean) => void
+  dataViews?: ElasticsearchDataView[]
+  onDataViewsChange?: (value: ElasticsearchDataView[]) => void
   onAllowRabbitMqPublishChange?: (value: boolean) => void
   onAllowRabbitMqConsumeChange?: (value: boolean) => void
   onProviderChange: (value: string | null) => void
@@ -84,6 +88,10 @@ export const ConnectionFormFields = ({
   allowRabbitMqConsume,
   onAllowRabbitMqPublishChange,
   onAllowRabbitMqConsumeChange,
+  showIndicesAsDataViews,
+  onShowIndicesAsDataViewsChange,
+  dataViews,
+  onDataViewsChange,
   onProviderChange,
   onModeChange,
   onHostChange,
@@ -156,6 +164,64 @@ export const ConnectionFormFields = ({
     </div>
   ) : null
 
+  /* Elasticsearch only: off by default, and existing connections keep their index list as it was. */
+  const esDataViews = provider === "Elasticsearch" ? (
+    <label className="flex items-center gap-2 text-sm">
+      <Checkbox
+        checked={showIndicesAsDataViews ?? false}
+        onCheckedChange={(checked) => onShowIndicesAsDataViewsChange?.(checked === true)}
+        aria-label="Show indices as data views"
+      />
+      Show indices as data views (the index list opens grouped, with a search)
+    </label>
+  ) : null
+
+  /* Elasticsearch data views: hand-written patterns the index list shows first; a blank name shows the pattern. */
+  const dataViewsEditor = provider === "Elasticsearch" ? (
+    <div className="space-y-2 rounded-lg border p-2">
+      <p className="text-xs font-medium text-muted-foreground">Data views</p>
+      {(dataViews ?? []).map((view, index) => (
+        <div key={index} className="flex flex-wrap items-center gap-2">
+          <Input
+            value={view.name}
+            placeholder="name (defaults to the pattern)"
+            aria-label={"Data view " + (index + 1) + " name"}
+            onChange={(event) =>
+              onDataViewsChange?.((dataViews ?? []).map((item, i) => (i === index ? { ...item, name: event.target.value } : item)))
+            }
+            className="h-8 w-40"
+          />
+          <Input
+            value={view.pattern}
+            placeholder="pattern, e.g. app-*,logs-app*"
+            aria-label={"Data view " + (index + 1) + " pattern"}
+            onChange={(event) =>
+              onDataViewsChange?.((dataViews ?? []).map((item, i) => (i === index ? { ...item, pattern: event.target.value } : item)))
+            }
+            className="h-8 min-w-0 flex-1"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={"Remove data view " + (index + 1)}
+            onClick={() => onDataViewsChange?.((dataViews ?? []).filter((_, i) => i !== index))}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => onDataViewsChange?.([...(dataViews ?? []), { name: "", pattern: "" }])}
+      >
+        Add data view
+      </Button>
+    </div>
+  ) : null
+
   /* RabbitMQ publish is off by default; the checkbox is shown in both forms, and
      the backend refuses a publish unless it is on. */
   const rabbitOperations = provider === "RabbitMq" ? (
@@ -206,6 +272,8 @@ export const ConnectionFormFields = ({
         </div>
         {redisOperations}
         {rabbitOperations}
+        {esDataViews}
+        {dataViewsEditor}
       </div>
     )
   }
@@ -284,6 +352,8 @@ export const ConnectionFormFields = ({
 
       {redisOperations}
       {rabbitOperations}
+      {esDataViews}
+      {dataViewsEditor}
 
       {portInvalid ? <p className="text-xs text-destructive">Port must be a number between 1 and 65535.</p> : null}
     </div>

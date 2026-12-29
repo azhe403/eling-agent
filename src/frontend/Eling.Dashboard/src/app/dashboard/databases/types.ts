@@ -35,6 +35,10 @@ export type DbConn = {
   /** Publish permission for RabbitMQ; off unless granted. */
   allowRabbitMqPublish?: boolean
   allowRabbitMqConsume?: boolean
+  /** Elasticsearch only: the index list opens grouped into data-view rows. */
+  showIndicesAsDataViews?: boolean
+  /** Elasticsearch only: the hand-written data views the index list shows first. */
+  dataViews?: ElasticsearchDataView[]
 }
 
 
@@ -190,8 +194,9 @@ export type ElasticsearchIndexInfo = {
   name: string
   health: string
   status: string
-  docsCount: number
-  storeSizeBytes: number
+  /** Null when the cluster withheld the count (usually no monitor privilege), never a real 0. */
+  docsCount: number | null
+  storeSizeBytes: number | null
   primaryShards: number
   replicas: number
 }
@@ -366,3 +371,6 @@ export type RabbitMqTree = {
   queues: Record<string, RabbitMqQueue[]>
   exchanges: Record<string, RabbitMqExchange[]>
 }
+
+/** A hand-written data view: a name and a comma list of index patterns it opens as one target. */
+export type ElasticsearchDataView = { name: string; pattern: string }

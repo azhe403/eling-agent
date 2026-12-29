@@ -2,12 +2,24 @@ import { useState } from "react"
 
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Loader2, ArrowUp, ArrowDown } from "lucide-react"
-import { DbConn, DbTab, SchemaInfo, RedisDbInfo, ElasticsearchIndexInfo, EsInspect } from "@/app/dashboard/databases/types"
+import { DbConn, DbTab, ElasticsearchDataView, SchemaInfo, RedisDbInfo, ElasticsearchIndexInfo, EsInspect } from "@/app/dashboard/databases/types"
 import { isRedisTab, isElasticsearchIndexTab, isRabbitMqVhostTab } from "@/app/dashboard/databases/db-tabs"
 import type { RabbitMqTree } from "@/app/dashboard/databases/types"
 import { CONN_SORT_KEYS, CONN_SORT_COPY, type ConnSortKey, type ConnSortOrder } from "@/app/dashboard/databases/conn-sorting"
 import { dbRowLabel, dbRowCount, dbRowAsOf, visibleRedisDbs } from "@/app/dashboard/databases/redis-browser"
-import { esIndexDocs, esIndexLabel, visibleIndices } from "@/app/dashboard/databases/es-browser"
+import { Input } from "@/components/ui/input"
+import {
+  applyDocCounts,
+  filterDataViews,
+  esFamilyTarget,
+  esIndexDocs,
+  esIndexLabel,
+  filterIndicesByQuery,
+  groupIndicesByDate,
+  highlightParts,
+  visibleIndices,
+  type EsIndexEntry,
+} from "@/app/dashboard/databases/es-browser"
 import {
   CONN_GROUP_COPY,
   CONN_GROUP_MODES,
@@ -26,6 +38,13 @@ export interface ConnectionTreeProps {
   esIndices: Record<string, ElasticsearchIndexInfo[]>
   /** The connections with the ".system indices" toggle on: the tree shows the system indices of theirs. */
   esSystemVisible: Set<string>
+  /** Whether Elasticsearch indices are folded into one row per date family. */
+  /** The document counts each connection's opened families read, by connection and index. */
+  esDocCounts: Record<string, Record<string, number>>
+  /** Counts the named indices of one opened family; the page keeps the answer. */
+  onLoadEsCounts: (connId: string, names: string[]) => void
+  isEsGrouped: (conn: DbConn) => boolean
+  onToggleEsGroupByDate: (conn: DbConn) => void
   activeTable: DbTab | null
   connSort: ConnSortKey
   connOrder: ConnSortOrder
@@ -54,6 +73,21 @@ export interface ConnectionTreeProps {
   onRegisterTreeItem: (key: string, el: HTMLButtonElement | null) => void
 }
 
+/** Marks the matched part of a label; plain text elsewhere. */
+const HighlightedText = ({ text, query }: { text: string; query: string }) => (
+  <>
+    {highlightParts(text, query).map((part, i) =>
+      part.match ? (
+        <mark key={i} className="rounded-sm bg-amber-200/70 text-foreground dark:bg-amber-500/40">
+          {part.text}
+        </mark>
+      ) : (
+        <span key={i}>{part.text}</span>
+      )
+    )}
+  </>
+)
+
 export const ConnectionTree = ({
   conns,
   expandedConns,
@@ -63,6 +97,10 @@ export const ConnectionTree = ({
   redisDbs,
   esIndices,
   esSystemVisible,
+  esDocCounts,
+  onLoadEsCounts,
+  isEsGrouped,
+  onToggleEsGroupByDate,
   activeTable,
   connSort,
   connOrder,
@@ -96,6 +134,17 @@ export const ConnectionTree = ({
   // folder path such as "work/aws" nests.
   const groups = groupConnections(conns, connGroup)
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set())
+  // The date families the reader expanded, keyed by connection and group key.
+  const [openEsGroups, setOpenEsGroups] = useState<Set<string>>(new Set())
+  const [esQuery, setEsQuery] = useState("")
+  // The search only exists in the grouped view, so the flat list never filters.
+  // The search filters only the grouped view of each connection; the flat list never filters.
+  const esConnById = new Map(conns.map((conn) => [conn.id, conn] as const))
+  const esGroupedOf = (connId: string) => {
+    const conn = esConnById.get(connId)
+    return conn ? isEsGrouped(conn) : false
+  }
+  const esQueryOf = (connId: string) => (esGroupedOf(connId) ? esQuery : "")
 
   const toggleGroup = (key: string) => {
     setClosedGroups((prev) => {
@@ -106,7 +155,115 @@ export const ConnectionTree = ({
     })
   }
 
+  const toggleEsGroup = (key: string) => {
+    setOpenEsGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   const entries = flattenGroups(groups, (key) => closedGroups.has(key))
+
+  /** A hand-written data view: a click opens its pattern as one target, and nothing is written from it. */
+  const renderDataView = (connId: string, view: ElasticsearchDataView) => {
+    const isActive = isActiveEsIndex && activeTable?.connId === connId && activeTable?.index === view.pattern
+    return (
+      <button
+        key={"v:" + view.pattern}
+        type="button"
+        className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""}`}
+        onClick={() => onOpenEsIndex(connId, view.pattern)}
+        title={"Open the data view: " + view.pattern}
+      >
+        <span>◫</span>
+        <span className="min-w-0 flex-1 truncate">
+          <HighlightedText text={view.name} query={esQueryOf(connId)} />
+        </span>
+        <span className="shrink-0 truncate text-muted-foreground">{view.pattern}</span>
+      </button>
+    )
+  }
+
+  /** One index row. Ctrl/Cmd+Click or right-click opens the split view; a click opens a tab. */
+  const renderEsIndex = (connId: string, name: string, docsCount: number | null, indented: boolean) => {
+    const isActive = isActiveEsIndex && activeTable?.connId === connId && activeTable?.index === name
+    return (
+      <button
+        key={`i:${name}`}
+        type="button"
+        className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""} ${indented ? "pl-4" : ""}`}
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey) {
+            onEsInspectChange({ connId, index: name })
+          } else {
+            onOpenEsIndex(connId, name)
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          onEsInspectChange({ connId, index: name })
+        }}
+        title="Click to open in tab • Ctrl/Cmd+Click or Right-click for split view"
+      >
+        <span>🗃</span>
+        <span className="min-w-0 flex-1 truncate">
+          <HighlightedText text={esIndexLabel(name)} query={esQueryOf(connId)} />
+        </span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">{esIndexDocs(docsCount)}</span>
+      </button>
+    )
+  }
+
+  /** A date family: its name opens its members as one target; the chevron only expands it. */
+  const renderEsEntry = (connId: string, entry: EsIndexEntry) => {
+    if (entry.kind === "index") return renderEsIndex(connId, entry.index.name, entry.index.docsCount, false)
+    const groupId = `${connId}:${entry.key}`
+    const open = openEsGroups.has(groupId)
+    const target = esFamilyTarget(entry.indices)
+    const isActive = isActiveEsIndex && activeTable?.connId === connId && activeTable?.index === target
+    // Only the members whose count is still unknown are asked for.
+    const countUnknown = () => {
+      const names = entry.indices.filter((index) => index.docsCount === null).map((index) => index.name)
+      if (names.length > 0) onLoadEsCounts(connId, names)
+    }
+    return (
+      <div key={`g:${groupId}`} className="space-y-0.5">
+        <div className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""}`}>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? `Collapse ${entry.label}` : `Expand ${entry.label}`}
+            onClick={() => {
+              if (!open) countUnknown()
+              toggleEsGroup(groupId)
+            }}
+            className="shrink-0 px-0.5 text-xs"
+          >
+            {open ? "▾" : "▸"}
+          </button>
+          <button
+            type="button"
+            title={`Open the ${entry.indices.length} indices of this family as one target`}
+            onClick={() => {
+              countUnknown()
+              onOpenEsIndex(connId, target)
+            }}
+            className="flex min-w-0 flex-1 items-center gap-1 text-left"
+          >
+            <span>🗃</span>
+            <span className="min-w-0 flex-1 truncate">
+              <HighlightedText text={entry.label} query={esQueryOf(connId)} />
+            </span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{entry.indices.length} indices</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{esIndexDocs(entry.docsCount)}</span>
+          </button>
+        </div>
+        {open ? entry.indices.map((index) => renderEsIndex(connId, index.name, index.docsCount, true)) : null}
+      </div>
+    )
+  }
 
   return (
     <Card className="flex h-full min-h-0 flex-col">
@@ -252,35 +409,56 @@ export const ConnectionTree = ({
                       <span aria-hidden="true">{esSystemVisible.has(c.id) ? "☑" : "☐"}</span>
                       <span className="truncate">system indices</span>
                     </button>
-                    {esIndices[c.id] ? (
-                      visibleIndices(esIndices[c.id] ?? [], esSystemVisible.has(c.id)).map((index) => {
-                        const isActive =
-                          isActiveEsIndex && activeTable?.connId === c.id && activeTable?.index === index.name
-                        return (
+                    {/* The date toggle is global: one choice for every Elasticsearch connection. */}
+                    <button
+                      type="button"
+                      className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isEsGrouped(c) ? "text-foreground" : "text-muted-foreground"}`}
+                      aria-pressed={isEsGrouped(c)}
+                      title={isEsGrouped(c) ? "Show every index as its own row" : "Fold dated indices into one row per family"}
+                      onClick={() => onToggleEsGroupByDate(c)}
+                    >
+                      <span aria-hidden="true">{isEsGrouped(c) ? "☑" : "☐"}</span>
+                      <span className="truncate">group by date</span>
+                    </button>
+                    {isEsGrouped(c) && esIndices[c.id] ? (
+                      <div className="relative">
+                        <Input
+                          type="search"
+                          value={esQuery}
+                          onChange={(event) => setEsQuery(event.target.value)}
+                          placeholder="Search indices"
+                          aria-label="Search indices"
+                          className="h-7 pr-7 text-xs md:text-xs"
+                        />
+                        {esQuery ? (
                           <button
-                            key={index.name}
                             type="button"
-                            className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""}`}
-                            onClick={(e) => {
-                              // Ctrl/Cmd+Click opens in split-view, regular click opens in tab
-                              if (e.ctrlKey || e.metaKey) {
-                                onEsInspectChange({ connId: c.id, index: index.name })
-                              } else {
-                                onOpenEsIndex(c.id, index.name)
-                              }
-                            }}
-                            onContextMenu={(e) => {
-                              e.preventDefault()
-                              onEsInspectChange({ connId: c.id, index: index.name })
-                            }}
-                            title="Click to open in tab • Ctrl/Cmd+Click or Right-click for split view"
+                            aria-label="Clear search"
+                            title="Clear search"
+                            onClick={() => setEsQuery("")}
+                            className="absolute inset-y-0 right-1 my-auto flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                           >
-                            <span>🗃</span>
-                            <span className="min-w-0 flex-1 truncate">{esIndexLabel(index.name)}</span>
-                            <span className="shrink-0 tabular-nums text-muted-foreground">{esIndexDocs(index.docsCount)}</span>
+                            <span aria-hidden="true">×</span>
                           </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {/* Data views come first: each opens its pattern as one target, above the automatic groups. */}
+                    {filterDataViews(c.dataViews ?? [], esQueryOf(c.id)).map((view) => renderDataView(c.id, view))}
+                    {esIndices[c.id] ? (
+                      isEsGrouped(c) ? (
+                        groupIndicesByDate(
+                          filterIndicesByQuery(
+                            applyDocCounts(visibleIndices(esIndices[c.id] ?? [], esSystemVisible.has(c.id)), esDocCounts[c.id] ?? {}),
+                            esQueryOf(c.id),
+                          ),
+                          c.showIndicesAsDataViews === true,
+                        ).map((entry) => renderEsEntry(c.id, entry))
+                      ) : (
+                        applyDocCounts(visibleIndices(esIndices[c.id] ?? [], esSystemVisible.has(c.id)), esDocCounts[c.id] ?? {}).map((index) =>
+                          renderEsIndex(c.id, index.name, index.docsCount, false)
                         )
-                      })
+                      )
                     ) : (
                       <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
                     )}

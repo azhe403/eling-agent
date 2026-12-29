@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/button"
 
 import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
 import { fetchRabbitMqVhosts, fetchRabbitMqQueues, fetchRabbitMqExchanges } from "./rabbitmq-client"
-import { fetchEsIndices } from "./es-client"
+import { fetchEsDocCounts, fetchEsIndices } from "./es-client"
+
+/** How many explicit index names one counts request carries. */
+const ES_COUNT_BATCH = 100
 import { serializeBrowseParam, parseBrowseParam } from "./filter-model"
 import { effectiveBrowseLimit, effectiveBrowsePage } from "./utils/browse-paging"
 import { ddlFromQueryResult, ddlFromSchema, ddlSqlFor } from "./utils/ddl"
@@ -65,6 +68,17 @@ function initialConnGroup(): ConnGroupMode {
     return parseConnGroup(params.get("group") ?? st?.group)
   } catch {
     return DEFAULT_CONN_GROUP
+  }
+}
+
+/** Whether Elasticsearch indices fold into date families: remembered in the explorer state, off by default. */
+function initialEsGroupByDate(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    const raw = localStorage.getItem("db.explorer.state")
+    return raw ? JSON.parse(raw)?.esGroupByDate === true : false
+  } catch {
+    return false
   }
 }
 
@@ -300,20 +314,53 @@ export function Databases() {
 
   // Elasticsearch
   const [esIndices, setEsIndices] = useState<Record<string, ElasticsearchIndexInfo[]>>({})
+  // The counts an opened date family read, per connection. A list refresh drops them.
+  const [esDocCounts, setEsDocCounts] = useState<Record<string, Record<string, number>>>({})
   /** Connections with the ".system indices" toggle on: the tree shows their system indices. */
   const [esSystemVisible, setEsSystemVisible] = useState<Set<string>>(new Set())
+  // The date-family grouping is one choice for every Elasticsearch connection.
+  const [esGroupByDate, setEsGroupByDate] = useState<boolean>(() => initialEsGroupByDate())
+  // A connection with the data-view setting opens grouped and its toggle lasts for the session; other connections keep the remembered choice.
+  const [esGroupOverride, setEsGroupOverride] = useState<Record<string, boolean>>({})
+  const isEsGrouped = useCallback(
+    (conn: DbConn) => (conn.showIndicesAsDataViews ? (esGroupOverride[conn.id] ?? true) : esGroupByDate),
+    [esGroupByDate, esGroupOverride]
+  )
+  const toggleEsGroupByDate = useCallback(
+    (conn: DbConn) => {
+      if (conn.showIndicesAsDataViews) {
+        setEsGroupOverride((prev) => ({ ...prev, [conn.id]: !(prev[conn.id] ?? true) }))
+      } else {
+        setEsGroupByDate((on) => !on)
+      }
+    },
+    []
+  )
 
   const loadEsIndices = useCallback(
     async (connId: string, includeSystem = false) => {
       try {
         const list = await fetchEsIndices(connId, includeSystem)
         setEsIndices((prev) => ({ ...prev, [connId]: list }))
+        setEsDocCounts((prev) => ({ ...prev, [connId]: {} }))
       } catch (e: unknown) {
         notifyDb("error", "Elasticsearch indices failed", e instanceof Error ? e.message : String(e))
       }
     },
     [notifyDb]
   )
+
+  /** Counts the named indices of one opened family; a failed batch is logged and leaves its rows without numbers. */
+  const loadEsCounts = useCallback(async (connId: string, names: string[]) => {
+    for (let i = 0; i < names.length; i += ES_COUNT_BATCH) {
+      try {
+        const counts = await fetchEsDocCounts(connId, names.slice(i, i + ES_COUNT_BATCH))
+        setEsDocCounts((prev) => ({ ...prev, [connId]: { ...(prev[connId] ?? {}), ...counts } }))
+      } catch (e: unknown) {
+        console.warn("Elasticsearch document counts failed", connId, e)
+      }
+    }
+  }, [])
 
   /** Turns the ".system indices" toggle of one connection on or off. */
   const toggleEsSystem = useCallback(
@@ -1018,6 +1065,7 @@ export function Databases() {
           sort: connSort,
           order: connOrder,
           group: connGroup,
+          esGroupByDate,
           treeWidth,
         })
       )
@@ -1054,7 +1102,7 @@ export function Databases() {
     } catch {
       // ignore
     }
-  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder, connGroup, treeWidth])
+  }, [hydrated, expandedConns, rightTab, selectedId, schemaConnId, activeTable, openTabs, connSort, connOrder, connGroup, esGroupByDate, treeWidth])
 
   /* ------------------------------------------------------------- connection */
 
@@ -1439,8 +1487,12 @@ export function Databases() {
           onCreateStandaloneSql={() => { void createStandaloneSql() }}
           redisDbs={redisDbs}
           esIndices={esIndices}
+          esDocCounts={esDocCounts}
+          onLoadEsCounts={loadEsCounts}
           esSystemVisible={esSystemVisible}
           onToggleEsSystem={toggleEsSystem}
+          isEsGrouped={isEsGrouped}
+          onToggleEsGroupByDate={toggleEsGroupByDate}
           onToggleEsConn={toggleEsConn}
           onOpenEsIndex={openEsIndex}
           rmqTree={rmqTree}
@@ -1703,6 +1755,10 @@ export function Databases() {
                 allowRabbitMqConsume={create.allowRabbitMqConsume}
                 onAllowRabbitMqPublishChange={(value) => setCreate((prev) => ({ ...prev, allowRabbitMqPublish: value }))}
                 onAllowRabbitMqConsumeChange={(value) => setCreate((prev) => ({ ...prev, allowRabbitMqConsume: value }))}
+                showIndicesAsDataViews={create.showIndicesAsDataViews}
+                onShowIndicesAsDataViewsChange={(value) => setCreate((prev) => ({ ...prev, showIndicesAsDataViews: value }))}
+                dataViews={create.dataViews}
+                onDataViewsChange={(value) => setCreate((prev) => ({ ...prev, dataViews: value }))}
                 onNameChange={(value) =>
                   setCreate((prev) => ({ ...prev, name: value, nameEdited: value.trim() !== "" }))
                 }
@@ -1776,6 +1832,10 @@ export function Databases() {
                 allowRabbitMqConsume={edit.allowRabbitMqConsume}
                 onAllowRabbitMqPublishChange={(value) => setEdit((prev) => (prev ? { ...prev, allowRabbitMqPublish: value } : prev))}
                 onAllowRabbitMqConsumeChange={(value) => setEdit((prev) => (prev ? { ...prev, allowRabbitMqConsume: value } : prev))}
+                showIndicesAsDataViews={edit.showIndicesAsDataViews}
+                onShowIndicesAsDataViewsChange={(value) => setEdit((prev) => (prev ? { ...prev, showIndicesAsDataViews: value } : prev))}
+                dataViews={edit.dataViews}
+                onDataViewsChange={(value) => setEdit((prev) => (prev ? { ...prev, dataViews: value } : prev))}
 
 
                 onNameChange={(value) => setEdit((prev) => (prev ? { ...prev, name: value } : prev))}

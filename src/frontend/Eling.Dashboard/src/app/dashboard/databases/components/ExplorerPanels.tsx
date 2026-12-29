@@ -38,6 +38,12 @@ export interface ExplorerPanelsProps {
   esIndices: Record<string, import("@/app/dashboard/databases/types").ElasticsearchIndexInfo[]>
   /** The connections with the ".system indices" toggle on. */
   esSystemVisible: Set<string>
+  /** The document counts each connection's opened families read, by connection and index. */
+  esDocCounts: Record<string, Record<string, number>>
+  onLoadEsCounts: (connId: string, names: string[]) => void
+  /** Whether Elasticsearch indices are folded into one row per date family. */
+  isEsGrouped: (conn: DbConn) => boolean
+  onToggleEsGroupByDate: (conn: DbConn) => void
   activeTable: DbTab | null
   openTabs: DbTab[]
   onActivateTab: (idx: number) => void
@@ -244,6 +250,10 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
         setConnectionsOpen(false)
       }}
       esSystemVisible={esSystemVisible}
+      isEsGrouped={props.isEsGrouped}
+      esDocCounts={props.esDocCounts}
+      onLoadEsCounts={props.onLoadEsCounts}
+      onToggleEsGroupByDate={props.onToggleEsGroupByDate}
       onToggleEsSystem={props.onToggleEsSystem}
       onToggleEsConn={props.onToggleEsConn}
       onOpenEsIndex={(connId, index) => {

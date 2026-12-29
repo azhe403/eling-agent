@@ -108,3 +108,15 @@ export const fetchEsCount = (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ index, query }),
   })
+
+/**
+ * The document counts of explicit index names, counted on demand for one
+ * opened date family. The server keeps them for five minutes and drops them
+ * with the list refresh; a name it could not count is missing from the answer.
+ */
+export const fetchEsDocCounts = (connId: string, indices: string[]): Promise<Record<string, number>> =>
+  esFetch<{ counts: Record<string, number> }>(`${API}/${connId}/es/counts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ indices }),
+  }).then((body) => body.counts)

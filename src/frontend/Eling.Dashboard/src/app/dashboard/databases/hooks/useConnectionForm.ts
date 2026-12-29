@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useState } from "react"
-import { ConnMode, DbConn, Provider } from "../types"
+import { ConnMode, DbConn, ElasticsearchDataView, Provider } from "../types"
 import { deriveConnectionName, isValidPort, manualPayload, portForProviderChange, sqlPermissionFlagsFor } from "../utils/connection-helpers"
 
 
@@ -30,6 +30,8 @@ export type CreateFormState = {
   allowAgentDrop: boolean
   allowRabbitMqPublish: boolean
   allowRabbitMqConsume: boolean
+  showIndicesAsDataViews: boolean
+  dataViews: ElasticsearchDataView[]
 }
 
 const emptyCreate = (): CreateFormState => ({
@@ -56,6 +58,8 @@ const emptyCreate = (): CreateFormState => ({
   allowAgentDrop: false,
   allowRabbitMqPublish: false,
   allowRabbitMqConsume: false,
+  showIndicesAsDataViews: false,
+  dataViews: [],
 })
 
 /** The fields of the edit form, before they are sent. */
@@ -87,6 +91,8 @@ export type EditFormState = {
   allowAgentDrop: boolean
   allowRabbitMqPublish: boolean
   allowRabbitMqConsume: boolean
+  showIndicesAsDataViews: boolean
+  dataViews: ElasticsearchDataView[]
 }
 
 /**
@@ -139,6 +145,8 @@ export function useConnectionForm() {
       allowAgentDrop: create.allowAgentDrop,
       allowRabbitMqPublish: create.allowRabbitMqPublish,
       allowRabbitMqConsume: create.allowRabbitMqConsume,
+      showIndicesAsDataViews: create.showIndicesAsDataViews,
+      dataViews: create.dataViews,
     }
     Object.assign(body, sqlPermissionFlagsFor(create.provider, {
       allowAgentMutations: false,
@@ -185,6 +193,8 @@ export function useConnectionForm() {
       allowAgentDrop: edit.allowAgentDrop,
       allowRabbitMqPublish: edit.allowRabbitMqPublish,
       allowRabbitMqConsume: edit.allowRabbitMqConsume,
+      showIndicesAsDataViews: edit.showIndicesAsDataViews,
+      dataViews: edit.dataViews,
     }
     Object.assign(body, sqlPermissionFlagsFor(edit.provider, {
       allowAgentMutations: edit.allowAgentMutations,
@@ -263,6 +273,8 @@ export function useConnectionForm() {
       allowAgentDrop: conn.allowAgentDrop ?? false,
       allowRabbitMqPublish: conn.allowRabbitMqPublish ?? false,
       allowRabbitMqConsume: conn.allowRabbitMqConsume ?? false,
+      showIndicesAsDataViews: conn.showIndicesAsDataViews ?? false,
+      dataViews: conn.dataViews ?? [],
     })
   }, [])
 
