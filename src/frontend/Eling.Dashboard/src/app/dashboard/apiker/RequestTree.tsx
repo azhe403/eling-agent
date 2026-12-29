@@ -26,7 +26,7 @@ type FolderNode = {
 
 const INDENT = 12
 
-// Folders and requests keep the order the importer stored them in.
+// Folders and requests keep the order the server sends: folders A-Z, requests as stored.
 function buildFolders(requests: ApikerRequest[]): FolderNode {
   const root: FolderNode = { name: "", path: "", folders: [], requests: [], total: 0 }
   for (const request of requests) {

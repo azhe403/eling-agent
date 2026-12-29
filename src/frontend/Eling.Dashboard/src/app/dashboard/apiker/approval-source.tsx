@@ -67,7 +67,7 @@ export const apikerApprovalSource: ApprovalSource = {
     const [pending, windows] = await Promise.all([apikerApi.approvals(), apikerApi.autoAllow()])
     // Names only help to read the list, so a failed tree must not hide a request.
     const names = pending.length + windows.length > 0
-      ? moduleNames(await apikerApi.tree("name", "asc").catch(() => []), { ...PLAYGROUND })
+      ? moduleNames(await apikerApi.tree().catch(() => []), { ...PLAYGROUND })
       : {}
     return {
       items: pending.map((approval) => toItem(approval, names)),

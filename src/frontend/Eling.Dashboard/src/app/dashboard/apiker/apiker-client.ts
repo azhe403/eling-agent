@@ -155,9 +155,8 @@ export type ApikerRunResult = {
 }
 
 export const apikerApi = {
-  /** Server-side, read-only ordering; stored module data is never changed. */
-  tree: (sort: string, order: string) =>
-    apiFetch<ApikerNode[]>(`/api/apiker/tree?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}`),
+  /** Modules are always listed A-Z by name, at every level. */
+  tree: () => apiFetch<ApikerNode[]>("/api/apiker/tree"),
   createModule: (name: string, parentId: string | null) =>
     apiFetch<ApikerModule>("/api/apiker/modules", {
       method: "POST",

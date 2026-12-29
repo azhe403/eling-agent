@@ -71,8 +71,6 @@ import { childTabId, fallbackTabId, parseStoredTabs, pruneTabs, serializeTabs, t
 import { RequestTree, TREE_ROW } from "./RequestTree"
 import { ScratchpadTree } from "./ScratchpadTree"
 import { duplicateApi, presetsApi } from "./apiker-client"
-import { ModuleSortControl } from "./ModuleSortControl"
-import { DEFAULT_MODULE_ORDER, MODULE_ORDERS, type ModuleOrder } from "./module-sorting"
 import { ResponsePanel } from "./ResponsePanel"
 import { APIKER_APPROVALS } from "./approval-source"
 import { clampSidebarWidth, SIDEBAR_WIDTH, SidebarResizer } from "./SidebarResizer"
@@ -184,9 +182,6 @@ export function Apiker() {
     () => parseStoredTabs(loadPageParam("apiker", "tabs")))
   const [activeTabId, setActiveTabId] = usePersistedState<string>(
     { page: "apiker", param: "tab", defaultValue: "" })
-  // Visual ordering of the module list only; stored module data is never changed.
-  const [moduleOrder, setModuleOrder] = usePersistedState<ModuleOrder>(
-    { page: "apiker", param: "order", defaultValue: DEFAULT_MODULE_ORDER, allowed: MODULE_ORDERS })
 
   useEffect(() => savePageParam("apiker", "tabs", serializeTabs(openTabs)), [openTabs])
   useEffect(() => savePageParam("apiker", "selected", selected), [selected])
@@ -277,7 +272,7 @@ export function Apiker() {
   const load = useCallback(async () => {
     try {
       const [nodes, entries, folders, presets] = await Promise.all([
-        apikerApi.tree("name", moduleOrder), apikerApi.scratchpad(), apikerApi.scratchFolders(),
+        apikerApi.tree(), apikerApi.scratchpad(), apikerApi.scratchFolders(),
         presetsApi.all()])
       setTree(nodes)
       setScratchpad(entries)
@@ -343,7 +338,7 @@ export function Apiker() {
       setLoadFailures((count) => count + 1)
       setLoadFailure({ error: e })
     }
-  }, [moduleOrder])
+  }, [])
 
   // A failed load retries on a doubling delay, but only while the failure may
   // heal by itself: a missing request or preset never comes back by waiting.
@@ -1019,7 +1014,6 @@ export function Apiker() {
               </CardAction>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-              <ModuleSortControl order={moduleOrder} onOrderChange={setModuleOrder} />
               <ScratchpadTree
                 entries={scratchpad}
                 folders={scratchFolders}

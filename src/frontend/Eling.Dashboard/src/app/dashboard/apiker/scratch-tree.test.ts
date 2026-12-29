@@ -20,8 +20,8 @@ describe("buildScratchTree", () => {
     expect(tree.folders[0].total).toBe(0)
   })
 
-  it("sorts folders by name", () => {
-    expect(buildScratchTree([], ["b", "A", "c"]).folders.map((f) => f.name)).toEqual(["A", "b", "c"])
+  it("keeps the server's folder order, first seen", () => {
+    expect(buildScratchTree([], ["b", "A", "c"]).folders.map((f) => f.name)).toEqual(["b", "A", "c"])
   })
 })
 

@@ -28,7 +28,7 @@ describe("Apiker approval source", () => {
     answers = {
       "/api/apiker/approvals": [pending],
       "/api/apiker/auto-allow": [{ moduleId: "child", method: "POST", expiresAt: "2026-12-22T10:05:00Z" }],
-      "/api/apiker/tree?sort=name&order=asc": [
+      "/api/apiker/tree": [
         { id: "root", name: "Shop", children: [{ id: "child", name: "Orders", children: [] }] },
       ],
       "/api/apiker/approvals/r1/approve?allowMinutes=15": {},
@@ -57,7 +57,7 @@ describe("Apiker approval source", () => {
     answers = {
       "/api/apiker/approvals": [{ ...pending, moduleId: "" }],
       "/api/apiker/auto-allow": [{ moduleId: "", method: "POST", expiresAt: "2026-12-22T10:05:00Z" }],
-      "/api/apiker/tree?sort=name&order=asc": [],
+      "/api/apiker/tree": [],
     }
     const { items, allowances } = await source("apiker").load()
     render(<>{items[0].details}</>)

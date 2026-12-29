@@ -11,7 +11,8 @@ export type ScratchFolder = {
 
 /**
  * Folders come from the server's list (so an empty one still shows) plus the
- * folder each entry sits in. Folders sort by name; entries keep stored order.
+ * folder each entry sits in, in first-seen order: the server already lists
+ * folders A-Z, and entries keep stored order.
  */
 export function buildScratchTree(entries: ApikerScratchEntry[], folders: string[]): ScratchFolder {
   const root: ScratchFolder = { name: "", path: "", folders: [], entries: [], total: 0 }
@@ -40,11 +41,6 @@ export function buildScratchTree(entries: ApikerScratchEntry[], folders: string[
     node.entries.push(entry)
   }
 
-  const sort = (node: ScratchFolder) => {
-    node.folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
-    node.folders.forEach(sort)
-  }
-  sort(root)
   return root
 }
 

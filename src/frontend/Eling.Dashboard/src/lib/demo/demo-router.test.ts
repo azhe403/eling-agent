@@ -39,7 +39,7 @@ const MOUNT_READS = [
   "/api/db-approvals/settings",
   "/api/shell/config",
   "/api/shell/jobs?sort=name",
-  "/api/apiker/tree?sort=name&order=asc",
+  "/api/apiker/tree",
   "/api/apiker/modules",
   "/api/apiker/approvals",
   "/api/apiker/auto-allow",
