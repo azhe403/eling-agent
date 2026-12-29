@@ -1488,8 +1488,8 @@ public sealed partial class ElingApiClient
         }
     }
 
-    /// <summary>Null when the list could not be read.</summary>
-    public async Task<IReadOnlyList<string>?> GetAllowRulesAsync(CancellationToken cancellationToken = default)
+    /// <summary>Patterns are null when they could not be read; IsUnsupported when the route is missing (an older backend).</summary>
+    public async Task<AllowRuleListing> GetAllowRulesAsync(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -1498,17 +1498,90 @@ public sealed partial class ElingApiClient
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Reading the allow patterns returned {StatusCode}", (int)response.StatusCode);
-                return null;
+                return new(null, IsMissingRoute(response.StatusCode));
             }
 
-            return await ReadEnvelopeAsync<List<string>>(response, cancellationToken);
+            return new(await ReadEnvelopeAsync<List<string>>(response, cancellationToken), false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Error reading the allow patterns");
+            return new(null, false);
+        }
+    }
+
+    /// <summary>Saves one pattern. A refused pattern carries the backend's reason.</summary>
+    public async Task<AllowRuleCall> AddAllowRuleAsync(string pattern, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            using var response = await client.PostAsJsonAsync("api/agent/allow-rules", new { pattern }, cancellationToken);
+            var call = await ToAllowRuleCallAsync("Saving an allow pattern", response, cancellationToken);
+            return call.Outcome == AllowRuleOutcome.NotFound ? new(AllowRuleOutcome.Unsupported, call.Message) : call;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error saving an allow pattern");
+            return new(AllowRuleOutcome.Failed, "Could not reach the backend.");
+        }
+    }
+
+    /// <summary>Replaces a saved pattern; the old one stays when the new one is refused.</summary>
+    public async Task<AllowRuleCall> EditAllowRuleAsync(string pattern, string replacement, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var client = GetClient();
+            var url = $"api/agent/allow-rules?pattern={Uri.EscapeDataString(pattern)}";
+            using var response = await client.PutAsJsonAsync(url, new { pattern = replacement }, cancellationToken);
+            return await ToAllowRuleCallAsync("Changing an allow pattern", response, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error changing an allow pattern");
+            return new(AllowRuleOutcome.Failed, "Could not reach the backend.");
+        }
+    }
+
+    private async Task<AllowRuleCall> ToAllowRuleCallAsync(string operation, HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return new(AllowRuleOutcome.Saved, "");
+        }
+
+        await WarnOnFailureAsync(operation, response, cancellationToken);
+        var reason = await ReadFailureMessageAsync(response, cancellationToken);
+        return response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.BadRequest => new(AllowRuleOutcome.Rejected, reason ?? "The backend refused this pattern."),
+            System.Net.HttpStatusCode.NotFound => new(AllowRuleOutcome.NotFound, "This pattern is no longer saved. Reload the list."),
+            _ when IsMissingRoute(response.StatusCode) => new(AllowRuleOutcome.Unsupported, reason ?? ""),
+            _ => new(AllowRuleOutcome.Failed, $"The backend could not save it (HTTP {(int)response.StatusCode}).")
+        };
+    }
+
+    private async Task<string?> ReadFailureMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("message", out var message)
+                    ? message.GetString()
+                    : null;
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogDebug(ex, "A failed allow pattern answer was not JSON");
             return null;
         }
     }
+
+    private static bool IsMissingRoute(System.Net.HttpStatusCode status) =>
+        status is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed;
 
     public async Task<bool> RemoveAllowRuleAsync(string pattern, CancellationToken cancellationToken = default)
     {

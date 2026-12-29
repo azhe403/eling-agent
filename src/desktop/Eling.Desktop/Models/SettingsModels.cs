@@ -6,6 +6,7 @@ public enum SettingsSection
 {
     ChatProviders,
     Approvals,
+    AllowPatterns,
     Instances,
     App,
     Logs,

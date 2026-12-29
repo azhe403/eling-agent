@@ -79,7 +79,7 @@ public class AgentApiTests
             Content = new StringContent("""{"code":"ok","message":"read","data":["git status *"]}""")
         }));
 
-        Assert.Equal(["git status *"], await client.GetAllowRulesAsync());
+        Assert.Equal(["git status *"], (await client.GetAllowRulesAsync()).Patterns);
     }
 
     [Fact]

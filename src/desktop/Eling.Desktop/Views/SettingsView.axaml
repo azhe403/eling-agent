@@ -15,6 +15,7 @@
         <WrapPanel x:Name="SectionList" Orientation="Vertical" Margin="10,14,10,6" AutomationProperties.Name="Settings sections">
             <Button x:Name="ChatProvidersTab" Classes="nav" Classes.active="{Binding IsChatProviders}" Command="{Binding ShowChatProviders}" Content="AI Providers" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApprovals}" Command="{Binding ShowApprovals}" Content="Approvals" Margin="0,0,2,2"/>
+            <Button Classes="nav" Classes.active="{Binding IsAllowPatterns}" Command="{Binding ShowAllowPatterns}" Content="Allow patterns" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsInstances}" Command="{Binding ShowInstances}" Content="Instances" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsApp}" Command="{Binding ShowApp}" Content="App" Margin="0,0,2,2"/>
             <Button Classes="nav" Classes.active="{Binding IsLogs}" Command="{Binding ShowLogs}" Content="Logs" Margin="0,0,2,2"/>
@@ -55,6 +56,45 @@
                             <controls:MessageText Message="{Binding ApprovalMessage}"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
+
+                <!-- Allow patterns -->
+                <StackPanel IsVisible="{Binding IsAllowPatterns}" MaxWidth="660">
+                    <TextBlock Text="Allow patterns" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                    <TextBlock Classes="hint" Text="A command that matches a pattern runs without asking, in every workspace. A * at the very end allows any further arguments: git status * allows git status --short, not git stash." Margin="0,0,0,14"/>
+                    <TextBlock Classes="hint" Text="Waiting for the active instance to connect…" IsVisible="{Binding !HasInstance}" Margin="0,0,0,14"/>
+                    <StackPanel DataContext="{Binding AllowPatterns}" x:DataType="vm:AllowRulesViewModel" Spacing="8"
+                                IsVisible="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).HasInstance}">
+                        <TextBlock Classes="hint" Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <Border Classes="setting-row" IsVisible="{Binding !IsUnsupported}">
+                            <ItemsControl ItemsSource="{Binding Items}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:AllowRuleRow">
+                                        <StackPanel Spacing="6" Margin="0,2">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding !IsEditing}">
+                                                <TextBlock Text="{Binding Pattern}" FontFamily="monospace" VerticalAlignment="Center"/>
+                                                <Button Grid.Column="1" Content="Edit" Classes="subtle" Command="{Binding BeginEdit}" Margin="8,0,0,0"/>
+                                                <Button Grid.Column="2" Content="Remove" Classes="subtle" Command="{Binding RemoveAsync}" Margin="8,0,0,0"/>
+                                            </Grid>
+                                            <StackPanel Spacing="6" IsVisible="{Binding IsEditing}">
+                                                <TextBox Text="{Binding EditText}" FontFamily="monospace" AutomationProperties.Name="Edit pattern"/>
+                                                <controls:MessageText Message="{Binding EditMessage}"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <Button Content="Save" Classes="primary" Command="{Binding SaveEditAsync}"/>
+                                                    <Button Content="Cancel" Command="{Binding CancelEdit}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                        <StackPanel Spacing="6" IsVisible="{Binding !IsUnsupported}">
+                            <TextBox Text="{Binding NewPattern}" FontFamily="monospace" PlaceholderText="git status *" AutomationProperties.Name="New allow pattern"/>
+                            <controls:MessageText Message="{Binding AddMessage}"/>
+                            <Button Content="Add pattern" Classes="primary" Command="{Binding AddAsync}" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- Instances -->

@@ -28,6 +28,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private LogSettingsViewModel? _logs;
     private DataBackupViewModel? _backupViewModel;
     private UpdateViewModel? _updateViewModel;
+    private AllowRulesViewModel? _allowPatterns;
     private bool _isShown;
     private bool _isCloseToTray;
     private bool _isOsToastEnabled;
@@ -70,6 +71,7 @@ public sealed class SettingsViewModel : ViewModelBase
             this.RaisePropertyChanged(nameof(IsChatProviders));
             this.RaisePropertyChanged(nameof(IsInstances));
             this.RaisePropertyChanged(nameof(IsApprovals));
+            this.RaisePropertyChanged(nameof(IsAllowPatterns));
             this.RaisePropertyChanged(nameof(IsApp));
             this.RaisePropertyChanged(nameof(IsLogs));
             this.RaisePropertyChanged(nameof(IsBackup));
@@ -79,6 +81,7 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public bool IsChatProviders => Section == SettingsSection.ChatProviders;
     public bool IsApprovals => Section == SettingsSection.Approvals;
+    public bool IsAllowPatterns => Section == SettingsSection.AllowPatterns;
     public bool IsInstances => Section == SettingsSection.Instances;
     public bool IsApp => Section == SettingsSection.App;
     public bool IsLogs => Section == SettingsSection.Logs;
@@ -89,6 +92,9 @@ public sealed class SettingsViewModel : ViewModelBase
     public DataBackupViewModel? Backup { get => _backupViewModel; private set => this.RaiseAndSetIfChanged(ref _backupViewModel, value); }
 
     public UpdateViewModel? Updates { get => _updateViewModel; private set => this.RaiseAndSetIfChanged(ref _updateViewModel, value); }
+
+    /// <summary>The saved allow patterns of the active instance; null until one is connected.</summary>
+    public AllowRulesViewModel? AllowPatterns { get => _allowPatterns; private set => this.RaiseAndSetIfChanged(ref _allowPatterns, value); }
 
     /// <summary>Null until an instance is connected.</summary>
     public ChatProvidersViewModel? Providers { get => _providers; private set => this.RaiseAndSetIfChanged(ref _providers, value); }
@@ -137,6 +143,12 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public void ShowChatProviders() => Section = SettingsSection.ChatProviders;
     public void ShowApprovals() => Section = SettingsSection.Approvals;
+
+    public Task ShowAllowPatterns()
+    {
+        Section = SettingsSection.AllowPatterns;
+        return LoadSectionAsync();
+    }
     public void ShowInstances() => Section = SettingsSection.Instances;
     public void ShowApp() => Section = SettingsSection.App;
     public void ShowLogs() => Section = SettingsSection.Logs;
@@ -179,6 +191,7 @@ public sealed class SettingsViewModel : ViewModelBase
             Updates?.Dispose();
             Backup = active is null ? null : new DataBackupViewModel(active.Api, _logger);
             Updates = active is null ? null : new UpdateViewModel(active.Api, _logger);
+            AllowPatterns = active is null ? null : new AllowRulesViewModel(active.Api);
         }
 
         _instance = active;
@@ -189,10 +202,14 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Backup and updates are read only when their section is on screen.</summary>
+    /// <summary>Backup, updates and allow patterns are read only when their section is on screen.</summary>
     private async Task LoadSectionAsync()
     {
-        if (IsBackup && Backup is { } backup)
+        if (IsAllowPatterns && AllowPatterns is { } allowPatterns)
+        {
+            await allowPatterns.LoadAsync();
+        }
+        else if (IsBackup && Backup is { } backup)
         {
             await backup.LoadAsync();
         }
