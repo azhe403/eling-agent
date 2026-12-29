@@ -2065,7 +2065,7 @@ public sealed partial class ElingApiClient
         try
         {
             using var client = GetClient();
-            var response = await client.GetAsync(url, cancellationToken);
+            var response = await client.GetAsync("api/apiker/tree", cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return await ReadEnvelopeAsync<List<ApikerModuleNodeDto>>(response, cancellationToken);
@@ -2088,7 +2088,7 @@ public sealed partial class ElingApiClient
         try
         {
             using var client = GetClient();
-            var response = await client.GetAsync("api/apiker/tree", cancellationToken);
+            var response = await client.GetAsync(url, cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 return await ReadEnvelopeAsync<ApikerModuleDetailDto>(response, cancellationToken);
