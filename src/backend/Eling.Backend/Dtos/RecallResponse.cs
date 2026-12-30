@@ -7,6 +7,13 @@ namespace Eling.Backend.Dtos;
 /// </summary>
 public sealed class RecallResponse
 {
+    /// <summary>
+    /// Version block, always serialized. Declared first so clients that cut off
+    /// large payloads still see it.
+    /// </summary>
+    [JsonPropertyName("about")]
+    public AboutDto About { get; set; } = new();
+
     [JsonPropertyName("recallMemories")]
     public IReadOnlyCollection<RecallMemory> RecallMemories { get; set; } = [];
 
@@ -70,12 +77,4 @@ public sealed class RecallResponse
     [JsonPropertyName("codebase")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodebaseStatusResponse? Codebase { get; set; }
-
-    /// <summary>
-    /// Update notice, serialized only when an update is available so quiet
-    /// payloads stay lean.
-    /// </summary>
-    [JsonPropertyName("update")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public UpdateNoticeDto? Update { get; set; }
 }

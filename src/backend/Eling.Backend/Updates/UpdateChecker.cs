@@ -11,8 +11,8 @@ namespace Eling.Backend.Updates;
 /// </summary>
 public sealed class UpdateChecker : IUpdateChecker, IDisposable
 {
-    /// <summary>Shortest gap between two real checks, shared with the pump.</summary>
-    internal static readonly TimeSpan CheckInterval = TimeSpan.FromHours(12);
+    /// <summary>Shortest gap between two real checks, shared with the pump (hourly).</summary>
+    internal static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
 
     /// <summary>Per-request timeout, shared by every host that registers the client.</summary>
     internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
@@ -69,7 +69,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
             return Task.FromResult(DisabledStatus());
         }
 
-        return Task.FromResult(_fileUpdateCache.GetStatus() ?? UnknownStatus());
+        return Task.FromResult(CachedOrUnknown());
     }
 
     /// <inheritdoc />
@@ -82,7 +82,7 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
 
         if (string.IsNullOrWhiteSpace(_currentVersion))
         {
-            return _fileUpdateCache.GetStatus() ?? UnknownStatus();
+            return CachedOrUnknown();
         }
 
         await _gate.WaitAsync(cancellationToken);
@@ -91,13 +91,13 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
             var cached = _fileUpdateCache.GetStatus();
             if (cached is not null && DateTimeOffset.UtcNow - cached.CheckedAt < CheckInterval)
             {
-                return cached;
+                return Rebase(cached);
             }
 
             var candidate = await _githubReleaseClient.GetLatestAsync(cancellationToken);
             if (candidate is null)
             {
-                return cached ?? UnknownStatus();
+                return cached is null ? UnknownStatus() : Rebase(cached);
             }
 
             // Compare against what is on disk: after a swap the running process
@@ -137,6 +137,24 @@ public sealed class UpdateChecker : IUpdateChecker, IDisposable
             && SemanticVersionCompare.IsNewer(installed, _currentVersion)
             ? installed
             : _currentVersion;
+    }
+
+    /// <summary>
+    /// Serves a cached status computed by whichever process wrote it: this process's
+    /// version is stamped in, and "newer" is re-derived against the effective version.
+    /// </summary>
+    private UpdateStatus Rebase(UpdateStatus cached)
+    {
+        var newer = !string.IsNullOrWhiteSpace(_currentVersion)
+            && !string.IsNullOrWhiteSpace(cached.LatestVersion)
+            && SemanticVersionCompare.IsNewer(cached.LatestVersion, EffectiveVersion());
+        return cached with { CurrentVersion = _currentVersion, UpdateAvailable = newer };
+    }
+
+    private UpdateStatus CachedOrUnknown()
+    {
+        var cached = _fileUpdateCache.GetStatus();
+        return cached is null ? UnknownStatus() : Rebase(cached);
     }
 
     private UpdateStatus UnknownStatus()

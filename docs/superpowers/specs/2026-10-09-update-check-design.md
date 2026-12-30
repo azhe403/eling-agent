@@ -139,6 +139,8 @@ The running version comes from the entry assembly (`InformationalVersion`) with 
 - Opt-out: `ELING_DISABLE_UPDATE_CHECK=1` or `true` disables everything (no fetch, no toast, and recall carries no `update` block).
 - Channel: `prerelease` while no stable release exists. The checker selects the newest non-draft release (stable or pre-release); drafts are always ignored. This matches the installer fallback behavior in `scripts/install.ps1`, pinned to the pre-release side until the first stable tag ships. The channel stays configurable so it can flip to `stable` later without a code change.
 
+> **Update 2026-12-30:** the check interval is now 1 hour (`UpdateChecker.CheckInterval`), not 12 hours. The cache file is re-read whenever its last-write time or length changes, so a status written by another process is seen without a restart, and a corrupt rewrite keeps the last good value. Every cached status is re-based onto this process's version: `CurrentVersion` is the running version and `UpdateAvailable` is recomputed from `LatestVersion` against the effective version; with an empty current version it is always false.
+
 ---
 
 ## 5. REST & MCP Surface
@@ -188,6 +190,20 @@ after the actual answer, mentioned once per conversation.
 
 Example offer text (Indonesian):
 > "Eling v0.2.0 tersedia (kamu di v0.1.0). Update? Jalankan: `irm https://raw.githubusercontent.com/azhe403/eling-agent/main/scripts/install.ps1 | iex` — atau lihat https://github.com/azhe403/eling-agent/releases/tag/v0.2.0"
+
+> **Update 2026-12-30:** the optional `update` block is replaced by an always-present `about` block
+> (`AboutDto`, file `Dtos/AboutDto.cs`, declared first on `RecallResponse`). It always carries
+> `currentVersion`, `latestVersion` (null when never checked) and `updateAvailable`. Only when
+> `updateAvailable` is true it also carries `releaseUrl`, `installHint` and `offerHint`, the last
+> being an English instruction to offer the update once per conversation. When there is no checker
+> or the checker throws, `about` still appears with `currentVersion` from
+> `UpdateChecker.ResolveCurrentVersion()` and `updateAvailable` false.
+>
+> **Update 2026-12-30 (Later):** the offer's "Later" choice calls `self_update` with `later=true`. That
+> records the local date in `<user-scope>/config/update-snooze.json` (`UpdateSnoozeStore`, read on every
+> query, missing or corrupt means not snoozed), downloads nothing, restarts nothing, and returns status
+> `snoozed`. While snoozed today, recall's `about` omits only `offerHint`; the other fields stay. The
+> offer may appear again on the next local day, at most once per day per conversation.
 
 ### 5.3 Execution on Approval
 

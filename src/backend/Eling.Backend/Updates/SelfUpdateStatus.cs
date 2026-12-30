@@ -10,4 +10,5 @@ public static class SelfUpdateStatus
     public const string Restarting = "restarting";
     public const string Failed = "failed";
     public const string Unsupported = "unsupported";
+    public const string Snoozed = "snoozed";
 }

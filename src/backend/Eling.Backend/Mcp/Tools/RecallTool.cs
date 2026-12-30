@@ -36,6 +36,7 @@ public sealed class RecallTool
     private readonly string? _userHomeDirectory;
     private readonly IProjectScopePolicyStore? _projectScopePolicyStore;
     private readonly IUpdateChecker? _updateChecker;
+    private readonly UpdateSnoozeStore? _updateSnooze;
     private readonly ISemanticSummarizer? _semanticSummarizer;
     private readonly SmartSaveOptions? _smartSave;
     private readonly CodebaseIndexService? _codebaseIndex;
@@ -53,9 +54,11 @@ public RecallTool(
         SmartSaveOptions? smartSave = null,
         CodebaseIndexService? codebaseIndex = null,
         CodebaseWatcherService? watcher = null,
-        Func<string, CancellationToken, Task<string?>>? projectDigestReader = null)
+        Func<string, CancellationToken, Task<string?>>? projectDigestReader = null,
+        UpdateSnoozeStore? updateSnooze = null)
     {
         _recall = recall;
+        _updateSnooze = updateSnooze;
         _logger = logger;
         _cwd = cwd;
         _userHomeDirectory = userHomeDirectory;
@@ -153,7 +156,7 @@ public RecallTool(
 
             await AttachProjectDigestAsync(response, cancellationToken);
             await AttachCodebaseStatusAsync(response, cancellationToken);
-            await AttachUpdateNoticeAsync(response, cancellationToken);
+            await AttachAboutAsync(response, cancellationToken);
             return response;
         }
         catch (Exception ex)
@@ -279,11 +282,12 @@ public RecallTool(
     }
 
     /// <summary>
-    /// Attaches the update notice when one is available. Isolated in its own
+    /// Attaches the about block, which is always present. Isolated in its own
     /// try block so a checker failure can never break recall itself.
     /// </summary>
-    private async Task AttachUpdateNoticeAsync(RecallResponse response, CancellationToken cancellationToken)
+    private async Task AttachAboutAsync(RecallResponse response, CancellationToken cancellationToken)
     {
+        response.About = AboutDto.Unavailable(UpdateChecker.ResolveCurrentVersion());
         if (_updateChecker is null)
         {
             return;
@@ -291,7 +295,12 @@ public RecallTool(
 
         try
         {
-            response.Update = UpdateNoticeDto.FromStatus(await _updateChecker.GetStatusAsync(cancellationToken));
+            response.About = AboutDto.FromStatus(await _updateChecker.GetStatusAsync(cancellationToken));
+            if (_updateSnooze?.IsSnoozedToday() == true)
+            {
+                // "Later" silences only the offer; the version facts stay visible.
+                response.About.OfferHint = null;
+            }
         }
         catch (Exception ex)
         {

@@ -160,6 +160,68 @@ public sealed class UpdateCheckerTests : IDisposable
         Assert.False(status.UpdateAvailable);
     }
 
+    [Fact]
+    public async Task GetStatus_CacheWrittenAfterConstruction_IsSeen()
+    {
+        var checker = NewChecker("0.1.0-pre.30", out _);
+        Assert.Null((await checker.GetStatusAsync()).LatestVersion);
+
+        NewCache().SaveStatus(new UpdateStatus
+        {
+            CurrentVersion = "0.1.0-pre.30",
+            LatestVersion = "v0.1.0-pre.32",
+            UpdateAvailable = true,
+            ReleaseUrl = "https://example.test/pre32",
+            CheckedAt = DateTimeOffset.UtcNow,
+            Channel = "prerelease",
+        });
+
+        var status = await checker.GetStatusAsync();
+
+        Assert.Equal("v0.1.0-pre.32", status.LatestVersion);
+        Assert.True(status.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task GetStatus_CacheFromOtherVersion_UsesThisProcessVersionAndRecomputesUpdate()
+    {
+        // Written by an older binary: it claimed an update and named its own version.
+        NewCache().SaveStatus(new UpdateStatus
+        {
+            CurrentVersion = "0.1.0-pre.30",
+            LatestVersion = "v0.1.0-pre.32",
+            UpdateAvailable = true,
+            ReleaseUrl = "https://example.test/pre32",
+            CheckedAt = DateTimeOffset.UtcNow,
+            Channel = "prerelease",
+        });
+
+        var upToDate = await NewChecker("0.1.0-pre.32", out _).GetStatusAsync();
+        var stillBehind = await NewChecker("0.1.0-pre.30", out _).GetStatusAsync();
+
+        Assert.Equal("0.1.0-pre.32", upToDate.CurrentVersion);
+        Assert.False(upToDate.UpdateAvailable);
+        Assert.Equal("0.1.0-pre.30", stillBehind.CurrentVersion);
+        Assert.True(stillBehind.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task GetStatus_EmptyCurrentVersion_NeverOffers()
+    {
+        NewCache().SaveStatus(new UpdateStatus
+        {
+            CurrentVersion = "0.1.0-pre.30",
+            LatestVersion = "v0.1.0-pre.32",
+            UpdateAvailable = true,
+            CheckedAt = DateTimeOffset.UtcNow,
+            Channel = "prerelease",
+        });
+
+        var status = await NewChecker(string.Empty, out _).GetStatusAsync();
+
+        Assert.False(status.UpdateAvailable);
+    }
+
     private UpdateChecker NewChecker(
         string currentVersion,
         out FakeHandler handler,

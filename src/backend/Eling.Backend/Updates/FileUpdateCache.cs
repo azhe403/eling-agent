@@ -18,6 +18,8 @@ public sealed class FileUpdateCache
     private readonly string _filePath;
     private readonly ILogger<FileUpdateCache> _logger;
     private UpdateStatus? _updateStatus;
+    private DateTime _loadedWriteUtc;
+    private long _loadedLength = -1;
 
     public FileUpdateCache(UserScope userScope, ILogger<FileUpdateCache> logger)
     {
@@ -29,11 +31,12 @@ public sealed class FileUpdateCache
         Load();
     }
 
-    /// <summary>Last persisted status, or <c>null</c> when never checked.</summary>
+    /// <summary>Last persisted status, reloaded when the file changed on disk; <c>null</c> when never checked.</summary>
     public UpdateStatus? GetStatus()
     {
         lock (_gate)
         {
+            ReloadIfChanged();
             return _updateStatus;
         }
     }
@@ -48,8 +51,31 @@ public sealed class FileUpdateCache
             if (Write(status))
             {
                 _updateStatus = status;
+                RememberFileStamp();
             }
         }
+    }
+
+    /// <summary>Another process may have written the file; reload when its stamp moved.</summary>
+    private void ReloadIfChanged()
+    {
+        if (!File.Exists(_filePath))
+        {
+            return;
+        }
+
+        var info = new FileInfo(_filePath);
+        if (info.LastWriteTimeUtc != _loadedWriteUtc || info.Length != _loadedLength)
+        {
+            Load();
+        }
+    }
+
+    private void RememberFileStamp()
+    {
+        var info = new FileInfo(_filePath);
+        _loadedWriteUtc = info.LastWriteTimeUtc;
+        _loadedLength = info.Length;
     }
 
     private void Load()
@@ -61,6 +87,8 @@ public sealed class FileUpdateCache
                 return;
             }
 
+            // Stamp before reading so a write racing the read triggers another reload.
+            RememberFileStamp();
             var status = JsonSerializer.Deserialize<UpdateStatus>(
                 File.ReadAllText(_filePath),
                 FileUpdateJsonContext.Default.UpdateStatus);

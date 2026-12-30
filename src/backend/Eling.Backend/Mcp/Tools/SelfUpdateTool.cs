@@ -15,25 +15,37 @@ public sealed class SelfUpdateTool
 {
     private readonly SelfUpdateCoordinator _selfCoordinator;
     private readonly IHostApplicationLifetime? _hostLifetime;
+    private readonly UpdateSnoozeStore? _updateSnooze;
 
-    public SelfUpdateTool(SelfUpdateCoordinator coordinator, IHostApplicationLifetime? lifetime = null)
+    public SelfUpdateTool(
+        SelfUpdateCoordinator coordinator,
+        IHostApplicationLifetime? lifetime = null,
+        UpdateSnoozeStore? updateSnooze = null)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
 
         _selfCoordinator = coordinator;
         _hostLifetime = lifetime;
+        _updateSnooze = updateSnooze;
     }
 
     [McpServerTool(Name = "self_update")]
     [Description(
-        "Call this only when the user asks to update Eling. It downloads the newest Eling backend release, verifies it, and replaces the installed backend binary and dashboard UI in place (a restart is needed to run the new version). It does not update the desktop app. Pass restart=true only after the user has explicitly confirmed the restart: it ends this Eling process a few seconds after the call, so the eling tools disappear until the host reconnects the server. Report the result to the user and tell them to restart the host (or reconnect the eling MCP server) to run the new version.")]
+        "Call this only when the user asks to update Eling, or answers an update offer. It downloads the newest Eling backend release, verifies it, and replaces the installed backend binary and dashboard UI in place (a restart is needed to run the new version). It does not update the desktop app. Pass restart=true only after the user has explicitly confirmed the restart: it ends this Eling process a few seconds after the call, so the eling tools disappear until the host reconnects the server. Pass later=true only when the user chooses 'Later' for an update offer: it records today's date, downloads nothing, and silences the offer for the rest of the local day. Report the result to the user and tell them to restart the host (or reconnect the eling MCP server) to run the new version.")]
     public async Task<SelfUpdateResult> UpdateAsync(
         [Description("When true, only report what an update would do; download nothing.")]
         bool dryRun = false,
         [Description("When true, end this Eling process a few seconds after the call so the host starts the new binary. Only pass this after the user has explicitly confirmed the restart. The eling tools disappear until the host reconnects the server.")]
         bool restart = false,
+        [Description("When true, the user chose 'Later': record today's date and silence the update offer for the rest of the local day. Downloads and restarts nothing.")]
+        bool later = false,
         CancellationToken ct = default)
     {
+        if (later)
+        {
+            return RecordLater();
+        }
+
         var result = await _selfCoordinator.RunAsync(dryRun, progress: null, ct);
 
         if (!restart || _hostLifetime is null
@@ -56,6 +68,27 @@ public sealed class SelfUpdateTool
             Status = SelfUpdateStatus.Restarting,
             Message = result.Message + " This Eling process will exit shortly.",
             NextStep = "The host reconnects the server (or restart the host) to run the new binary.",
+        };
+    }
+
+    private SelfUpdateResult RecordLater()
+    {
+        var current = UpdateChecker.ResolveCurrentVersion();
+        if (_updateSnooze is null || !_updateSnooze.SnoozeToday())
+        {
+            return new SelfUpdateResult
+            {
+                Status = SelfUpdateStatus.Failed,
+                CurrentVersion = current,
+                Message = "Could not record the Later choice; the update offer may appear again.",
+            };
+        }
+
+        return new SelfUpdateResult
+        {
+            Status = SelfUpdateStatus.Snoozed,
+            CurrentVersion = current,
+            Message = "The update offer is silenced for the rest of today. Nothing was downloaded or installed.",
         };
     }
 }

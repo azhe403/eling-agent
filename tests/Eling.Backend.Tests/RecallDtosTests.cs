@@ -47,4 +47,32 @@ public class RecallDtosTests
         Assert.Equal(memory.Id, hit.Id);
         Assert.Equal("Recall response content", hit.Content);
     }
+
+    [Fact]
+    public void Serialize_RecallResponseWithUpdate_PutsUpdateBeforeRecallMemories()
+    {
+        var response = new RecallResponse
+        {
+            RecallMemories = new[]
+            {
+                RecallMemory.From(new RecallHit(new Memory(MemoryType.Fact, "Ordering content"), ["porter"], 0.9, 0.1, "or-fallback")),
+            },
+            About = new AboutDto { CurrentVersion = "0.1.0-pre.30", LatestVersion = "v0.1.0-pre.32", UpdateAvailable = true, OfferHint = "offer" },
+        };
+
+        var json = JsonSerializer.Serialize(response);
+
+        Assert.True(json.IndexOf("\"about\"", StringComparison.Ordinal) < json.IndexOf("\"recallMemories\"", StringComparison.Ordinal));
+        Assert.Contains("\"offerHint\":\"offer\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Serialize_RecallResponseWithoutUpdate_AlwaysCarriesAbout()
+    {
+        var json = JsonSerializer.SerializeToElement(new RecallResponse());
+
+        Assert.True(json.TryGetProperty("about", out var about));
+        Assert.False(about.GetProperty("updateAvailable").GetBoolean());
+        Assert.False(about.TryGetProperty("offerHint", out _));
+    }
 }

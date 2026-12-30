@@ -19,7 +19,7 @@ public static class ToolCatalog
 
     public static readonly IReadOnlyList<ToolDefinition> All = new List<ToolDefinition>
     {
-        new("recall", MemoryGroup, "Recall relevant workspace context for the current task (memories, codebase status, project scope, update notice)."),
+        new("recall", MemoryGroup, "Recall relevant workspace context for the current task (memories, codebase status, project scope, about block with version info)."),
         new("memory_save", MemoryGroup, "Save a durable memory to the knowledge store."),
         new("memory_get", MemoryGroup, "Retrieve a memory by its ID."),
         new("memory_list", MemoryGroup, "List memories, optionally filtered by status."),
@@ -119,7 +119,7 @@ public static class ToolCatalog
         new("apiker_presets", ApikerGroup, "List Apiker preset ids, request ids and names (no inputs)."),
         new("apiker_save_preset", ApikerGroup, "Create or update a named preset for a request's inputs."),
         new("apiker_delete_preset", ApikerGroup, "Delete an Apiker preset by id."),
-        new("self_update", ElingGroup, "Apply the newest Eling backend release in place (restart is a separate, opt-in step; the desktop app is not updated)."),
+        new("self_update", ElingGroup, "Apply the newest Eling backend release in place (restart is a separate, opt-in step; the desktop app is not updated; later=true records a Later choice for today without downloading)."),
     }.AsReadOnly();
 
     public static bool Exists(string toolName)

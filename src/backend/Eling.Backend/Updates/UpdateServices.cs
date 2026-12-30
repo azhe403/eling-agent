@@ -34,6 +34,11 @@ internal static class UpdateServices
             sp.GetService<ILoggerFactory>()?.CreateLogger<LastUpdateStore>()
                 ?? NullLogger<LastUpdateStore>.Instance));
 
+        services.TryAddSingleton(sp => new UpdateSnoozeStore(
+            userScope,
+            sp.GetService<ILoggerFactory>()?.CreateLogger<UpdateSnoozeStore>()
+                ?? NullLogger<UpdateSnoozeStore>.Instance));
+
         services.TryAddSingleton(sp => new SelfUpdateEngine(
             sp.GetRequiredService<GitHubReleaseClient>(),
             sp.GetRequiredService<LastUpdateStore>(),

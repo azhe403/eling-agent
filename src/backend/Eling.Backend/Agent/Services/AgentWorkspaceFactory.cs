@@ -37,7 +37,8 @@ public sealed class AgentWorkspaceFactory(
     IUpdateChecker? updateChecker = null,
     IAuditLogger? audit = null,
     RuntimeRegistry? runtimes = null,
-    CodebaseWatcherService? watcher = null) : IAgentWorkspaceFactory
+    CodebaseWatcherService? watcher = null,
+    UpdateSnoozeStore? updateSnooze = null) : IAgentWorkspaceFactory
 {
     public AgentWorkspace Create(string root)
     {
@@ -92,7 +93,8 @@ public sealed class AgentWorkspaceFactory(
                 updateChecker: updateChecker,
                 summarizer: summarizer,
                 codebaseIndex: codebase,
-                watcher: isLaunchedRoot ? watcher : null),
+                watcher: isLaunchedRoot ? watcher : null,
+                updateSnooze: updateSnooze),
             new MemoryReadTool(headMemory, scopedMemory, loggers.CreateLogger<MemoryReadTool>()),
             new MemoryWriteTool(
                 headMemory,

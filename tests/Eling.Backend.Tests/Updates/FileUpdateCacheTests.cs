@@ -80,6 +80,31 @@ public sealed class FileUpdateCacheTests : IDisposable
         Assert.Null(cache.GetStatus());
     }
 
+    [Fact]
+    public void GetStatus_WriteByAnotherInstanceAfterConstruction_IsSeen()
+    {
+        Directory.CreateDirectory(_root);
+        var reader = new FileUpdateCache(new UserScope(_root), NullLogger<FileUpdateCache>.Instance);
+        Assert.Null(reader.GetStatus());
+
+        var writer = new FileUpdateCache(new UserScope(_root), NullLogger<FileUpdateCache>.Instance);
+        writer.SaveStatus(NewStatus("v0.1.0-pre.32"));
+
+        Assert.Equal("v0.1.0-pre.32", reader.GetStatus()?.LatestVersion);
+    }
+
+    [Fact]
+    public void GetStatus_CorruptRewriteOnDisk_KeepsLastGoodValue()
+    {
+        Directory.CreateDirectory(_root);
+        var cache = new FileUpdateCache(new UserScope(_root), NullLogger<FileUpdateCache>.Instance);
+        cache.SaveStatus(NewStatus("v0.1.0-pre.32"));
+
+        File.WriteAllText(CachePath, "{ not json at all");
+
+        Assert.Equal("v0.1.0-pre.32", cache.GetStatus()?.LatestVersion);
+    }
+
     private static UpdateStatus NewStatus(string latest) => new()
     {
         CurrentVersion = "0.1.0",
