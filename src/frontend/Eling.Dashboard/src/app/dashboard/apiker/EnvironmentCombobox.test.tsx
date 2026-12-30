@@ -17,20 +17,21 @@ describe("EnvironmentCombobox", () => {
     expect(onChange).toHaveBeenCalledWith("staging")
   })
 
-  it("filters as you type and keeps a name that is not in the list", () => {
+  it("does not open the list while typing, and keeps a name that is not in the list", () => {
     const onChange = vi.fn()
-    const { rerender } = render(<EnvironmentCombobox id="env" value="" onChange={onChange} options={options} />)
+    render(<EnvironmentCombobox id="env" value="" onChange={onChange} options={options} />)
 
-    fireEvent.change(screen.getByLabelText("Environment name"), { target: { value: "sta" } })
-    expect(onChange).toHaveBeenCalledWith("sta")
-
-    rerender(<EnvironmentCombobox id="env" value="sta" onChange={onChange} options={options} />)
-    expect(screen.getByRole("option", { name: "staging" })).toBeTruthy()
-    expect(screen.queryByRole("option", { name: "dev" })).toBeNull()
-
-    rerender(<EnvironmentCombobox id="env" value="custom-env" onChange={onChange} options={options} />)
+    fireEvent.change(screen.getByLabelText("Environment name"), { target: { value: "custom-env" } })
+    expect(onChange).toHaveBeenCalledWith("custom-env")
+    expect(screen.queryByRole("listbox")).toBeNull()
     expect(screen.queryAllByRole("option")).toHaveLength(0)
-    expect(screen.getByText(/the typed name is still used/)).toBeTruthy()
+  })
+
+  it("shows every known name from the chevron even with a typed value", () => {
+    render(<EnvironmentCombobox id="env" value="sta" onChange={() => {}} options={options} />)
+
+    fireEvent.click(screen.getByLabelText("Environment suggestions"))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(options)
   })
 
   it("submits on Enter and closes on Escape", () => {

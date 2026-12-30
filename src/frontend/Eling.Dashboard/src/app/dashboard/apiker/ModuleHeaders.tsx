@@ -372,20 +372,19 @@ export function ModuleHeaders({ module, inherited, environmentName, environmentN
             <DialogHeader>
               <DialogTitle>Header condition</DialogTitle>
               <DialogDescription>
-                Choose where this header is sent. Only in sends it just in the environments you
-                list; Except in keeps it out of them. If an environment is in both, Except in wins.
+                Choose when this header is sent, by environment name. With nothing listed it is always sent. If an environment matches both lists, it is not sent.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4">
               {(["only", "except"] as const).map((kind) => (
                 <div key={kind} className="grid gap-1.5">
                   <Label htmlFor={`apiker-condition-${kind}`} className="text-xs font-normal text-muted-foreground">
-                    {kind === "only" ? "Only in" : "Except in"}
+                    {kind === "only" ? "Send only when environment is" : "Never send when environment is"}
                   </Label>
                   {condition.entries[kind].length > 0 && (
                     <div
                       role="list"
-                      aria-label={`${kind === "only" ? "Only in" : "Except in"} conditions`}
+                      aria-label={`${kind === "only" ? "Send only when environment is" : "Never send when environment is"} conditions`}
                       className="flex flex-col gap-1"
                     >
                       {condition.entries[kind].map((entry, index) => {

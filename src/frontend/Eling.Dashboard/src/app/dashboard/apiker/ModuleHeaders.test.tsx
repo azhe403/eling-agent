@@ -62,7 +62,7 @@ describe("ModuleHeaders", () => {
 
     fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
 
-    expect(screen.getByRole("list", { name: "Only in conditions" }).className).toContain("flex-col")
+    expect(screen.getByRole("list", { name: "Send only when environment is conditions" }).className).toContain("flex-col")
 
     fireEvent.click(screen.getByRole("button", { name: "Edit condition internal" }))
     const name = screen.getByLabelText("Condition name") as HTMLInputElement
@@ -80,6 +80,8 @@ describe("ModuleHeaders", () => {
     fireEvent.click(screen.getByLabelText(/Condition for header X-Test/))
     fireEvent.click(screen.getByRole("button", { name: "Edit condition internal" }))
     fireEvent.change(screen.getByLabelText("Condition name"), { target: { value: "ext" } })
+    const field = screen.getByLabelText("Condition name").parentElement as HTMLElement
+    fireEvent.click(within(field).getByLabelText("Environment suggestions"))
 
     const names = screen.getByRole("listbox", { name: "Environment names" })
     expect(within(names).getByRole("option", { name: "external" })).toBeTruthy()

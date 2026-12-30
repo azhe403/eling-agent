@@ -25,17 +25,11 @@ type Props = {
 }
 
 /**
- * A free-text environment name with the known names offered underneath. The
- * field stays an ordinary text input - a name that is not in the list is still
- * valid - the popover only suggests, filtered as you type. It replaces the
- * native datalist, whose popup cannot be styled, filtered or tested.
+ * A free-text environment name; typing never opens the list. The chevron opens
+ * every known name to pick from, and a name that is not in the list is still valid.
  */
 export function EnvironmentCombobox({ id, value, onChange, options, placeholder, onEnter, onEscape, ariaLabel = "Environment name", autoFocus = false }: Props) {
   const [open, setOpen] = useState(false)
-  const needle = value.trim().toLowerCase()
-  const matching = needle.length === 0
-    ? options
-    : options.filter((name) => name.toLowerCase().includes(needle))
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -47,10 +41,7 @@ export function EnvironmentCombobox({ id, value, onChange, options, placeholder,
           placeholder={placeholder}
           aria-label={ariaLabel}
           className="h-8 min-w-0 flex-1"
-          onChange={(e) => {
-            onChange(e.target.value)
-            setOpen(true)
-          }}
+          onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault()
@@ -77,30 +68,24 @@ export function EnvironmentCombobox({ id, value, onChange, options, placeholder,
         </PopoverTrigger>
       </div>
       <PopoverContent align="start" className="w-64 p-1">
-        {matching.length === 0 ? (
-          <p className="px-2 py-1.5 text-xs text-muted-foreground">
-            No environment matches &quot;{value.trim()}&quot; - the typed name is still used.
-          </p>
-        ) : (
-          <ul role="listbox" aria-label="Environment names" className="flex max-h-56 flex-col overflow-y-auto">
-            {matching.map((name) => (
-              <li key={name}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={name === value}
-                  className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted aria-selected:bg-muted"
-                  onClick={() => {
-                    onChange(name)
-                    setOpen(false)
-                  }}
-                >
-                  {name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul role="listbox" aria-label="Environment names" className="flex max-h-56 flex-col overflow-y-auto">
+          {options.map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={name === value}
+                className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted aria-selected:bg-muted"
+                onClick={() => {
+                  onChange(name)
+                  setOpen(false)
+                }}
+              >
+                {name}
+              </button>
+            </li>
+          ))}
+        </ul>
       </PopoverContent>
     </Popover>
   )
