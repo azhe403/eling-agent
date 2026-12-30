@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { ChevronDown, ChevronRight, FolderPlus, List, Menu, Send, ShieldQuestion, Terminal } from "lucide-react"
 
 import { useApprovalDialog } from "@/components/approvals/approval-provider"
@@ -39,10 +39,13 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { ApiError } from "@/lib/api"
 import { loadPageParam, savePageParam, usePersistedState } from "@/lib/persisted-state"
+import { applyTreeChange, EMPTY_TREE_STATE } from "./tree-state"
 
 import {
   apikerApi,
   type ApikerEnvironment,
+  type ApikerTreeStateChange,
+  type ApikerTreeState,
   type ApikerModule,
   type ApikerNode,
   type ApikerRequest,
@@ -245,19 +248,40 @@ export function Apiker() {
   }, [inputsByTab, inputsHydrated, openTabs])
   // Nothing renders from this until the tree has loaded, so reading storage in
   // the initializer cannot cause a hydration mismatch.
-  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
-    () => new Set(loadPageParam("apiker", "folders")?.split("\n") ?? []))
+  // The tree position is shared through the server, so every window and host sees
+  // the same one. A click applies locally first and saves; the stream re-reads it.
+  const [treeState, setTreeState] = useState<ApikerTreeState>(EMPTY_TREE_STATE)
+  const openFolders = useMemo(() => new Set(treeState.openFolders), [treeState.openFolders])
+  const collapsedModules = useMemo(() => new Set(treeState.collapsedModules), [treeState.collapsedModules])
+  const scratchOpen = useMemo(() => new Set(treeState.openScratchFolders), [treeState.openScratchFolders])
+
+  const loadTreeState = useCallback(async () => {
+    try {
+      setTreeState(await apikerApi.treeState())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load the tree position")
+    }
+  }, [])
+
+  const changeTreeNode = async (change: ApikerTreeStateChange) => {
+    setTreeState((prev) => applyTreeChange(prev, change))
+    try {
+      await apikerApi.setTreeNode(change)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save the tree position")
+      void loadTreeState()
+    }
+  }
 
   // Modules start expanded, so the closed ones are what gets remembered.
-  const [collapsedModules, setCollapsedModules] = useState<ReadonlySet<string>>(
-    () => new Set(loadPageParam("apiker", "collapsed-modules")?.split("\n") ?? []))
+  const toggleModule = (id: string) =>
+    changeTreeNode({ section: "collapsedModules", key: id, open: collapsedModules.has(id) })
 
-  const toggleModule = (id: string) => {
-    const next = new Set(collapsedModules)
-    if (!next.delete(id)) next.add(id)
-    setCollapsedModules(next)
-    savePageParam("apiker", "collapsed-modules", [...next].join("\n"))
-  }
+  const setScratchFolderOpen = (path: string, open: boolean) =>
+    changeTreeNode({ section: "openScratchFolders", key: path, open })
+
+  const setScratchCollapsed = (collapsed: boolean) =>
+    changeTreeNode({ section: "scratchCollapsed", open: !collapsed })
 
   // Per-module environment picks ("" = Default) and the last name picked anywhere,
   // which a module without its own pick follows.
@@ -271,12 +295,8 @@ export function Apiker() {
     return saved === null ? SIDEBAR_WIDTH.initial : clampSidebarWidth(Number(saved))
   })
 
-  const toggleFolder = (key: string) => {
-    const next = new Set(openFolders)
-    if (!next.delete(key)) next.add(key)
-    setOpenFolders(next)
-    savePageParam("apiker", "folders", [...next].join("\n"))
-  }
+  const toggleFolder = (key: string) =>
+    changeTreeNode({ section: "openFolders", key, open: !openFolders.has(key) })
 
   // How stored paths show their query; the path view re-reads it on each load.
   const [queryInPath, setQueryInPath] = useState<ApikerQueryInPath>("keep")
@@ -291,10 +311,11 @@ export function Apiker() {
 
   const load = useCallback(async () => {
     try {
-      const [nodes, entries, folders, presets, config] = await Promise.all([
+      const [nodes, entries, folders, presets, config, position] = await Promise.all([
         apikerApi.tree(), apikerApi.scratchpad(), apikerApi.scratchFolders(),
-        presetsApi.all(), apikerApi.config().catch(() => null)])
+        presetsApi.all(), apikerApi.config().catch(() => null), apikerApi.treeState()])
       if (config) setQueryInPath(config.queryInPath ?? "keep")
+      setTreeState(position)
       setTree(nodes)
       setScratchpad(entries)
       setScratchFolders(folders)
@@ -379,6 +400,7 @@ export function Apiker() {
       // The backend restarts often in a shared checkout. The stream reconnects
       // by itself; a page whose first load failed retries when it does.
       onOpen: () => {
+        void loadTreeState()
         if (!loadFailed.current) return
         // The stream is back: retry now instead of waiting out the backoff.
         setLoadFailures(0)
@@ -388,12 +410,13 @@ export function Apiker() {
         clearTimeout(reload)
         reload = setTimeout(() => void load(), 300)
       },
+      onApikerTree: () => void loadTreeState(),
     })
     return () => {
       clearTimeout(reload)
       leave()
     }
-  }, [load])
+  }, [load, loadTreeState])
 
   const sidebarWidth = tree.length > 0 ? savedSidebarWidth : SIDEBAR_WIDTH.initial
 
@@ -1044,6 +1067,10 @@ export function Apiker() {
               <ScratchpadTree
                 entries={scratchpad}
                 folders={scratchFolders}
+                collapsed={treeState.scratchCollapsed}
+                onSetCollapsed={(next) => void setScratchCollapsed(next)}
+                open={scratchOpen}
+                onSetFolderOpen={(path, open) => void setScratchFolderOpen(path, open)}
                 onSelect={() => setSelected(null)}
                 onOpen={(entry) => openTab(entry.id, entry.name, null)}
                 onCreateFolder={(path) => void createScratchFolder(path)}

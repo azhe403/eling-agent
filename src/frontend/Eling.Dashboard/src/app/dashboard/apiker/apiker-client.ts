@@ -166,6 +166,19 @@ export type ApikerPathView = { pathOrUrl: string; path: string; params: ApikerPa
 /** Either the full text, or a path with its rows. */
 export type ApikerPathViewRequest = { pathOrUrl?: string; path?: string; params?: ApikerPathParam[] }
 
+/** The shared expand/collapse position of the Apiker tree; see tree-state.ts. */
+export type ApikerTreeState = {
+  collapsedModules: string[]
+  openFolders: string[]
+  openScratchFolders: string[]
+  scratchCollapsed: boolean
+}
+
+export type ApikerTreeSection = "collapsedModules" | "openFolders" | "openScratchFolders" | "scratchCollapsed"
+
+/** One node. open true means the node is expanded; key is ignored for scratchCollapsed. */
+export type ApikerTreeStateChange = { section: ApikerTreeSection; key?: string; open: boolean }
+
 export type ApikerRunResult = {
   ok: boolean
   statusCode: number
@@ -361,6 +374,14 @@ export const apikerApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, command }),
+    }),
+  treeState: () => apiFetch<ApikerTreeState>("/api/apiker/tree-state"),
+  /** Changes one node of the shared tree position; the page applies it first and saves after. */
+  setTreeNode: (change: ApikerTreeStateChange) =>
+    apiFetch<ApikerTreeState>("/api/apiker/tree-state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(change),
     }),
   config: () => apiFetch<ApikerConfig>("/api/apiker/config"),
   /** Saves the setting by replacing the whole config with the current one plus the new value. */

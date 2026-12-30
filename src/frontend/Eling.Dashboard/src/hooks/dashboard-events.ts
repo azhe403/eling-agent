@@ -20,6 +20,8 @@ export interface DashboardEventListener {
   onApprovals?: () => void
   /** The Apiker workspace or its presets changed. */
   onApiker?: () => void
+  /** The shared Apiker tree position changed. Only the position is re-read. */
+  onApikerTree?: () => void
 }
 
 const STREAM_URL = "/api/events/stream"
@@ -68,6 +70,9 @@ function connect() {
   source.addEventListener("approvals", signalApprovals)
   source.addEventListener("apiker", () => {
     for (const listener of listeners) listener.onApiker?.()
+  })
+  source.addEventListener("apiker-tree", () => {
+    for (const listener of listeners) listener.onApikerTree?.()
   })
   source.onerror = () => {
     reportBackendDown()

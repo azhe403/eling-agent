@@ -5,8 +5,6 @@ import { ChevronDown, ChevronRight, Folder, FolderPlus, LoaderCircle } from "luc
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { loadPageParam, savePageParam } from "@/lib/persisted-state"
-
 import type { ApikerPreset, ApikerScratchEntry } from "./apiker-client"
 import { MethodBadge } from "./MethodLabel"
 import { PresetList } from "./PresetList"
@@ -20,6 +18,12 @@ const INDENT = 12
 type Props = {
   entries: ApikerScratchEntry[]
   folders: string[]
+  /** Whether the scratchpad root is closed. */
+  collapsed: boolean
+  onSetCollapsed: (collapsed: boolean) => void
+  /** The folder paths that are open. */
+  open: ReadonlySet<string>
+  onSetFolderOpen: (path: string, open: boolean) => void
   onOpen: (entry: ApikerScratchEntry) => void
   /** An empty folder means the Scratchpad root. */
   onMove: (entryId: string, folder: string) => void
@@ -39,29 +43,11 @@ type Props = {
 }
 
 /** The Scratchpad: collapsible, with folders, and entries that drag between them. */
-export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolder, onDeleteEntry, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset }: Props) {
-  const [collapsed, setCollapsed] = useState(() => loadPageParam("apiker", "scratch-collapsed") === "1")
-  const [open, setOpen] = useState<ReadonlySet<string>>(
-    () => new Set(loadPageParam("apiker", "scratch-folders")?.split("\n").filter(Boolean) ?? []))
+export function ScratchpadTree({ entries, folders, collapsed, onSetCollapsed, open, onSetFolderOpen, onOpen, onMove, onCreateFolder, onDeleteEntry, onSelect, presetsByRequest, runningIds, onSavePreset, onOpenPreset, onDeletePreset, onRenamePreset, onDuplicatePreset }: Props) {
   const [creating, setCreating] = useState<string | null>(null)
   const [dropOn, setDropOn] = useState<string | null>(null)
 
   const tree = buildScratchTree(entries, folders)
-
-  const remember = (next: ReadonlySet<string>) => {
-    setOpen(next)
-    savePageParam("apiker", "scratch-folders", [...next].join("\n"))
-  }
-  const toggleFolder = (path: string) => {
-    const next = new Set(open)
-    if (!next.delete(path)) next.add(path)
-    remember(next)
-  }
-  const toggleCollapsed = () => {
-    const next = !collapsed
-    setCollapsed(next)
-    savePageParam("apiker", "scratch-collapsed", next ? "1" : null)
-  }
 
   const commitFolder = () => {
     const path = cleanFolderPath(creating ?? "")
@@ -69,15 +55,16 @@ export function ScratchpadTree({ entries, folders, onOpen, onMove, onCreateFolde
     if (!path) return
     onCreateFolder(path)
     // Show the new folder, and the ones above it, so it is not created out of sight.
-    const next = new Set(open)
     path.split("/").reduce((acc, part) => {
       const at = acc ? `${acc}/${part}` : part
-      next.add(at)
+      if (!open.has(at)) onSetFolderOpen(at, true)
       return at
     }, "")
-    remember(next)
-    if (collapsed) toggleCollapsed()
+    if (collapsed) onSetCollapsed(false)
   }
+
+  const toggleFolder = (path: string) => onSetFolderOpen(path, !open.has(path))
+  const toggleCollapsed = () => onSetCollapsed(!collapsed)
 
   const dropHandlers = (target: string) => ({
     onDragOver: (e: DragEvent) => {
