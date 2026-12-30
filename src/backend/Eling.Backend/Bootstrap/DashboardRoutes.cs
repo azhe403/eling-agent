@@ -167,14 +167,15 @@ public static class DashboardRoutes
             HttpContext context,
             NotificationBroadcaster notifications,
             ToolApprovalBroadcaster approvals,
-            [Microsoft.AspNetCore.Mvc.FromServices] JsonApikerStore apikerStore) =>
+            [Microsoft.AspNetCore.Mvc.FromServices] JsonApikerStore apikerStore,
+            [Microsoft.AspNetCore.Mvc.FromServices] ApikerConfigStore apikerConfigStore) =>
         {
             var ct = context.RequestAborted;
             // Notifications go last: their first frame then tells a client that
             // every topic before it is subscribed.
             var frames = MergeFrames(
                 [
-                    TopicFrames("apiker", ApikerChanges.WatchAsync(apikerStore, ct), _ => "changed", ct),
+                    TopicFrames("apiker", ApikerChanges.WatchAsync(apikerStore, apikerConfigStore, ct), _ => "changed", ct),
                     TopicFrames("approvals", approvals.SubscribeAsync(ct), _ => "changed", ct),
                     TopicFrames("notifications", notifications.SubscribeAsync(ct), item => JsonSerializer.Serialize(item, SseJsonOptions), ct),
                 ],

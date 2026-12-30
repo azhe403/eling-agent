@@ -40,6 +40,16 @@ public sealed class ApikerConfigStore
         }
     }
 
+    // A token that moves when the file is saved by this host or another one.
+    public string ChangeToken()
+    {
+        lock (_gate)
+        {
+            var stamp = ReadStamp();
+            return stamp is null ? "" : $"{stamp.LastWriteTimeUtc.Ticks}:{stamp.Length}";
+        }
+    }
+
     public ApikerConfig Update(Func<ApikerConfig, ApikerConfig> mutate)
     {
         ArgumentNullException.ThrowIfNull(mutate);
@@ -135,6 +145,7 @@ public sealed class ApikerConfigStore
             MaxRedirects = Math.Clamp(config.MaxRedirects, 0, 20),
             AllowedHosts = Clean(config.AllowedHosts),
             BlockedHosts = Clean(config.BlockedHosts),
+            QueryInPath = config.QueryInPath == ApikerQueryInPath.Fields ? ApikerQueryInPath.Fields : ApikerQueryInPath.Keep,
         };
     }
 

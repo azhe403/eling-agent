@@ -13,18 +13,22 @@ public static class ApikerChanges
 
     public static async IAsyncEnumerable<bool> WatchAsync(
         JsonApikerStore store,
+        ApikerConfigStore configStore,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         // Presets live in their own file: a preset saved by another window or an
-        // agent must refresh the page's tree too.
-        var last = (Index: store.ChangeToken(), Presets: ApikerPresetsStore.ChangeToken(store.StorageDirectory));
+        // agent must refresh the page's tree too. The config holds the query-in-path setting.
+        var last = Token(store, configStore);
         while (true)
         {
             await Task.Delay(CheckInterval, ct);
-            var now = (Index: store.ChangeToken(), Presets: ApikerPresetsStore.ChangeToken(store.StorageDirectory));
+            var now = Token(store, configStore);
             if (now == last) continue;
             last = now;
             yield return true;
         }
     }
+
+    private static string Token(JsonApikerStore store, ApikerConfigStore configStore) =>
+        $"{store.ChangeToken()}|{ApikerPresetsStore.ChangeToken(store.StorageDirectory)}|{configStore.ChangeToken()}";
 }

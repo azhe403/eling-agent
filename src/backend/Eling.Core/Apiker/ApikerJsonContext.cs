@@ -13,4 +13,7 @@ namespace Eling.Core.Apiker;
 [JsonSerializable(typeof(ApikerScratchEntry))]
 [JsonSerializable(typeof(ApikerModuleNode))]
 [JsonSerializable(typeof(ApikerRunResult))]
+[JsonSerializable(typeof(ApikerPathParam))]
+[JsonSerializable(typeof(ApikerPathView))]
+[JsonSerializable(typeof(ApikerPathViewRequest))]
 public sealed partial class ApikerJsonContext : JsonSerializerContext;

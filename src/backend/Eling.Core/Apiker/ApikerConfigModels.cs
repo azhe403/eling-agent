@@ -17,7 +17,9 @@ public sealed record ApikerConfig(
     bool RestrictToAllowedHosts,
     IReadOnlyList<ApikerHostRule> AllowedHosts,
     IReadOnlyList<ApikerHostRule> BlockedHosts,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    // "keep" shows the stored path as typed; "fields" shows its query as rows.
+    string QueryInPath = "keep");
 
 /// <summary>The whole persisted workspace. Scratch entries live under a fixed root key.</summary>
 public sealed record ApikerSnapshot(

@@ -776,7 +776,18 @@ public static class ApikerEndpoints
             if (req.DefaultTimeoutSeconds < 1) return Results.BadRequest("defaultTimeoutSeconds must be at least 1");
             if (req.MaxResponseBodyBytes < 0) return Results.BadRequest("maxResponseBodyBytes must be 0 (no limit) or at least 1");
             if (req.MaxRedirects is < 0 or > 20) return Results.BadRequest("maxRedirects must be between 0 and 20");
+            if (req.QueryInPath is not (ApikerQueryInPath.Keep or ApikerQueryInPath.Fields))
+                return Results.BadRequest("queryInPath must be keep or fields");
             return Results.Ok(store.Update(_ => req));
+        });
+
+        // Shapes a stored path for the dashboard; it reads the setting and stores nothing.
+        group.MapPost("/path-view", (ApikerPathViewRequest req, ApikerConfigStore store) =>
+        {
+            var problem = ApikerQueryInPath.Validate(req);
+            return problem is not null
+                ? Results.BadRequest(problem)
+                : Results.Ok(ApikerQueryInPath.Apply(req, store.GetConfig().QueryInPath));
         });
 
         return app;

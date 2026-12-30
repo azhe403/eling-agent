@@ -746,6 +746,54 @@ public sealed class ApikerEndpointsTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task QueryInPath_SavesFieldsAndRejectsOtherValues()
+    {
+        var current = await _client!.GetFromJsonAsync<ApikerConfig>("/api/apiker/config", WebJson);
+        Assert.Equal("keep", current!.QueryInPath);
+
+        var rejected = await _client.PutAsJsonAsync("/api/apiker/config", current with { QueryInPath = "split" }, WebJson);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        var saved = await _client.PutAsJsonAsync("/api/apiker/config", current with { QueryInPath = "fields" }, WebJson);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var read = await _client.GetFromJsonAsync<ApikerConfig>("/api/apiker/config", WebJson);
+        Assert.Equal("fields", read!.QueryInPath);
+
+        await _client.PutAsJsonAsync("/api/apiker/config", current, WebJson);
+    }
+
+    [Fact]
+    public async Task PathView_UnderFields_SplitsTheQueryAndStoresNothing()
+    {
+        var config = await _client!.GetFromJsonAsync<ApikerConfig>("/api/apiker/config", WebJson);
+        await _client.PutAsJsonAsync("/api/apiker/config", config! with { QueryInPath = "fields" }, WebJson);
+        try
+        {
+            var response = await _client.PostAsJsonAsync("/api/apiker/path-view",
+                new ApikerPathViewRequest { PathOrUrl = "/items?id={{id}}&flag" }, WebJson);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var view = await response.Content.ReadFromJsonAsync<ApikerPathView>(WebJson);
+            Assert.Equal("/items", view!.Path);
+            Assert.Equal("/items?id={{id}}&flag", view.PathOrUrl);
+            Assert.True(view.Params[0].IsPlaceholder);
+            Assert.Null(view.Params[1].Value);
+        }
+        finally
+        {
+            await _client.PutAsJsonAsync("/api/apiker/config", config, WebJson);
+        }
+    }
+
+    [Fact]
+    public async Task PathView_WithoutAnyPath_IsBadRequest()
+    {
+        var response = await _client!.PostAsJsonAsync("/api/apiker/path-view", new ApikerPathViewRequest(), WebJson);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Environment_DefaultNormalized_RoundTrips()
     {
         var module = await CreateModule("EnvModule", null);

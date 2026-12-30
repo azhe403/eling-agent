@@ -51,6 +51,40 @@ public sealed class ApikerConfigStoreTests : IDisposable
     }
 
     [Fact]
+    public void QueryInPath_DefaultsToKeep()
+    {
+        Assert.Equal("keep", NewStore().GetConfig().QueryInPath);
+    }
+
+    [Fact]
+    public void QueryInPath_OldFileWithoutTheField_ReadsKeep()
+    {
+        NewStore();
+        File.WriteAllText(ConfigPath, "{ \"DefaultTimeoutSeconds\": 30, \"MaxResponseBodyBytes\": 262144, \"MaxRedirects\": 5, \"RestrictToAllowedHosts\": false, \"AllowedHosts\": [], \"BlockedHosts\": [], \"UpdatedAt\": \"2026-12-30T00:00:00Z\" }");
+
+        Assert.Equal("keep", NewStore().GetConfig().QueryInPath);
+    }
+
+    [Fact]
+    public void QueryInPath_FieldsPersistsAcrossReload()
+    {
+        NewStore().Update(current => current with { QueryInPath = "fields" });
+
+        Assert.Equal("fields", NewStore().GetConfig().QueryInPath);
+    }
+
+    [Fact]
+    public void ChangeToken_MovesWhenTheSettingIsSaved()
+    {
+        var store = NewStore();
+        var before = store.ChangeToken();
+
+        store.Update(current => current with { QueryInPath = "fields" });
+
+        Assert.NotEqual(before, store.ChangeToken());
+    }
+
+    [Fact]
     public void CorruptConfig_FallsBack()
     {
         var store = NewStore();
