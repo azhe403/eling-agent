@@ -769,6 +769,15 @@ public static class ApikerEndpoints
             return Results.Ok(new ApikerCurlPreview(ApikerCurlBuilder.Build(resolved)));
         });
 
+        group.MapGet("/tree-state", (ApikerTreeStateStore store) => Results.Ok(store.Read()));
+
+        // One node per call, so two windows clicking at once do not overwrite each other.
+        group.MapPut("/tree-state", (ApikerTreeStateChange req, ApikerTreeStateStore store) =>
+        {
+            var error = ApikerTreeStateStore.Validate(req);
+            return error is null ? Results.Ok(store.Change(req)) : Results.BadRequest(error);
+        });
+
         group.MapGet("/config", (ApikerConfigStore store) => Results.Ok(store.GetConfig()));
 
         group.MapPut("/config", (ApikerConfig req, ApikerConfigStore store) =>

@@ -370,6 +370,10 @@ public static class McpServiceExtensions
             userScope,
             sp.GetService<ILoggerFactory>()?.CreateLogger<ApikerConfigStore>()
                 ?? NullLogger<ApikerConfigStore>.Instance));
+        services.TryAddSingleton(sp => new ApikerTreeStateStore(
+            userScope,
+            sp.GetService<ILoggerFactory>()?.CreateLogger<ApikerTreeStateStore>()
+                ?? NullLogger<ApikerTreeStateStore>.Instance));
         services.TryAddSingleton(sp => new ApikerHttpExecutor(
             sp.GetService<ILoggerFactory>()?.CreateLogger<ApikerHttpExecutor>()));
     }
