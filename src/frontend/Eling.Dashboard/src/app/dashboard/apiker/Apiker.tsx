@@ -48,6 +48,7 @@ import {
   type ApikerRequest,
   type ApikerRunResult,
   type ApikerPreset,
+  type ApikerQueryInPath,
   type ApikerScratchEntry,
   type ApikerSpecSource,
 } from "./apiker-client"
@@ -55,6 +56,12 @@ import { EndpointTabList } from "./EndpointTabList"
 import { ImportCurlDialog } from "./ImportCurlDialog"
 import { NewEndpointDialog } from "./NewEndpointDialog"
 import { availableEnvironments, effectiveEnvironment, findEnvironment } from "./environments"
+import {
+  chosenForModule,
+  parseEnvironmentChoices,
+  rememberChoice,
+  type EnvironmentChoices,
+} from "./environment-choices"
 import { EnvironmentSelect } from "./EnvironmentSelect"
 import { ModuleRowActions } from "./ModuleRowActions"
 import { canNestUnder } from "./module-depth"
@@ -252,9 +259,11 @@ export function Apiker() {
     savePageParam("apiker", "collapsed-modules", [...next].join("\n"))
   }
 
-  // Environment name picked for runs; empty follows each module's default. Like
-  // the sets above, nothing renders from it until the tree has loaded.
-  const [chosenEnvironment, setChosenEnvironment] = useState(
+  // Per-module environment picks ("" = Default) and the last name picked anywhere,
+  // which a module without its own pick follows.
+  const [environmentChoices, setEnvironmentChoices] = useState<EnvironmentChoices>(
+    () => parseEnvironmentChoices(loadPageParam("apiker", "environment-by-module")))
+  const [lastChosenEnvironment, setLastChosenEnvironment] = useState(
     () => loadPageParam("apiker", "environment") ?? "")
 
   const [savedSidebarWidth, setSidebarWidth] = useState(() => {
@@ -269,11 +278,23 @@ export function Apiker() {
     savePageParam("apiker", "folders", [...next].join("\n"))
   }
 
+  // How stored paths show their query; the path view re-reads it on each load.
+  const [queryInPath, setQueryInPath] = useState<ApikerQueryInPath>("keep")
+  const changeQueryInPath = async (setting: ApikerQueryInPath) => {
+    try {
+      const saved = await apikerApi.saveQueryInPath(setting)
+      setQueryInPath(saved.queryInPath ?? "keep")
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save the query setting")
+    }
+  }
+
   const load = useCallback(async () => {
     try {
-      const [nodes, entries, folders, presets] = await Promise.all([
+      const [nodes, entries, folders, presets, config] = await Promise.all([
         apikerApi.tree(), apikerApi.scratchpad(), apikerApi.scratchFolders(),
-        presetsApi.all()])
+        presetsApi.all(), apikerApi.config().catch(() => null)])
+      if (config) setQueryInPath(config.queryInPath ?? "keep")
       setTree(nodes)
       setScratchpad(entries)
       setScratchFolders(folders)
@@ -699,12 +720,18 @@ export function Apiker() {
   const defaultEnvironment = environmentModuleId
     ? effectiveEnvironment(environmentModuleId, moduleById, environmentsByModule)
     : null
+  const chosenEnvironment = chosenForModule(environmentChoices, lastChosenEnvironment, environmentModuleId)
   const chosenMatch = chosenEnvironment ? findEnvironment(environmentOptions, chosenEnvironment) : undefined
   const runEnvironment = chosenMatch ?? defaultEnvironment
 
   const chooseEnvironment = (name: string) => {
-    setChosenEnvironment(name)
+    setLastChosenEnvironment(name)
     savePageParam("apiker", "environment", name)
+    if (environmentModuleId) {
+      const next = rememberChoice(environmentChoices, environmentModuleId, name)
+      setEnvironmentChoices(next)
+      savePageParam("apiker", "environment-by-module", JSON.stringify(next))
+    }
   }
 
   const activeStep = rootTab?.moduleId
@@ -1302,6 +1329,8 @@ export function Apiker() {
                     onChange={(next) => setInputsByTab((prev) => ({ ...prev, [activeTab.id]: next }))}
                     onSend={() => void send()}
                     onPathSave={pathEditable ? (path, method) => void saveRequestPath(path, method) : undefined}
+                    queryInPath={queryInPath}
+                    onQueryInPathChange={(setting) => void changeQueryInPath(setting)}
                   />
                 ) : (
                   <p className="text-sm text-muted-foreground">Loading this endpoint.</p>

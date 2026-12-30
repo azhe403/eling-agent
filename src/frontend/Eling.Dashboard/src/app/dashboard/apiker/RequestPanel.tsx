@@ -9,15 +9,18 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { usePersistedState } from "@/lib/persisted-state"
 
 
-import type { ApikerBodyType, ApikerEnvironment, ApikerStep } from "./apiker-client"
+import type { ApikerBodyType, ApikerEnvironment, ApikerPathParam, ApikerQueryInPath, ApikerStep } from "./apiker-client"
 import { CodeEditor } from "./CodeEditor"
 import { requestUrl } from "./environments"
 import { MethodBadge } from "./MethodLabel"
 import { MethodSelect } from "./MethodSelect"
 import { extraQueryKeys, isQueryOn, missingPathParams, parameterType, parseTemplate, patchFormField, previewUrl, removeFormField, removeQueryParam, renameQueryParam, setAllQueryOn, type QueryValueType, type RequestInputs } from "./request-inputs"
+import { literalParams, removeRow, replaceRow } from "./query-in-path"
+import { usePathView } from "./use-path-view"
 
 const METHODS_WITH_BODY = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
@@ -108,10 +111,17 @@ const TYPE_TONE: Record<QueryValueType, string> = {
   boolean: "text-amber-600 dark:text-amber-400",
 }
 
-function QueryParamsTable({ template, inputs, onChange }: {
+function QueryParamsTable({ template, inputs, onChange, params, editable, onParamsChange, queryInPath, onQueryInPathChange }: {
   template: string
   inputs: RequestInputs
   onChange: (inputs: RequestInputs) => void
+  /** The stored path's query as the server shapes it; the literal rows come from here. */
+  params: ApikerPathParam[]
+  /** Literal rows can change only where the path can be saved. */
+  editable: boolean
+  onParamsChange: (params: ApikerPathParam[]) => void
+  queryInPath: ApikerQueryInPath
+  onQueryInPathChange?: (setting: ApikerQueryInPath) => void
 }) {
   const { queryParams } = parseTemplate(template)
   const templateKeys = new Set(queryParams.map((param) => param.key))
@@ -195,9 +205,66 @@ function QueryParamsTable({ template, inputs, onChange }: {
     )
   }
 
+  // Literal rows are part of the path: always sent, so their checkbox is fixed on.
+  const literalRow = (param: ApikerPathParam, index: number) => {
+    const value = param.value ?? ""
+    return (
+      <div key={`l-${index}`} className={`${PARAM_GRID} border-b border-border/50 pb-1`}>
+        <Checkbox checked disabled aria-label={`Send ${param.name}`} className="border-muted-foreground/40" />
+        <Input
+          defaultValue={param.name}
+          key={`n-${param.name}`}
+          disabled={!editable}
+          className="h-7 font-mono text-xs"
+          aria-label={`${param.name} name`}
+          onBlur={(e) => {
+            const next = e.target.value.trim()
+            if (!next || next === param.name) { e.target.value = param.name; return }
+            onParamsChange(replaceRow(params, index, { name: next }))
+          }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }}
+        />
+        <Input
+          defaultValue={value}
+          key={`v-${index}-${value}`}
+          disabled={!editable}
+          className="h-7 font-mono text-xs"
+          aria-label={`${param.name} value`}
+          onBlur={(e) => { if (e.target.value !== value) onParamsChange(replaceRow(params, index, { value: e.target.value })) }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur() } }}
+        />
+        <span className={`font-mono text-xs ${TYPE_TONE[parameterType(value)]}`}>{parameterType(value)}</span>
+        <Input
+          value={descriptions[param.name] ?? ""}
+          placeholder="-"
+          onChange={(e) => setDescription(param.name, e.target.value)}
+          className="h-7 text-xs"
+          aria-label={`${param.name} description`}
+        />
+        {editable ? (
+          <Button type="button" variant="ghost" size="icon-sm" className="size-6 cursor-pointer text-muted-foreground" title="Remove parameter" aria-label={`Remove ${param.name}`} onClick={() => onParamsChange(removeRow(params, index))}>
+            <Trash2 className="size-3" aria-hidden="true" />
+          </Button>
+        ) : <span />}
+      </div>
+    )
+  }
+
   return (
     <div className="grid gap-1.5">
-      <Label className="text-sm font-medium">Query parameters</Label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label className="text-sm font-medium">Query parameters</Label>
+        {onQueryInPathChange !== undefined && (
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+            <Switch
+              checked={queryInPath === "fields"}
+              onCheckedChange={(checked) => onQueryInPathChange(checked ? "fields" : "keep")}
+              aria-label="Show the query in the path as rows"
+            />
+            Query as rows
+          </label>
+        )}
+      </div>
       <div className={`${PARAM_GRID} min-h-8 border-b pb-1 text-xs text-muted-foreground`}>
         <Checkbox
           checked={allOn}
@@ -214,6 +281,7 @@ function QueryParamsTable({ template, inputs, onChange }: {
         <span />
       </div>
       {queryParams.map(({ label, key }) => row(key, label, false, `t-${key}`))}
+      {params.flatMap((param, index) => (param.isPlaceholder ? [] : [literalRow(param, index)]))}
       {extras.map((name) => row(name, name, true, `e-${name}`))}
       {draft === null ? (
         <Button type="button" variant="ghost" size="sm" className="w-fit cursor-pointer gap-1.5 text-xs text-muted-foreground" onClick={() => setDraft({ name: "", value: "", on: true })}>
@@ -359,34 +427,50 @@ type Props = {
   onDuplicate?: () => void
   /** Save a new stored path; absent when the path is locked to its spec. */
   onPathSave?: (pathOrUrl: string, method: string) => void
+  /** The query-in-path setting; the toggle is offered only with its change handler. */
+  queryInPath?: ApikerQueryInPath
+  onQueryInPathChange?: (setting: ApikerQueryInPath) => void
 }
 
 /** One endpoint: its URL as it will be sent, and everything that can be filled in. */
-export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate, onPathSave }: Props) {
+export function RequestPanel({ caption, step, environment, inputs, sending, onChange, onSend, onDuplicate, onPathSave, queryInPath = "keep", onQueryInPathChange }: Props) {
   const { pathParams } = parseTemplate(step.pathOrUrl)
   const url = requestUrl(previewUrl(step.pathOrUrl, inputs), environment)
   const missing = missingPathParams(step.pathOrUrl, inputs)
-  const [pathDraft, setPathDraft] = useState(step.pathOrUrl)
-  // A reimport or a save from another host changes the stored path under this
-  // panel; follow it instead of editing a stale draft.
-  const [draftFor, setDraftFor] = useState(step.pathOrUrl)
-  if (draftFor !== step.pathOrUrl) {
-    setDraftFor(step.pathOrUrl)
-    setPathDraft(step.pathOrUrl)
-  }
+  const pathState = usePathView(step.pathOrUrl, queryInPath)
+  const { view: pathView, storedView, draft: pathDraft, setDraft: setPathDraft } = pathState
   const [methodDraft, setMethodDraft] = useState(step.method)
   const [methodFor, setMethodFor] = useState(step.method)
   if (methodFor !== step.method) {
     setMethodFor(step.method)
     setMethodDraft(step.method)
   }
-  const pathDirty = onPathSave !== undefined && pathDraft.trim().length > 0 && pathDraft.trim() !== step.pathOrUrl
+  // Dirty against the stored shape: a draft that differs from the field's stored
+  // path, or an applied shape whose full text differs from the stored one.
+  const storedText = storedView?.pathOrUrl ?? step.pathOrUrl
+  const storedShown = storedView?.path ?? step.pathOrUrl
+  const pathDirty = onPathSave !== undefined && (
+    (pathDraft.trim().length > 0 && pathDraft.trim() !== storedShown)
+    || (pathView?.pathOrUrl ?? storedText) !== storedText)
   const methodDirty = onPathSave !== undefined && methodDraft !== step.method
   const dirty = pathDirty || methodDirty
-  const savePath = () => { if (dirty && pathDraft.trim().length > 0) onPathSave(pathDraft.trim(), methodDraft) }
-  // Escape and Cancel drop the draft; the stored path and method return.
+  // Save stores the full text, query included, never just the field's path.
+  const savePath = () => {
+    if (!dirty) return
+    const save = (pathOrUrl: string) => {
+      const text = pathOrUrl.trim()
+      if (text.length > 0 && (text !== step.pathOrUrl || methodDraft !== step.method)) onPathSave?.(text, methodDraft)
+    }
+    // No view yet: nothing can be shaped, so the draft is saved as typed.
+    if (pathView === null) { save(pathDraft); return }
+    // The draft is already applied: its full text is the view's.
+    if (pathDraft === pathView.path) { save(pathView.pathOrUrl); return }
+    // A superseded apply (a later edit or Cancel) saves nothing.
+    void pathState.applyDraft().then((applied) => { if (applied !== null) save(applied.pathOrUrl) }, () => undefined)
+  }
+  // Escape and Cancel drop every edit; the stored path and method return.
   const cancelPath = () => {
-    setPathDraft(step.pathOrUrl)
+    pathState.cancel()
     setMethodDraft(step.method)
   }
   // The active environment is already in state - no extra fetch for its base URL.
@@ -421,8 +505,9 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                         id="apiker-path-editor"
                         value={pathDraft}
                         onChange={(e) => setPathDraft(e.target.value)}
+                        onBlur={() => { void pathState.applyDraft().catch(() => undefined) }}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") { e.preventDefault(); savePath() }
+                          if (e.key === "Enter") { e.preventDefault(); void savePath() }
                           if (e.key === "Escape") { e.preventDefault(); cancelPath() }
                         }}
                         className="min-w-0 flex-1 font-mono text-xs"
@@ -430,7 +515,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                       />
                       {dirty && (
                         <>
-                          <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" onClick={savePath}>
+                          <Button type="button" variant="outline" size="sm" className="cursor-pointer shrink-0" onClick={() => void savePath()}>
                             Save
                           </Button>
                           <Button type="button" variant="ghost" size="sm" className="cursor-pointer shrink-0" onClick={cancelPath}>
@@ -442,6 +527,7 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
                     <p className="truncate font-mono text-[11px] text-muted-foreground" title={baseUrl}>
                       Base: {baseUrl}
                     </p>
+                    {pathState.error && <p className="text-xs text-destructive">{pathState.error}</p>}
                   </div>
                 ) : (
                   <p className="min-w-0 font-mono text-xs wrap-anywhere">{url ?? previewUrl(step.pathOrUrl, inputs)}</p>
@@ -493,7 +579,16 @@ export function RequestPanel({ caption, step, environment, inputs, sending, onCh
             </fieldset>
           )}
 
-          <QueryParamsTable template={step.pathOrUrl} inputs={inputs} onChange={onChange} />
+          <QueryParamsTable
+            template={pathView?.pathOrUrl ?? step.pathOrUrl}
+            inputs={inputs}
+            onChange={onChange}
+            params={pathView?.params ?? []}
+            editable={onPathSave !== undefined}
+            onParamsChange={(params) => { void pathState.applyRows(params).catch(() => undefined) }}
+            queryInPath={queryInPath}
+            onQueryInPathChange={onQueryInPathChange}
+          />
 
           {showsBody(step) && (() => {
             // Beautify is offered only when the body already parses as JSON.

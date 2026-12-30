@@ -139,6 +139,33 @@ export type ApikerAutoAllow = {
 
 export type ApikerScratchEntry = { id: string; name: string; steps: ApikerStep[]; folder?: string | null }
 
+/** "keep" shows the stored path as typed; "fields" shows its query as rows. */
+export type ApikerQueryInPath = "keep" | "fields"
+
+export type ApikerHostRule = { host: string; enabled: boolean; createdAt: string; updatedAt: string | null }
+
+/** The user-scope HTTP settings; the server replaces all of them on save. */
+export type ApikerConfig = {
+  defaultTimeoutSeconds: number
+  maxResponseBodyBytes: number
+  maxRedirects: number
+  restrictToAllowedHosts: boolean
+  allowedHosts: ApikerHostRule[]
+  blockedHosts: ApikerHostRule[]
+  updatedAt: string
+  /** Absent on an old server reads as "keep". */
+  queryInPath?: ApikerQueryInPath
+}
+
+/** One query pair of a path. A null value is a bare name with no "=". */
+export type ApikerPathParam = { name: string; value: string | null; isPlaceholder: boolean }
+
+/** A stored path shaped for the page; nothing is stored by asking for it. */
+export type ApikerPathView = { pathOrUrl: string; path: string; params: ApikerPathParam[] }
+
+/** Either the full text, or a path with its rows. */
+export type ApikerPathViewRequest = { pathOrUrl?: string; path?: string; params?: ApikerPathParam[] }
+
 export type ApikerRunResult = {
   ok: boolean
   statusCode: number
@@ -334,6 +361,23 @@ export const apikerApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, command }),
+    }),
+  config: () => apiFetch<ApikerConfig>("/api/apiker/config"),
+  /** Saves the setting by replacing the whole config with the current one plus the new value. */
+  saveQueryInPath: async (queryInPath: ApikerQueryInPath) => {
+    const current = await apikerApi.config()
+    return apiFetch<ApikerConfig>("/api/apiker/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...current, queryInPath }),
+    })
+  },
+  /** Shapes a stored path under the setting; stores nothing. */
+  pathView: (req: ApikerPathViewRequest) =>
+    apiFetch<ApikerPathView>("/api/apiker/path-view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
     }),
   approvals: () => apiFetch<ApikerApproval[]>("/api/apiker/approvals"),
   autoAllow: () => apiFetch<ApikerAutoAllow[]>("/api/apiker/auto-allow"),
