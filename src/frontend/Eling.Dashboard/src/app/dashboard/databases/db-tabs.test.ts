@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 
-import { REDIS_TAB_TABLE, isRedisTab, redisTabKey, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { REDIS_TAB_TABLE, isMongoCollectionTab, isRedisTab, mongoTabKey, redisTabKey, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
 
 describe("isRedisTab", () => {
   it("is true for a tab flagged as Redis", () => {
@@ -124,5 +124,42 @@ describe("sanitizePersistedTab", () => {
     expect(sanitizePersistedTab({ table: "orders" })).toBeNull()
     expect(sanitizePersistedTab(null)).toBeNull()
     expect(sanitizePersistedTab("orders")).toBeNull()
+  })
+})
+
+describe("MongoDB collection tabs", () => {
+  const orders = { connId: "m1", table: "orders", database: "shop", kind: "mongo-collection" as const }
+
+  it("recognises a collection tab by its kind only", () => {
+    expect(isMongoCollectionTab(orders)).toBe(true)
+    expect(isMongoCollectionTab({ kind: "sql-query" })).toBe(false)
+    expect(isMongoCollectionTab(null)).toBe(false)
+  })
+
+  it("keys a collection by connection, database and collection", () => {
+    expect(tabKey(orders)).toBe(mongoTabKey("m1", "shop", "orders"))
+    expect(tabKey(orders)).toBe("mongo:m1:shop:orders")
+    // The same collection name in another database is another tab.
+    expect(tabKey(orders)).not.toBe(tabKey({ ...orders, database: "archive" }))
+  })
+
+  it("survives a persist round trip with its database and kind", () => {
+    const t = { ...orders, browseLimit: 50, browsePage: 4, filterOpen: true }
+    const restored = sanitizePersistedTab(JSON.parse(JSON.stringify(persistableTab(t))))
+    expect(restored).toEqual({
+      connId: "m1",
+      table: "orders",
+      database: "shop",
+      kind: "mongo-collection",
+      browseFilters: [],
+      browseSort: [],
+      manualCondition: "",
+      filterOpen: true,
+    })
+  })
+
+  it("drops a saved collection tab that has no database", () => {
+    expect(sanitizePersistedTab({ connId: "m1", table: "orders", kind: "mongo-collection" })).toBeNull()
+    expect(sanitizePersistedTab({ connId: "m1", table: "orders", kind: "mongo-collection", database: "" })).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 import { useRef } from "react"
 import { X } from "lucide-react"
 import { DbConn, DbTab } from "@/app/dashboard/databases/types"
-import { isRedisTab, isRabbitMqVhostTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isRabbitMqVhostTab, isMongoCollectionTab, isSqlQueryTab, tabKey } from "@/app/dashboard/databases/db-tabs"
 
 export interface ExplorerTabBarProps {
   conns: DbConn[]
@@ -64,7 +64,9 @@ export const ExplorerTabBar = ({
             ? `SQL · ${t.table}`
             : isRabbitMqVhostTab(t)
               ? `vhost ${t.rmqVhost ?? ""}`
-              : t.table
+              : isMongoCollectionTab(t)
+                ? `${t.database ?? ""}.${t.table}`
+                : t.table
 
         return (
           <div

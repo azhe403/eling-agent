@@ -157,6 +157,21 @@ const connections = [
     environment: "Development",
   },
   {
+    id: "conn-mongo",
+    name: "Mongo Dev",
+    provider: "MongoDb",
+    environment: "Development",
+    allowAgentInsert: true,
+    allowAgentUpdate: true,
+    allowAgentDelete: true,
+  },
+  {
+    id: "conn-mongo-off",
+    name: "Mongo Off",
+    provider: "MongoDb",
+    environment: "Development",
+  },
+  {
     id: "conn-redis-sealed",
     name: "Redis Sealed",
     provider: "Redis",
@@ -586,6 +601,32 @@ describe("ApprovalsView", () => {
     expect(screen.getByText("This connection is read-only for agents.")).toBeTruthy()
     expect(screen.queryByRole("checkbox", { name: "redis.set" })).toBeNull()
     expect(screen.queryByRole("checkbox", { name: "redis.delete" })).toBeNull()
+  })
+
+  it("grants any part of the MongoDB writes for a while, delete included", async () => {
+    await renderLoaded()
+    await chooseConnection(/Mongo Dev/)
+
+    expect(screen.getByRole("checkbox", { name: "mongo.update" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("checkbox", { name: "mongo.insert" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "mongo.delete" }))
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+
+    await waitFor(() =>
+      expect(bodies).toContainEqual({
+        url: "/api/db-approvals/grants/conn-mongo",
+        body: { minutes: 10, operations: ["mongo.insert", "mongo.delete"] },
+      }),
+    )
+  })
+
+  it("offers only the document writes in the MongoDB write dialog", async () => {
+    await renderLoaded()
+    await chooseConnection(/Mongo Off/)
+
+    fireEvent.click(screen.getByRole("button", { name: "Enable write access" }))
+    expect(screen.getByRole("checkbox", { name: "Update" })).toBeTruthy()
+    expect(screen.queryByRole("checkbox", { name: "Drop" })).toBeNull()
   })
 
   it("offers no write dialog for an Elasticsearch connection", async () => {

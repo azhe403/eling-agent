@@ -50,6 +50,9 @@ const PERMISSIONS: Array<{ key: keyof WritePermissions; label: string }> = [
   { key: "allowAgentDrop", label: "Drop" },
 ]
 
+/** MongoDB has document writes only. */
+const DOCUMENT_PERMISSIONS = PERMISSIONS.filter(({ key }) => key !== "allowAgentDdl" && key !== "allowAgentDrop")
+
 type Props = {
   connection: ApprovalConnection
   busy: boolean
@@ -108,7 +111,7 @@ export function EnableWriteDialog({ connection, busy, failure, onCancel, onConfi
           checked: rabbitPermissions[key],
           onChange: (on) => toggleRabbitMq(key, on),
         }))
-      : PERMISSIONS.map(({ key, label }) => ({
+      : (connection.provider === "MongoDb" ? DOCUMENT_PERMISSIONS : PERMISSIONS).map(({ key, label }) => ({
           key,
           label,
           checked: permissions[key],

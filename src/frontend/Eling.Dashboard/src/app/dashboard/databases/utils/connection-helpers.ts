@@ -11,6 +11,7 @@ export const DEFAULT_PORTS: Record<string, number> = {
   MySql: 3306,
   PostgreSql: 5432,
   Redis: 6379,
+  MongoDb: 27017,
 }
 
 /** The name a connection gets when nobody typed one. */
@@ -83,6 +84,7 @@ export const providerLabel = (provider: string): string => {
     case "MySql": return "MySQL"
     case "Redis": return "Redis"
     case "PostgreSql": return "PostgreSQL"
+    case "MongoDb": return "MongoDB"
     default: return provider
   }
 }
@@ -142,17 +144,22 @@ export const buildWherePk = (
 /** The API base path. */
 export const API = "/api/databases"
 /**
- * RabbitMQ has no SQL surface. The SQL permission options, the database field
- * and the file browser do not apply to it, and its request never carries an SQL
- * permission as true. Other providers are unchanged by these helpers.
+ * RabbitMQ and MongoDB have no SQL surface. The SQL permission options and the
+ * file browser do not apply to them. MongoDB keeps the database field: it names
+ * the database to open. Other providers are unchanged by these helpers.
  */
-export const showSqlPermissionOptions = (provider: string): boolean => provider !== "RabbitMq"
+export const showSqlPermissionOptions = (provider: string): boolean =>
+  provider !== "RabbitMq" && provider !== "MongoDb"
+
+/** MongoDB takes document writes only: insert, update and delete, with no create, alter or drop. */
+export const showDocumentPermissionOptions = (provider: string): boolean => provider === "MongoDb"
 
 export const showDatabaseField = (provider: string): boolean => provider !== "RabbitMq"
 
-export const showBrowseFile = (provider: string): boolean => provider !== "RabbitMq"
+export const showBrowseFile = (provider: string): boolean =>
+  provider !== "RabbitMq" && provider !== "MongoDb"
 
-/** The SQL permission flags a request may carry. RabbitMQ sends every one as false. */
+/** The agent permission flags a request may carry: none for RabbitMQ, only insert, update and delete for MongoDB. */
 export const sqlPermissionFlagsFor = (
   provider: string,
   flags: {
@@ -163,22 +170,24 @@ export const sqlPermissionFlagsFor = (
     allowAgentDdl: boolean
     allowAgentDrop: boolean
   },
-): typeof flags => (provider === "RabbitMq"
-  ? {
-      allowAgentMutations: false,
-      allowAgentInsert: false,
-      allowAgentUpdate: false,
-      allowAgentDelete: false,
-      allowAgentDdl: false,
-      allowAgentDrop: false,
-    }
-  : flags)
+): typeof flags => {
+  if (provider !== "RabbitMq" && provider !== "MongoDb") return flags
+  const documents = showDocumentPermissionOptions(provider)
+  return {
+    allowAgentMutations: false,
+    allowAgentInsert: documents && flags.allowAgentInsert,
+    allowAgentUpdate: documents && flags.allowAgentUpdate,
+    allowAgentDelete: documents && flags.allowAgentDelete,
+    allowAgentDdl: false,
+    allowAgentDrop: false,
+  }
+}
 
 /** The port of the RabbitMQ HTTP management API, the one this form needs (5672 is AMQP). */
 export const RABBITMQ_MANAGEMENT_PORT = "15672"
 
 /** Default ports of the other providers: a port left at one of these by an earlier provider is not typed for RabbitMQ. */
-const OTHER_PROVIDER_PORTS = new Set(["3306", "5432", "6379", "9200", "5672", "5671"])
+const OTHER_PROVIDER_PORTS = new Set(["3306", "5432", "6379", "9200", "5672", "5671", "27017"])
 
 /**
  * The port field after the provider changes. Switching to RabbitMQ fills the

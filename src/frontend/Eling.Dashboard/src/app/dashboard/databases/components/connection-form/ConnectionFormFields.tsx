@@ -115,6 +115,7 @@ export const ConnectionFormFields = ({
         <SelectItem value="PostgreSql">PostgreSql</SelectItem>
         <SelectItem value="Elasticsearch">Elasticsearch</SelectItem>
         <SelectItem value="RabbitMq">RabbitMq</SelectItem>
+        <SelectItem value="MongoDb">MongoDb</SelectItem>
       </SelectContent>
     </Select>
   )
@@ -259,7 +260,13 @@ export const ConnectionFormFields = ({
         )}
         <div className="flex gap-2">
           <Input
-            placeholder={provider === "Sqlite" ? "Data Source path or connection string" : "connection string"}
+            placeholder={
+              provider === "Sqlite"
+                ? "Data Source path or connection string"
+                : provider === "MongoDb"
+                  ? "mongodb://user:password@host:27017/database"
+                  : "connection string"
+            }
             value={connStr}
             onChange={(e) => onConnStrChange(e.target.value)}
             className="flex-1"
@@ -318,36 +325,44 @@ export const ConnectionFormFields = ({
           </Button>
         </div>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Input placeholder="host" value={host} onChange={(e) => onHostChange(e.target.value)} />
-          <Input
-            placeholder={provider === "MySql" ? "port (3306)" : provider === "PostgreSql" ? "port (5432)" : provider === "RabbitMq" ? "port (15672, management API)" : "port"}
+        <>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input placeholder="host" value={host} onChange={(e) => onHostChange(e.target.value)} />
+            <Input
+              placeholder={provider === "MySql" ? "port (3306)" : provider === "PostgreSql" ? "port (5432)" : provider === "RabbitMq" ? "port (15672, management API)" : provider === "MongoDb" ? "port (27017)" : "port"}
 
-            value={port}
-            onChange={(e) => onPortChange(e.target.value)}
-            aria-invalid={portInvalid}
-          />
-          <Input placeholder="username" value={username} onChange={(e) => onUsernameChange(e.target.value)} />
-          <Input
-            type="password"
-            placeholder={passwordKeepsStored ? "password (leave empty to keep the stored one)" : "password"}
-            value={password}
-            onChange={(e) => onPasswordChange(e.target.value)}
-          />
-          {/* Last, because the list it offers comes from the server these
-              credentials reach. */}
-          {showDatabaseField(provider) ? (
-          <DatabaseCombobox
-            value={database}
-            onChange={onDatabaseChange}
-            loadDatabases={loadDatabases}
-            serverKey={serverKey}
-            placeholder="database (optional - pick or type)"
-            className="sm:col-span-2"
-          />
+              value={port}
+              onChange={(e) => onPortChange(e.target.value)}
+              aria-invalid={portInvalid}
+            />
+            <Input placeholder="username" value={username} onChange={(e) => onUsernameChange(e.target.value)} />
+            <Input
+              type="password"
+              placeholder={passwordKeepsStored ? "password (leave empty to keep the stored one)" : "password"}
+              value={password}
+              onChange={(e) => onPasswordChange(e.target.value)}
+            />
+            {/* Last, because the list it offers comes from the server these
+                credentials reach. */}
+            {showDatabaseField(provider) ? (
+            <DatabaseCombobox
+              value={database}
+              onChange={onDatabaseChange}
+              loadDatabases={loadDatabases}
+              serverKey={serverKey}
+              placeholder="database (optional - pick or type)"
+              className="sm:col-span-2"
+            />
+            ) : null}
+
+          </div>
+          {provider === "MongoDb" ? (
+            /* Manual mode sends no TLS options, replica set or authSource. */
+            <p className="text-xs text-muted-foreground">
+              Accounts are checked against the admin database. For TLS, a replica set, mongodb+srv:// or another authSource, use the raw connection string.
+            </p>
           ) : null}
-
-        </div>
+        </>
       )}
 
       {redisOperations}

@@ -3,8 +3,9 @@ import { useState } from "react"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { Loader2, ArrowUp, ArrowDown } from "lucide-react"
 import { DbConn, DbTab, ElasticsearchDataView, SchemaInfo, RedisDbInfo, ElasticsearchIndexInfo, EsInspect } from "@/app/dashboard/databases/types"
-import { isRedisTab, isElasticsearchIndexTab, isRabbitMqVhostTab } from "@/app/dashboard/databases/db-tabs"
-import type { RabbitMqTree } from "@/app/dashboard/databases/types"
+import { isRedisTab, isElasticsearchIndexTab, isRabbitMqVhostTab, isMongoCollectionTab } from "@/app/dashboard/databases/db-tabs"
+import type { RabbitMqTree, MongoCollectionEntry } from "@/app/dashboard/databases/types"
+import { mongoDbKey, type MongoLoad } from "@/app/dashboard/databases/mongo-client"
 import { CONN_SORT_KEYS, CONN_SORT_COPY, type ConnSortKey, type ConnSortOrder } from "@/app/dashboard/databases/conn-sorting"
 import { dbRowLabel, dbRowCount, dbRowAsOf, visibleRedisDbs } from "@/app/dashboard/databases/redis-browser"
 import { Input } from "@/components/ui/input"
@@ -67,6 +68,15 @@ export interface ConnectionTreeProps {
   rmqTree: Record<string, RabbitMqTree>
   onToggleRabbitMqConn: (connId: string) => void
   onOpenRabbitMqVhost: (connId: string, vhost: string) => void
+  /** MongoDB: each connection's database list, and each opened database's collections by mongoDbKey. */
+  mongoDbs: Record<string, MongoLoad<string[]>>
+  mongoCollections: Record<string, MongoLoad<MongoCollectionEntry[]>>
+  /** The databases the tree has opened, by mongoDbKey. */
+  mongoOpenDbs: Set<string>
+  onToggleMongoConn: (connId: string) => void
+  onRetryMongoConn: (connId: string) => void
+  onToggleMongoDb: (connId: string, database: string) => void
+  onOpenMongoCollection: (connId: string, database: string, collection: string) => void
   /** Called when an ES index should be opened in split-view (like Redis inspect). */
   onEsInspectChange: (inspect: EsInspect | null) => void
   onContextMenu: (e: React.MouseEvent, connId: string, table?: string, database?: string) => void
@@ -87,6 +97,99 @@ const HighlightedText = ({ text, query }: { text: string; query: string }) => (
     )}
   </>
 )
+
+/** The databases of one MongoDB connection, each opening into its collections. */
+const MongoTreeRows = ({
+  connId,
+  databases,
+  collections,
+  openDbs,
+  activeTable,
+  onRetry,
+  onToggleDb,
+  onOpenCollection,
+}: {
+  connId: string
+  databases: MongoLoad<string[]> | undefined
+  collections: Record<string, MongoLoad<MongoCollectionEntry[]>>
+  openDbs: Set<string>
+  activeTable: DbTab | null
+  onRetry: (connId: string) => void
+  onToggleDb: (connId: string, database: string) => void
+  onOpenCollection: (connId: string, database: string, collection: string) => void
+}) => {
+  if (!databases || databases.status === "loading") {
+    return <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
+  }
+  if (databases.status === "error") {
+    return (
+      <div className="ml-2 space-y-1 text-xs">
+        <p role="alert" className="text-destructive">Databases failed to load: {databases.error}</p>
+        <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-accent" onClick={() => onRetry(connId)}>
+          Retry
+        </button>
+      </div>
+    )
+  }
+  const names = databases.value ?? []
+  if (names.length === 0) return <p className="ml-2 text-xs text-muted-foreground">No databases.</p>
+  return (
+    <>
+      {names.map((db) => {
+        const key = mongoDbKey(connId, db)
+        const open = openDbs.has(key)
+        const cols = collections[key]
+        return (
+          <div key={db} className="space-y-0.5">
+            <button
+              type="button"
+              aria-expanded={open}
+              className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent"
+              onClick={() => onToggleDb(connId, db)}
+            >
+              <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+              <span className="min-w-0 flex-1 truncate">{db}</span>
+            </button>
+            {open ? (
+              <div className="ml-3 space-y-0.5">
+                {!cols || cols.status === "loading" ? (
+                  <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
+                ) : cols.status === "error" ? (
+                  <p role="alert" className="ml-2 text-xs text-destructive">Collections failed to load: {cols.error}</p>
+                ) : (cols.value ?? []).length === 0 ? (
+                  <p className="ml-2 text-xs text-muted-foreground">No collections.</p>
+                ) : (
+                  (cols.value ?? []).map((col) => {
+                    const isActive =
+                      isMongoCollectionTab(activeTable) &&
+                      activeTable?.connId === connId &&
+                      activeTable?.database === db &&
+                      activeTable?.table === col.name
+                    return (
+                      <button
+                        key={col.name}
+                        type="button"
+                        className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent ${isActive ? "bg-accent font-medium" : ""}`}
+                        onClick={() => onOpenCollection(connId, db, col.name)}
+                        title={col.type === "view" ? "View: read through the server, no own documents" : col.name}
+                      >
+                        <span aria-hidden="true">{col.type === "view" ? "◐" : "▤"}</span>
+                        <span className="min-w-0 flex-1 truncate">{col.name}</span>
+                        {col.type !== "collection" ? (
+                          <span className="shrink-0 text-[10px] text-muted-foreground">{col.type}</span>
+                        ) : null}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            ) : null}
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 export const ConnectionTree = ({
   conns,
@@ -122,6 +225,13 @@ export const ConnectionTree = ({
   rmqTree,
   onToggleRabbitMqConn,
   onOpenRabbitMqVhost,
+  mongoDbs,
+  mongoCollections,
+  mongoOpenDbs,
+  onToggleMongoConn,
+  onRetryMongoConn,
+  onToggleMongoDb,
+  onOpenMongoCollection,
   onEsInspectChange,
   onContextMenu,
   onRegisterTreeItem,
@@ -378,6 +488,8 @@ export const ConnectionTree = ({
               onClick={() =>
                 c.provider === "RabbitMq"
                   ? onToggleRabbitMqConn(c.id)
+                  : c.provider === "MongoDb"
+                    ? onToggleMongoConn(c.id)
                   : c.provider === "Elasticsearch"
                   ? onToggleEsConn(c.id)
                   : c.provider === "Redis"
@@ -487,6 +599,17 @@ export const ConnectionTree = ({
                   ) : (
                     <p className="ml-2 text-xs text-muted-foreground">Loading.</p>
                   )
+                ) : c.provider === "MongoDb" ? (
+                  <MongoTreeRows
+                    connId={c.id}
+                    databases={mongoDbs[c.id]}
+                    collections={mongoCollections}
+                    openDbs={mongoOpenDbs}
+                    activeTable={activeTable}
+                    onRetry={onRetryMongoConn}
+                    onToggleDb={onToggleMongoDb}
+                    onOpenCollection={onOpenMongoCollection}
+                  />
                 ) : c.provider === "Redis" ? (
                   redisDbs[c.id] ? (
                     visibleRedisDbs(

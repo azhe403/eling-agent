@@ -232,6 +232,10 @@ export function useConnectionForm() {
       if (value === "RabbitMq") {
         return { ...prev, provider: value as Provider, filePath: "", port: portForProviderChange(value, prev.port), database: "", allowAgentInsert: false, allowAgentUpdate: false, allowAgentDelete: false, allowAgentDdl: false, allowAgentDrop: false }
       }
+      if (value === "MongoDb") {
+        // Permissions are granted per connection, so they start off again; host and database carry over.
+        return { ...prev, provider: value as Provider, filePath: "", allowAgentInsert: false, allowAgentUpdate: false, allowAgentDelete: false, allowAgentDdl: false, allowAgentDrop: false }
+      }
       if (value === "Sqlite") {
         return { ...prev, provider: value as Provider, host: "", port: "", database: "", username: "", password: "" }
       }

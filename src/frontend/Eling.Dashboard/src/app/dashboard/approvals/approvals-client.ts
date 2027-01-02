@@ -93,7 +93,7 @@ export type RabbitMqOperation = "rmq.publish" | "rmq.consume"
  */
 export function isDestructiveRequest({ operation, payload }: Pick<ApprovalRequest, "operation" | "payload">): boolean {
   if (operation === "db.ddl") return parsePayload(payload)?.destructive !== false
-  return operation === "redis.delete" || operation === "db.delete" || operation === "rmq.consume"
+  return operation === "redis.delete" || operation === "db.delete" || operation === "mongo.delete" || operation === "rmq.consume"
 }
 
 /** The known fields a request payload may carry, when its text parses. */
@@ -173,8 +173,22 @@ export function permittedRabbitMqOperations(connection: ApprovalConnection): Rab
   return connection.allowRabbitMqPublish ? ["rmq.publish"] : []
 }
 
+/**
+ * The MongoDB operations a connection may be auto-allowed: no Production, no
+ * read-only, and only what its own flags allow. Unlike SQL, a delete may be granted.
+ */
+export function permittedMongoOperations(connection: ApprovalConnection): string[] {
+  if (connection.provider !== "MongoDb") return []
+  if (connection.environment === "Production" || connection.readOnly) return []
+  const permitted: string[] = []
+  if (connection.allowAgentInsert) permitted.push("mongo.insert")
+  if (connection.allowAgentUpdate) permitted.push("mongo.update")
+  if (connection.allowAgentDelete) permitted.push("mongo.delete")
+  return permitted
+}
+
 /** Providers with agent write operations; Elasticsearch has none. */
-const AGENT_WRITE_PROVIDERS = ["Sqlite", "MySql", "PostgreSql", "Redis", "RabbitMq"]
+const AGENT_WRITE_PROVIDERS = ["Sqlite", "MySql", "PostgreSql", "Redis", "RabbitMq", "MongoDb"]
 
 /** Whether agents have any write operation on this connection's provider. */
 export function hasAgentWriteOperations(connection: ApprovalConnection): boolean {

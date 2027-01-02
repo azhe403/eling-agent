@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ConnMode, ElasticsearchDataView, Provider } from "@/app/dashboard/databases/types"
-import { showSqlPermissionOptions } from "@/app/dashboard/databases/utils/connection-helpers"
+import { showDocumentPermissionOptions, showSqlPermissionOptions } from "@/app/dashboard/databases/utils/connection-helpers"
 import { ConnectionFormFields } from "./ConnectionFormFields"
 
 /** The result of a connection test. */
@@ -248,7 +248,7 @@ export const ConnectionForm = ({
           Read-only database
         </label>
 
-        {showMutationOptions && showSqlPermissionOptions(provider) ? (
+        {showMutationOptions && (showSqlPermissionOptions(provider) || showDocumentPermissionOptions(provider)) ? (
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={allowAgentInsert} onChange={(e) => onAllowAgentInsertChange?.(e.target.checked)} />
@@ -262,14 +262,18 @@ export const ConnectionForm = ({
               <input type="checkbox" checked={allowAgentDelete} onChange={(e) => onAllowAgentDeleteChange?.(e.target.checked)} />
               Allow agent delete
             </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={allowAgentDdl} onChange={(e) => onAllowAgentDdlChange?.(e.target.checked)} />
-              Allow agent create / alter
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={allowAgentDrop} onChange={(e) => onAllowAgentDropChange?.(e.target.checked)} />
-              Allow agent drop
-            </label>
+            {showSqlPermissionOptions(provider) ? (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={allowAgentDdl} onChange={(e) => onAllowAgentDdlChange?.(e.target.checked)} />
+                  Allow agent create / alter
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={allowAgentDrop} onChange={(e) => onAllowAgentDropChange?.(e.target.checked)} />
+                  Allow agent drop
+                </label>
+              </>
+            ) : null}
           </div>
         ) : null}
 

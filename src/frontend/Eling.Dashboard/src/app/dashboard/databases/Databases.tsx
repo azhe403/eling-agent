@@ -6,7 +6,8 @@ import { RefreshCw, Plus } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 
-import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { DbTab, isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, isMongoCollectionTab, tabKey, persistableTab, sanitizePersistedTab } from "./db-tabs"
+import { fetchMongoDatabases, fetchMongoCollections, mongoDbKey, type MongoLoad } from "./mongo-client"
 import { fetchRabbitMqVhosts, fetchRabbitMqQueues, fetchRabbitMqExchanges } from "./rabbitmq-client"
 import { fetchEsDocCounts, fetchEsIndices } from "./es-client"
 
@@ -32,7 +33,7 @@ import { useMemoriesSse } from "@/hooks/use-memories-sse"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { WORKSPACE_PANEL_BREAKPOINT, XL_BREAKPOINT } from "@/lib/constants"
 
-import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect, RabbitMqExchange, RabbitMqQueue, RabbitMqTree } from "./types"
+import type { DbConn, Detected, Provider, QueryResult, ElasticsearchIndexInfo, EsInspect, RabbitMqExchange, RabbitMqQueue, RabbitMqTree, MongoCollectionEntry } from "./types"
 import type { RmqVhostView } from "./rabbitmq-view"
 import type { SqlFileRow } from "./sql-workspace/useSqlFiles"
 import { API } from "./utils"
@@ -198,7 +199,7 @@ export function Databases() {
   useEffect(() => { connsRef.current = conns }, [conns])
   const isSqlConnection = useCallback((connId: string) => {
     const conn = connsRef.current.find((c) => c.id === connId)
-    return conn ? conn.provider !== "Redis" && conn.provider !== "Elasticsearch" && conn.provider !== "RabbitMq" : true
+    return conn ? conn.provider !== "Redis" && conn.provider !== "Elasticsearch" && conn.provider !== "RabbitMq" && conn.provider !== "MongoDb" : true
   }, [])
 
   // A 404 from /schema can only mean the connection is gone from the registry
@@ -445,6 +446,82 @@ export function Databases() {
     setRightTab("data")
   }, [])
 
+  // MongoDB: each connection's databases, and each opened database's collections. A failed
+  // load is kept as its error; only the user's click or Refresh reads again, never a loop.
+  const [mongoDbs, setMongoDbs] = useState<Record<string, MongoLoad<string[]>>>({})
+  const [mongoCollections, setMongoCollections] = useState<Record<string, MongoLoad<MongoCollectionEntry[]>>>({})
+  const [mongoOpenDbs, setMongoOpenDbs] = useState<Set<string>>(new Set())
+
+  const loadMongoDatabases = useCallback(
+    async (connId: string) => {
+      setMongoDbs((prev) => ({ ...prev, [connId]: { status: "loading" } }))
+      try {
+        const names = await fetchMongoDatabases(connId)
+        setMongoDbs((prev) => ({ ...prev, [connId]: { status: "ready", value: names } }))
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : String(e)
+        setMongoDbs((prev) => ({ ...prev, [connId]: { status: "error", error: message } }))
+        notifyDb("error", "MongoDB browse failed", message)
+      }
+    },
+    [notifyDb]
+  )
+
+  const loadMongoCollections = useCallback(
+    async (connId: string, database: string) => {
+      const key = mongoDbKey(connId, database)
+      setMongoCollections((prev) => ({ ...prev, [key]: { status: "loading" } }))
+      try {
+        const list = await fetchMongoCollections(connId, database)
+        setMongoCollections((prev) => ({ ...prev, [key]: { status: "ready", value: list } }))
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : String(e)
+        setMongoCollections((prev) => ({ ...prev, [key]: { status: "error", error: message } }))
+        notifyDb("error", "MongoDB collections failed", message)
+      }
+    },
+    [notifyDb]
+  )
+
+  const toggleMongoConn = useCallback((id: string) => {
+    setExpandedConns((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  /** Opening a database reads its collections the first time, or again after a failed read. */
+  const toggleMongoDb = useCallback(
+    (connId: string, database: string) => {
+      const key = mongoDbKey(connId, database)
+      const opening = !mongoOpenDbs.has(key)
+      setMongoOpenDbs((prev) => {
+        const next = new Set(prev)
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+        return next
+      })
+      const current = mongoCollections[key]
+      if (opening && (!current || current.status === "error")) void loadMongoCollections(connId, database)
+    },
+    [mongoOpenDbs, mongoCollections, loadMongoCollections]
+  )
+
+  /** Opens one MongoDB collection in a tab of its own. */
+  const openMongoCollection = useCallback(
+    (connId: string, database: string, collection: string) => {
+      const tab: DbTab = { connId, table: collection, database, kind: "mongo-collection" }
+      setOpenTabs((prev) => (prev.some((t) => tabKey(t) === tabKey(tab)) ? prev : [...prev, tab]))
+      setActiveTable(tab)
+      activeTableRef.current = tab
+      setSelectedId(connId)
+      setRightTab("data")
+    },
+    [setOpenTabs, setActiveTable, setSelectedId, setRightTab]
+  )
+
   /** Opens one index of a connection in a tab of its own. */
   const openEsIndex = useCallback(
     (connId: string, index: string) => {
@@ -601,8 +678,9 @@ export function Databases() {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- loading the connection's indices is the effect's job, like the schema loads above.
       if (conn?.provider === "Elasticsearch" && !esIndices[id]) void loadEsIndices(id, esSystemVisible.has(id))
       if (conn?.provider === "RabbitMq" && !rmqTree[id]) void loadRabbitMq(id)
+      if (conn?.provider === "MongoDb" && !mongoDbs[id]) void loadMongoDatabases(id)
     }
-  }, [expandedConns, conns, redisDbs, esIndices, loadRedisDatabases, loadEsIndices, esSystemVisible, rmqTree, loadRabbitMq])
+  }, [expandedConns, conns, redisDbs, esIndices, loadRedisDatabases, loadEsIndices, esSystemVisible, rmqTree, loadRabbitMq, mongoDbs, loadMongoDatabases])
 
   /* ---------------------------------------------------------------- the grid */
 
@@ -973,6 +1051,12 @@ export function Databases() {
           // so a refresh looked like the browser had lost the keys.
           void fetchRedisPrefix(connId, db, "")
         })()
+      } else if (connId && savedTab?.kind === "mongo-collection" && savedTab.connId === connId) {
+        // A MongoDB collection tab lives in localStorage only, like an Elasticsearch index tab.
+        const restored = savedTab
+        setActiveTable(restored)
+        activeTableRef.current = restored
+        setOpenTabs((prev) => (prev.some((t) => tabKey(t) === tabKey(restored)) ? prev : [...prev, restored]))
       } else if (connId && table && savedTab?.kind === "elasticsearch-index" && savedTab.connId === connId) {
         // An Elasticsearch index tab is in-memory + localStorage only: no URL
         // state, so the restore path is localStorage, not the address bar.
@@ -1073,8 +1157,8 @@ export function Databases() {
       if (schemaConnId) params.set("connectionId", schemaConnId)
       // The Elasticsearch index tab is in-memory + localStorage only: it never
       // writes the address bar, so a copied link stays a SQL/Redis one.
-      if (activeTable?.table && !isElasticsearchIndexTab(activeTable) && !isRabbitMqVhostTab(activeTable)) params.set("table", activeTable.table)
-      if (activeTable?.database) params.set("database", activeTable.database)
+      if (activeTable?.table && !isElasticsearchIndexTab(activeTable) && !isRabbitMqVhostTab(activeTable) && !isMongoCollectionTab(activeTable)) params.set("table", activeTable.table)
+      if (activeTable?.database && !isMongoCollectionTab(activeTable)) params.set("database", activeTable.database)
       if (rightTab) params.set("tab", rightTab)
       const browseParam = serializeBrowseParam({
         filters: activeTable?.browseFilters ?? [],
@@ -1313,7 +1397,7 @@ export function Databases() {
     const tab = activeTable
     if (!tab) return
     const conn = conns.find((c) => c.id === tab.connId)
-    if (!conn || conn.provider === "Redis" || conn.provider === "Elasticsearch" || conn.provider === "RabbitMq") return
+    if (!conn || conn.provider === "Redis" || conn.provider === "Elasticsearch" || conn.provider === "RabbitMq" || conn.provider === "MongoDb") return
     const provider = conn.provider as Provider
 
     // Only the newest request may write: switching tables or tabs while a
@@ -1453,6 +1537,12 @@ export function Databases() {
                 const conn = conns.find((c) => c.id === id)
                 if (conn?.provider === "Redis") void loadRedisDatabases(id)
                 if (conn?.provider === "Elasticsearch") void loadEsIndices(id, esSystemVisible.has(id))
+                if (conn?.provider === "MongoDb") {
+                  void loadMongoDatabases(id)
+                  for (const key of Object.keys(mongoCollections)) {
+                    if (key.startsWith(`${id}:`)) void loadMongoCollections(id, key.slice(id.length + 1))
+                  }
+                }
               }
             }}
           >
@@ -1501,6 +1591,13 @@ export function Databases() {
 
           onToggleRabbitMqConn={toggleRabbitMqConn}
           onOpenRabbitMqVhost={openRabbitMqVhost}
+          mongoDbs={mongoDbs}
+          mongoCollections={mongoCollections}
+          mongoOpenDbs={mongoOpenDbs}
+          onToggleMongoConn={toggleMongoConn}
+          onRetryMongoConn={(id) => { void loadMongoDatabases(id) }}
+          onToggleMongoDb={toggleMongoDb}
+          onOpenMongoCollection={openMongoCollection}
 
 
           activeTable={activeTable}

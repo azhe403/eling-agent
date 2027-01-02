@@ -22,6 +22,7 @@ import {
   approvalsApi,
   hasAgentWriteOperations,
   isDestructiveRequest,
+  permittedMongoOperations,
   permittedRabbitMqOperations,
   permittedRedisOperations,
   permittedSqlOperations,
@@ -305,7 +306,7 @@ function GrantPanel({
 
   const connection = connections.find((row) => row.id === connectionId) ?? null
   const offered = connection
-    ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection), ...permittedRabbitMqOperations(connection)]
+    ? [...permittedRedisOperations(connection), ...permittedSqlOperations(connection), ...permittedRabbitMqOperations(connection), ...permittedMongoOperations(connection)]
     : []
   const duration = Number(minutes)
   const canGrant =

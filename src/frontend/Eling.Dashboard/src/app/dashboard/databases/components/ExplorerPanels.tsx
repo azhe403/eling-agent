@@ -1,9 +1,10 @@
 import { Button } from "@/components/ui/button"
-import { DbTab, DbConn, QueryResult, SchemaInfo, RedisInspect, EsInspect, ElasticsearchIndexInfo, RabbitMqTree } from "@/app/dashboard/databases/types"
+import { DbTab, DbConn, QueryResult, SchemaInfo, RedisInspect, EsInspect, ElasticsearchIndexInfo, RabbitMqTree, MongoCollectionEntry } from "@/app/dashboard/databases/types"
 import { useEffect, useState } from "react"
 import { List, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import { isRedisTab, isElasticsearchIndexTab, isSqlQueryTab, isRabbitMqVhostTab, isMongoCollectionTab, tabKey } from "@/app/dashboard/databases/db-tabs"
+import type { MongoLoad } from "@/app/dashboard/databases/mongo-client"
 import { rmqPublishAllowed } from "@/app/dashboard/databases/rabbitmq-browser"
 import type { RedisPage, RedisPrefixPreview } from "@/app/dashboard/databases/redis-browser"
 import { visibleIndices } from "@/app/dashboard/databases/es-browser"
@@ -20,6 +21,7 @@ import { SqlWorkspace } from "../sql-workspace/SqlWorkspace"
 import { RedisBrowser } from "./redis-browser/RedisBrowser"
 import { ElasticsearchIndexPanel } from "./elasticsearch/ElasticsearchIndexPanel"
 import { RabbitMqVhostPanel } from "./rabbitmq/RabbitMqVhostPanel"
+import { MongoCollectionPanel } from "./mongo/MongoCollectionPanel"
 import { RMQ_DEFAULT_VIEW, type RmqVhostView } from "@/app/dashboard/databases/rabbitmq-view"
 import { ExplorerTabBar } from "./ExplorerTabBar"
 import type { BrowseFilter, BrowseSort } from "@/app/dashboard/databases/filter-model"
@@ -122,6 +124,14 @@ export interface ExplorerPanelsProps {
   onRmqViewChange: (key: string, view: RmqVhostView) => void
   onToggleRabbitMqConn: (connId: string) => void
   onOpenRabbitMqVhost: (connId: string, vhost: string) => void
+  /** MongoDB tree state and actions; see ConnectionTree. */
+  mongoDbs: Record<string, MongoLoad<string[]>>
+  mongoCollections: Record<string, MongoLoad<MongoCollectionEntry[]>>
+  mongoOpenDbs: Set<string>
+  onToggleMongoConn: (connId: string) => void
+  onRetryMongoConn: (connId: string) => void
+  onToggleMongoDb: (connId: string, database: string) => void
+  onOpenMongoCollection: (connId: string, database: string, collection: string) => void
   onToggleEsConn: (id: string) => void
   onToggleEsSystem: (connId: string) => void
   onTreeContextMenu: (e: React.MouseEvent, connId: string, table?: string, database?: string) => void
@@ -200,6 +210,8 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
   const activeIsRabbitMq = isRabbitMqVhostTab(activeTable)
   const rmqTab = isRabbitMqVhostTab(activeTable) ? activeTable : null
   const activeIsStandaloneSql = isSqlQueryTab(activeTable)
+  const activeIsMongo = isMongoCollectionTab(activeTable)
+  const mongoTab = isMongoCollectionTab(activeTable) ? activeTable : null
 
   // Escape closes the overlay; no-op when it is closed.
   useEffect(() => {
@@ -247,6 +259,16 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
       onToggleRabbitMqConn={props.onToggleRabbitMqConn}
       onOpenRabbitMqVhost={(connId, vhost) => {
         props.onOpenRabbitMqVhost(connId, vhost)
+        setConnectionsOpen(false)
+      }}
+      mongoDbs={props.mongoDbs}
+      mongoCollections={props.mongoCollections}
+      mongoOpenDbs={props.mongoOpenDbs}
+      onToggleMongoConn={props.onToggleMongoConn}
+      onRetryMongoConn={props.onRetryMongoConn}
+      onToggleMongoDb={props.onToggleMongoDb}
+      onOpenMongoCollection={(connId, database, collection) => {
+        props.onOpenMongoCollection(connId, database, collection)
         setConnectionsOpen(false)
       }}
       esSystemVisible={esSystemVisible}
@@ -354,17 +376,17 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
             <Button size="sm" variant={rightTab === "data" ? "default" : "outline"} onClick={() => props.onRightTabChange("data")}>
               Data
             </Button>
-            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && !activeIsMongo ? (
               <Button size="sm" variant={rightTab === "schema" ? "default" : "outline"} onClick={() => props.onRightTabChange("schema")}>
                 Schema
               </Button>
             ) : null}
-            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && !activeIsMongo ? (
               <Button size="sm" variant={rightTab === "sql" ? "default" : "outline"} onClick={() => props.onRightTabChange("sql")}>
                 SQL
               </Button>
             ) : null}
-            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
+            {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && !activeIsMongo ? (
               <Button size="sm" variant={rightTab === "ddl" ? "default" : "outline"} onClick={() => props.onRightTabChange("ddl")}>
                 DDL
               </Button>
@@ -372,7 +394,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           </div>
         ) : null}
 
-        {rightTab === "ddl" && activeTable && !activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq ? (
+        {rightTab === "ddl" && activeTable && !activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && !activeIsMongo ? (
           <DdlView
             table={activeTable.table}
             kind={ddlKind}
@@ -383,7 +405,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           />
         ) : null}
 
-        {rightTab === "schema" && schemaConnId && !selectedIsRedis ? (
+        {rightTab === "schema" && schemaConnId && !selectedIsRedis && !activeIsMongo ? (
           <SchemaView
             schemaConnId={schemaConnId}
             schemaInfo={schemaInfo}
@@ -457,6 +479,16 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           />
 
         ) : null}
+        {/* The MongoDB collection panel: documents, aggregate and info of one collection. */}
+        {mongoTab ? (
+          <MongoCollectionPanel
+            key={tabKey(mongoTab)}
+            connId={mongoTab.connId}
+            database={mongoTab.database ?? ""}
+            collection={mongoTab.table}
+            readOnly={conns.find((c) => c.id === mongoTab.connId)?.readOnly === true}
+          />
+        ) : null}
         {/* The Elasticsearch index panel: one Discover view per index tab. */}
 
         {activeIsEsIndex && rightTab === "data" && activeTable?.kind === "elasticsearch-index" ? (
@@ -529,7 +561,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
             )
           }))()
         ) : null}
-        {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && rightTab === "data" && activeTable ? (
+        {!activeIsRedis && !activeIsEsIndex && !activeIsRabbitMq && !activeIsMongo && rightTab === "data" && activeTable ? (
           <DataGrid
             key={tabKey(activeTable)}
             activeTable={activeTable}
@@ -569,7 +601,7 @@ export const ExplorerPanels = (props: ExplorerPanelsProps) => {
           />
         ) : null}
 
-        {rightTab === "sql" && !selectedIsRedis ? (
+        {rightTab === "sql" && !selectedIsRedis && !activeIsMongo ? (
           <SqlWorkspace
             conns={conns}
             connSchemas={props.connSchemas}

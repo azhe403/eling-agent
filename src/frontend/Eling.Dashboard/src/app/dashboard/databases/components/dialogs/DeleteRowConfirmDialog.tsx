@@ -14,6 +14,8 @@ export interface DeleteRowConfirmDialogProps {
   /** The table the row belongs to. */
   tableName: string
   mutating: boolean
+  /** What is being deleted; a row unless said otherwise. */
+  noun?: string
   onConfirm: () => void
   onCancel: () => void
 }
@@ -23,6 +25,7 @@ export const DeleteRowConfirmDialog = ({
   open,
   tableName,
   mutating,
+  noun = "row",
   onConfirm,
   onCancel,
 }: DeleteRowConfirmDialogProps) => {
@@ -30,9 +33,9 @@ export const DeleteRowConfirmDialog = ({
     <AlertDialog open={open} onOpenChange={(o) => { if (!o) onCancel() }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-destructive">Delete row?</AlertDialogTitle>
+          <AlertDialogTitle className="text-destructive">Delete {noun}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This will permanently delete the selected row from{" "}
+            This will permanently delete the selected {noun} from{" "}
             <span className="font-medium">{tableName}</span>. This cannot be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>

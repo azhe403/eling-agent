@@ -165,7 +165,7 @@ export type ManualPayload = {
 }
 
 /** Provider identifiers. */
-export type Provider = "Sqlite" | "MySql" | "Redis" | "PostgreSql" | "Elasticsearch" | "RabbitMq"
+export type Provider = "Sqlite" | "MySql" | "Redis" | "PostgreSql" | "Elasticsearch" | "RabbitMq" | "MongoDb"
 
 export type ConnMode = "manual" | "raw"
 
@@ -374,3 +374,37 @@ export type RabbitMqTree = {
 
 /** A hand-written data view: a name and a comma list of index patterns it opens as one target. */
 export type ElasticsearchDataView = { name: string; pattern: string }
+
+/* ------------------------------------------------------------ MongoDB */
+
+/** A collection, view or time-series collection of one MongoDB database. */
+export type MongoCollectionEntry = {
+  name: string
+  type: "collection" | "view" | "timeseries"
+}
+
+/** One sampled field path with the BSON types seen and how many sampled documents had it. */
+export type MongoField = {
+  path: string
+  types: string[]
+  seenIn: number
+}
+
+/** The Info view of one collection, as /mongo/collection returns it. Null counts and sizes are "not available". */
+export type MongoCollectionInfo = {
+  database: string
+  collection: string
+  documentCount: number | null
+  sizeBytes: number | null
+  storageSizeBytes: number | null
+  indexes: Record<string, unknown>[]
+  sampledDocuments: number
+  fields: MongoField[]
+}
+
+/** One page of documents. `truncated` means the page was cut short because its documents are large. */
+export type MongoPage = {
+  documents: unknown[]
+  hasMore: boolean
+  truncated: boolean
+}

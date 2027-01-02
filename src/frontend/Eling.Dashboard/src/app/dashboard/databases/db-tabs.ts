@@ -19,7 +19,7 @@ export type DbTab = {
   connId: string
   table: string
   database?: string | null
-  kind?: "redis" | "elasticsearch-index" | "sql-query" | "rabbitmq-vhost"
+  kind?: "redis" | "elasticsearch-index" | "sql-query" | "rabbitmq-vhost" | "mongo-collection"
   /** The server-side file behind a standalone SQL query tab. */
   sqlFileId?: string
   /** The logical Redis database this tab shows. Only set for a Redis tab. */
@@ -72,6 +72,16 @@ export const isElasticsearchIndexTab = (tab?: { table?: string; kind?: string } 
 /** Whether a tab is one RabbitMQ vhost: its queues and exchanges in one panel. */
 export const isRabbitMqVhostTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "rabbitmq-vhost"
 
+/**
+ * Whether a tab is one MongoDB collection. Its table is the collection and its
+ * database is the database; the kind is the whole answer, like Elasticsearch.
+ */
+export const isMongoCollectionTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "mongo-collection"
+
+/** The identity of one MongoDB collection tab. */
+export const mongoTabKey = (connId: string, database: string, collection: string): string =>
+  `mongo:${connId}:${database}:${collection}`
+
 export const isSqlQueryTab = (tab?: { kind?: string } | null): boolean => tab?.kind === "sql-query"
 
 /**
@@ -89,6 +99,8 @@ export const tabKey = (tab: DbTab): string =>
     ? esTabKey(tab.connId, tab.index ?? "")
     : isRabbitMqVhostTab(tab)
       ? rmqVhostTabKey(tab.connId, tab.rmqVhost ?? tab.table)
+    : isMongoCollectionTab(tab)
+      ? mongoTabKey(tab.connId, tab.database ?? "", tab.table)
     : isRedisTab(tab)
       ? redisTabKey(tab)
       : `sql:${tab.connId}:${tab.database ?? ""}:${tab.table}`
@@ -126,6 +138,12 @@ export const sanitizePersistedTab = (t: unknown): DbTab | null => {
   if (raw.kind === "rabbitmq-vhost" && typeof raw.rmqVhost === "string") {
     tab.kind = "rabbitmq-vhost"
     tab.rmqVhost = raw.rmqVhost
+  }
+  // A MongoDB collection tab is its database and collection: without a database it has no identity.
+  if (raw.kind === "mongo-collection") {
+    if (typeof raw.database !== "string" || raw.database.length === 0) return null
+    tab.kind = "mongo-collection"
+    tab.database = raw.database
   }
 
   if (raw.kind === "sql-query" || (
