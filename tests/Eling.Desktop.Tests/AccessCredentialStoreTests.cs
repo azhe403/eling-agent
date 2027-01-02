@@ -7,7 +7,7 @@ public sealed class AccessCredentialStoreTests : IDisposable
 {
     private const string ClientId = "test-client-id.access";
     private const string ClientSecret = "test-secret-value";
-    private readonly string _directory = Path.Combine(AppContext.BaseDirectory, $"access-credentials-{Guid.NewGuid():N}");
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"access-credentials-{Guid.NewGuid():N}");
 
     public void Dispose()
     {
