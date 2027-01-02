@@ -7,6 +7,7 @@ using Eling.Core;
 using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Mongo;
 using Eling.Core.Database.Writes;
 using Eling.Core.CommitLease;
 using Eling.Core.Memory;
@@ -153,6 +154,9 @@ public static class McpHostBuilder
             services.AddSingleton<IElasticsearchReadService>(sp => new ElasticsearchReadService(
                 sp.GetRequiredService<IElasticsearchClientCache>(),
                 sp.GetRequiredService<ILogger<ElasticsearchReadService>>()));
+            services.AddSingleton<IMongoClientCache>(_ => new MongoClientCache());
+            services.AddSingleton<IMongoReadService, MongoReadService>();
+            services.AddSingleton<IMongoWriteService, MongoWriteService>();
             // RabbitMQ management API over the shared HTTP client factory; no pooled state to invalidate.
             services.AddHttpClient();
             services.AddSingleton<IRabbitMqManagementService>(sp => new RabbitMqManagementService(

@@ -30,6 +30,18 @@ public sealed class AppSettingsConnectionScannerTests : IDisposable
     }
 
     [Fact]
+    public void Scan_MongoUrl_IsMongoDb_WithTheSecretMasked()
+    {
+        Write("appsettings.json", ConnectionStrings("Mongo", "mongodb://me:hunter2@db1:27017,db2:27017/shop?replicaSet=rs0"));
+
+        var detected = Assert.Single(new AppSettingsConnectionScanner(_dir).Scan());
+
+        Assert.Equal(DatabaseProvider.MongoDb, detected.Provider);
+        Assert.Equal("shop@db1", detected.Name);
+        Assert.DoesNotContain("hunter2", detected.MaskedConnectionString);
+    }
+
+    [Fact]
     public void Scan_OnDirectory_ReadsEveryAppSettingsFile()
     {
         // Arrange

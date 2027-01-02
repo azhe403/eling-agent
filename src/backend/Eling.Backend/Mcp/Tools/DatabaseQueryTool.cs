@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Eling.Backend.Dtos;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Mongo;
 using Eling.Core.Database.Adapters;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
@@ -52,6 +53,10 @@ public sealed class DatabaseQueryTool
         if (row.Provider == DatabaseProvider.RabbitMq)
         {
             throw new InvalidOperationException(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+        }
+        if (row.Provider == DatabaseProvider.MongoDb)
+        {
+            throw new InvalidOperationException(MongoRequirement.NotSql(row));
         }
         if (row.Provider == DatabaseProvider.Redis)
 

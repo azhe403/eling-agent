@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="CliWrap" Version="3.12.0" />
+    <PackageReference Include="MongoDB.Driver" Version="3.14.2" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <PackageReference Include="Ulid" Version="1.4.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />

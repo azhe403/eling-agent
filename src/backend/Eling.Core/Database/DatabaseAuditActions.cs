@@ -61,4 +61,20 @@ public static class DatabaseAuditActions
     public const string RmqPublish = "rmq_publish";
 
     public const string RmqConsume = "rmq_consume";
+
+    public const string MongoList = "mongo_list";
+
+    public const string MongoInspect = "mongo_inspect";
+
+    public const string MongoFind = "mongo_find";
+
+    public const string MongoCount = "mongo_count";
+
+    public const string MongoAggregate = "mongo_aggregate";
+
+    public const string MongoInsert = "mongo_insert";
+
+    public const string MongoUpdate = "mongo_update";
+
+    public const string MongoDelete = "mongo_delete";
 }

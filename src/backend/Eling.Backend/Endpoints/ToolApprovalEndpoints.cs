@@ -1,6 +1,7 @@
 using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Mongo;
 using Eling.Core.Database.Writes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -207,7 +208,10 @@ public static class ToolApprovalEndpoints
                 && operation is DatabaseWriteService.InsertOperation
                     or DatabaseWriteService.UpdateOperation
                     or DatabaseWriteService.DdlOperation
-                    or RabbitMqApprovalOperations.Publish)
+                    or RabbitMqApprovalOperations.Publish
+                    or MongoApprovalOperations.Insert
+                    or MongoApprovalOperations.Update
+                    or MongoApprovalOperations.Delete)
 
             {
                 return $"connection '{connection.Name}' is read-only; no grant can allow writes on it.";
@@ -219,6 +223,9 @@ public static class ToolApprovalEndpoints
                 RedisApprovalOperations.Expire => connection.AllowRedisExpire,
                 RedisApprovalOperations.Delete => connection.AllowRedisDelete,
                 RabbitMqApprovalOperations.Publish => connection.AllowRabbitMqPublish,
+                MongoApprovalOperations.Insert => connection.AllowAgentInsert,
+                MongoApprovalOperations.Update => connection.AllowAgentUpdate,
+                MongoApprovalOperations.Delete => connection.AllowAgentDelete,
 
                 DatabaseWriteService.InsertOperation => connection.AllowAgentInsert,
                 DatabaseWriteService.UpdateOperation => connection.AllowAgentUpdate,

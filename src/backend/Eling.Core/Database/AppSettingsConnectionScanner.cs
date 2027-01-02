@@ -1,3 +1,4 @@
+using Eling.Core.Database.Mongo;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -256,6 +257,13 @@ public sealed class AppSettingsConnectionScanner
         string masked = "***";
         bool classified = false;
 
+        // The scheme settles it before any key=value builder votes: Redis would
+        // otherwise read a MongoDB URL as an endpoint list.
+        if (MongoConnectionUrl.HasScheme(value))
+        {
+            return ClassifyMongoDb(key, value);
+        }
+
         // Raw-key pre-scan: the MySQL and Npgsql builders both accept Host=
         // (MySQL aliases it to Server=), so the split has to happen before
         // either builder votes. Server= wins for MySQL; Host= wins for
@@ -391,6 +399,19 @@ public sealed class AppSettingsConnectionScanner
         {
             return null;
         }
+    }
+
+    private static DetectedConnection ClassifyMongoDb(string key, string value)
+    {
+        var url = MongoConnectionUrl.TryParse(value);
+        if (url is null)
+        {
+            return new DetectedConnection(key, key, value, "***", null, "unrecognized connection string");
+        }
+
+        var host = url.Port == MongoConnectionUrl.DefaultPort ? url.Host : $"{url.Host}:{url.Port}";
+        var name = url.Database is null ? host : $"{url.Database}@{host}";
+        return new DetectedConnection(key, name, value, url.ToMaskedString(), DatabaseProvider.MongoDb, null);
     }
 
     private static bool HasNpgsqlOnlyKeyword(string value) =>

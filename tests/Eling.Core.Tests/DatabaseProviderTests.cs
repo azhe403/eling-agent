@@ -36,6 +36,13 @@ public sealed class DatabaseProviderTests
     }
 
     [Fact]
+    public void MongoDb_IsAppended_NotInserted()
+    {
+        Assert.Equal(5, (int)DatabaseProvider.RabbitMq);
+        Assert.Equal(6, (int)DatabaseProvider.MongoDb);
+    }
+
+    [Fact]
     public void Existing_Values_Unchanged()
     {
         Assert.Equal(0, (int)DatabaseProvider.Sqlite);
@@ -45,8 +52,8 @@ public sealed class DatabaseProviderTests
     }
 
     [Fact]
-    public void AllSix_Present()
+    public void AllSeven_Present()
     {
-        Assert.Equal(6, Enum.GetValues<DatabaseProvider>().Length);
+        Assert.Equal(7, Enum.GetValues<DatabaseProvider>().Length);
     }
 }

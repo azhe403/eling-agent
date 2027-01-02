@@ -1,3 +1,4 @@
+using Eling.Core.Database.Mongo;
 using Microsoft.Data.Sqlite;
 using MySqlConnector;
 using Npgsql;
@@ -51,6 +52,7 @@ public static class DatabaseConnectionStringFactory
             DatabaseProvider.PostgreSql => ParsePostgreSql(connectionString),
             DatabaseProvider.Elasticsearch => ParseHttpEndpoint(connectionString),
             DatabaseProvider.RabbitMq => ParseHttpEndpoint(connectionString),
+            DatabaseProvider.MongoDb => ParseMongoDb(connectionString),
             _ => null,
         };
     }
@@ -71,6 +73,7 @@ public static class DatabaseConnectionStringFactory
         DatabaseProvider.PostgreSql => BuildPostgreSql(fields),
         DatabaseProvider.Elasticsearch => BuildHttpEndpoint(fields, DefaultElasticsearchPort),
         DatabaseProvider.RabbitMq => BuildHttpEndpoint(fields, DefaultRabbitMqPort),
+        DatabaseProvider.MongoDb => MongoConnectionUrl.Create(fields).ToConnectionString(),
         _ => throw new ArgumentException($"provider '{provider}' is not supported.", nameof(provider)),
     };
 
@@ -98,6 +101,7 @@ public static class DatabaseConnectionStringFactory
         DatabaseProvider.PostgreSql => UpdatePostgreSql(storedConnectionString, entered),
         DatabaseProvider.Elasticsearch => UpdateHttpEndpoint(storedConnectionString, entered, DefaultElasticsearchPort),
         DatabaseProvider.RabbitMq => UpdateHttpEndpoint(storedConnectionString, entered, DefaultRabbitMqPort),
+        DatabaseProvider.MongoDb => UpdateMongoDb(storedConnectionString, entered),
         _ => throw new ArgumentException($"provider '{provider}' is not supported.", nameof(provider)),
     };
 
@@ -694,6 +698,27 @@ public static class DatabaseConnectionStringFactory
         if (s is null) return null;
         var parts = s.Split(':', 2);
         return parts.Length == 2 && int.TryParse(parts[1], out var p) ? p : null;
+    }
+
+    private static ManualConnectionFields? ParseMongoDb(string connectionString)
+    {
+        var url = MongoConnectionUrl.TryParse(connectionString);
+        return url is null
+            ? null
+            : new ManualConnectionFields(url.Host, url.Port, url.Database, url.Username, url.Password, null);
+    }
+
+    private static string UpdateMongoDb(string storedConnectionString, ManualConnectionFields entered)
+    {
+        var url = MongoConnectionUrl.TryParse(storedConnectionString);
+        if (url is null)
+        {
+            // The stored string is not readable as MongoDB: build a fresh one.
+            return MongoConnectionUrl.Create(entered).ToConnectionString();
+        }
+
+        url.Apply(entered);
+        return url.ToConnectionString();
     }
 
     private static ManualConnectionFields? ParseHttpEndpoint(string connectionString)

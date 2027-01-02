@@ -4,6 +4,7 @@ using Eling.Backend.Dtos;
 using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Database;
+using Eling.Core.Database.Mongo;
 using Eling.Core.Database.Adapters;
 using Eling.Core.Database.Browse;
 using Eling.Core.Database.SqlCompletion;
@@ -192,6 +193,7 @@ public static class DatabaseEndpoints
                 // The pooled ES client still points at the old credentials
                 // too, so it goes with the edited row as well.
                 esClientCache.Invalidate(id);
+                httpContext.RequestServices.GetService<IMongoClientCache>()?.Invalidate(id);
                 // A standing auto-allow was scoped to the connection a person
                 // approved. A changed target, environment or operation
                 // permission must not inherit it, and waiting requests for the
@@ -224,8 +226,9 @@ public static class DatabaseEndpoints
             // The row is gone; any pooled multiplexer it left behind would
             // otherwise sit in memory until the idle evictor gets it.
             redisPool.Invalidate(id);
-            // Same for the pooled ES client.
+            // Same for the pooled ES and MongoDB clients.
             esClientCache.Invalidate(id);
+            httpContext.RequestServices.GetService<IMongoClientCache>()?.Invalidate(id);
             // And any auto-allow or waiting request the deleted connection
             // left in the shared approval queue.
             ClearApprovals(httpContext, id);
@@ -235,6 +238,7 @@ public static class DatabaseEndpoints
         group.MapPost("/list-databases", async (
             CreateDatabaseConnectionRequest req,
             ILoggerFactory loggerFactory,
+            IServiceProvider serviceProvider,
             CancellationToken ct) =>
         {
             var logger = loggerFactory.CreateLogger("Database");
@@ -264,6 +268,19 @@ public static class DatabaseEndpoints
             if (conn.Provider == DatabaseProvider.Elasticsearch)
             {
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(conn, "use /es/indices"));
+            }
+
+            if (conn.Provider == DatabaseProvider.MongoDb)
+            {
+                try
+                {
+                    return Results.Ok(await serviceProvider.GetRequiredService<IMongoReadService>().ListServerDatabasesAsync(conn, ct));
+                }
+                catch (MongoOperationException ex)
+                {
+                    logger.LogWarning(ex, "Listing MongoDB databases failed");
+                    return Results.Problem(statusCode: 502, title: "databases failed", detail: ex.Message);
+                }
             }
 
             var adapterResult = TryCreateAdapter(conn, logger);
@@ -317,6 +334,11 @@ public static class DatabaseEndpoints
             if (conn.Provider == DatabaseProvider.RabbitMq)
             {
                 return Results.Ok(await RabbitMqConnectionTester.TestAsync(serviceProvider.GetRequiredService<IRabbitMqManagementService>(), conn, ct));
+            }
+
+            if (conn.Provider == DatabaseProvider.MongoDb)
+            {
+                return Results.Ok(await TestMongoAsync(serviceProvider.GetRequiredService<IMongoReadService>(), conn, ct));
             }
 
             if (conn.Provider == DatabaseProvider.Elasticsearch)
@@ -394,6 +416,19 @@ public static class DatabaseEndpoints
                 return Results.Ok(testedRmq);
             }
 
+            if (row.Provider == DatabaseProvider.MongoDb)
+            {
+                var testedMongo = await TestMongoAsync(
+                    serviceProvider.GetRequiredService<IMongoReadService>(),
+                    row with { ConnectionString = connectionString },
+                    ct);
+                if (testedMongo.Ok)
+                {
+                    await store.MarkConnectedAsync(id, DateTimeOffset.UtcNow, ct);
+                }
+                return Results.Ok(testedMongo);
+            }
+
             if (row.Provider == DatabaseProvider.Elasticsearch)
             {
                 var conn2 = row with { ConnectionString = connectionString };
@@ -412,6 +447,7 @@ public static class DatabaseEndpoints
             try
             {
                 if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
                 if (row.Provider == DatabaseProvider.Redis)
                 {
                     var conn2 = row with { ConnectionString = connectionString };
@@ -448,6 +484,7 @@ public static class DatabaseEndpoints
             var row = await store.FindAsync(id, ct);
             if (row is null) return ConnectionNotFoundResult.Create(id, httpContext);
             if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
             if (row.Provider == DatabaseProvider.Redis)
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use redis_scan"));
             if (row.Provider == DatabaseProvider.Elasticsearch)
@@ -485,6 +522,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/index for the mapping or /es/indices for the index list"));
             }
             if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -616,6 +654,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/documents"));
             }
             if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -867,6 +906,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "use /es/search"));
             }
             if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "use /keys"));
@@ -950,6 +990,7 @@ public static class DatabaseEndpoints
                 return Results.BadRequest(ElasticsearchRequirement.NotSql(row, "ES connections are read-only"));
             }
             if (row.Provider == DatabaseProvider.RabbitMq) return Results.BadRequest(RabbitMqRequirement.NotSql(row, "use the rmq_* tools"));
+            if (row.Provider == DatabaseProvider.MongoDb) return Results.BadRequest(MongoRequirement.NotSql(row));
             if (row.Provider == DatabaseProvider.Redis)
             {
                 return Results.BadRequest(RedisRequirement.NotSql(row, "mutations are not supported"));
@@ -1191,6 +1232,23 @@ public static class DatabaseEndpoints
         }
 
         return DatabaseConnectionStringFactory.Build(provider, manual);
+    }
+
+    /// <summary>Tests a MongoDB connection; the service has already logged a failure.</summary>
+    private static async Task<DatabaseTestResponse> TestMongoAsync(
+        IMongoReadService service,
+        DatabaseConnection connection,
+        CancellationToken ct)
+    {
+        try
+        {
+            var ping = await service.PingAsync(connection, ct);
+            return new DatabaseTestResponse(true, ping.Version, ping.LatencyMs);
+        }
+        catch (MongoOperationException ex)
+        {
+            return new DatabaseTestResponse(false, ex.Message, 0);
+        }
     }
 
     /// <summary>

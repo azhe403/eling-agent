@@ -120,6 +120,7 @@ public static class DashboardRoutes
         // shape is the same /api/databases/{id}/es/... either way.
         app.MapDatabaseElasticsearchEndpoints();
         app.MapDatabaseRabbitMqEndpoints();
+        app.MapDatabaseMongoEndpoints();
         app.MapAuditRoutes();
         app.MapDocRoutes();
         app.MapControllers();

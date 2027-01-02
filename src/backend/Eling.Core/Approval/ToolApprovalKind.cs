@@ -12,4 +12,6 @@ public static class ToolApprovalKind
     public const string Redis = "redis";
 
     public const string RabbitMq = "rabbitmq";
+
+    public const string Mongo = "mongodb";
 }

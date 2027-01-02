@@ -23,6 +23,7 @@ using Eling.Core.Approval;
 using Eling.Core.Audit;
 using Eling.Core.Codebase;
 using Eling.Core.Database;
+using Eling.Core.Database.Mongo;
 using Eling.Core.Database.SqlFiles;
 using Eling.Core.Database.Writes;
 using Eling.Core.CommitLease;
@@ -259,6 +260,9 @@ public static class DashboardServices
             sp.GetRequiredService<IElasticsearchReadService>().CountDocsByIndexAsync,
             TimeProvider.System,
             sp.GetService<ILogger<ElasticsearchDocCountCache>>()));
+        services.AddSingleton<IMongoClientCache>(_ => new MongoClientCache());
+        services.AddSingleton<IMongoReadService, MongoReadService>();
+        services.AddSingleton<IMongoWriteService, MongoWriteService>();
         services.AddSingleton<IRabbitMqManagementService>(sp => new RabbitMqManagementService(
             sp.GetRequiredService<IHttpClientFactory>()));
 
