@@ -112,6 +112,24 @@ public class ApprovalRulesTests
     }
 
     [Fact]
+    public void Mongo_OffersEveryPermittedWrite()
+    {
+        var connection = new ApprovalConnectionDto
+        {
+            Id = "c1",
+            Name = "Docs",
+            Provider = "MongoDb",
+            Environment = "Development",
+            AllowAgentInsert = true,
+            AllowAgentUpdate = true,
+            AllowAgentDelete = true,
+        };
+
+        Assert.Equal(["mongo.insert", "mongo.update", "mongo.delete"], ApprovalRules.PermittedOperations(connection));
+        Assert.True(ApprovalRules.HasAgentWriteOperations(connection));
+    }
+
+    [Fact]
     public void SqlRedisAndRabbitMq_HaveAgentWriteOperations()
     {
         Assert.True(ApprovalRules.HasAgentWriteOperations(new ApprovalConnectionDto { Provider = "MySql" }));
@@ -122,6 +140,7 @@ public class ApprovalRulesTests
     [Theory]
     [InlineData("redis.delete", true)]
     [InlineData("db.delete", true)]
+    [InlineData("mongo.delete", true)]
     [InlineData("rmq.consume", true)]
     [InlineData("redis.set", false)]
     [InlineData("db.insert", false)]

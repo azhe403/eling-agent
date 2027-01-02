@@ -45,6 +45,8 @@ public sealed record ApprovalConnectionDto
 
     public bool IsRabbitMq => HasProvider("RabbitMq");
 
+    public bool IsMongo => HasProvider("MongoDb");
+
     /// <summary>SQLite, MySQL and PostgreSQL: the providers with agent insert, update and DDL.</summary>
     public bool IsSql => HasProvider("Sqlite") || HasProvider("MySql") || HasProvider("PostgreSql");
 

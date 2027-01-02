@@ -140,6 +140,8 @@ public sealed class EnableWriteDialogViewModel : ViewModelBase
             Add("allowAgentInsert", "Insert", Connection.AllowAgentInsert);
             Add("allowAgentUpdate", "Update", Connection.AllowAgentUpdate);
             Add("allowAgentDelete", "Delete", Connection.AllowAgentDelete);
+            // MongoDB has document writes only.
+            if (Connection.IsMongo) return toggles;
             Add("allowAgentDdl", "Create / alter", Connection.AllowAgentDdl);
             Add("allowAgentDrop", "Drop", Connection.AllowAgentDrop);
         }

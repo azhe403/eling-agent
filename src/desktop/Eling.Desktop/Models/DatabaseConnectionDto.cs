@@ -54,6 +54,7 @@ public sealed record DatabaseConnectionDto(
         "PostgreSql" => "PostgreSQL",
         "Redis" => "Redis",
         "Elasticsearch" => "Elasticsearch",
+        "MongoDb" => "MongoDB",
         null or "" => "Database",
         _ => Provider!,
     };

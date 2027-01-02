@@ -13,7 +13,7 @@ public static class ApprovalRules
 {
     /// <summary>
     /// What a connection may be auto-allowed: nothing on Production or read-only,
-    /// and only what its own permission flags allow. Deletes and drops always ask,
+    /// and only what its own permission flags allow. SQL deletes and drops always ask,
     /// so they are never offered.
     /// </summary>
     public static IReadOnlyList<string> PermittedOperations(ApprovalConnectionDto? connection)
@@ -32,6 +32,12 @@ public static class ApprovalRules
             // A consume always asks, so only publish is ever offered.
             if (connection.AllowRabbitMqPublish) permitted.Add("rmq.publish");
         }
+        else if (connection.IsMongo)
+        {
+            if (connection.AllowAgentInsert) permitted.Add("mongo.insert");
+            if (connection.AllowAgentUpdate) permitted.Add("mongo.update");
+            if (connection.AllowAgentDelete) permitted.Add("mongo.delete");
+        }
         else if (connection.IsSql)
         {
             if (connection.AllowAgentInsert) permitted.Add("db.insert");
@@ -45,7 +51,7 @@ public static class ApprovalRules
 
     /// <summary>Whether agents have any write operation on this connection's provider. Elasticsearch has none.</summary>
     public static bool HasAgentWriteOperations(ApprovalConnectionDto connection) =>
-        connection.IsSql || connection.IsRedis || connection.IsRabbitMq;
+        connection.IsSql || connection.IsRedis || connection.IsRabbitMq || connection.IsMongo;
 
     /// <summary>
     /// Whether approving cannot be undone. A DDL is destructive unless its payload
@@ -54,7 +60,7 @@ public static class ApprovalRules
     public static bool IsDestructive(string? operation, JsonObject? payload) => operation switch
     {
         "db.ddl" => ApprovalPayloadReader.Flag(payload, "destructive") != false,
-        "redis.delete" or "db.delete" or "rmq.consume" => true,
+        "redis.delete" or "db.delete" or "rmq.consume" or "mongo.delete" => true,
         _ => false,
     };
 }
